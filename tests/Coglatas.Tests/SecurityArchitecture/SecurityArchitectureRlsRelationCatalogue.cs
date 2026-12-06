@@ -11,12 +11,14 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string FoundationVersion = "aq-foundation-v2";
     private const string FeedbackVersion = "aq-feedback-v3";
     private const string DraftsVersion = "aq-question-drafts-v4";
+    internal const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string FoundationMigration = "20261124084252_AddSurveyPresentationFoundation";
     private const string CutoverMigration = "20261124085803_CutOverOrdinaryFormsToCanonicalSubmissions";
     private const string PrivacyMigration = "20261124091200_ProtectOrdinaryRespondentPrivacy";
     private const string FeedbackMigration = "20261124091003_AddSurveyFeedbackLifecycleAndExports";
     private const string FieldCompatibilityMigration = "20261124091631_TrackCompatiblePublishedSurveyFields";
     private const string DraftsMigration = "20261129062747_AddSurveyQuestionDrafts";
+    private const string ScopedTemplatesMigration = "20261206022119_AddScopedSurveyTemplates";
     private static readonly AqTable QuestionDraftsTable =
         new("survey_question_drafts", DraftsMigration, ["form_definitions", "survey_targets"], []);
     internal static object HistoricalReceiptIdentity { get; } = new
@@ -184,6 +186,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
         new("teacher_private_notes", FeedbackMigration, ["presentations"], [])
     ];
 
+    private static readonly AqTable[] ScopedTemplateTables =
+    [
+        new("survey_templates", ScopedTemplatesMigration, [], []),
+        new("survey_template_versions", ScopedTemplatesMigration, ["form_versions", "survey_templates"], []),
+        new("survey_template_instantiations", ScopedTemplatesMigration, ["form_definitions", "survey_template_versions"], [])
+    ];
+
     private static IEnumerable<Relation> HistoricalRelations =>
         PhysicalTables(HistoricalUuidTables, "uuid")
             .Append(new Relation(TextTenantTable, "r", "text"))
@@ -241,6 +250,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             version = DraftsVersion;
             expected = expected.Append(new Relation(QuestionDraftsTable.Name, "r", "uuid"));
         }
+        if (migrations.Contains(ScopedTemplatesMigration))
+        {
+            Assert.Equal(DraftsVersion, version);
+            version = ScopedTemplatesVersion;
+            expected = expected.Concat(PhysicalTables(ScopedTemplateTables.Select(table => table.Name), "uuid"));
+        }
 
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT c.relname, c.relkind::text, format_type(a.atttypid, a.atttypmod)
@@ -270,9 +285,10 @@ internal static class SecurityArchitectureRlsRelationCatalogue
 
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
-        var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion;
+        var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion;
         AqTable[] tables = catalogue.Version switch
         {
+            ScopedTemplatesVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable, .. ScopedTemplateTables],
             DraftsVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable],
             FeedbackVersion => [.. FoundationTables, .. FeedbackTables],
             _ => FoundationTables
@@ -306,7 +322,10 @@ internal static class SecurityArchitectureRlsRelationCatalogue
                 Assert.Equal("O", guard.Enabled);
                 Assert.Equal(24, guard.CommandMask & 24); // UPDATE and DELETE.
             }
-            sources.Add(new AqSource(expected, native, "TENANT_COLUMN_WITH_PARENT_BINDING", "UNVERIFIED"));
+            var classification = expected.TenantParents.Length == 0
+                ? "TENANT_COLUMN_WITHOUT_PARENT_BINDING"
+                : "TENANT_COLUMN_WITH_PARENT_BINDING";
+            sources.Add(new AqSource(expected, native, classification, "UNVERIFIED"));
         }
 
         var names = tables.Select(table => table.Name).Concat(FormsArchives.SelectMany(archive =>
