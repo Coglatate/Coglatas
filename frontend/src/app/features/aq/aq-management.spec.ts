@@ -1178,6 +1178,9 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     button('aq-load-question-draft').click();
     harness.detectChanges();
+    const themeStatus = () => root.querySelector('#aq-target-draft-theme-status')?.textContent?.trim();
+    const carryStatus = themeStatus();
+    expect(carryStatus).toBeTruthy();
     vi.useFakeTimers();
     try {
       const label = root.querySelector<HTMLInputElement>('[data-testid="aq-question-drop-list"] input[lang=ja]')!;
@@ -1191,6 +1194,9 @@ describe('AqManagement workspace navigation', () => {
     }
 
     expect(button('aq-publish-target').disabled).toBe(true);
+    const unsavedStatus = themeStatus();
+    expect(unsavedStatus).toBeTruthy();
+    expect(unsavedStatus).not.toBe(carryStatus);
     expect(root.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
       .toBe('#6753BD');
     button('aq-save-question-draft').click();
@@ -1199,6 +1205,9 @@ describe('AqManagement workspace navigation', () => {
     });
     harness.detectChanges();
     expect(button('aq-publish-target').disabled).toBe(false);
+    expect(themeStatus()).toBeTruthy();
+    expect(themeStatus()).not.toBe(carryStatus);
+    expect(themeStatus()).not.toBe(unsavedStatus);
     button('aq-publish-target').click();
     expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
       action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 5,
