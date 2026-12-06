@@ -47,6 +47,22 @@ export interface AqDraftBranchRule {
   fallback?: BranchDestination | null;
 }
 
+interface SimpleSavedRule {
+  field: SurveyField;
+  comparison: 'equal' | 'containsOption';
+  operand: boolean | string;
+  destinationId: string;
+}
+
+interface RuleReplacement {
+  revision: number;
+  original: SimpleSavedRule;
+  operand: boolean | string;
+  destinationId: string;
+  destinations: readonly DestinationOption[];
+  submitted: boolean;
+}
+
 interface BranchPreview {
   draftRevision: number;
   reachedFields: string[];
@@ -62,7 +78,8 @@ const copy = {
     comparison: 'Compare the answer', threshold: 'Comparison value', invalidThreshold: 'Enter a decimal value using a period, within ±9,007,199,254,740,991 and without rounding.',
     numeric: { equal: 'Equals', notEqual: 'Does not equal', lessThan: 'Less than', atMost: 'At most', greaterThan: 'Greater than', atLeast: 'At least' },
     laterQuestion: 'Question', laterSection: 'Section', yes: 'Yes', no: 'No',
-    select: 'Select a question', save: 'Save rule', clear: 'Clear saved rules', confirm: 'Confirm clearing rules',
+    select: 'Select a question', save: 'Save rule', edit: 'Edit saved rule', replace: 'Save rule changes',
+    staleEdit: 'The saved draft changed. Cancel this edit and review the latest rule before replacing it.', clear: 'Clear saved rules', confirm: 'Confirm clearing rules',
     cancel: 'Cancel', preview: 'Preview saved rules', answers: 'Enter sample answers to preview a response path.',
     working: 'Previewing…', checked: 'The saved rules are valid.', reached: 'Questions reached',
     failed: 'The saved rules could not be previewed.',
@@ -78,7 +95,8 @@ const copy = {
     comparison: '回答の比較方法', threshold: '比較する値', invalidThreshold: '小数点にはピリオドを使い、±9,007,199,254,740,991 の範囲で丸めずに扱える数値を入力してください。',
     numeric: { equal: '等しい', notEqual: '等しくない', lessThan: '未満', atMost: '以下', greaterThan: 'より大きい', atLeast: '以上' },
     laterQuestion: '設問', laterSection: 'セクション', yes: 'はい', no: 'いいえ',
-    select: '設問を選択', save: 'ルールを保存', clear: '保存済みのルールを消去', confirm: 'ルールの消去を確定',
+    select: '設問を選択', save: 'ルールを保存', edit: '保存済みのルールを編集', replace: 'ルールの変更を保存',
+    staleEdit: '保存済みの下書きが変更されました。この編集をキャンセルし、最新のルールを確認してください。', clear: '保存済みのルールを消去', confirm: 'ルールの消去を確定',
     cancel: 'キャンセル', preview: '保存済みのルールをプレビュー', answers: '回答経路を確認するには、回答例を入力してください。',
     working: 'プレビュー中…', checked: '保存済みのルールは有効です。', reached: '回答経路の設問',
     failed: '保存済みのルールをプレビューできませんでした。',
@@ -107,11 +125,14 @@ const copy = {
             </li>
           }
         </ul>
+        @if (savedSimpleRule() && !replacement() && !confirmClear()) {
+          <button type="button" [disabled]="disabled() || loading()" (click)="editSavedRule()">{{ labels().edit }}</button>
+        }
         @if (confirmClear()) {
           <button type="button" [disabled]="disabled()" (click)="clearRules()">{{ labels().confirm }}</button>
           <button type="button" (click)="confirmClear.set(false)">{{ labels().cancel }}</button>
         } @else {
-          <button type="button" [disabled]="disabled()" (click)="confirmClear.set(true)">{{ labels().clear }}</button>
+          <button type="button" [disabled]="disabled() || !!replacement()" (click)="confirmClear.set(true)">{{ labels().clear }}</button>
         }
         <p>{{ labels().answers }}</p>
         @for (field of fields(); track field.fieldKey; let index = $index) {
@@ -138,7 +159,7 @@ const copy = {
             <p role="status">{{ labels().checked }}</p>
           }
         }
-      } @else if (eligibleQuestions().length) {
+      } @else if (eligibleQuestions().length && !replacement()) {
         <label>{{ labels().question }}
           <select [disabled]="disabled()" [value]="source()" (change)="source.set($any($event.target).value)">
             <option value="">{{ labels().select }}</option>
@@ -190,8 +211,40 @@ const copy = {
           </select>
         </label>
         <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination()" (click)="saveRule()">{{ labels().save }}</button>
-      } @else {
+      } @else if (!replacement()) {
         <p>{{ labels().noSource }}</p>
+      }
+      @if (replacement(); as edit) {
+        <p>{{ labels().source }} {{ edit.original.field.constraints?.labelTranslations?.[i18n.locale()] ?? edit.original.field.label }}</p>
+        <fieldset data-testid="aq-saved-rule-editor" [disabled]="disabled() || staleReplacement() || loading()">
+          @if (edit.original.field.type === 'boolean') {
+            <label>{{ labels().when }}
+              <select #editBoolean (change)="setReplacementOperand(editBoolean.value === 'true')">
+                <option value="true" [selected]="edit.operand === true">{{ labels().yes }}</option>
+                <option value="false" [selected]="edit.operand === false">{{ labels().no }}</option>
+              </select>
+            </label>
+          } @else {
+            <label>{{ edit.original.comparison === 'containsOption' ? labels().includes : labels().when }}
+              <select #editChoice (change)="setReplacementOperand(editChoice.value)">
+                @for (option of edit.original.field.options ?? []; track option.optionKey) {
+                  <option [value]="option.optionKey" [selected]="option.optionKey === edit.operand">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+                }
+              </select>
+            </label>
+          }
+          <label>{{ labels().destination }}
+            <select #editDestination (change)="setReplacementDestination(editDestination.value)">
+              @for (option of edit.destinations; track option.id) {
+                <option [value]="option.id" [selected]="option.id === edit.destinationId">{{ destinationLabel(option.destination) }}</option>
+              }
+            </select>
+          </label>
+          <button type="button" [disabled]="edit.operand === edit.original.operand && edit.destinationId === edit.original.destinationId"
+            (click)="replaceSavedRule()">{{ labels().replace }}</button>
+        </fieldset>
+        @if (staleReplacement()) { <p role="status">{{ labels().staleEdit }}</p> }
+        <button type="button" (click)="replacement.set(null)">{{ labels().cancel }}</button>
       }
     </details>
   `,
@@ -217,26 +270,7 @@ export class AqWorkspaceBranchPreview {
   protected readonly selectedSource = computed(() => this.eligibleQuestions().find(field => field.fieldKey === this.source()));
   private readonly ruleSource = computed(() => ({ context: this.context(), source: this.source() }));
   protected readonly destinationId = linkedSignal({ source: this.ruleSource, computation: () => 'complete' });
-  protected readonly destinations = computed<DestinationOption[]>(() => {
-    const options: DestinationOption[] = [{ id: 'complete', destination: { kind: 'complete' }, label: this.labels().finish }];
-    const source = this.selectedSource();
-    if (!source) return options;
-    const fields = this.fields();
-    const sourceIndex = fields.indexOf(source);
-    for (const field of fields.slice(sourceIndex + 1)) {
-      const destination = { kind: 'question', key: field.fieldKey } as const;
-      options.push({ id: 'question:' + field.fieldKey, destination, label: this.destinationLabel(destination) });
-    }
-    const seen = new Set<string>();
-    for (const { section, start } of surveyPages(fields)) {
-      if (!section || seen.has(section.sectionKey)) continue;
-      seen.add(section.sectionKey);
-      if (start <= sourceIndex) continue;
-      const destination = { kind: 'section', key: section.sectionKey } as const;
-      options.push({ id: 'section:' + section.sectionKey, destination, label: this.destinationLabel(destination) });
-    }
-    return options;
-  });
+  protected readonly destinations = computed(() => this.destinationOptions(this.selectedSource()));
   protected readonly selectedDestination = computed(() => this.destinations().find(option => option.id === this.destinationId()));
   protected readonly booleanAnswer = linkedSignal({ source: this.context, computation: () => true });
   protected readonly choiceOption = linkedSignal({ source: this.ruleSource, computation: () => '' });
@@ -257,6 +291,50 @@ export class AqWorkspaceBranchPreview {
     if (!field.options?.some(option => option.optionKey === key)) return undefined;
     return { comparison: field.type === 'multipleChoice' ? 'containsOption' : 'equal', operand: key };
   });
+  protected readonly savedSimpleRule = computed<SimpleSavedRule | null>(() => {
+    const [rule] = this.rules();
+    if (this.rules().length !== 1 || !rule || rule.transitions.length !== 1 || rule.fallback != null ||
+        !Object.keys(rule).every(key => key === 'fieldKey' || key === 'transitions' || key === 'fallback')) return null;
+    const field = this.eligibleQuestions().find(candidate => candidate.fieldKey === rule.fieldKey);
+    if (!field || !['boolean', 'singleChoice', 'multipleChoice'].includes(field.type)) return null;
+    const [transition] = rule.transitions;
+    if (Object.keys(transition).length !== 2) return null;
+    const { condition, destination } = transition;
+    if (!condition || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
+        !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
+        !('operand' in condition) || Object.keys(condition).length !== 4) return null;
+    const comparison = field.type === 'multipleChoice' ? 'containsOption' : 'equal';
+    if (condition.comparison !== comparison) return null;
+    const { operand } = condition;
+    if (typeof operand !== 'boolean' && typeof operand !== 'string') return null;
+    if (field.type === 'boolean' ? typeof operand !== 'boolean' :
+        typeof operand !== 'string' || !field.options?.some(option => option.optionKey === operand)) return null;
+    if (!destination || Object.keys(destination).length !== (destination.kind === 'complete' ? 1 : 2)) return null;
+    const destinationId = destination.kind === 'complete' ? 'complete' : destination.kind + ':' + destination.key;
+    if (!this.destinationOptions(field).some(option => option.id === destinationId)) return null;
+    return { field, comparison, operand, destinationId };
+  });
+  private readonly replacementContext = computed(() => ({
+    formId: this.formId(), revision: this.revision(), saved: this.savedSimpleRule(),
+  }));
+  protected readonly replacement = linkedSignal({
+    source: this.replacementContext,
+    computation: (current, previous): RuleReplacement | null => {
+      const edit = previous?.value;
+      if (!edit || current.formId !== previous?.source.formId) return null;
+      const saved = current.saved;
+      if (edit.submitted && current.revision === edit.revision + 1 && saved && saved.field.fieldKey === edit.original.field.fieldKey &&
+          saved.comparison === edit.original.comparison && saved.operand === edit.operand && saved.destinationId === edit.destinationId) return null;
+      return edit;
+    },
+  });
+  protected readonly staleReplacement = computed(() => {
+    const edit = this.replacement();
+    const saved = this.savedSimpleRule();
+    return !!edit && (edit.revision !== this.revision() || !saved || saved.field.fieldKey !== edit.original.field.fieldKey ||
+      saved.comparison !== edit.original.comparison || saved.operand !== edit.original.operand ||
+      saved.destinationId !== edit.original.destinationId);
+  });
   protected readonly confirmClear = linkedSignal({ source: this.context, computation: () => false });
   protected readonly answers = linkedSignal({ source: this.context, computation: () => new Map<string, AnswerValue>() });
   protected readonly loading = linkedSignal({ source: this.context, computation: () => false });
@@ -268,6 +346,58 @@ export class AqWorkspaceBranchPreview {
     const result = this.result();
     return !this.disabled() && result?.draftRevision === this.revision() ? result : null;
   });
+
+  private destinationOptions(source: SurveyField | undefined): DestinationOption[] {
+    const options: DestinationOption[] = [{ id: 'complete', destination: { kind: 'complete' }, label: this.labels().finish }];
+    if (!source) return options;
+    const fields = this.fields();
+    const sourceIndex = fields.findIndex(field => field.fieldKey === source.fieldKey);
+    if (sourceIndex < 0) return options;
+    for (const field of fields.slice(sourceIndex + 1)) {
+      const destination = { kind: 'question', key: field.fieldKey } as const;
+      options.push({ id: 'question:' + field.fieldKey, destination, label: this.destinationLabel(destination) });
+    }
+    const seen = new Set<string>();
+    for (const { section, start } of surveyPages(fields)) {
+      if (!section || seen.has(section.sectionKey)) continue;
+      seen.add(section.sectionKey);
+      if (start <= sourceIndex) continue;
+      const destination = { kind: 'section', key: section.sectionKey } as const;
+      options.push({ id: 'section:' + section.sectionKey, destination, label: this.destinationLabel(destination) });
+    }
+    return options;
+  }
+  protected editSavedRule(): void {
+    const original = this.savedSimpleRule();
+    if (!original || this.disabled() || this.loading() || this.replacement() || this.confirmClear()) return;
+    this.replacement.set({
+      revision: this.revision(), original, operand: original.operand, destinationId: original.destinationId,
+      destinations: this.destinationOptions(original.field), submitted: false,
+    });
+  }
+
+  protected setReplacementOperand(operand: boolean | string): void {
+    this.replacement.update(edit => edit ? { ...edit, operand, submitted: false } : null);
+  }
+
+  protected setReplacementDestination(destinationId: string): void {
+    this.replacement.update(edit => edit ? { ...edit, destinationId, submitted: false } : null);
+  }
+
+  protected replaceSavedRule(): void {
+    const edit = this.replacement();
+    if (!edit || this.disabled() || this.loading() || this.staleReplacement() ||
+        (edit.operand === edit.original.operand && edit.destinationId === edit.original.destinationId)) return;
+    const { field, comparison } = edit.original;
+    const destination = this.destinationOptions(field).find(option => option.id === edit.destinationId)?.destination;
+    if (!destination || (field.type === 'boolean' ? typeof edit.operand !== 'boolean' :
+        !field.options?.some(option => option.optionKey === edit.operand))) return;
+    this.replacement.set({ ...edit, submitted: true });
+    this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison, operand: edit.operand },
+      destination,
+    }] }]);
+  }
 
   protected setNumericComparison(value: string): void {
     const comparison = numericComparisons.find(option => option === value);
@@ -306,7 +436,7 @@ export class AqWorkspaceBranchPreview {
     const field = this.selectedSource();
     const destination = this.selectedDestination();
     const predicate = this.selectedPredicate();
-    if (this.disabled() || this.rules().length || !field || !destination || !predicate) return;
+    if (this.disabled() || this.replacement() || this.rules().length || !field || !destination || !predicate) return;
     this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
       condition: { kind: 'comparison', fieldKey: field.fieldKey, ...predicate },
       destination: destination.destination,
@@ -314,7 +444,7 @@ export class AqWorkspaceBranchPreview {
   }
 
   protected clearRules(): void {
-    if (this.disabled() || !this.confirmClear()) return;
+    if (this.disabled() || this.replacement() || !this.confirmClear()) return;
     this.confirmClear.set(false);
     this.save.emit(null);
   }

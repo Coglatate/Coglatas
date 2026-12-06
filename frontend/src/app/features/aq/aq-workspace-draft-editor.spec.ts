@@ -7,7 +7,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
-import { AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
+import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
 
 describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
@@ -87,6 +87,46 @@ describe('Workspace survey draft editor', () => {
       expectedVersionNo: 5, fields: [source, field], branch: { rules: null },
     });
     expect(fixture.nativeElement.textContent).toContain('Review first publication');
+  });
+
+  it('replaces a saved Boolean rule against the reviewed revision without clearing or enabling publication', () => {
+    const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
+    const rules: AqDraftBranchRule[] = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: false },
+      destination: { kind: 'question', key: field.fieldKey },
+    }] }];
+    const replacement: AqDraftBranchRule[] = [{ ...rules[0], transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: true },
+      destination: { kind: 'complete' },
+    }] }];
+    const saved = { ...draft(4, source, field), branch: { rules } };
+    const command = vi.fn().mockReturnValue(of({ ...saved, revision: 5, branch: { rules: replacement } }));
+    const fixture = render(vi.fn().mockReturnValue(of(saved)), command, true);
+    const panel = fixture.nativeElement.querySelector('app-aq-workspace-branch-preview') as HTMLElement;
+    const button = (name: string) => Array.from(panel.querySelectorAll('button')).find(
+      item => item.textContent?.trim() === name)!;
+    const click = (name: string) => { button(name).click(); fixture.detectChanges(); };
+    click('Edit saved rule');
+    expect(panel.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')?.value).toBe('false');
+    expect(panel.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')[1].value)
+      .toBe('question:' + field.fieldKey);
+    expect(button('Save rule changes').disabled).toBe(true);
+    click('Cancel');
+    expect(command).not.toHaveBeenCalled();
+
+    click('Edit saved rule');
+    const [operand, destination] = panel.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select');
+    operand.value = 'true';
+    operand.dispatchEvent(new Event('change'));
+    destination.value = 'complete';
+    destination.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    click('Save rule changes');
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [source, field], branch: { rules: replacement },
+    });
+    expect(panel.querySelector('[data-testid=aq-saved-rule-editor]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
   });
 
   it.each([
@@ -780,6 +820,80 @@ describe('Workspace survey draft editor', () => {
 });
 
 describe('Workspace saved branch preview context', () => {
+  it('preserves an unsaved choice replacement across revision changes and keeps unsupported rules read-only', () => {
+    const field: SurveyField = { fieldKey: 'choice', label: 'Choices', type: 'multipleChoice', required: false,
+      options: [{ optionKey: 'first', label: 'First' }, { optionKey: 'next', label: 'Next' }] };
+    const transition = {
+      condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison: 'containsOption', operand: 'first' },
+      destination: { kind: 'complete' } as const,
+    };
+    const single = { fieldKey: field.fieldKey, transitions: [transition] };
+    const complex = { ...single, transitions: [transition, transition] };
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [field]);
+    fixture.componentRef.setInput('rules', [complex]);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(
+      item => item.textContent?.trim() === name);
+    const unsupported = [
+      [complex],
+      [{ ...single, fallback: transition.destination }],
+      [{ ...single, transitions: [{ ...transition, condition: { kind: 'all', conditions: [transition.condition] } }] }],
+      [single, { ...single, fieldKey: 'other' }],
+    ];
+    for (const rules of unsupported) {
+      fixture.componentRef.setInput('rules', rules);
+      fixture.detectChanges();
+      expect(button('Edit saved rule')).toBeUndefined();
+      expect(button('Preview saved rules')).toBeDefined();
+      expect(button('Clear saved rules')).toBeDefined();
+    }
+
+    fixture.componentRef.setInput('rules', [single]);
+    fixture.detectChanges();
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    const operand = root.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')!;
+    expect(operand.value).toBe('first');
+    operand.value = 'next';
+    operand.dispatchEvent(new Event('change'));
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', [complex]);
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')?.value).toBe('next');
+    expect(root.querySelector<HTMLFieldSetElement>('[data-testid=aq-saved-rule-editor]')?.disabled).toBe(true);
+    expect(root.textContent).toContain('The saved draft changed');
+    expect(save).not.toHaveBeenCalled();
+    button('Cancel')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid=aq-saved-rule-editor]')).toBeNull();
+    expect(button('Edit saved rule')).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+
+    fixture.componentRef.setInput('revision', 6);
+    fixture.componentRef.setInput('rules', [single]);
+    fixture.detectChanges();
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    const currentOperand = root.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')!;
+    currentOperand.value = 'next';
+    currentOperand.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Save rule changes')!.click();
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...single, transitions: [
+      { ...transition, condition: { ...transition.condition, operand: 'next' } },
+    ] }]);
+  });
+
   it('offers only later question and section entries and saves keyed destinations without a fallback', () => {
     const opening = { sectionKey: 'opening', label: 'Opening' };
     const later = { sectionKey: 'later', label: 'Outcome', labelTranslations: { ja: '結果' } };
