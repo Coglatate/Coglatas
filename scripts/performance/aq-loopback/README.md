@@ -24,4 +24,21 @@ Compare repeated control arms before comparing a treatment. Use both orders and 
 
 The runner verifies API-returned summaries and campaign and target counters against acknowledged receipts and rejects duplicate receipt IDs. Database-row, receipt, audit and invalidation reconciliation requires independent synthetic PostgreSQL verification. Record PostgreSQL lock waits, transaction duration, connection pool occupation and the bounded AQ admission meter with the same observer settings for every arm. Investigate unexpected HTTP 500 or deadline outcomes using those local records. This is loopback diagnostic evidence. Shared-network, failure/recovery and school SLO qualification require their own evidence.
 
-No measurement has been run on the shared workspace. The offline checks cover loopback input rejection, successful and invalid receipt shapes, summary consistency, all 12,000 virtual-clock slots, the cookie/CSRF handshake format and the network-free default. A separate functional smoke against a precompiled local ASP.NET host and a disposable PostgreSQL database produced two minimal receipts and summary counts of one and two. Its capture contains no timing and does not establish exact binary provenance.
+The offline checks exercise loopback input rejection, receipt and summary shapes, all 12,000 virtual-clock slots, cookie/CSRF bootstrap and network-free defaults. A separate functional smoke against a precompiled local ASP.NET host and disposable PostgreSQL produced two minimal receipts and summary counts of one and two.
+
+## Bounded queue diagnostics
+
+Use a fresh fixture and a separate quiet interval. Keep the runtime, database and connection pool settings identical when changing one observation input. The opt-in diagnostic limits offers to 1,200 submissions and 240 summaries at the same request rates. It reports two-second aggregate pacing, executor dispatch, time to first headers, completion and outcome buckets. The default only prints the offline plan.
+
+```sh
+python aq-diagnostic.py --run-bounded-exclusive --product-sha "$aq_product_sha" \
+  --product-tree "$aq_product_tree" > "$aq_client_receipt"
+```
+
+The optional package-free `hook/AqDiagnosticHook.csproj` can collect bounded AQ admission, ASP.NET and Npgsql measurements from the verified local Web binary. Build the hook separately with the repository SDK. Set `DOTNET_STARTUP_HOOKS` to the built hook assembly and `AQ_DIAGNOSTIC_HOST_METRICS` to a new output path on the disposable Product process. The hook requires the synthetic fixture marker and one explicit literal loopback ASP.NET binding. It emits allowlisted aggregates and does not write raw requests, traces, pool names or tags. Standard runs use the verified host with the hook unset.
+
+To opt in to the PostgreSQL observer, also pass `--psql "$aq_psql" --postgres-database "$aq_synthetic_db" --postgres-port "$aq_pg_port" --postgres-output "$aq_postgres_receipt"`. The database name must match `coglatas_aq_diagnostic_<32 lowercase hex digits>`. Use disposable libpq credentials from local configuration. The collector uses one read-only loopback connection, a bounded statement timeout and aggregates scoped to the named synthetic database. It consumes one PostgreSQL client slot. Omit all four options for an observer-free comparison. Keep Product and PostgreSQL configuration unchanged between those comparisons.
+
+Keep separate client, server and PostgreSQL receipts and date-stamped phase boundaries. Sample cgroup CPU and throttling outside the driver using your local environment's tools, and record overlapping work. Timing buckets include failed requests. A 500 can be fast while the workload fails. Npgsql pool use and pending acquisitions, PostgreSQL sampled lock waiters and transaction age, and client dispatch time describe different stages. Report absent instruments and observer overhead. Summaries and campaign/target counters verify API reconciliation only.
+
+On one verified historical build, the bounded arm with the observer recorded SQLSTATE `53300` and HTTP 500 responses, with 100 used Npgsql connections, 99 observed Product backends, and the observer holding a connection. Its independent observer-free repeat recorded no HTTP 500 or socket timeout. Both missed the provisional performance gates. This identifies sensitivity at the fixture's connection limit. It does not qualify a treatment or establish what caused variance in the full controls.

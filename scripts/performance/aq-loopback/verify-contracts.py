@@ -78,4 +78,26 @@ with patch.object(aq, "exchange", side_effect=AssertionError("Plan must never op
     with patch.object(sys, "argv", ["aq-loopback.py"]):
         assert aq.main() == 0
 
-print("Offline URL, receipt, summary, payload, scheduler, authentication and network-free plan checks passed.")
+diagnostic_spec = importlib.util.spec_from_file_location("aq_diagnostic_offline", module_path.with_name("aq-diagnostic.py"))
+diagnostic = importlib.util.module_from_spec(diagnostic_spec)
+sys.modules[diagnostic_spec.name] = diagnostic
+diagnostic_spec.loader.exec_module(diagnostic)
+with patch.object(diagnostic, "activated", side_effect=AssertionError("Diagnostic plan attempted activation")):
+    with patch.object(sys, "argv", ["aq-diagnostic.py"]):
+        assert diagnostic.main() == 0
+with patch.object(diagnostic.subprocess, "Popen", side_effect=AssertionError("Invalid observer opened a session")):
+    reject(diagnostic.PgObserver, Path("psql"), "unrelated-database", 5432)
+    reject(diagnostic.PgObserver, Path("psql"), "coglatas_aq_diagnostic_" + "a" * 32, 80)
+
+window = diagnostic.Window()
+window.add_timing(0, "submission.dispatch", .002)
+window.add_timing(2.1, "submission.total", 31)
+window.add_count(2.1, "submission", "201")
+window.add_count(2.2, "submission", "client_not_started")
+packet = window.packet()
+assert packet["outcomes"] == [{"window": 1, "kind": "submission", "counts": {"201": 1, "client_not_started": 1}}]
+assert packet["timings"][0]["buckets"][:3] == [0, 1, 0]
+assert packet["timings"][1]["buckets"][-1] == 1
+assert "query" not in diagnostic.PG_QUERY and "current_database()" in diagnostic.PG_QUERY
+
+print("Offline loopback, bounded diagnostics, response shape, scheduling and closed telemetry checks passed.")
