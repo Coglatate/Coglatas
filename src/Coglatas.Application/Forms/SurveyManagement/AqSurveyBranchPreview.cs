@@ -79,10 +79,11 @@ public sealed partial class AqSurveyManagementService
 
             if (request.Answers is null)
                 return Success(new AqBranchPreview(draft.Revision, commonVersionId, [], null, null));
+            if (answers.Count == 0)
+                return Success(new AqBranchPreview(draft.Revision, commonVersionId, [], Wire(SurveyBranchAnswerError.Empty), null));
 
             var preview = branch.ValidateAnswers(answers);
-            var error = preview.Error ?? (answers.Count == 0 ? SurveyBranchAnswerError.Empty : null);
             return Success(new AqBranchPreview(draft.Revision, commonVersionId, preview.ReachedFields,
-                error is { } failure ? Wire(failure) : null, preview.FieldKey));
+                preview.Error is { } failure ? Wire(failure) : null, preview.FieldKey));
         }, cancellationToken);
 }

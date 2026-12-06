@@ -280,6 +280,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             using (var malformed = await SendAsync(host.Client, HttpMethod.Post, previewRoute,
                 request with { Layout = JsonSerializer.SerializeToElement(new { version = 1, questions = Array.Empty<string>() }) }))
                 Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+            await AssertPathAsync(previewRoute, request with { Answers = [] }, [], "empty");
             await AssertPathAsync(previewRoute, request, ["continue"]);
             await AssertPathAsync(previewRoute, request with { Answers = [Answer("score", 0)] }, ["continue", "score"]);
             await AssertPathAsync(previewRoute, request with { Answers = [Answer("score", 1)] }, ["continue", "score", "details"], "required");
