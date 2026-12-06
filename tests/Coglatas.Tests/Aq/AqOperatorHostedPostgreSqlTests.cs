@@ -438,6 +438,19 @@ public sealed class AqOperatorHostedPostgreSqlTests
             var blankCaption = await WriteAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
                 new AqUpdateDraftQuestionRequest(oldRevision, fields[0] with { Label = "" }));
             Assert.True(blankCaption.TryGetProperty("branch", out _));
+            var blankCaptionRevision = blankCaption.GetProperty("revision").GetInt64();
+            var explicitRuleSave = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, save with
+            {
+                ExpectedVersionNo = blankCaptionRevision,
+                Fields = [fields[0] with { Label = "" }, fields[1]]
+            });
+            Assert.Equal(blankCaptionRevision, explicitRuleSave.GetProperty("revision").GetInt64());
+            Assert.Equal("", explicitRuleSave.GetProperty("questions")[0].GetProperty("field").GetProperty("label").GetString());
+            Assert.True(explicitRuleSave.TryGetProperty("branch", out _));
+            using (var unready = await SendAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
+                savedPreview with { ExpectedDraftRevision = blankCaptionRevision }))
+                Assert.Equal(HttpStatusCode.BadRequest, unready.StatusCode);
+
             var mixedEdit = await WriteAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
                 new AqUpdateDraftQuestionRequest(oldRevision, fields[1] with { Required = false }));
             Assert.True(mixedEdit.TryGetProperty("branch", out _));

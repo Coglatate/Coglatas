@@ -115,7 +115,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             // Model an inconsistent restored pointer. The normal publication method cannot set it.
             Assert.Equal(1, await db.Set<SurveyTarget>()
                 .Where(row => row.Id == fixture.TargetId && row.TenantId == project.TenantId)
-                .ExecuteUpdateAsync(update => update.SetProperty(row => row.PublishedSchemaId, (Guid?)inactive.Id)));
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.PublishedSchemaId, inactive.Id)));
             using var readiness = await GetDataAsync(host.Client, readinessRoute);
             var blocked = readiness.RootElement.GetProperty("data");
             Assert.False(blocked.GetProperty("ready").GetBoolean());
