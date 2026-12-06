@@ -840,6 +840,61 @@ describe('Workspace saved branch preview context', () => {
     ] }]);
   });
 
+  it('saves typed choice predicates with localized options and resets option selection when the source changes', () => {
+    const first: SurveyField = { fieldKey: 'single', label: 'Choose one', type: 'singleChoice', required: false, options: [
+      { optionKey: 'shared', label: 'Displayed text', labelTranslations: { ja: '表示する文言' } },
+      { optionKey: 'single-only', label: 'Other choice' },
+    ] };
+    const second: SurveyField = { fieldKey: 'multiple', label: 'Choose many', type: 'multipleChoice', required: false, options: [
+      { optionKey: 'shared', label: 'Same key, different label' },
+    ] };
+    const locale = signal<'en' | 'ja'>('en');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [first, second, { ...second, fieldKey: 'empty', options: [] }]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const select = (index: number) => root.querySelectorAll('select')[index];
+    const choose = (index: number, value: string) => {
+      const control = select(index);
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const button = root.querySelector('button')!;
+    expect(Array.from(select(0).options, option => option.value)).toEqual(['', 'single', 'multiple']);
+    choose(0, 'single');
+    expect(button.disabled).toBe(true);
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(Array.from(select(1).options).find(option => option.value === 'shared')?.textContent).toBe('表示する文言');
+    choose(1, 'shared');
+    button.click();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'single', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'single', comparison: 'equal', operand: 'shared' },
+      destination: { kind: 'complete' },
+    }] }]);
+
+    choose(0, 'multiple');
+    expect(select(1).value).toBe('');
+    expect(button.disabled).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    choose(1, 'shared');
+    button.click();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'multiple', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'multiple', comparison: 'containsOption', operand: 'shared' },
+      destination: { kind: 'complete' },
+    }] }]);
+  });
+
   it('discards samples, late results and clear confirmations when form or revision changes', () => {
     const pending = new Subject<{ draftRevision: number; reachedFields: string[] }>();
     const command = vi.fn().mockReturnValueOnce(pending).mockReturnValue(of({ draftRevision: 4, reachedFields: [] }));

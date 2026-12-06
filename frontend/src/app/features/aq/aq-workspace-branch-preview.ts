@@ -6,6 +6,9 @@ import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
+type EditablePredicate = { comparison: 'equal'; operand: boolean | string } |
+  { comparison: 'containsOption'; operand: string };
+
 type BranchDestination = { kind: 'complete' } | { kind: 'question' | 'section'; key: string };
 
 interface DestinationOption {
@@ -29,8 +32,9 @@ interface BranchPreview {
 
 const copy = {
   en: {
-    heading: 'Draft branching', noSource: 'Add a yes or no question to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
-    source: 'Rules after', question: 'Yes or no question', when: 'When the answer is', destination: 'Go to', finish: 'Finish',
+    heading: 'Draft branching', noSource: 'Add a yes or no question or a choice question with options to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
+    source: 'Rules after', question: 'Branch question', when: 'When the answer is',
+    includes: 'When the answer includes', selectOption: 'Select an option', destination: 'Go to', finish: 'Finish',
     laterQuestion: 'Question', laterSection: 'Section', yes: 'Yes', no: 'No',
     select: 'Select a question', save: 'Save rule', clear: 'Clear saved rules', confirm: 'Confirm clearing rules',
     cancel: 'Cancel', preview: 'Preview saved rules', answers: 'Enter sample answers to preview a response path.',
@@ -42,8 +46,9 @@ const copy = {
     },
   },
   ja: {
-    heading: '下書きの分岐', noSource: 'ルールを作成するには、はい・いいえの設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
-    source: '分岐元', question: 'はい・いいえの設問', when: '回答が次の場合', destination: '移動先', finish: '終了',
+    heading: '下書きの分岐', noSource: 'ルールを作成するには、はい・いいえの設問または選択肢のある設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
+    source: '分岐元', question: '分岐元の設問', when: '回答が次の場合',
+    includes: '回答に次の選択肢を含む場合', selectOption: '選択肢を選択', destination: '移動先', finish: '終了',
     laterQuestion: '設問', laterSection: 'セクション', yes: 'はい', no: 'いいえ',
     select: '設問を選択', save: 'ルールを保存', clear: '保存済みのルールを消去', confirm: 'ルールの消去を確定',
     cancel: 'キャンセル', preview: '保存済みのルールをプレビュー', answers: '回答経路を確認するには、回答例を入力してください。',
@@ -105,21 +110,34 @@ const copy = {
             <p role="status">{{ labels().checked }}</p>
           }
         }
-      } @else if (booleanQuestions().length) {
+      } @else if (eligibleQuestions().length) {
         <label>{{ labels().question }}
           <select [disabled]="disabled()" [value]="source()" (change)="source.set($any($event.target).value)">
             <option value="">{{ labels().select }}</option>
-            @for (field of booleanQuestions(); track field.fieldKey) {
+            @for (field of eligibleQuestions(); track field.fieldKey) {
               <option [value]="field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
             }
           </select>
         </label>
-        <label>{{ labels().when }}
-          <select [disabled]="disabled()" [value]="finishOn() ? 'true' : 'false'" (change)="finishOn.set($any($event.target).value === 'true')">
-            <option value="true">{{ labels().yes }}</option>
-            <option value="false">{{ labels().no }}</option>
-          </select>
-        </label>
+        @let selected = selectedSource();
+        @if (!selected || selected.type === 'boolean') {
+          <label>{{ labels().when }}
+            <select [disabled]="disabled() || !selected" [value]="booleanAnswer() ? 'true' : 'false'"
+              (change)="booleanAnswer.set($any($event.target).value === 'true')">
+              <option value="true">{{ labels().yes }}</option>
+              <option value="false">{{ labels().no }}</option>
+            </select>
+          </label>
+        } @else {
+          <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
+            <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
+              <option value="">{{ labels().selectOption }}</option>
+              @for (option of selected.options ?? []; track option.optionKey) {
+                <option [value]="option.optionKey">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+              }
+            </select>
+          </label>
+        }
         <label>{{ labels().destination }}
           <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
             (change)="destinationId.set($any($event.target).value)">
@@ -128,7 +146,7 @@ const copy = {
             }
           </select>
         </label>
-        <button type="button" [disabled]="disabled() || !selectedSource() || !selectedDestination()" (click)="saveRule()">{{ labels().save }}</button>
+        <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination()" (click)="saveRule()">{{ labels().save }}</button>
       } @else {
         <p>{{ labels().noSource }}</p>
       }
@@ -144,16 +162,17 @@ export class AqWorkspaceBranchPreview {
   readonly save = output<readonly AqDraftBranchRule[] | null>();
   readonly accessLost = output<HttpErrorResponse>();
 
-  private readonly i18n = inject(I18nService);
+  protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
-  protected readonly booleanQuestions = computed(() => this.fields().filter(field => field.type === 'boolean'));
+  protected readonly eligibleQuestions = computed(() => this.fields().filter(field => field.type === 'boolean' ||
+    ((field.type === 'singleChoice' || field.type === 'multipleChoice') && !!field.options?.length)));
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
   protected readonly source = linkedSignal({ source: this.context, computation: () => '' });
-  protected readonly selectedSource = computed(() => this.booleanQuestions().find(field => field.fieldKey === this.source()));
-  private readonly destinationSource = computed(() => ({ context: this.context(), source: this.source() }));
-  protected readonly destinationId = linkedSignal({ source: this.destinationSource, computation: () => 'complete' });
+  protected readonly selectedSource = computed(() => this.eligibleQuestions().find(field => field.fieldKey === this.source()));
+  private readonly ruleSource = computed(() => ({ context: this.context(), source: this.source() }));
+  protected readonly destinationId = linkedSignal({ source: this.ruleSource, computation: () => 'complete' });
   protected readonly destinations = computed<DestinationOption[]>(() => {
     const options: DestinationOption[] = [{ id: 'complete', destination: { kind: 'complete' }, label: this.labels().finish }];
     const source = this.selectedSource();
@@ -175,7 +194,16 @@ export class AqWorkspaceBranchPreview {
     return options;
   });
   protected readonly selectedDestination = computed(() => this.destinations().find(option => option.id === this.destinationId()));
-  protected readonly finishOn = linkedSignal({ source: this.context, computation: () => true });
+  protected readonly booleanAnswer = linkedSignal({ source: this.context, computation: () => true });
+  protected readonly choiceOption = linkedSignal({ source: this.ruleSource, computation: () => '' });
+  protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
+    const field = this.selectedSource();
+    if (!field) return undefined;
+    if (field.type === 'boolean') return { comparison: 'equal', operand: this.booleanAnswer() };
+    const key = this.choiceOption();
+    if (!field.options?.some(option => option.optionKey === key)) return undefined;
+    return { comparison: field.type === 'multipleChoice' ? 'containsOption' : 'equal', operand: key };
+  });
   protected readonly confirmClear = linkedSignal({ source: this.context, computation: () => false });
   protected readonly answers = linkedSignal({ source: this.context, computation: () => new Map<string, AnswerValue>() });
   protected readonly loading = linkedSignal({ source: this.context, computation: () => false });
@@ -218,11 +246,12 @@ export class AqWorkspaceBranchPreview {
 
   protected saveRule(): void {
     const field = this.selectedSource();
-    const option = this.selectedDestination();
-    if (this.disabled() || this.rules().length || !field || !option) return;
+    const destination = this.selectedDestination();
+    const predicate = this.selectedPredicate();
+    if (this.disabled() || this.rules().length || !field || !destination || !predicate) return;
     this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
-      condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison: 'equal', operand: this.finishOn() },
-      destination: option.destination,
+      condition: { kind: 'comparison', fieldKey: field.fieldKey, ...predicate },
+      destination: destination.destination,
     }] }]);
   }
 
