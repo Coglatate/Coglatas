@@ -178,7 +178,7 @@ jobs:
   sdk-security-analyzer-control:
     name: Existing SDK security analyzer qualification
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - name: Checkout exact retirement revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -195,6 +195,23 @@ jobs:
 
       - name: Capture SDK notices and qualify synthetic analyzer controls
         run: python3 -B scripts/ci/qualify-sdk-security-analyzers.py --output artifacts/sdk-security-analyzer-control
+
+      - name: Test SDK product inventory parser
+        run: python3 -B scripts/ci/test-inventory-sdk-security.py
+
+      - name: Inventory the existing SDK analysis profile on product projects
+        env:
+          CI: "true"
+        run: python3 -B scripts/ci/inventory_sdk_security.py --control artifacts/sdk-security-analyzer-control/receipt.json --output artifacts/sdk-product-inventory/receipt.json
+
+      - name: Retain sanitized SDK product inventory
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sdk-product-inventory
+          path: artifacts/sdk-product-inventory/receipt.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Retain qualification evidence
         if: always()

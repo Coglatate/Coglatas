@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Inventory the existing SDK analysis profile for the five source projects.
+
+Only aggregate diagnostics, file counts and evidence digests leave the
+temporary build directory. This is not a new-code or security acceptance gate.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from ci_safe_xml import parse_xml_file
+
+ROOT = Path(__file__).resolve().parents[2]
+POLICY = "governance/sdk-security-inventory.json"
+FAILURE_IDS = {"AD0001", "AD0002", "CS8032", "CS8034", "CS9057"}
+TARGETS = """<Project>
+  <Target Name="QsecRecordCompileInputs" BeforeTargets="CoreCompile"
+          Condition="'$(TargetFramework)' == 'net11.0' And '$(MSBuildProjectExtension)' == '.csproj'">
+    <PropertyGroup>
+      <ErrorLog>$(QsecPrivateEvidence)/$(MSBuildProjectName).sarif,version=2.1</ErrorLog>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(QsecPrivateEvidence)/$(MSBuildProjectName).analyzers"
+                      Lines="@(Analyzer->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(QsecPrivateEvidence)/$(MSBuildProjectName).compile"
+                      Lines="@(Compile->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(QsecPrivateEvidence)/$(MSBuildProjectName).profile"
+                      Lines="$(MSBuildProjectFullPath);$(TargetFramework);$(EnableNETAnalyzers);$(AnalysisModeSecurity);$(RunAnalyzers);$(RunAnalyzersDuringBuild)"
+                      Overwrite="true" />
+  </Target>
+</Project>
+"""
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def load_json(path: Path) -> dict:
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key")
+            result[key] = value
+        return result
+    value = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise ValueError("Expected JSON object")
+    return value
+
+
+def aggregate_sarif(document: dict) -> dict:
+    if document.get("version") != "2.1.0":
+        raise ValueError("Expected compiler SARIF 2.1")
+    runs = document.get("runs")
+    if not isinstance(runs, list) or len(runs) != 1:
+        raise ValueError("Expected one compiler SARIF run")
+    run = runs[0]
+    driver = run["tool"]["driver"]
+    if "compiler" not in driver["name"].lower() or not driver.get("version"):
+        raise ValueError("Unexpected SARIF producer")
+    descriptors = {}
+    for item in driver.get("rules", []):
+        rule = item["id"]
+        if rule in descriptors:
+            raise ValueError("Duplicate diagnostic descriptor")
+        descriptors[rule] = item.get("properties", {}).get("category", "")
+    results = run.get("results", [])
+    if not isinstance(results, list):
+        raise ValueError("Invalid diagnostic result list")
+    levels, categories = Counter(), Counter()
+    ca_count = suppressed_count = 0
+    for item in results:
+        rule = item.get("ruleId")
+        if not isinstance(rule, str) or not rule:
+            raise ValueError("Missing diagnostic identity")
+        if rule in FAILURE_IDS:
+            raise ValueError("Analyzer loading or execution failed")
+        level = item.get("level", "warning")
+        if level not in ("none", "note", "warning", "error"):
+            raise ValueError("Invalid diagnostic level")
+        levels[level] += 1
+        ca_count += bool(re.fullmatch(r"CA[0-9]+", rule))
+        category = descriptors.get(rule, "")
+        if category == "Security":
+            categories["security"] += 1
+        elif category:
+            categories["other-described"] += 1
+        else:
+            categories["unclassified"] += 1
+        suppressed_count += bool(item.get("suppressions"))
+    return {
+        "diagnostics": len(results),
+        "caDiagnostics": ca_count,
+        "levels": dict(sorted(levels.items())),
+        "categories": dict(sorted(categories.items())),
+        "reportedSuppressed": suppressed_count,
+        "compilerVersion": driver["version"],
+    }
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def run_private(args: list[str], log: Path, phase: str) -> None:
+    with log.open("wb") as stream:
+        result = subprocess.run(args, cwd=ROOT, stdout=stream,
+                                stderr=subprocess.STDOUT, check=False)
+    if result.returncode:
+        # Never print raw compiler diagnostics or source locations.
+        raise ValueError(f"{phase} failed (exit {result.returncode})")
+    data = log.read_bytes()
+    if not data:
+        raise ValueError(f"{phase} produced no log")
+    if phase == "Build" and re.search(
+        rb"\b(?:warning|error)\s+(?:AD0001|AD0002|CS8032|CS8034|CS9057)\s*:", data
+    ):
+        raise ValueError("Build reported analyzer loading/execution failure")
+
+
+def installed_sdk(version: str) -> Path:
+    actual = subprocess.check_output(["dotnet", "--version"], cwd=ROOT, text=True).strip()
+    if actual != version:
+        raise ValueError("SDK pin mismatch")
+    matches = []
+    for line in subprocess.check_output(["dotnet", "--list-sdks"], cwd=ROOT, text=True).splitlines():
+        match = re.fullmatch(r"([^ ]+) \[(.+)\]", line)
+        if match and match.group(1) == version:
+            matches.append(Path(match.group(2)) / version)
+    if len(matches) != 1:
+        raise ValueError("Ambiguous installed SDK")
+    return matches[0].resolve(strict=True)
+
+
+def require_sdk_analyzers(lines: list[str], sdk: Path, expected: dict) -> None:
+    for name, entry in expected.items():
+        matches = [Path(line) for line in lines if Path(line).name == name]
+        if len(matches) != 1 or not matches[0].is_absolute():
+            raise ValueError("Missing or ambiguous required analyzer")
+        path = matches[0].resolve(strict=True)
+        owned = (sdk / entry["path"]).resolve(strict=True)
+        owned.relative_to(sdk)
+        if path != owned or digest(path) != entry["sha256"]:
+            raise ValueError("Analyzer differs from qualified SDK identity")
+
+
+def source_projects() -> list[str]:
+    document = parse_xml_file(ROOT / "Coglatas.slnx")
+    return sorted(node.attrib["Path"] for node in document.iter("Project")
+                  if node.attrib.get("Path", "").startswith("src/"))
+
+
+def qualify(policy: dict, control: dict) -> dict:
+    sha, run, attempt = (os.environ[key] for key in
+                         ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+    if git("rev-parse", "HEAD") != sha or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError("Wrong source revision")
+    if not all(re.fullmatch(r"[1-9][0-9]*", x) for x in (run, attempt)):
+        raise ValueError("Invalid run identity")
+    if policy["status"] != "INVENTORY_ONLY" or policy["schemaVersion"] != 1:
+        raise ValueError("Invalid inventory policy")
+    if sorted(policy["projects"]) != source_projects() or len(policy["projects"]) != 5:
+        raise ValueError("Solution source-project scope changed")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("Tracked source is not clean")
+    pin = load_json(ROOT / "global.json")["sdk"]["version"]
+    if pin != policy["sdkVersion"]:
+        raise ValueError("Repository SDK changed")
+    if any(control.get(key) != value for key, value in {
+        "sourceSha": sha, "runId": run, "attempt": attempt, "sdkVersion": pin,
+        "status": "SYNTHETIC_CONTROL_PASS", "rule": policy["syntheticControl"]["rule"],
+    }.items()):
+        raise ValueError("Current-run synthetic control not established")
+    expected = policy["syntheticControl"]
+    for key in ("distributionNotices", "evaluatedSdkAnalyzers"):
+        if control[key] != expected[key]:
+            raise ValueError("Installed SDK differs from qualified distribution")
+    sdk = installed_sdk(pin)
+    for name, value in expected["distributionNotices"].items():
+        if digest(sdk.parent.parent / name) != value:
+            raise ValueError("Installed notice digest mismatch")
+    props = policy["analysisProperties"]
+    if props != {
+        "EnableNETAnalyzers": "true", "AnalysisModeSecurity": "All",
+        "RunAnalyzers": "true", "RunAnalyzersDuringBuild": "true",
+    }:
+        raise ValueError("Unexpected analysis profile")
+    tracked = set(subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "src"], cwd=ROOT
+    ).decode("utf-8").split("\0"))
+    tracked_cs = {path for path in tracked if path.endswith(".cs")}
+    if not tracked_cs:
+        raise ValueError("No tracked source scope")
+    reports, covered = [], set()
+    with tempfile.TemporaryDirectory(prefix="qsec-private-sdk-") as temp:
+        private = Path(temp)
+        targets = private / "capture.targets"
+        targets.write_text(TARGETS, encoding="utf-8")
+        restore_log, build_log = private / "restore.log", private / "build.log"
+        run_private(["dotnet", "restore", "Coglatas.slnx", "--verbosity", "minimal"],
+                    restore_log, "Restore")
+        run_private([
+            "dotnet", "build", "Coglatas.slnx", "--configuration", "Release",
+            "--no-restore", "--no-incremental", "--disable-build-servers", "-m:1",
+            "-p:ContinuousIntegrationBuild=true", "-p:DeterministicSourcePaths=true",
+            "-p:UseSharedCompilation=false",
+            f"-p:CustomAfterMicrosoftCommonTargets={targets}",
+            f"-p:QsecPrivateEvidence={private}",
+            *[f"-p:{key}={value}" for key, value in props.items()],
+        ], build_log, "Build")
+        for relative in policy["projects"]:
+            project = ROOT / relative
+            profile = private / (project.stem + ".profile")
+            analyzers = private / (project.stem + ".analyzers")
+            sources = private / (project.stem + ".compile")
+            sarif = private / (project.stem + ".sarif")
+            for path in (profile, analyzers, sources, sarif):
+                if not path.is_file() or not path.stat().st_size:
+                    raise ValueError("Missing project compile evidence")
+            lines = profile.read_text(encoding="utf-8-sig").splitlines()
+            if lines != [str(project), policy["targetFramework"], "true", "All", "true", "true"]:
+                raise ValueError("Effective project analysis profile differs")
+            analyzer_lines = analyzers.read_text(encoding="utf-8-sig").splitlines()
+            require_sdk_analyzers(analyzer_lines, sdk, expected["evaluatedSdkAnalyzers"])
+            files = set()
+            for line in sources.read_text(encoding="utf-8-sig").splitlines():
+                file = Path(line).resolve(strict=True)
+                files.add(file.relative_to(ROOT).as_posix())
+            matched = files & tracked_cs
+            if not matched:
+                raise ValueError("No tracked C# sources compiled for project")
+            covered |= matched
+            reports.append({
+                "project": relative, "trackedCompiledFiles": len(matched),
+                "otherCompileInputs": len(files - matched),
+                "analyzerCount": len(analyzer_lines),
+                "inputListSha256": digest(sources), "analyzerListSha256": digest(analyzers),
+                "profileSha256": digest(profile), "sarifSha256": digest(sarif),
+                **aggregate_sarif(load_json(sarif)),
+            })
+        build_digest = digest(build_log)
+        restore_digest = digest(restore_log)
+        targets_digest = digest(targets)
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("Build modified tracked sources or dependency manifests")
+    return {
+        "schemaVersion": 1, "status": "INVENTORY_COMPLETE",
+        "sourceSha": sha, "treeSha": git("rev-parse", "HEAD^{tree}"),
+        "runId": run, "attempt": attempt, "sdkVersion": pin,
+        "analysisProperties": props, "projects": reports,
+        "trackedSourceCsFiles": len(tracked_cs),
+        "trackedCompiledCsFiles": len(covered),
+        "trackedCsFilesNotInCompileInputs": len(tracked_cs - covered),
+        "buildLogSha256": build_digest, "restoreLogSha256": restore_digest,
+        "temporaryTargetsSha256": targets_digest,
+        "qualityStatus": "NOT_EVALUATED", "releaseAdmission": "NOT_EVALUATED",
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--control", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    result = qualify(load_json(ROOT / POLICY), load_json(args.control))
+    output = args.output.resolve()
+    output.relative_to(ROOT / "artifacts")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("x", encoding="utf-8") as handle:
+        json.dump(result, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    print(f"SDK product inventory complete: {len(result['projects'])} source projects; quality NOT_EVALUATED")
+
+
+if __name__ == "__main__":
+    main()

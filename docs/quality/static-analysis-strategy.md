@@ -139,3 +139,12 @@ compilation because its assumed analyzer directory was incorrect. The
 candidate now resolves the actual MSBuild Analyzer items and verifies
 that their real files belong to the pinned SDK. This is not an independent
 license approval or a product SAST result.
+
+The SDK synthetic control and all eight analyzer identity tests passed
+on baefa0d0. The initial product inventory candidate uses an isolated
+MSBuild compile capture and SARIF 2.1 output with the existing SDK and
+solution dependency graph. The five source-project inventory records
+actual compiler inputs, exact analyzer hashes, profile and aggregate
+diagnostics without publishing raw findings. Its result cannot satisfy
+a security or quality threshold until the scope, rule coverage, existing
+suppressions, historical finding migration and admission policy are reviewed.

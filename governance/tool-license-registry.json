@@ -49,13 +49,14 @@
       "version": "11.0.100",
       "source": "https://learn.microsoft.com/dotnet/fundamentals/code-analysis/overview",
       "ruleSource": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings",
-      "pending": "Review captured installed distribution notices and analyzer hashes; qualify actual product configuration, rule applicability, diagnostics, coverage and compensating controls. No CodeQL equivalence.",
+      "pending": "Product inventory verification, rule applicability, effective suppressions, full notice/dependency review, compensating controls and owner acceptance. No CodeQL equivalence.",
       "engineSource": "https://github.com/dotnet/sdk/blob/main/LICENSE.TXT",
-      "licenseEvidence": "Installed LICENSE.txt and ThirdPartyNotices.txt were retained in artifact 15984958223 from run 47643590172; full contents not independently reviewed. Exact analyzer identity and control execution are pending.",
-      "qualification": "Synthetic CA5394 positive/negative compile-only controls under existing SDK pin. MSBuild evaluated Analyzer items must resolve to the pinned SDK directory; binary hashes and evaluated item evidence are retained. No product scan or additional analyzer package.",
+      "licenseEvidence": "Artifact 15985717481 archive digest and internal notices/build-log/analyzer-item digests independently checked; installed LICENSE.txt is MIT. ThirdPartyNotices.txt was retrieved; full component-by-component licensing review remains pending. Use only the existing SDK for isolated repository CI analysis.",
+      "qualification": "CA5394 synthetic compile-only positive/negative controls and eight identity tests passed on baefa0d0. Exact SDK analyzer binary hashes pinned for a product inventory candidate, not equivalence or merge/release approval.",
       "evidenceUrls": [
         "https://github.com/Coglatate/Coglatas/actions/runs/47643590172/artifacts/15984958223",
-        "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets"
+        "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets",
+        "https://github.com/Coglatate/Coglatas/actions/runs/47644919402/artifacts/15985717481"
       ]
     },
     {

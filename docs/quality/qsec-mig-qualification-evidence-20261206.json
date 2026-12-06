@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "parentIssue": 2633,
+  "scope": "Historical verification only; not final-head gate",
+  "coverage": {
+    "sourceSha": "e2a3c5eecc2d37950b7755e78f5e0b0d4d781d4b",
+    "runId": 47641839263,
+    "status": "EVIDENCE_COMPLETE",
+    "windowsJob": 146057758658,
+    "linuxJob": 146059696966,
+    "backendTests": 4701,
+    "angularTests": 2361,
+    "reportRepresentations": 9,
+    "provenanceReceipts": 5,
+    "artifactId": 15985249647,
+    "archiveSha256": "07dcac52bd745ba289702b2621e2314c23b553d3e375d2814ca22d79fcf27390",
+    "qualityStatus": "NOT_EVALUATED"
+  },
+  "sdk": {
+    "sourceSha": "baefa0d06085ef82d3d2d030983aebd6523bc395",
+    "runId": "47644919402",
+    "attempt": "1",
+    "artifactId": 15985717481,
+    "archiveSha256": "66fb263450eb7b6d1a5a610454aa1e56249390a87d29aef0fbc20ecfe450e8e1",
+    "rule": "CA5394",
+    "status": "SYNTHETIC_CONTROL_PASS",
+    "distributionNotices": {
+      "LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+      "ThirdPartyNotices.txt": "fb47c97d2919d9584f25564058f973de424da8b500d51b46e406391c6e9adca6"
+    },
+    "evaluatedSdkAnalyzers": {
+      "Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll": {
+        "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll",
+        "sha256": "f701295f0cadee1115b8c07b95ebbc46873b7de1e6a874e81d333f01f4993a0f"
+      },
+      "Microsoft.CodeAnalysis.NetAnalyzers.dll": {
+        "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.NetAnalyzers.dll",
+        "sha256": "523c6649fe7548a49259e3a277a05fa73e2f9339a7de697a14fc52a195faa538"
+      }
+    }
+  },
+  "lint": {
+    "sourceSha": "baefa0d06085ef82d3d2d030983aebd6523bc395",
+    "candidateJob": 146067525482,
+    "mainJob": 146067524788,
+    "mainSha": "fe9576cfe2544c9b0cf36a94897c842478148a8e",
+    "ruleRows": 195,
+    "increasingRules": 0,
+    "eslint": {
+      "main": 82744,
+      "candidate": 82740
+    },
+    "stylelint": {
+      "main": 3445,
+      "candidate": 3445
+    },
+    "positiveExcess": {
+      "main": 37031,
+      "candidate": 37027
+    },
+    "absoluteGate": "FAIL",
+    "inheritedExceededRules": 159
+  },
+  "qualification": {
+    "publication": "PASS",
+    "actionsStaticAnalysis": "PASS",
+    "legacyNameGuard": "PASS"
+  },
+  "retention": "Archive hashes independently checked for SDK and unified coverage receipt; raw archive bytes are not committed. Historical scanner findings and full reports remain outside this record."
+}

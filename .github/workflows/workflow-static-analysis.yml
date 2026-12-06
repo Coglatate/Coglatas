@@ -9,6 +9,9 @@ on:
       - "scripts/ci/test-coverage-scope.py"
       - "governance/quality-analysis-scope.properties"
       - "governance/native-coverage-evidence.json"
+      - "governance/sdk-security-inventory.json"
+      - "scripts/ci/inventory_sdk_security.py"
+      - "scripts/ci/test-inventory-sdk-security.py"
       - "scripts/ci/verify_native_coverage_evidence.py"
       - "scripts/ci/test-native-coverage-evidence.py"
       - "scripts/ci/test-workflow-tool-https.py"
@@ -23,6 +26,9 @@ on:
       - "scripts/ci/test-coverage-scope.py"
       - "governance/quality-analysis-scope.properties"
       - "governance/native-coverage-evidence.json"
+      - "governance/sdk-security-inventory.json"
+      - "scripts/ci/inventory_sdk_security.py"
+      - "scripts/ci/test-inventory-sdk-security.py"
       - "scripts/ci/verify_native_coverage_evidence.py"
       - "scripts/ci/test-native-coverage-evidence.py"
       - "scripts/ci/test-workflow-tool-https.py"
@@ -103,6 +109,9 @@ jobs:
 
       - name: Test independent coverage scope and retirement boundary
         run: python3 scripts/ci/test-coverage-scope.py
+
+      - name: Test SDK product inventory parser
+        run: python3 -B scripts/ci/test-inventory-sdk-security.py
 
       - name: Test native coverage evidence refusal controls
         run: python3 -B scripts/ci/test-native-coverage-evidence.py

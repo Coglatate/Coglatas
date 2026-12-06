@@ -181,3 +181,29 @@ require hosted validation.
 The current long-running independent coverage run 47641839263 remains
 at its original SHA e2a3c5ee. No new push-triggered coverage run is requested
 by this patch; do not overwrite its evidence or label it final-head proof.
+
+## Completed native evidence and SDK control, product inventory candidate
+
+Coverage run 47641839263 passed both jobs at e2a3c5ee, with 4,701 .NET and
+2,361 Angular tests, eleven evidence tests and the unified nine-report/
+five-receipt manifest. The downloaded manifest archive matched its
+GitHub artifact SHA-256. SDK qualification run 47644919402 at baefa0d0
+passed all eight identity tests and both CA5394 synthetic controls.
+The downloaded SDK archive matched its recorded digest, and its license/
+notice and control-log/item digests matched the receipt. Installed
+LICENSE.txt was MIT; full third-party component review is still pending.
+
+The 195-rule lint comparison confirmed no increasing rule and four fewer
+ESLint findings than Main. Both absolute gates remain red on 159 inherited
+ceilings. See #2670. The verified historical summary is recorded in
+`docs/quality/qsec-mig-qualification-evidence-20261206.json`.
+
+The next SDK inventory uses the existing solution and pinned SDK only.
+It requires a fresh same-run synthetic control matching the reviewed
+binary/notice hashes. A temporary MSBuild target captures actual compile
+inputs, effective profile values, analyzer identities and compiler SARIF
+for all five source projects. It checks tracked source identity and
+publishes aggregate counts and digests only. Raw diagnostic logs and
+locations are not uploaded. This is not a replacement SAST approval,
+changed-code gate or permission to merge. No new scanner dependency,
+rule package or external analysis service is enabled.
