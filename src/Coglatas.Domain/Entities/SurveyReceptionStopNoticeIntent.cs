@@ -66,7 +66,7 @@ public sealed class SurveyReceptionStopNoticeIntent : Entity, ITenantEntity
     {
         if (!OwnsClaim(token, now) || (hasMore && lastSubscriptionId is null))
             return false;
-        if (lastSubscriptionId is Guid id && (id == Guid.Empty || LastSubscriptionId?.CompareTo(id) >= 0))
+        if (lastSubscriptionId is { } id && (id == Guid.Empty || LastSubscriptionId?.CompareTo(id) >= 0))
             return false;
 
         LastSubscriptionId = lastSubscriptionId ?? LastSubscriptionId;
