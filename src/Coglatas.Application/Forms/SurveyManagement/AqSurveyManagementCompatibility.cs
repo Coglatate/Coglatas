@@ -32,13 +32,10 @@ public sealed partial class AqSurveyManagementService
             return Conflict<AqTargetSummary>("The replacement must be a later publication of the same common form.");
 
         var compatible = IsForwardCompatible(previous, next);
-        if (!compatible)
+        if (!compatible && (!request.AcceptIncompatiblePublication || next.CompatibilityChangeReason is null ||
+            next.Fields.Any(field => field.CompatiblePreviousFieldId is not null || field.CompatibilityRootFieldId is not null)))
         {
-            if (!request.AcceptIncompatiblePublication || next.CompatibilityChangeReason is null ||
-                next.Fields.Any(field => field.CompatiblePreviousFieldId is not null || field.CompatibilityRootFieldId is not null))
-            {
-                return Conflict<AqTargetSummary>("Confirm the reviewed replacement publication without analytical compatibility.");
-            }
+            return Conflict<AqTargetSummary>("Confirm the reviewed replacement publication without analytical compatibility.");
         }
 
         var composition = PublishedSurveySchema.Compose(target, next, additional, NewOpaqueToken(), clock.UtcNow);

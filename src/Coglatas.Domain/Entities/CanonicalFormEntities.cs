@@ -289,7 +289,7 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
         return WithoutPresentationSettings(previous) == WithoutPresentationSettings(next);
 
         static bool HasPresentationSettings(SurveyFieldConstraints? constraints) =>
-            constraints?.ChoiceOrderVersion is not null || constraints?.LabelTranslations is not null || constraints?.Section is not null;
+            constraints is { ChoiceOrderVersion: not null } or { LabelTranslations: not null } or { Section: not null };
 
         static SurveyFieldConstraints WithoutPresentationSettings(SurveyFieldConstraints? constraints) =>
             constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null, LabelTranslations = null, Section = null };

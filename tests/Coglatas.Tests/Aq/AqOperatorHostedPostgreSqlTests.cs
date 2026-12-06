@@ -1383,7 +1383,19 @@ public sealed class AqOperatorHostedPostgreSqlTests
             MetadataJson = JsonSerializer.Serialize(new { format = syntheticPrivateValue, destination = syntheticPrivateValue })
         };
         const string eventType = nameof(ActivityEvent);
+        var firstReference = Guid.NewGuid();
+        var secondReference = Guid.NewGuid();
+        var mixedHistory = HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, eventType, eventId);
+        mixedHistory.MetadataJson = JsonSerializer.Serialize(new
+        {
+            format = "preview",
+            codeGenerationRefs = new object?[]
+            {
+                firstReference, Guid.Empty, 123, "invalid-reference", secondReference, null, firstReference
+            }
+        });
         db.AuditLogs.AddRange(
+            mixedHistory,
             HistoryRow(project.TenantId, project.WorkspaceId, project.Id, generation, eventType, eventId),
             HistoryRow(otherTenant.Id, project.WorkspaceId, project.Id, generation, eventType, eventId),
             HistoryRow(project.TenantId, null, project.Id, generation, eventType, eventId),
@@ -1397,7 +1409,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
         string? cursor = null;
         var formats = new List<string?>();
-        for (var pageNo = 0; pageNo < 3; pageNo++)
+        var mixedReferences = new List<Guid[]>();
+        for (var pageNo = 0; pageNo < 4; pageNo++)
         {
             var page = await GetAsync(host.Client, historyRoute + "?pageSize=2" +
                 (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor)));
@@ -1408,6 +1421,9 @@ public sealed class AqOperatorHostedPostgreSqlTests
                     row.EnumerateObject().Select(field => field.Name).Order());
                 Assert.Equal("generated", row.GetProperty("outcome").GetString());
                 formats.Add(row.GetProperty("format").GetString());
+                var references = row.GetProperty("codeGenerationRefs");
+                if (references.GetArrayLength() > 1)
+                    mixedReferences.Add(references.EnumerateArray().Select(reference => reference.GetGuid()).ToArray());
                 if (row.GetProperty("format").ValueKind == JsonValueKind.Null)
                 {
                     Assert.Equal(JsonValueKind.Null, row.GetProperty("actorRef").ValueKind);
@@ -1416,7 +1432,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
             }
             cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
         }
-        Assert.Equal([null, "pdf", "pdf", "png", "preview", "svg"], formats.Order());
+        Assert.Equal([null, "pdf", "pdf", "png", "preview", "preview", "svg"], formats.Order());
+        Assert.Equal([firstReference, secondReference, firstReference], Assert.Single(mixedReferences));
         Assert.Null(cursor);
 
         var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&
