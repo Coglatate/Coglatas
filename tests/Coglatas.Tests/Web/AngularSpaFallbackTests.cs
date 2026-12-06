@@ -166,6 +166,8 @@ public sealed class AngularSpaFallbackTests : IDisposable
         [
             "/api/v1/core/events/malformed-resource-id/presentations",
             "/api/v1/core/events/malformed-resource-id/program-readiness",
+            "/api/v1/core/events/malformed-resource-id/reception-notice-subscription",
+            "/api/v1/core/events/malformed-resource-id/survey-appearance",
             "/api/v1/core/presentations/malformed-resource-id/feedback-settings",
             "/api/v1/core/workspaces/malformed-resource-id/survey-forms",
             "/api/v1/public/surveys/synthetic-code/unknown-action"
