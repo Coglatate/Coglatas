@@ -179,6 +179,12 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
                 using (var denied = await SendAsync(guest, HttpMethod.Put, draftRoute, initial))
                     Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                using (var invalid = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                    initial with { Sections = [overview, null!] }))
+                    Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+                using (var invalid = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                    initial with { Sections = [overview, details with { Label = null! }] }))
+                    Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
                 var saved = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, initial);
                 var revision = saved.GetProperty("revision").GetInt64();
                 var reloaded = await GetAsync(host.Client, draftRoute);

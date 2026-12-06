@@ -8,7 +8,7 @@ public static class SurveySections
     public static IReadOnlyList<SurveySection> FromFields(IEnumerable<SurveyField> fields) =>
         fields.Select(field => field.Constraints?.Section).OfType<SurveySection>().Distinct().ToArray();
 
-    public static void Validate(IReadOnlyList<SurveySection> sections, IEnumerable<SurveyField> fields, bool publishing)
+    public static void Validate(IReadOnlyList<SurveySection?> sections, IEnumerable<SurveyField> fields, bool publishing)
     {
         if (sections.Count > 200)
             throw new ArgumentException("The survey exceeds the supported section count.");
@@ -18,8 +18,7 @@ public static class SurveySections
         {
             var section = sections[index];
             if (section is null || string.IsNullOrWhiteSpace(section.SectionKey) || section.SectionKey.Length > 128 ||
-                section.SectionKey.Contains('\0') || section.Label is null || section.Label.Length > 1000 ||
-                section.Label.Contains('\0') || (publishing && string.IsNullOrWhiteSpace(section.Label)) ||
+                section.SectionKey.Contains('\0') || !ValidLabel(section.Label, publishing) ||
                 section.LabelTranslations?.IsValid() == false || !indices.TryAdd(section.SectionKey, index))
                 throw new ArgumentException("Each section needs a distinct key and valid labels.");
         }
@@ -28,7 +27,7 @@ public static class SurveySections
         var used = new HashSet<int>();
         foreach (var field in fields)
         {
-            if (field?.Constraints?.Section is not { } section)
+            if (field.Constraints?.Section is not { } section)
             {
                 if (previous >= 0)
                     throw new ArgumentException("Place unsectioned questions before named sections.");
@@ -46,4 +45,7 @@ public static class SurveySections
         if (publishing && used.Count != sections.Count)
             throw new ArgumentException("Every published section needs at least one question.");
     }
+
+    private static bool ValidLabel(string? label, bool publishing) =>
+        label is { Length: <= 1000 } && !label.Contains('\0') && (!publishing || !string.IsNullOrWhiteSpace(label));
 }
