@@ -11,7 +11,7 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     [PostgreSqlFact]
-    public Task ConcurrentVisibilityChangesCommitOnceAndFailedOutboxLeavesNoPartialWrite() =>
+    public Task ConcurrentVisibilityChangesCommitOnceAndFailedAuditOrOutboxLeavesNoPartialWrite() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var survey = await SeedAsync(database, host, project, activity, presenterFeedbackFixture: true);
@@ -21,8 +21,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var submitted = await SubmitAsync(guest, survey.TargetCode, "visibility-atomicity", Payload(survey)))
                 await ReadMinimalReceiptAsync(submitted);
 
+            var feedbackRoute = $"/api/v1/core/presentations/{survey.PresentationId:D}/feedback";
             Guid answerId;
-            using (var initial = await GetDataAsync(host.Client, $"/api/v1/core/presentations/{survey.PresentationId:D}/feedback"))
+            using (var initial = await GetDataAsync(host.Client, feedbackRoute))
             {
                 var row = Assert.Single(initial.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
                 answerId = Assert.Single(row.GetProperty("answers").EnumerateArray()).GetProperty("id").GetGuid();
@@ -42,6 +43,44 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.True(before.OutboxEvents > 0);
             Assert.Equal(FeedbackReportStatus.Open, before.ReportStatus);
             Assert.Equal(1, before.ReportVersion);
+
+            using var hiddenFeedback = await GetDataAsync(host.Client, feedbackRoute);
+            var feedbackBefore = hiddenFeedback.RootElement.GetProperty("data").GetRawText();
+
+            // Wait until commit to fail the new audit after the visibility and outbox entries are staged.
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                CREATE FUNCTION test_aq_visibility_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'Synthetic required moderation audit failure' USING ERRCODE = '23514';
+                END;
+                $$;
+                CREATE CONSTRAINT TRIGGER test_aq_visibility_audit_failure
+                AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                WHEN (NEW."Action" = 'Feedback.VisibilityChanged')
+                EXECUTE FUNCTION test_aq_visibility_audit_failure();
+                """);
+            try
+            {
+                using var rejected = await PatchAsync(host.Client, visibilityRoute, new
+                {
+                    expectedVersionNo = before.Version, action = "restore", reason = "Synthetic rejected audit"
+                });
+                Assert.Equal(HttpStatusCode.InternalServerError, rejected.StatusCode);
+                Assert.Equal(before, await ReadVisibilityStateAsync(database, survey, answerId));
+                using var feedback = await GetDataAsync(host.Client, feedbackRoute);
+                Assert.Equal(feedbackBefore, feedback.RootElement.GetProperty("data").GetRawText());
+                using var publicForm = await GetDataAsync(guest, SurveyRoute + survey.TargetCode);
+                var form = publicForm.RootElement.GetProperty("data");
+                Assert.Equal(survey.VersionRef, form.GetProperty("versionRef").GetString());
+                Assert.Equal(survey.Digest, form.GetProperty("schemaDigest").GetString());
+            }
+            finally
+            {
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    DROP TRIGGER test_aq_visibility_audit_failure ON audit_logs;
+                    DROP FUNCTION test_aq_visibility_audit_failure();
+                    """);
+            }
 
             // The fixture owns this disposable database. This rejects new AQ outbox rows without changing existing ones.
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
