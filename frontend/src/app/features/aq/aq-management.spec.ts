@@ -523,6 +523,42 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('holds target editing until the version list and initial question version have both loaded', async () => {
+    const versionsPath = 'survey-targets/target/question-set-versions';
+    const versions = new Subject();
+    const detail = new Subject();
+    read.mockImplementation(path => {
+      if (path === versionsPath) return versions;
+      if (path === versionsPath + '/latest') return detail;
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    expect(button('aq-load-question-draft').disabled).toBe(true);
+
+    versions.next({ items: [{ id: 'latest', versionNo: 2, state: 'published' }] });
+    harness.detectChanges();
+    expect(button('aq-load-question-draft').disabled).toBe(true);
+
+    detail.next({ fields: [fields[0]] });
+    harness.detectChanges();
+    expect(button('aq-load-question-draft').disabled).toBe(false);
+    const label = button('aq-question-duplicate').closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    expect(label.value).toBe('First');
+    label.value = 'Edited target question';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(button('aq-undo-question-edit').disabled).toBe(false);
+    button('aq-undo-question-edit').click();
+    harness.detectChanges();
+    expect(label.value).toBe('First');
+  });
+
   it('compares a target draft with a selected historical publication without replacing local edits', async () => {
     const versionsPath = 'survey-targets/target/question-set-versions';
     const historical = { ...fields[0], label: 'Original target question' };
