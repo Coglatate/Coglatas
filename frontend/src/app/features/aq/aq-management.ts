@@ -1333,24 +1333,28 @@ export class AqManagement {
     if (kind !== 'target' || !this.targetId()) return;
     const target = this.targetId();
     const path = 'survey-targets/' + aqSegment(target) + '/question-set-versions';
-    this.api.read<Page<QuestionVersion>>(path, { pageSize: '100' }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: page => {
-        if (this.editingKind() !== 'target' || this.targetId() !== target) return;
+    const draftGeneration = this.questionDraftGeneration;
+    const targetGeneration = this.targetGeneration;
+    const currentEditor = () => this.questionDraftGeneration === draftGeneration
+      && this.targetGeneration === targetGeneration && this.targetId() === target;
+    const initialVersion = this.api.read<Page<QuestionVersion>>(path, { pageSize: '100' }).pipe(
+      switchMap(page => {
+        if (!currentEditor()) return of(null);
         this.targetVersions.replace(page);
         const latest = [...page.items].sort((left, right) => right.versionNo - left.versionNo)[0];
-        if (!latest) return;
-        this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)),
-          '発表の設問を読み込みました。', version => {
-            if (this.editingKind() === 'target' && this.targetId() === target) {
-              this.resetQuestionHistory(version.fields);
-              this.previousFields.set(version.fields);
-              this.questionComparisonSource.set({ id: latest.id, versionNo: latest.versionNo, fields: version.fields });
-              this.compatibleCorrection.set(false);
-            }
-          }, false);
-      },
-      error: () => this.failed.set(true),
-    });
+        return latest
+          ? this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)).pipe(
+            map(version => ({ id: latest.id, versionNo: latest.versionNo, fields: version.fields })))
+          : of(null);
+      }),
+    );
+    this.act(initialVersion, '', version => {
+      if (!currentEditor() || !version) return;
+      this.resetQuestionHistory(version.fields);
+      this.previousFields.set(version.fields);
+      this.questionComparisonSource.set(version);
+      this.outcome.set('発表の設問を読み込みました。');
+    }, false);
   }
 
   protected compareQuestionVersion(versionId: string): void {
