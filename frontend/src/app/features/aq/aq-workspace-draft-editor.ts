@@ -17,6 +17,7 @@ import { surveyPages } from './aq-survey-pages';
 interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft { revision: number; questions: DraftQuestion[]; sections?: SurveySection[] }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
+interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
@@ -39,6 +40,10 @@ const labels = {
     close: 'Back to survey forms', discard: 'Discard edits and go back', loading: 'Loading draft…',
     conflict: 'Another editor changed this draft. Your edits are still here.',
     reload: 'Discard edits and reload', retry: 'Reload draft',
+    reviewConflict: 'Review latest draft', reviewFailed: 'The latest draft could not be loaded.',
+    latest: 'Latest saved draft', proposed: 'Your draft',
+    missingQuestion: 'Question is absent', reapply: 'Save my question over the reviewed version',
+    manualReapply: 'Review the differences, then reload the saved draft to make any structural edits again.',
     failed: 'The draft could not be loaded or saved.', unavailable: 'This survey draft is unavailable.',
     history: 'Published versions', restore: 'Create draft from version', more: 'Load more versions',
     invalid: 'Check the question limits before saving.', empty: 'Add a question to start the draft.',
@@ -60,6 +65,10 @@ const labels = {
     close: 'アンケート一覧に戻る', discard: '変更を破棄して戻る', loading: '下書きを読み込み中…',
     conflict: '別の編集者が下書きを変更しました。入力内容は画面に残っています。',
     reload: '変更を破棄して再読み込み', retry: '下書きを再読み込み',
+    reviewConflict: '最新の下書きを確認', reviewFailed: '最新の下書きを読み込めませんでした。',
+    latest: '保存済みの最新の下書き', proposed: '編集中の下書き',
+    missingQuestion: 'この設問はありません', reapply: '確認した版に自分の設問を上書き保存',
+    manualReapply: '差分を確認し、保存済みの下書きを再読み込みしてから構成を編集し直してください。',
     failed: '下書きを読み込めないか、保存できませんでした。', unavailable: 'この下書きは利用できません。',
     history: '公開版', restore: 'この公開版から下書きを作成', more: '公開版をさらに表示',
     invalid: '保存する前に設問の制約を確認してください。', empty: '設問を追加して下書きを作成してください。',
@@ -81,7 +90,64 @@ const labels = {
       @if (status() === 'conflict') {
         <p role="alert">{{ publishConflict() ? copy().publishConflict : copy().conflict }}</p>
         @if (!publishConflict()) {
-          <button type="button" (click)="load()">{{ copy().reload }}</button>
+          <div class="aq-actions">
+            <button type="button" [disabled]="reviewLoading()" (click)="reviewConflict()">{{ copy().reviewConflict }}</button>
+            <button type="button" [disabled]="reviewLoading()" (click)="load()">{{ copy().reload }}</button>
+          </div>
+          @if (reviewLoading()) { <p role="status">{{ copy().loading }}</p> }
+          @if (reviewFailed()) { <p role="status">{{ copy().reviewFailed }}</p> }
+          @if (conflictDraft(); as latest) {
+            <section class="aq-panel">
+              <h3>{{ copy().latest }} ({{ latest.revision }})</h3>
+              @if (latest.sections?.length) {
+                <h4>{{ copy().section }}</h4>
+                <ol>
+                  @for (section of latest.sections; track section.sectionKey) {
+                    <li>{{ section.label }}</li>
+                  }
+                </ol>
+              }
+              @for (change of conflictChanges(); track change.key) {
+                <div class="aq-management-section">
+                  @if (change.saved; as field) {
+                    <app-aq-common-question-row
+                      [label]="copy().question + ' ' + change.position" [field]="field" [busy]="true"
+                      [settingsLanguage]="i18n.locale()" />
+                    <p>{{ copy().types[field.type] }}</p>
+                    @if (field.constraints?.section; as section) {
+                      <p>{{ copy().section }} · {{ section.label }}</p>
+                    }
+                    @for (language of translationLanguages; track language) {
+                      @if (field.constraints?.labelTranslations?.[language]; as label) {
+                        <p [attr.lang]="language">{{ label }}</p>
+                      }
+                    }
+                    @if (field.options?.length) {
+                      <ol>
+                        @for (option of field.options; track option.optionKey) {
+                          <li>{{ option.label }}
+                            @for (language of translationLanguages; track language) {
+                              @if (option.labelTranslations?.[language]; as label) {
+                                <span [attr.lang]="language"> · {{ label }}</span>
+                              }
+                            }
+                          </li>
+                        }
+                      </ol>
+                    }
+                  } @else {
+                    <p>{{ copy().missingQuestion }}</p>
+                  }
+                  <p>{{ copy().proposed }} · {{ change.proposed?.label ?? copy().missingQuestion }}</p>
+                </div>
+              }
+              @if (retryQuestion()) {
+                <button type="button" (click)="reapplyQuestion()">{{ copy().reapply }}</button>
+              } @else {
+                <p>{{ copy().manualReapply }}</p>
+              }
+            </section>
+          }
         }
       }
       @if (status() === 'failed') {
@@ -312,6 +378,40 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly invalid = computed(() => this.fields().some(field => !validQuestionSettings(field)));
   protected readonly confirmingPublish = signal(false);
   protected readonly publishConflict = signal(false);
+  protected readonly reviewLoading = signal(false);
+  protected readonly reviewFailed = signal(false);
+  protected readonly conflictDraft = signal<QuestionDraft | null>(null);
+  protected readonly conflictChanges = computed(() => {
+    const draft = this.conflictDraft();
+    if (!draft) return [];
+    const proposal = new Map(this.fields().map((field, index) => [field.fieldKey, { field, index }]));
+    const changes = draft.questions.flatMap<ConflictChange>(({ field }, index) => {
+      const local = proposal.get(field.fieldKey);
+      proposal.delete(field.fieldKey);
+      return local && local.index === index && JSON.stringify(local.field) === JSON.stringify(field)
+        ? [] : [{ key: field.fieldKey, position: index + 1, saved: field, proposed: local?.field }];
+    });
+    for (const { field, index } of proposal.values()) {
+      changes.push({ key: field.fieldKey, position: index + 1, saved: null, proposed: field });
+    }
+    return changes;
+  });
+  protected readonly retryQuestion = computed(() => {
+    const draft = this.conflictDraft();
+    if (!draft || this.invalid()) return undefined;
+    const proposal = this.singleQuestionChange(this.fields(), this.sections());
+    const latest = draft.questions.find(({ field }) => field.fieldKey === proposal?.field.fieldKey);
+    if (!proposal || !latest || !(latest.versionNo > 0)) return undefined;
+    const { field } = proposal;
+    const latestOptions = latest.field.options ?? [];
+    const proposedOptions = field.options ?? [];
+    if (latest.field.type !== field.type || latestOptions.length !== proposedOptions.length ||
+        latestOptions.some((option, index) => option.optionKey !== proposedOptions[index].optionKey) ||
+        JSON.stringify(latest.field.constraints?.section) !== JSON.stringify(field.constraints?.section)) {
+      return undefined;
+    }
+    return { field, expectedVersionNo: latest.versionNo };
+  });
   protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
     (this.revision() ?? 0) > 0 && !this.changed() && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
@@ -324,6 +424,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected load(): void {
     this.cancelAutosave();
+    this.conflictDraft.set(null);
+    this.reviewFailed.set(false);
     this.resetEditHistory();
     this.status.set('loading');
     this.revision.set(null);
@@ -340,6 +442,40 @@ export class AqWorkspaceDraftEditor implements OnInit {
       },
       error: error => this.fail(error),
     });
+  }
+
+  protected reviewConflict(): void {
+    if (this.status() !== 'conflict' || this.publishConflict() || this.reviewLoading()) return;
+    this.reviewLoading.set(true);
+    this.reviewFailed.set(false);
+    this.conflictDraft.set(null);
+    this.api.read<QuestionDraft>(this.path() + '/question-draft')
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: draft => {
+          this.reviewLoading.set(false);
+          this.conflictDraft.set(draft);
+        },
+        error: error => {
+          this.reviewLoading.set(false);
+          if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+            this.fail(error);
+          } else {
+            this.reviewFailed.set(true);
+          }
+        },
+      });
+  }
+
+  protected reapplyQuestion(): void {
+    const draft = this.conflictDraft();
+    const proposal = this.retryQuestion();
+    if (!draft || !proposal || this.status() !== 'conflict') return;
+    this.conflictDraft.set(null);
+    this.resetEditHistory();
+    this.receive(draft);
+    const { field } = proposal;
+    this.applyEdit({ sections: this.sections(), fields: this.fields().map(item => item.fieldKey === field.fieldKey ? field : item) });
+    this.write(proposal, field.fieldKey);
   }
 
   protected loadVersions(cursor?: string): void {
@@ -696,6 +832,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
         this.resetEditHistory();
+        this.conflictDraft.set(null);
         this.revision.set(null);
         this.savedContent = { fields: [], sections: [] };
         this.savedQuestions = [];

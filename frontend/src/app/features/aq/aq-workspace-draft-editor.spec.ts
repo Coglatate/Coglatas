@@ -86,6 +86,100 @@ describe('Workspace survey draft editor', () => {
     expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft');
   });
 
+  it('reviews the saved question and retries only the explicit proposal at the reviewed version', () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Proposed question' };
+    const remote = { ...field, label: 'Latest question' };
+    const independent = { ...field, fieldKey: 'other-question', label: 'Independent question' };
+    const stale = new HttpErrorResponse({ status: 409 });
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
+      .mockReturnValueOnce(of({ revision: 7, questions: [
+        { field: remote, versionNo: 6 }, { field: independent, versionNo: 7 },
+      ] }))
+      .mockReturnValueOnce(of({ revision: 8, questions: [
+        { field: { ...remote, label: 'Newer question' }, versionNo: 8 }, { field: independent, versionNo: 7 },
+      ] }));
+    const command = vi.fn()
+      .mockReturnValueOnce(throwError(() => stale))
+      .mockReturnValueOnce(throwError(() => stale))
+      .mockReturnValueOnce(of({ revision: 9, questions: [
+        { field: local, versionNo: 9 }, { field: independent, versionNo: 7 },
+      ] }));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (label: string) => {
+      Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    const labels = () => Array.from(
+      root.querySelectorAll<HTMLInputElement>('form app-aq-common-question-row input[type=text]'), input => input.value);
+    rename(root, local.label);
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    click('Review latest draft');
+    expect(read).toHaveBeenLastCalledWith(path);
+    expect(root.textContent).toContain('Latest saved draft (7)');
+    expect(root.querySelector<HTMLInputElement>('.aq-panel app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+    expect(labels()).toEqual([local.label]);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    click('Save my question over the reviewed version');
+    expect(command).toHaveBeenLastCalledWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 6 });
+    expect(labels()).toEqual([local.label, independent.label]);
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft');
+    expect(root.textContent).not.toContain('Latest saved draft');
+
+    click('Review latest draft');
+    click('Save my question over the reviewed version');
+    expect(command).toHaveBeenLastCalledWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 8 });
+    expect(labels()).toEqual([local.label, independent.label]);
+    expect(root.textContent).toContain('Draft saved.');
+  });
+
+  it('retains a proposed question when the saved draft removed it and offers manual reload', () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Proposed question' };
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
+      .mockReturnValueOnce(of({ revision: 6, questions: [] }));
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Review latest draft')!.click();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Question is absent');
+    expect(root.textContent).toContain(local.label);
+    expect(root.textContent).toContain('Discard edits and reload');
+    expect(root.textContent).not.toContain('Save my question over the reviewed version');
+    expect(command).toHaveBeenCalledOnce();
+  });
+
+  it('clears draft content if the review read finds that editing access was revoked', () => {
+    vi.useFakeTimers();
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, 'Proposed question');
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Review latest draft')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-common-question-row')).toBeNull();
+    expect(root.textContent).toContain('This survey draft is unavailable.');
+    expect(command).toHaveBeenCalledOnce();
+  });
+
   it('retains edits typed during a question save when that save also returns remote work', () => {
     vi.useFakeTimers();
     const other = { ...field, fieldKey: 'other-question', label: 'Other question' };
