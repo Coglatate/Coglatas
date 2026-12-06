@@ -47,8 +47,9 @@
     "github/codeql-action": {
       "sha": "9b3254085494b55a0f7c4c2b3d2d52cc712ce370",
       "version": "v4",
-      "purpose": "CodeQL initialization, analysis and SARIF publication (upstream v4.39.1, 2026-10-21; matching annotated release tag and GitHub-verified signed commit)",
-      "privilegedAllowed": true
+      "purpose": "Third-party Qodana SARIF upload only; CodeQL initialization, database creation, autobuild and analysis are retired (#2633). Existing reviewed immutable pin retained.",
+      "privilegedAllowed": true,
+      "path": "upload-sarif"
     },
     "JetBrains/qodana-action": {
       "sha": "3e8d76ff0e0241618abd808682f426afe84bab3f",

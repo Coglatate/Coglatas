@@ -99,41 +99,15 @@ SDK-coordination candidates; the exact-version/image validation rejects
 inconsistent PRs until each affected manifest is synchronized. Check actual
 Dependabot output before claiming complete automatic image coverage.
 
-### Immutable image pins and SonarCloud S8431
+### Immutable image pins
 
 Keep Docker image references in `name:human-readable-tag@sha256:<digest>`
 format. The digest fixes the fetched image; the tag preserves reviewable
-version intent and allows Dependabot's normal version/digest updates.
+version intent and allows normal version/digest updates. Do not remove image
+digests or exclude Dockerfiles to resolve historical scanner findings.
+The [historical S8431 record](https://github.com/Coglatate/Coglatas/blob/fe9576cfe2544c9b0cf36a94897c842478148a8e/docs/ci/dependency-update-fastlane.md)
+is retained as evidence only. SonarCloud analysis must not be resumed (#2633).
 
-SonarSource documented in September 2026 that `docker:S8431` should **not**
-report tag-plus-digest references for projects with supported Dependabot or
-Renovate configuration. Coglatas uses `.github/dependabot.yml`.
-A separate October 2026 report describes S8431 false positives in PR
-analysis even when dependency-bot configuration exists.
-
-Keep the intentional **project-level** `Ignore Issues on Multiple Criteria`
-entry for this narrow exception while upstream false positives remain:
-
-- **Rule Key Pattern:** `docker:S8431`
-- **File Path Pattern:** `**/*Dockerfile`
-
-The glob matches the root Dockerfile and `infra/docker/*.Dockerfile`
-without suppressing other Docker rules or excluding the files from analysis.
-Every criterion requires both fields. An S8431 entry with the file pattern
-missing causes the CI-based scanner's `end` phase to fail **before uploading
-the report**, as confirmed in PR #1470's October 28 hosted log.
-
-Retain this reviewed scope rather than resetting all issue exclusions,
-turning off S8431 globally in the Quality Profile, broadening the rule to
-`*`, removing image digests, or excluding Dockerfiles from analysis.
-The .NET scanner does not automatically ingest repository
-`.sonarcloud.properties`: repair the criterion in the existing
-SonarQube Cloud project's `Administration > General Settings >
-Analysis Scope > Issues > Ignore Issues on Multiple Criteria`, and
-verify new PR/Main scans afterward. Any future removal of the exception
-requires confirmed upstream PR parity and an independently reviewed scan.
-
-- SonarSource: https://community.sonarsource.com/t/sonar-community-roundup-sept-5-sept-11/188147
 - Node release/LTS schedule: https://github.com/nodejs/Release/blob/main/README.md
 
 ## Coordinated .NET SDK process
@@ -165,7 +139,7 @@ a green SDK upgrade cannot substitute for a patched runtime deployment.
 
 1. Review upstream release authenticity, provenance, licenses, SBOM and
    advisories. Updates discovered quickly may introduce unvetted code.
-2. Enforce existing CI, CodeQL, trust boundaries, security and functional
+2. Enforce existing CI, qualified security analysis, trust boundaries, security and functional
    checks. Untrusted Dependabot PRs must not receive credentials or writable
    production authority.
 3. Angular: verify Core/CLI/DevKit alignment, Syncfusion license constraints,

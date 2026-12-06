@@ -48,6 +48,19 @@ class CoverageScopeTests(unittest.TestCase):
         self.assertIn("Verify pinned Qodana CLI acquisition", acquisition)
         self.assertNotIn("codeql", acquisition.lower())
 
+    def test_retired_action_is_allowlisted_only_for_third_party_upload(self):
+        import json
+        policy = json.loads((ROOT / "governance/github-actions-allowlist.json").read_text(encoding="utf-8"))
+        self.assertEqual(policy["actions"]["github/codeql-action"]["path"], "upload-sarif")
+        trust = json.loads((ROOT / "governance/workflow-trust-policy.json").read_text(encoding="utf-8"))
+        self.assertFalse(any(item["workflow"] == ".github/workflows/codeql.yml" for item in trust["write_permissions"]))
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            source = path.read_text(encoding="utf-8")
+            for forbidden in ("github/codeql-action/init", "github/codeql-action/analyze",
+                              "github/codeql-action/autobuild", "dotnet-sonarscanner"):
+                self.assertNotIn(forbidden, source, f"{path}: retired scanner reference")
+            self.assertNotIn("SONAR_TOKEN", source, f"{path}: retired analysis credentials")
+
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
         properties = (ROOT / "governance/quality-analysis-scope.properties").read_text(encoding="utf-8")
         settings = dict(
