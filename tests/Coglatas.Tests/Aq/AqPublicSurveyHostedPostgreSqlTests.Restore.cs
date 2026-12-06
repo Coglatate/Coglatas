@@ -249,7 +249,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var repository = new EfSurveyFeedbackRepository(db);
         var eligibleIssuers = await repository.GetActiveGrantIssuersAsync(scope.TenantId, scope.PresentationId,
             scope.RecipientId, DateTimeOffset.UtcNow, CancellationToken.None);
-        var rows = await repository.ReadAsync(scope.TenantId, scope.PresentationId, null, "visible", null, 5, CancellationToken.None);
+        var rows = await repository.ReadAsync(scope.TenantId, scope.PresentationId, null, "visible", null, 5,
+            versionRef: null, CancellationToken.None);
         var row = Assert.Single(rows, row => row.Id == scope.SubmissionId);
         Assert.Equal(restricted ? 1 : 2, rows.Count);
         if (restricted)
