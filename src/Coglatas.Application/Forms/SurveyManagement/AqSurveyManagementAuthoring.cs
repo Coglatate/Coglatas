@@ -345,7 +345,7 @@ public sealed partial class AqSurveyManagementService
                         pinned.ActionText.ToString(), Wire(pinned.Font), Wire(pinned.Radius), Wire(pinned.Spacing));
                 }
             }
-            catch (Exception exception) when (exception is ArgumentException or System.Text.Json.JsonException or InvalidOperationException)
+            catch (Exception exception) when (exception is ArgumentException or JsonException or InvalidOperationException)
             {
                 return Conflict<AqPinnedTargetAppearance>("The pinned appearance could not be read.");
             }
