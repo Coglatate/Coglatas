@@ -39,13 +39,23 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(67, operations.Length);
+        Assert.Equal(69, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
             Assert.NotEqual(responses.TryGetProperty("200", out _), responses.TryGetProperty("201", out _));
             Assert.True(JsonSchema(root, responses.GetProperty("400")).TryGetProperty("error", out _));
         }
+        var receptionNotice = paths.GetProperty("/api/v1/core/events/{eventId}/reception-notice-subscription");
+        var noticePreference = EnvelopeData(root, receptionNotice.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(noticePreference.TryGetProperty("enabled", out _));
+        Assert.True(noticePreference.TryGetProperty("versionNo", out _));
+        var noticeUpdate = receptionNotice.GetProperty("put");
+        Assert.True(noticeUpdate.GetProperty("responses").TryGetProperty("409", out _));
+        var noticeRequest = JsonSchema(root, noticeUpdate.GetProperty("requestBody"));
+        Assert.True(noticeRequest.TryGetProperty("expectedVersionNo", out _));
+        Assert.False(noticeRequest.TryGetProperty("userId", out _));
+
         var forms = paths.GetProperty("/api/v1/core/forms");
         var create = forms.GetProperty("post").GetProperty("responses");
         Assert.False(create.TryGetProperty("200", out _));
