@@ -31,7 +31,7 @@ No baseline or analyzer-exclusion expansion is included. The historical
 report-reader HTML, spec and TS exclusions remain existing gaps; their review
 is required before claiming complete frontend scope. The initial actual run
 failed 159 existing rule ceilings; the exact Main control also exceeded
-159 ceilings. Native per-rule reconciliation and debt remediation are pending. The failed result is not a passing quality gate.
+159 ceilings. Native per-rule reconciliation succeeded on e9298f7b; inherited debt remediation is tracked in #2670. Candidate delta repair remains subject to real CI. The failed result is not a passing quality gate.
 
 The frontend debt baseline must not be increased, suppressed, or silently
 renamed to manufacture a green result. Re-enabling enforcement should be

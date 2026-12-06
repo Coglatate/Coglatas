@@ -1,0 +1,1877 @@
+{
+  "schemaVersion": 1,
+  "parentIssue": 2633,
+  "baselineBlob": "2ad33ca48074a167aa118b4034c372b2e9f7ce74",
+  "status": "historical qualification evidence; not final-head admission",
+  "lint": {
+    "main": {
+      "sha": "fe9576cfe2544c9b0cf36a94897c842478148a8e",
+      "run": 47637147900,
+      "job": 146042864813,
+      "artifacts": [
+        {
+          "id": 15981868228,
+          "name": "frontend-main-control",
+          "digest": "sha256:1de7fe623b14d8d42d88df57d69f4e24d365caa391a6847f07b4d4160968ef5b",
+          "bytes": 2258925,
+          "expired": false
+        }
+      ],
+      "status": "FAIL",
+      "eslint": 82744,
+      "stylelint": 3445,
+      "exceededRules": 159,
+      "excess": 37031
+    },
+    "candidate": {
+      "sha": "e9298f7b053e1ba3ca02155bedc47c1eabd31480",
+      "run": 47637147895,
+      "job": 146042864726,
+      "artifacts": [
+        {
+          "id": 15981884704,
+          "name": "frontend-static-analysis",
+          "digest": "sha256:2256519812f112e13922c3d9559fe7ef9d6334b6ecc99b95a5a4780cacc39d8e",
+          "bytes": 2253624,
+          "expired": false
+        }
+      ],
+      "status": "FAIL",
+      "eslint": 82757,
+      "stylelint": 3445,
+      "exceededRules": 159,
+      "excess": 37044
+    },
+    "ruleRows": [
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/component-class-suffix",
+        "baseline": 0,
+        "main": 19,
+        "candidate": 19,
+        "mainExcess": 19,
+        "candidateExcess": 19
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/component-max-inline-declarations",
+        "baseline": 105,
+        "main": 122,
+        "candidate": 122,
+        "mainExcess": 17,
+        "candidateExcess": 17
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/consistent-component-styles",
+        "baseline": 37,
+        "main": 39,
+        "candidate": 39,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/no-global-document",
+        "baseline": 0,
+        "main": 74,
+        "candidate": 74,
+        "mainExcess": 74,
+        "candidateExcess": 74
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/no-output-native",
+        "baseline": 8,
+        "main": 8,
+        "candidate": 8,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/prefer-host-metadata-property",
+        "baseline": 10,
+        "main": 11,
+        "candidate": 11,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/prefer-inject",
+        "baseline": 1,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/prefer-on-push-component-change-detection",
+        "baseline": 126,
+        "main": 120,
+        "candidate": 120,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/prefer-output-emitter-ref",
+        "baseline": 133,
+        "main": 144,
+        "candidate": 144,
+        "mainExcess": 11,
+        "candidateExcess": 11
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/prefer-output-readonly",
+        "baseline": 42,
+        "main": 49,
+        "candidate": 49,
+        "mainExcess": 7,
+        "candidateExcess": 7
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/prefer-signals",
+        "baseline": 390,
+        "main": 441,
+        "candidate": 441,
+        "mainExcess": 51,
+        "candidateExcess": 51
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/sort-keys-in-type-decorator",
+        "baseline": 92,
+        "main": 113,
+        "candidate": 113,
+        "mainExcess": 21,
+        "candidateExcess": 21
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/sort-lifecycle-methods",
+        "baseline": 2,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/attributes-order",
+        "baseline": 284,
+        "main": 371,
+        "candidate": 371,
+        "mainExcess": 87,
+        "candidateExcess": 87
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/conditional-complexity",
+        "baseline": 3,
+        "main": 8,
+        "candidate": 8,
+        "mainExcess": 5,
+        "candidateExcess": 5
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/cyclomatic-complexity",
+        "baseline": 523,
+        "main": 710,
+        "candidate": 710,
+        "mainExcess": 187,
+        "candidateExcess": 187
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/i18n",
+        "baseline": 2545,
+        "main": 1919,
+        "candidate": 1919,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/interactive-supports-focus",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/no-any",
+        "baseline": 51,
+        "main": 99,
+        "candidate": 99,
+        "mainExcess": 48,
+        "candidateExcess": 48
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/no-call-expression",
+        "baseline": 1706,
+        "main": 3866,
+        "candidate": 3866,
+        "mainExcess": 2160,
+        "candidateExcess": 2160
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/no-inline-styles",
+        "baseline": 3,
+        "main": 5,
+        "candidate": 5,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/no-non-null-assertion",
+        "baseline": 6,
+        "main": 13,
+        "candidate": 13,
+        "mainExcess": 7,
+        "candidateExcess": 7
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-at-empty",
+        "baseline": 2,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-built-in-pipes",
+        "baseline": 2,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-contextual-for-variables",
+        "baseline": 13,
+        "main": 16,
+        "candidate": 16,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-ngsrc",
+        "baseline": 2,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-self-closing-tags",
+        "baseline": 5,
+        "main": 5,
+        "candidate": 5,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-static-string-properties",
+        "baseline": 3,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/template/prefer-template-literal",
+        "baseline": 40,
+        "main": 51,
+        "candidate": 51,
+        "mainExcess": 11,
+        "candidateExcess": 11
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/use-component-selector",
+        "baseline": 8,
+        "main": 25,
+        "candidate": 25,
+        "mainExcess": 17,
+        "candidateExcess": 17
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@angular-eslint/use-injectable-provided-in",
+        "baseline": 0,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/array-type",
+        "baseline": 17,
+        "main": 20,
+        "candidate": 20,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/class-methods-use-this",
+        "baseline": 151,
+        "main": 147,
+        "candidate": 147,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/consistent-return",
+        "baseline": 15,
+        "main": 15,
+        "candidate": 15,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/consistent-type-definitions",
+        "baseline": 14,
+        "main": 27,
+        "candidate": 27,
+        "mainExcess": 13,
+        "candidateExcess": 13
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/consistent-type-imports",
+        "baseline": 474,
+        "main": 617,
+        "candidate": 617,
+        "mainExcess": 143,
+        "candidateExcess": 143
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/dot-notation",
+        "baseline": 54,
+        "main": 63,
+        "candidate": 63,
+        "mainExcess": 9,
+        "candidateExcess": 9
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/explicit-function-return-type",
+        "baseline": 295,
+        "main": 672,
+        "candidate": 672,
+        "mainExcess": 377,
+        "candidateExcess": 377
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/explicit-member-accessibility",
+        "baseline": 2331,
+        "main": 2821,
+        "candidate": 2821,
+        "mainExcess": 490,
+        "candidateExcess": 490
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/explicit-module-boundary-types",
+        "baseline": 11,
+        "main": 19,
+        "candidate": 19,
+        "mainExcess": 8,
+        "candidateExcess": 8
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/max-params",
+        "baseline": 78,
+        "main": 112,
+        "candidate": 112,
+        "mainExcess": 34,
+        "candidateExcess": 34
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/member-ordering",
+        "baseline": 921,
+        "main": 1619,
+        "candidate": 1619,
+        "mainExcess": 698,
+        "candidateExcess": 698
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/method-signature-style",
+        "baseline": 34,
+        "main": 62,
+        "candidate": 62,
+        "mainExcess": 28,
+        "candidateExcess": 28
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/naming-convention",
+        "baseline": 1199,
+        "main": 4916,
+        "candidate": 4916,
+        "mainExcess": 3717,
+        "candidateExcess": 3717
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-base-to-string",
+        "baseline": 33,
+        "main": 34,
+        "candidate": 34,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-confusing-void-expression",
+        "baseline": 184,
+        "main": 309,
+        "candidate": 309,
+        "mainExcess": 125,
+        "candidateExcess": 125
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-deprecated",
+        "baseline": 80,
+        "main": 113,
+        "candidate": 113,
+        "mainExcess": 33,
+        "candidateExcess": 33
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-dynamic-delete",
+        "baseline": 0,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-empty-function",
+        "baseline": 0,
+        "main": 40,
+        "candidate": 40,
+        "mainExcess": 40,
+        "candidateExcess": 40
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-explicit-any",
+        "baseline": 124,
+        "main": 141,
+        "candidate": 141,
+        "mainExcess": 17,
+        "candidateExcess": 17
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-extraneous-class",
+        "baseline": 24,
+        "main": 24,
+        "candidate": 24,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-floating-promises",
+        "baseline": 7,
+        "main": 8,
+        "candidate": 8,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-import-type-side-effects",
+        "baseline": 2,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-invalid-this",
+        "baseline": 3,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-invalid-void-type",
+        "baseline": 4,
+        "main": 7,
+        "candidate": 7,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-magic-numbers",
+        "baseline": 3574,
+        "main": 5909,
+        "candidate": 5909,
+        "mainExcess": 2335,
+        "candidateExcess": 2335
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-misused-promises",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-misused-spread",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-non-null-assertion",
+        "baseline": 402,
+        "main": 885,
+        "candidate": 885,
+        "mainExcess": 483,
+        "candidateExcess": 483
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-redundant-type-constituents",
+        "baseline": 3,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-shadow",
+        "baseline": 19,
+        "main": 52,
+        "candidate": 52,
+        "mainExcess": 33,
+        "candidateExcess": 33
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-boolean-literal-compare",
+        "baseline": 16,
+        "main": 18,
+        "candidate": 18,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-condition",
+        "baseline": 387,
+        "main": 466,
+        "candidate": 466,
+        "mainExcess": 79,
+        "candidateExcess": 79
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-template-expression",
+        "baseline": 0,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-type-arguments",
+        "baseline": 1,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-type-assertion",
+        "baseline": 54,
+        "main": 78,
+        "candidate": 78,
+        "mainExcess": 24,
+        "candidateExcess": 24
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-type-conversion",
+        "baseline": 32,
+        "main": 33,
+        "candidate": 33,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unnecessary-type-parameters",
+        "baseline": 4,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-argument",
+        "baseline": 9,
+        "main": 73,
+        "candidate": 73,
+        "mainExcess": 64,
+        "candidateExcess": 64
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-assignment",
+        "baseline": 121,
+        "main": 305,
+        "candidate": 305,
+        "mainExcess": 184,
+        "candidateExcess": 184
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-call",
+        "baseline": 142,
+        "main": 406,
+        "candidate": 406,
+        "mainExcess": 264,
+        "candidateExcess": 264
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-class-instance-assignment",
+        "baseline": 0,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 4,
+        "candidateExcess": 4
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-enum-comparison",
+        "baseline": 4,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-member-access",
+        "baseline": 363,
+        "main": 919,
+        "candidate": 919,
+        "mainExcess": 556,
+        "candidateExcess": 556
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-return",
+        "baseline": 36,
+        "main": 59,
+        "candidate": 59,
+        "mainExcess": 23,
+        "candidateExcess": 23
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unsafe-type-assertion",
+        "baseline": 828,
+        "main": 1122,
+        "candidate": 1122,
+        "mainExcess": 294,
+        "candidateExcess": 294
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unused-expressions",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unused-private-class-members",
+        "baseline": 5,
+        "main": 5,
+        "candidate": 5,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-unused-vars",
+        "baseline": 17,
+        "main": 24,
+        "candidate": 24,
+        "mainExcess": 7,
+        "candidateExcess": 7
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/no-use-before-define",
+        "baseline": 3691,
+        "main": 4596,
+        "candidate": 4596,
+        "mainExcess": 905,
+        "candidateExcess": 905
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/non-nullable-type-assertion-style",
+        "baseline": 66,
+        "main": 71,
+        "candidate": 71,
+        "mainExcess": 5,
+        "candidateExcess": 5
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/only-throw-error",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/parameter-properties",
+        "baseline": 7,
+        "main": 10,
+        "candidate": 10,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-destructuring",
+        "baseline": 221,
+        "main": 329,
+        "candidate": 329,
+        "mainExcess": 108,
+        "candidateExcess": 108
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-nullish-coalescing",
+        "baseline": 33,
+        "main": 35,
+        "candidate": 35,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-optional-chain",
+        "baseline": 0,
+        "main": 13,
+        "candidate": 13,
+        "mainExcess": 13,
+        "candidateExcess": 13
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-readonly",
+        "baseline": 51,
+        "main": 61,
+        "candidate": 61,
+        "mainExcess": 10,
+        "candidateExcess": 10
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-readonly-parameter-types",
+        "baseline": 1533,
+        "main": 2849,
+        "candidate": 2849,
+        "mainExcess": 1316,
+        "candidateExcess": 1316
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-regexp-exec",
+        "baseline": 15,
+        "main": 15,
+        "candidate": 15,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/prefer-string-starts-ends-with",
+        "baseline": 0,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/promise-function-async",
+        "baseline": 99,
+        "main": 209,
+        "candidate": 209,
+        "mainExcess": 110,
+        "candidateExcess": 110
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/require-await",
+        "baseline": 24,
+        "main": 41,
+        "candidate": 41,
+        "mainExcess": 17,
+        "candidateExcess": 17
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/restrict-plus-operands",
+        "baseline": 0,
+        "main": 5,
+        "candidate": 5,
+        "mainExcess": 5,
+        "candidateExcess": 5
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/restrict-template-expressions",
+        "baseline": 163,
+        "main": 361,
+        "candidate": 361,
+        "mainExcess": 198,
+        "candidateExcess": 198
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/strict-boolean-expressions",
+        "baseline": 757,
+        "main": 1007,
+        "candidate": 1007,
+        "mainExcess": 250,
+        "candidateExcess": 250
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/strict-void-return",
+        "baseline": 110,
+        "main": 191,
+        "candidate": 191,
+        "mainExcess": 81,
+        "candidateExcess": 81
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/switch-exhaustiveness-check",
+        "baseline": 26,
+        "main": 28,
+        "candidate": 28,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/unbound-method",
+        "baseline": 31,
+        "main": 45,
+        "candidate": 45,
+        "mainExcess": 14,
+        "candidateExcess": 14
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "@typescript-eslint/use-unknown-in-catch-callback-variable",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "accessor-pairs",
+        "baseline": 4,
+        "main": 5,
+        "candidate": 5,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "arrow-body-style",
+        "baseline": 2,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "camelcase",
+        "baseline": 0,
+        "main": 28,
+        "candidate": 28,
+        "mainExcess": 28,
+        "candidateExcess": 28
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "capitalized-comments",
+        "baseline": 393,
+        "main": 556,
+        "candidate": 557,
+        "mainExcess": 163,
+        "candidateExcess": 164
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "class-methods-use-this",
+        "baseline": 0,
+        "main": 6,
+        "candidate": 6,
+        "mainExcess": 6,
+        "candidateExcess": 6
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "complexity",
+        "baseline": 43,
+        "main": 86,
+        "candidate": 86,
+        "mainExcess": 43,
+        "candidateExcess": 43
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "consistent-return",
+        "baseline": 0,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "curly",
+        "baseline": 0,
+        "main": 1066,
+        "candidate": 1066,
+        "mainExcess": 1066,
+        "candidateExcess": 1066
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "default-case",
+        "baseline": 23,
+        "main": 23,
+        "candidate": 23,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "default-param-last",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "dot-notation",
+        "baseline": 0,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "eqeqeq",
+        "baseline": 9,
+        "main": 22,
+        "candidate": 22,
+        "mainExcess": 13,
+        "candidateExcess": 13
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "func-names",
+        "baseline": 3,
+        "main": 5,
+        "candidate": 5,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "func-style",
+        "baseline": 1136,
+        "main": 1716,
+        "candidate": 1716,
+        "mainExcess": 580,
+        "candidateExcess": 580
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "id-length",
+        "baseline": 84,
+        "main": 632,
+        "candidate": 632,
+        "mainExcess": 548,
+        "candidateExcess": 548
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "init-declarations",
+        "baseline": 16,
+        "main": 91,
+        "candidate": 91,
+        "mainExcess": 75,
+        "candidateExcess": 75
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "max-classes-per-file",
+        "baseline": 9,
+        "main": 14,
+        "candidate": 14,
+        "mainExcess": 5,
+        "candidateExcess": 5
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "max-depth",
+        "baseline": 0,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "max-lines",
+        "baseline": 97,
+        "main": 141,
+        "candidate": 141,
+        "mainExcess": 44,
+        "candidateExcess": 44
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "max-lines-per-function",
+        "baseline": 403,
+        "main": 586,
+        "candidate": 586,
+        "mainExcess": 183,
+        "candidateExcess": 183
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "max-params",
+        "baseline": 7,
+        "main": 50,
+        "candidate": 50,
+        "mainExcess": 43,
+        "candidateExcess": 43
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "max-statements",
+        "baseline": 931,
+        "main": 1839,
+        "candidate": 1839,
+        "mainExcess": 908,
+        "candidateExcess": 908
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "new-cap",
+        "baseline": 743,
+        "main": 849,
+        "candidate": 849,
+        "mainExcess": 106,
+        "candidateExcess": 106
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-await-in-loop",
+        "baseline": 66,
+        "main": 550,
+        "candidate": 550,
+        "mainExcess": 484,
+        "candidateExcess": 484
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-bitwise",
+        "baseline": 4,
+        "main": 52,
+        "candidate": 52,
+        "mainExcess": 48,
+        "candidateExcess": 48
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-console",
+        "baseline": 68,
+        "main": 122,
+        "candidate": 122,
+        "mainExcess": 54,
+        "candidateExcess": 54
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-continue",
+        "baseline": 40,
+        "main": 58,
+        "candidate": 58,
+        "mainExcess": 18,
+        "candidateExcess": 18
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-control-regex",
+        "baseline": 2,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-duplicate-imports",
+        "baseline": 2,
+        "main": 7,
+        "candidate": 7,
+        "mainExcess": 5,
+        "candidateExcess": 5
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-empty",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-empty-function",
+        "baseline": 0,
+        "main": 30,
+        "candidate": 30,
+        "mainExcess": 30,
+        "candidateExcess": 30
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-empty-pattern",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-eq-null",
+        "baseline": 9,
+        "main": 22,
+        "candidate": 22,
+        "mainExcess": 13,
+        "candidateExcess": 13
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-implicit-coercion",
+        "baseline": 28,
+        "main": 70,
+        "candidate": 70,
+        "mainExcess": 42,
+        "candidateExcess": 42
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-inline-comments",
+        "baseline": 1,
+        "main": 30,
+        "candidate": 30,
+        "mainExcess": 29,
+        "candidateExcess": 29
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-lonely-if",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-loop-func",
+        "baseline": 0,
+        "main": 28,
+        "candidate": 28,
+        "mainExcess": 28,
+        "candidateExcess": 28
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-magic-numbers",
+        "baseline": 295,
+        "main": 2351,
+        "candidate": 2357,
+        "mainExcess": 2056,
+        "candidateExcess": 2062
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-multi-assign",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-negated-condition",
+        "baseline": 15,
+        "main": 26,
+        "candidate": 26,
+        "mainExcess": 11,
+        "candidateExcess": 11
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-nested-ternary",
+        "baseline": 75,
+        "main": 178,
+        "candidate": 178,
+        "mainExcess": 103,
+        "candidateExcess": 103
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-new",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-param-reassign",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-plusplus",
+        "baseline": 138,
+        "main": 307,
+        "candidate": 307,
+        "mainExcess": 169,
+        "candidateExcess": 169
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-promise-executor-return",
+        "baseline": 14,
+        "main": 37,
+        "candidate": 37,
+        "mainExcess": 23,
+        "candidateExcess": 23
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-redeclare",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-regex-spaces",
+        "baseline": 0,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-return-assign",
+        "baseline": 5,
+        "main": 14,
+        "candidate": 14,
+        "mainExcess": 9,
+        "candidateExcess": 9
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-script-url",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-shadow",
+        "baseline": 0,
+        "main": 34,
+        "candidate": 34,
+        "mainExcess": 34,
+        "candidateExcess": 34
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-template-curly-in-string",
+        "baseline": 0,
+        "main": 6,
+        "candidate": 6,
+        "mainExcess": 6,
+        "candidateExcess": 6
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-ternary",
+        "baseline": 1334,
+        "main": 2272,
+        "candidate": 2272,
+        "mainExcess": 938,
+        "candidateExcess": 938
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-undef",
+        "baseline": 4,
+        "main": 73,
+        "candidate": 73,
+        "mainExcess": 69,
+        "candidateExcess": 69
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-undefined",
+        "baseline": 510,
+        "main": 766,
+        "candidate": 766,
+        "mainExcess": 256,
+        "candidateExcess": 256
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-underscore-dangle",
+        "baseline": 16,
+        "main": 33,
+        "candidate": 33,
+        "mainExcess": 17,
+        "candidateExcess": 17
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-unused-vars",
+        "baseline": 0,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 3,
+        "candidateExcess": 3
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-use-before-define",
+        "baseline": 340,
+        "main": 442,
+        "candidate": 442,
+        "mainExcess": 102,
+        "candidateExcess": 102
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-useless-assignment",
+        "baseline": 7,
+        "main": 9,
+        "candidate": 9,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-useless-call",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-useless-concat",
+        "baseline": 3,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-useless-return",
+        "baseline": 0,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 2,
+        "candidateExcess": 2
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "no-void",
+        "baseline": 95,
+        "main": 358,
+        "candidate": 358,
+        "mainExcess": 263,
+        "candidateExcess": 263
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "one-var",
+        "baseline": 5151,
+        "main": 9208,
+        "candidate": 9209,
+        "mainExcess": 4057,
+        "candidateExcess": 4058
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "prefer-arrow-callback",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "prefer-const",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "prefer-destructuring",
+        "baseline": 10,
+        "main": 46,
+        "candidate": 46,
+        "mainExcess": 36,
+        "candidateExcess": 36
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "prefer-named-capture-group",
+        "baseline": 83,
+        "main": 127,
+        "candidate": 127,
+        "mainExcess": 44,
+        "candidateExcess": 44
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "prefer-regex-literals",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "prefer-template",
+        "baseline": 0,
+        "main": 413,
+        "candidate": 413,
+        "mainExcess": 413,
+        "candidateExcess": 413
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "preserve-caught-error",
+        "baseline": 1,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "require-atomic-updates",
+        "baseline": 52,
+        "main": 126,
+        "candidate": 126,
+        "mainExcess": 74,
+        "candidateExcess": 74
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "require-await",
+        "baseline": 5,
+        "main": 118,
+        "candidate": 118,
+        "mainExcess": 113,
+        "candidateExcess": 113
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "require-unicode-regexp",
+        "baseline": 285,
+        "main": 580,
+        "candidate": 580,
+        "mainExcess": 295,
+        "candidateExcess": 295
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "sort-imports",
+        "baseline": 845,
+        "main": 1503,
+        "candidate": 1503,
+        "mainExcess": 658,
+        "candidateExcess": 658
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "sort-keys",
+        "baseline": 8645,
+        "main": 14479,
+        "candidate": 14484,
+        "mainExcess": 5834,
+        "candidateExcess": 5839
+      },
+      {
+        "analyzer": "eslint",
+        "rule": "sort-vars",
+        "baseline": 5,
+        "main": 222,
+        "candidate": 222,
+        "mainExcess": 217,
+        "candidateExcess": 217
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "alpha-value-notation",
+        "baseline": 3,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "at-rule-empty-line-before",
+        "baseline": 9,
+        "main": 21,
+        "candidate": 21,
+        "mainExcess": 12,
+        "candidateExcess": 12
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "color-function-alias-notation",
+        "baseline": 3,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "color-function-notation",
+        "baseline": 3,
+        "main": 4,
+        "candidate": 4,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "color-hex-length",
+        "baseline": 12,
+        "main": 10,
+        "candidate": 10,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "custom-property-empty-line-before",
+        "baseline": 7,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "declaration-block-no-redundant-longhand-properties",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "declaration-block-single-line-max-declarations",
+        "baseline": 317,
+        "main": 589,
+        "candidate": 589,
+        "mainExcess": 272,
+        "candidateExcess": 272
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "declaration-empty-line-before",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "length-zero-no-unit",
+        "baseline": 3,
+        "main": 3,
+        "candidate": 3,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "media-feature-range-notation",
+        "baseline": 73,
+        "main": 105,
+        "candidate": 105,
+        "mainExcess": 32,
+        "candidateExcess": 32
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "no-empty-source",
+        "baseline": 1,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "property-no-deprecated",
+        "baseline": 6,
+        "main": 6,
+        "candidate": 6,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "rule-empty-line-before",
+        "baseline": 45,
+        "main": 61,
+        "candidate": 61,
+        "mainExcess": 16,
+        "candidateExcess": 16
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "scss/double-slash-comment-empty-line-before",
+        "baseline": 0,
+        "main": 1,
+        "candidate": 1,
+        "mainExcess": 1,
+        "candidateExcess": 1
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "selector-attribute-quotes",
+        "baseline": 0,
+        "main": 6,
+        "candidate": 6,
+        "mainExcess": 6,
+        "candidateExcess": 6
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "selector-class-pattern",
+        "baseline": 2133,
+        "main": 2548,
+        "candidate": 2548,
+        "mainExcess": 415,
+        "candidateExcess": 415
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "selector-not-notation",
+        "baseline": 2,
+        "main": 2,
+        "candidate": 2,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "selector-pseudo-element-no-unknown",
+        "baseline": 53,
+        "main": 58,
+        "candidate": 58,
+        "mainExcess": 5,
+        "candidateExcess": 5
+      },
+      {
+        "analyzer": "stylelint",
+        "rule": "value-keyword-case",
+        "baseline": 21,
+        "main": 18,
+        "candidate": 18,
+        "mainExcess": 0,
+        "candidateExcess": 0
+      }
+    ]
+  },
+  "coverage": {
+    "sha": "c2d16952e099a35d2ab6c19d8daecb6f239236a4",
+    "run": 47633553422,
+    "windowsJob": 146031364503,
+    "linuxJob": 146032894063,
+    "status": "PASS",
+    "backend": {
+      "passed": 4701,
+      "failed": 0,
+      "skipped": 0
+    },
+    "angular": {
+      "passed": 2361
+    },
+    "artifacts": [
+      {
+        "id": 15982283588,
+        "name": "sonar-dotnet-coverage",
+        "digest": "sha256:dff8c3e22d17e7e28ccf9a93bdbd075c3fc66bf8a2d6491b0a7b6abb14cdb379",
+        "bytes": 38660013,
+        "expired": false
+      },
+      {
+        "id": 15981945441,
+        "name": "sonar-frontend-coverage",
+        "digest": "sha256:2931259d22d3c5d6ff5a42b7e0adbb75515f13e2f7f59e34a69d5674a511f4e9",
+        "bytes": 240557,
+        "expired": false
+      },
+      {
+        "id": 15981880056,
+        "name": "sonar-pilot-helper-coverage",
+        "digest": "sha256:a9c192faa7b485d95b9f994affcb7912de72a61b2b247c88c046dbaa6d60871c",
+        "bytes": 2999,
+        "expired": false
+      },
+      {
+        "id": 15981616860,
+        "name": "sonar-operational-coverage",
+        "digest": "sha256:c5ad9095b31b30f575ca3af776b56d8b6f1cedd32bd1de0534c7199940836349",
+        "bytes": 13563423,
+        "expired": false
+      },
+      {
+        "id": 15981233664,
+        "name": "sonar-node-coverage",
+        "digest": "sha256:f41586da8d85313eec50e3abb874cb6097820939a4ce45355e42b473b236b0f2",
+        "bytes": 49460,
+        "expired": false
+      },
+      {
+        "id": 15981213714,
+        "name": "sonar-node-raw-v8",
+        "digest": "sha256:b3322171b13545541334457634a6a776198cfd96e2fcdd652bd15d53fac9b435",
+        "bytes": 12640403,
+        "expired": false
+      },
+      {
+        "id": 15980723376,
+        "name": "sonar-gcp-loopback-coverage",
+        "digest": "sha256:33dc8afa7184625f763992ff513d7375199f32863f00f1e7271d27977944e90b",
+        "bytes": 761,
+        "expired": false
+      },
+      {
+        "id": 15980682329,
+        "name": "sonar-windows-dotnet-coverage",
+        "digest": "sha256:9d7ce503facd1c88cb2db45cd605847aa0c744897f278f937af27e69cbcd0474",
+        "bytes": 16274670,
+        "expired": false
+      }
+    ],
+    "note": "Artifact metadata read from GitHub; archive contents and reported digests not independently downloaded or retained here. Existing artifact expiry still applies."
+  }
+}

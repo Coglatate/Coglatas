@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "scope": "Repository CI and quality/security tooling; not product redistribution",
+  "status": "initial inventory; not license approval",
+  "parentIssue": 2633,
+  "reviewedOn": "2026-12-06",
+  "policy": {
+    "projectLicense": "All rights reserved; no license granted",
+    "requireExactVersion": true,
+    "requireEngineRuleAndServiceTerms": true,
+    "requireDistributionAndTransitiveReview": true,
+    "requireOwnerApprovalForNewTool": true,
+    "failClosedForNewUnreviewedTool": true
+  },
+  "tools": [
+    {
+      "id": "sonarcloud",
+      "purpose": "retired external analysis",
+      "state": "retired-workflow-disabled",
+      "source": "https://www.sonarsource.com/plans-and-pricing/",
+      "pending": "Account plan, Automatic Analysis, credential revocation, evidence retention and binding removal remain unverified."
+    },
+    {
+      "id": "codeql-cli",
+      "purpose": "retired semantic analysis",
+      "state": "retired-workflow-disabled",
+      "source": "https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md",
+      "pending": "Default Setup, entitlements and historical retention remain unverified; do not run."
+    },
+    {
+      "id": "github-sarif-upload",
+      "purpose": "existing upload-only integration",
+      "state": "existing-review-pending",
+      "version": "9b3254085494b55a0f7c4c2b3d2d52cc712ce370",
+      "source": "https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file",
+      "pending": "Separate service eligibility and exact action license review; only upload-sarif path."
+    },
+    {
+      "id": "frontend-inspections",
+      "purpose": "existing isolated local lint toolchain",
+      "state": "existing-review-pending",
+      "source": "tools/frontend-inspections/package-lock.json",
+      "pending": "Direct MIT/Apache-2.0 metadata checked previously; verify exact transitive licenses and notices, including missing svg-tags metadata and LGPL entry."
+    },
+    {
+      "id": "dotnet-sdk-analyzers",
+      "purpose": "C# security and quality analysis using existing SDK",
+      "state": "candidate-review-pending",
+      "version": "11.0.100",
+      "source": "https://learn.microsoft.com/dotnet/fundamentals/code-analysis/overview",
+      "ruleSource": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings",
+      "pending": "Review exact distributed SDK/analyzer licenses, effective configuration and coverage; no CodeQL equivalence."
+    },
+    {
+      "id": "semgrep-ce",
+      "purpose": "candidate local multi-language SAST",
+      "state": "candidate-review-pending",
+      "version": null,
+      "engineLicense": "LGPL-2.1 (upstream develop license, exact release not reviewed)",
+      "source": "https://github.com/semgrep/semgrep/blob/develop/LICENSE",
+      "ruleSource": "https://semgrep.dev/legal/rules-license/",
+      "pending": "Official rules have separate internal-business-use and redistribution restrictions. Prefer explicitly licensed or original rules; review exact versions, dependencies, notices, offline execution and limits before adoption. Do not enable cloud/proprietary components."
+    },
+    {
+      "id": "bandit",
+      "purpose": "candidate Python security checks",
+      "state": "candidate-review-pending",
+      "version": null,
+      "engineLicense": "Apache-2.0 (upstream main license, exact release not reviewed)",
+      "source": "https://github.com/PyCQA/bandit/blob/main/LICENSE",
+      "pending": "Pin release, dependencies and rules; validate scope and findings before activation."
+    },
+    {
+      "id": "qodana-resharper",
+      "purpose": "existing inspection lanes",
+      "state": "existing-review-pending",
+      "source": "docs/quality/static-analysis-strategy.md",
+      "pending": "Separately confirm exact CLI, Community and Cloud entitlements; no new activation."
+    },
+    {
+      "id": "remaining-integrations",
+      "purpose": "existing Aikido, Socket, CodeRabbit, GitHub Code Quality and other security services",
+      "state": "existing-review-pending",
+      "source": "https://github.com/Coglatate/Coglatas/issues/2633",
+      "pending": "Inventory individual tools, actual plans and licenses; do not infer eligibility from public repository visibility."
+    }
+  ]
+}

@@ -12,7 +12,9 @@ const baselinePath = path.join(toolRoot, 'baseline.json');
 const enforce = process.argv.includes('--enforce');
 const updateBaseline = process.argv.includes('--update-baseline');
 const verbose = process.argv.includes('--verbose');
-const baselineVersion = 1;
+const baselineVersion = 1,
+  emptyCount = 0,
+  nativeSchemaVersion = 1;
 const baselineStrategy = 'rule-count';
 
 if (enforce && updateBaseline) {
@@ -111,25 +113,24 @@ const eslintTargets = [
   'frontend/**/*.html'
 ];
 const eslintResults = await eslint.lintFiles(eslintTargets);
-// Preserve the exact ESLint message stream used by the ratchet. SARIF is a
-// presentation format and is not the authoritative count denominator.
+// Preserve native ESLint messages as the authoritative ratchet denominator.
 await writeFile(
   path.join(artifactsRoot, 'eslint-native.json'),
   JSON.stringify({
-    schema: 1,
     files: eslintResults.map((result) => ({
-      path: path.relative(repoRoot, result.filePath).split(path.sep).join('/'),
       messages: result.messages.map((message) => ({
-        ruleId: message.ruleId ?? null,
         fatal: message.fatal === true,
+        ruleId: message.ruleId ?? null,
         severity: message.severity
-      }))
-    }))
+      })),
+      path: path.relative(repoRoot, result.filePath).split(path.sep).join('/')
+    })),
+    schema: nativeSchemaVersion
   }),
   'utf8'
 );
 
-if (eslintResults.length === 0) {
+if (eslintResults.length === emptyCount) {
   throw new Error('ESLint returned no analyzed files; inspection cannot qualify.');
 }
 const stylish = await eslint.loadFormatter('stylish');
@@ -172,11 +173,11 @@ const stylelintResult = await stylelint.lint({
 if (verbose && stylelintResult.report) {
   console.log(stylelintResult.report);
 }
-if (stylelintResult.results.length === 0 || !stylelintResult.results.some((result) => !result.ignored)) {
+if (stylelintResult.results.length === emptyCount || !stylelintResult.results.some((result) => !result.ignored)) {
   throw new Error('Stylelint returned no analyzed files; inspection cannot qualify.');
 }
 const stylelintFatalCount = stylelintResult.results.reduce((count, result) =>
-  count + (result.invalidOptionWarnings?.length ?? 0) + (result.parseErrors?.length ?? 0), 0);
+  count + (result.invalidOptionWarnings?.length ?? emptyCount) + (result.parseErrors?.length ?? emptyCount), emptyCount);
 const serializableStylelintResults = stylelintResult.results.map((result) => ({
   source: result.source,
   warnings: result.warnings,
@@ -220,14 +221,14 @@ await writeFile(
   path.join(artifactsRoot, 'summary.json'),
   JSON.stringify(
     {
-      mode: updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory',
-      eslintFindings: eslintFindingCount,
+      baselineRegressionRules: regressionGroupCount,
       eslintFatalErrors: eslintFatalCount,
-      stylelintFindings: stylelintFindingCount,
       eslintFiles: eslintResults.length,
-      stylelintFiles: stylelintResult.results.filter((result) => !result.ignored).length,
+      eslintFindings: eslintFindingCount,
+      mode: updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory',
       stylelintFatalErrors: stylelintFatalCount,
-      baselineRegressionRules: regressionGroupCount
+      stylelintFiles: stylelintResult.results.filter((result) => !result.ignored).length,
+      stylelintFindings: stylelintFindingCount
     },
     null,
     2
@@ -241,7 +242,7 @@ console.log(
     `mode=${updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory'}`
 );
 
-if (eslintFatalCount > 0 || stylelintFatalCount > 0) {
+if (eslintFatalCount > emptyCount || stylelintFatalCount > emptyCount) {
   console.error(`Fatal inspection errors: ESLint=${eslintFatalCount}, Stylelint=${stylelintFatalCount}.`);
   process.exitCode = 2;
 } else if (enforce && regressionGroupCount > 0) {

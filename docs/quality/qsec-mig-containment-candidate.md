@@ -98,3 +98,25 @@ Linux Python/GCP/Node/Angular measurements, deterministic native build and
 database migrations succeeded; final .NET tests and evidence verification
 were pending at observation. Return coverage to manual-only so the lint
 repair does not cancel this run. Its result is not final-head gate evidence.
+
+## Native qualification and inherited debt (historical evidence)
+
+Both native coverage jobs on c2d16952 completed successfully. Linux .NET
+reported 4,701/4,701 tests and Angular 2,361/2,361; all eight artifact
+metadata records are captured in the evidence index below. This is not a
+final-head coverage qualification or proof of complete source coverage.
+
+Native lint reconciliation succeeded on e9298f7b. The exact Main control
+and candidate each exceeded 159 ceilings. All 195 logged rule rows reconcile:
+Main 37,031 summed positive excesses, candidate 37,044. Four ESLint rules
+account for the +13 delta. The changes to the inspection runner address
+those rules without changing baseline, rule settings, or scope. Their
+effect must be tested. Existing debt remediation is tracked in #2670;
+do not treat its creation as a waiver or completion.
+
+Evidence index: `docs/quality/qsec-mig-native-evidence-20261206.json`.
+The index retains reported metadata and per-rule counts, not the expiring
+artifact bytes or underlying historical scanner findings. The initial
+`governance/tool-license-registry.json` records reviewed public upstream
+sources and outstanding entitlement/release/rule checks. No new scanner
+or rule set is installed or approved by this inventory.
