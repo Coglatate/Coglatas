@@ -189,6 +189,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.True(restored.GetProperty("revision").GetInt64() > changedRevision);
             Assert.False(restored.TryGetProperty("branch", out _));
 
+            const string previousMigration = "20261206022119_AddScopedSurveyTemplates";
+            var rollback = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.MigrateAsync(database, previousMigration));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
+            Assert.Contains("while it contains frozen reviews", rollback.MessageText);
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+
             var page = await GetAsync(host.Client, collection + "?pageSize=1");
             var cursor = page.GetProperty("nextCursor").GetString();
             Assert.NotNull(cursor);
