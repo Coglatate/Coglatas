@@ -111,6 +111,9 @@ const eslintTargets = [
   'frontend/**/*.html'
 ];
 const eslintResults = await eslint.lintFiles(eslintTargets);
+if (eslintResults.length === 0) {
+  throw new Error('ESLint returned no analyzed files; inspection cannot qualify.');
+}
 const stylish = await eslint.loadFormatter('stylish');
 const stylishOutput = stylish.format(eslintResults);
 if (verbose && stylishOutput) {
@@ -151,6 +154,11 @@ const stylelintResult = await stylelint.lint({
 if (verbose && stylelintResult.report) {
   console.log(stylelintResult.report);
 }
+if (stylelintResult.results.length === 0 || !stylelintResult.results.some((result) => !result.ignored)) {
+  throw new Error('Stylelint returned no analyzed files; inspection cannot qualify.');
+}
+const stylelintFatalCount = stylelintResult.results.reduce((count, result) =>
+  count + (result.invalidOptionWarnings?.length ?? 0) + (result.parseErrors?.length ?? 0), 0);
 const serializableStylelintResults = stylelintResult.results.map((result) => ({
   source: result.source,
   warnings: result.warnings,
@@ -198,6 +206,9 @@ await writeFile(
       eslintFindings: eslintFindingCount,
       eslintFatalErrors: eslintFatalCount,
       stylelintFindings: stylelintFindingCount,
+      eslintFiles: eslintResults.length,
+      stylelintFiles: stylelintResult.results.filter((result) => !result.ignored).length,
+      stylelintFatalErrors: stylelintFatalCount,
       baselineRegressionRules: regressionGroupCount
     },
     null,
@@ -212,8 +223,8 @@ console.log(
     `mode=${updateBaseline ? 'baseline-update' : enforce ? 'enforce' : 'inventory'}`
 );
 
-if (eslintFatalCount > 0) {
-  console.error(`ESLint reported ${eslintFatalCount} fatal parser/configuration error(s).`);
+if (eslintFatalCount > 0 || stylelintFatalCount > 0) {
+  console.error(`Fatal inspection errors: ESLint=${eslintFatalCount}, Stylelint=${stylelintFatalCount}.`);
   process.exitCode = 2;
 } else if (enforce && regressionGroupCount > 0) {
   printRegressions('ESLint', eslintRegressions);

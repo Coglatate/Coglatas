@@ -4,8 +4,8 @@
 
 | Tool | Role | Execution |
 | --- | --- | --- |
-| ESLint + angular-eslint | Maintained Angular Web / TypeScript quality checks | **Current CI enforcement remains suspended.** `Frontend Static Analysis` publishes a successful SKIPPED marker, not an ESLint PASS. |
-| Stylelint | Maintained Web CSS and SCSS quality checks | **Current CI enforcement remains suspended.** The no-op `Frontend Static Analysis` marker is not a Stylelint PASS. |
+| ESLint + angular-eslint | Maintained Angular Web / TypeScript quality checks | The retirement branch restores the existing rule-count enforcement; hosted qualification pending. |
+| Stylelint | Maintained Web CSS and SCSS quality checks | The retirement branch restores the existing rule-count enforcement; hosted qualification pending. |
 | ReSharper InspectCode CLI | Fast JetBrains inspection lane for .NET pull-request feedback | Every PR; runs only when .NET/config inputs changed, scopes ordinary changes to affected projects, reports `WARNING` or higher with solution-wide analysis and duplicate Roslyn analyzer execution disabled, and fails on findings in files changed by the PR |
 | Qodana Community for .NET | Deep JetBrains/ReSharper repository inspection and project-model validation | Trusted `main` pushes and manual dispatch; full repository scan with strict Critical/unresolved/project-model guards |
 
@@ -23,13 +23,14 @@ requires a separate reviewed change with scoped debt triage and real CI evidence
 
 `tools/frontend-inspections/baseline.json`, the ESLint/angular-eslint
 configuration, and Stylelint-related inspection tooling remain retained, but
-**GitHub Actions does not currently enforce them**.
+Main has suspended enforcement; the retirement candidate restores actual execution without changing the baseline.
 
-`Frontend Static Analysis` intentionally does not install Node/npm dependencies
-or execute ESLint, angular-eslint, or Stylelint. It emits a successful
-SKIPPED/audit marker solely to preserve the existing CI status-context
-contract. Neither that marker nor unrelated required-check success proves the
-maintained Web client passes these lint analyzers.
+The migration candidate installs the three existing locked dependency trees
+using the repository strict npm policy and executes `lint:frontend:enforce`.
+No baseline or analyzer-exclusion expansion is included. The historical
+report-reader HTML, spec and TS exclusions remain existing gaps; their review
+is required before claiming complete frontend scope. Results are pending,
+not a passing quality gate.
 
 The frontend debt baseline must not be increased, suppressed, or silently
 renamed to manufacture a green result. Re-enabling enforcement should be
@@ -68,8 +69,8 @@ remain in force. Pull-request workflows receive no write-permission exception
 for the retired scanner. The reviewed third-party SARIF publisher is restricted
 to its upload-only action path on existing trusted lanes.
 
-The frontend static-analysis status remains a suspended marker pending
-QSEC-MIG-04. No SAST coverage equivalence, final migration approval or
+The frontend static-analysis candidate executes the actual lint ratchet;
+QSEC-MIG-04 remains unqualified until hosted evidence succeeds. No SAST coverage equivalence, final migration approval or
 release readiness is established by this source retirement. Affected
 admission must remain held until the replacement and residual-gap policy
 are qualified. See #2633.

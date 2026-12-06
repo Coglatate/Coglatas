@@ -22,6 +22,8 @@ on:
   push:
     branches:
       - main
+      # Temporary exact-branch qualification for #2633; remove before merge.
+      - migration/qsec-mig-retire-sonarcloud-codeql
 
 concurrency:
   group: frontend-static-${{ github.event.pull_request.number || github.ref }}
@@ -34,19 +36,36 @@ jobs:
   frontend-static-analysis:
     name: frontend-static-analysis
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
 
     steps:
-      - name: Skip legacy JavaScript frontend static analysis
-        shell: bash
+      - name: Checkout exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up repository frontend Node toolchain
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+
+      - name: Install repository-pinned npm without lifecycle scripts
+        run: npm install --global npm@11.17.0 --no-audit --no-fund --ignore-scripts
+
+      - name: Install locked frontend inspection and type-resolution inputs
         run: |
-          {
-            echo "### Frontend Static Analysis"
-            echo
-            echo "SKIPPED: repository-managed ESLint/angular-eslint/Stylelint enforcement is intentionally disabled."
-            echo
-            echo "The Angular/JavaScript frontend is being retired in favor of the Avalonia migration."
-            echo "Do not spend convergence work on legacy JS/TS lint debt."
-            echo
-            echo "This workflow remains as a stable successful status context and audit marker only."
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh frontend --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
+
+      - name: Execute ESLint, Angular ESLint and Stylelint against the existing debt ceilings
+        run: npm run lint:frontend:enforce
+
+      - name: Retain actual inspection evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-static-analysis
+          path: artifacts/frontend-inspections/
+          if-no-files-found: error
+          retention-days: 7

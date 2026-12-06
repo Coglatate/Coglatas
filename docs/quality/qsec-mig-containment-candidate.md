@@ -31,12 +31,28 @@ The old analyzers must remain disabled throughout qualification. Run allowed
 tests and compare only to retained historical evidence; no new retired scans.
 If coverage, required checks, or evidence are unavailable, do not claim a pass.
 
-## Existing governance drift (not changed by this migration)
+## Active governance policy and branch qualification
 
-The audited Main's GOV-WORKFLOW-PERM-001 canonical write allowlist was empty,
-while the workflow trust registry contained eight scoped entries. The strict
-validator requires an exact match. This candidate removes only the retired
-CodeQL entry, leaving the other seven entries and the canonical policy
-unchanged. Their reconciliation must be separately reviewed against the
-actual workflow jobs and owner-authorized scopes; do not infer new permission
-authorization from the registry alone. A failing guard is not waived.
+The earlier drift observation compared the retired canonical policy with the
+current trust registry. Publication Readiness actually invokes
+`check-workflow-trust-boundaries-upper-bound.rb`, which derives its permission
+policy from the self-contained v2 registry. Therefore no canonical allowlist
+entries need to be added; the existing seven unrelated entries remain
+unchanged. Actual hosted validation is still required.
+
+For #2633, Publication Readiness, workflow static analysis, and the restored
+Frontend Static Analysis run on the exact retirement branch. The temporary
+branch triggers must be removed before Main merge. They use read-only hosted
+jobs and do not invoke the retired analyzers. This permits qualification
+without opening a PR that might trigger still-unverified service-side
+automatic analysis. Existing frontend baseline/configuration is preserved.
+A nonempty, real lint execution and an unmodified debt ceiling are required;
+a failing lint run is not waived. Existing excluded frontend files still
+need scope review.
+
+The locked inspection workspace lists MIT or Apache-2.0 for all ten direct
+development tools. The dependency metadata includes one missing license
+(svg-tags 1.0.0; upstream MIT notice identified at
+https://github.com/element-io/svg-tags/blob/master/LICENSE) and an LGPL-2.1+
+entry, so complete transitive license/notice and exact package verification
+remains open. No new dependencies or subscriptions are introduced here.

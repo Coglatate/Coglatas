@@ -12,7 +12,8 @@ on:
       - "scripts/ci/*sonar-dotnet-coverage.py"
       - "scripts/ci/sonar-coverage-requirements.txt"
   push:
-    branches: ["main"]
+    # Temporary exact-branch qualification for #2633; remove before merge.
+    branches: ["main", "migration/qsec-mig-retire-sonarcloud-codeql"]
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"

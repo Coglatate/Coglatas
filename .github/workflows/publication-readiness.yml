@@ -6,7 +6,8 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    branches: ["main"]
+    # Temporary exact-branch qualification for #2633; remove before merge.
+    branches: ["main", "migration/qsec-mig-retire-sonarcloud-codeql"]
 
 concurrency:
   group: publication-readiness-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
