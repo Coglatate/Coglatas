@@ -894,6 +894,68 @@ describe('Workspace saved branch preview context', () => {
     ] }]);
   });
 
+  it('replaces only a supported presence rule and emits neither an operand nor a fallback', () => {
+    const source: SurveyField = { fieldKey: 'source', label: 'Optional text', type: 'text', required: false };
+    const end: SurveyField = { fieldKey: 'end', label: 'Next question', type: 'text', required: false };
+    const condition = { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'isPresent' };
+    const transition = { condition, destination: { kind: 'complete' } as const };
+    const rule = { fieldKey: source.fieldKey, transitions: [transition] };
+    const locale = signal<'en' | 'ja'>('en');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [source, end]);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const choose = (index: number, value: string) => {
+      const select = root.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')[index];
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    for (const unsupported of [
+      { ...rule, fallback: { kind: 'complete' } },
+      { ...rule, transitions: [{ ...transition, condition: { ...condition, operand: null } }] },
+      { ...rule, transitions: [{ ...transition, condition: { ...condition, fieldKey: 'end' } }] },
+    ]) {
+      fixture.componentRef.setInput('rules', [unsupported]);
+      fixture.detectChanges();
+      expect(button('Edit saved rule')).toBeUndefined();
+      expect(button('Preview saved rules')).toBeDefined();
+    }
+
+    fixture.componentRef.setInput('rules', [rule]);
+    fixture.detectChanges();
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    expect(button('Save rule changes')?.disabled).toBe(true);
+    choose(0, 'isAbsent');
+    choose(1, 'question:end');
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(root.querySelector('option[value=isAbsent]')?.textContent).toBe('未回答');
+    button('ルールの変更を保存')!.click();
+    const changed = { ...rule, transitions: [{
+      condition: { ...condition, comparison: 'isAbsent' },
+      destination: { kind: 'question', key: 'end' },
+    }] };
+    expect(save).toHaveBeenCalledExactlyOnceWith([changed]);
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', [changed]);
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid=aq-saved-rule-editor]')).toBeNull();
+
+    fixture.componentRef.setInput('fields', [{ ...source, required: true }, end]);
+    fixture.detectChanges();
+    expect(button('保存済みのルールを編集')).toBeUndefined();
+  });
+
   it('offers only later question and section entries and saves keyed destinations without a fallback', () => {
     const opening = { sectionKey: 'opening', label: 'Opening' };
     const later = { sectionKey: 'later', label: 'Outcome', labelTranslations: { ja: '結果' } };
@@ -1149,7 +1211,7 @@ describe('Workspace saved branch preview context', () => {
     locale.set('ja');
     fixture.detectChanges();
     expect(root.querySelector('li')?.textContent).toContain('未回答');
-    expect(root.textContent).not.toContain('保存済みのルールを編集');
+    expect(root.textContent).toContain('保存済みのルールを編集');
     expect(root.textContent).toContain('保存済みのルールをプレビュー');
   });
 

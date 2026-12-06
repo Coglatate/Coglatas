@@ -12,9 +12,15 @@ type NumericComparison = typeof numericComparisons[number];
 type PresenceComparison = 'isPresent' | 'isAbsent';
 type RuleConditionMode = 'compare' | PresenceComparison;
 
-type EditablePredicate = { comparison: PresenceComparison } | { comparison: 'equal'; operand: boolean } |
-  { comparison: 'equal' | 'containsOption'; operand: string } |
-  { comparison: NumericComparison; operand: number };
+type PresencePredicate = { comparison: PresenceComparison };
+type ScalarPredicate = { comparison: 'equal' | 'containsOption'; operand: boolean | string };
+type ReplacementPredicate = PresencePredicate | ScalarPredicate;
+type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number };
+
+function samePredicate(left: ReplacementPredicate, right: ReplacementPredicate): boolean {
+  return left.comparison === right.comparison &&
+    ('operand' in left ? 'operand' in right && left.operand === right.operand : !('operand' in right));
+}
 
 function canCompareValue(field: SurveyField): boolean {
   return ['boolean', 'number', 'scale'].includes(field.type) ||
@@ -57,15 +63,14 @@ export interface AqDraftBranchRule {
 
 interface SimpleSavedRule {
   field: SurveyField;
-  comparison: 'equal' | 'containsOption';
-  operand: boolean | string;
+  predicate: ReplacementPredicate;
   destinationId: string;
 }
 
 interface RuleReplacement {
   revision: number;
   original: SimpleSavedRule;
-  operand: boolean | string;
+  predicate: ReplacementPredicate;
   destinationId: string;
   destinations: readonly DestinationOption[];
   submitted: boolean;
@@ -239,18 +244,26 @@ const copy = {
       @if (replacement(); as edit) {
         <p>{{ labels().source }} {{ edit.original.field.constraints?.labelTranslations?.[i18n.locale()] ?? edit.original.field.label }}</p>
         <fieldset data-testid="aq-saved-rule-editor" [disabled]="disabled() || staleReplacement() || loading()">
-          @if (edit.original.field.type === 'boolean') {
+          @if (presenceReplacementModes().length) {
+            <label>{{ labels().condition }}
+              <select #editPresence (change)="setReplacementPresence(editPresence.value)">
+                @for (mode of presenceReplacementModes(); track mode) {
+                  <option [value]="mode" [selected]="mode === edit.predicate.comparison">{{ labels()[mode] }}</option>
+                }
+              </select>
+            </label>
+          } @else if (edit.original.field.type === 'boolean') {
             <label>{{ labels().when }}
               <select #editBoolean (change)="setReplacementOperand(editBoolean.value === 'true')">
-                <option value="true" [selected]="edit.operand === true">{{ labels().yes }}</option>
-                <option value="false" [selected]="edit.operand === false">{{ labels().no }}</option>
+                <option value="true" [selected]="'operand' in edit.predicate && edit.predicate.operand === true">{{ labels().yes }}</option>
+                <option value="false" [selected]="'operand' in edit.predicate && edit.predicate.operand === false">{{ labels().no }}</option>
               </select>
             </label>
           } @else {
-            <label>{{ edit.original.comparison === 'containsOption' ? labels().includes : labels().when }}
+            <label>{{ edit.original.predicate.comparison === 'containsOption' ? labels().includes : labels().when }}
               <select #editChoice (change)="setReplacementOperand(editChoice.value)">
                 @for (option of edit.original.field.options ?? []; track option.optionKey) {
-                  <option [value]="option.optionKey" [selected]="option.optionKey === edit.operand">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+                  <option [value]="option.optionKey" [selected]="'operand' in edit.predicate && option.optionKey === edit.predicate.operand">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
                 }
               </select>
             </label>
@@ -262,7 +275,7 @@ const copy = {
               }
             </select>
           </label>
-          <button type="button" [disabled]="edit.operand === edit.original.operand && edit.destinationId === edit.original.destinationId"
+          <button type="button" [disabled]="!replacementChanged()"
             (click)="replaceSavedRule()">{{ labels().replace }}</button>
         </fieldset>
         @if (staleReplacement()) { <p role="status">{{ labels().staleEdit }}</p> }
@@ -327,23 +340,16 @@ export class AqWorkspaceBranchPreview {
     if (this.rules().length !== 1 || !rule || rule.transitions.length !== 1 || rule.fallback != null ||
         !Object.keys(rule).every(key => key === 'fieldKey' || key === 'transitions' || key === 'fallback')) return null;
     const field = this.fields().find(candidate => candidate.fieldKey === rule.fieldKey);
-    if (!field || !['boolean', 'singleChoice', 'multipleChoice'].includes(field.type)) return null;
+    if (!field) return null;
     const [transition] = rule.transitions;
     if (Object.keys(transition).length !== 2) return null;
-    const { condition, destination } = transition;
-    if (!condition || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
-        !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
-        !('operand' in condition) || Object.keys(condition).length !== 4) return null;
-    const comparison = field.type === 'multipleChoice' ? 'containsOption' : 'equal';
-    if (condition.comparison !== comparison) return null;
-    const { operand } = condition;
-    if (typeof operand !== 'boolean' && typeof operand !== 'string') return null;
-    if (field.type === 'boolean' ? typeof operand !== 'boolean' :
-        typeof operand !== 'string' || !field.options?.some(option => option.optionKey === operand)) return null;
+    const { destination } = transition;
+    const predicate = this.readReplacementPredicate(rule, field);
+    if (!predicate) return null;
     if (!destination || Object.keys(destination).length !== (destination.kind === 'complete' ? 1 : 2)) return null;
     const destinationId = destination.kind === 'complete' ? 'complete' : destination.kind + ':' + destination.key;
     if (!this.destinationOptions(field).some(option => option.id === destinationId)) return null;
-    return { field, comparison, operand, destinationId };
+    return { field, predicate, destinationId };
   });
   private readonly replacementContext = computed(() => ({
     formId: this.formId(), revision: this.revision(), saved: this.savedSimpleRule(),
@@ -355,7 +361,7 @@ export class AqWorkspaceBranchPreview {
       if (!edit || current.formId !== previous?.source.formId) return null;
       const saved = current.saved;
       if (edit.submitted && current.revision === edit.revision + 1 && saved && saved.field.fieldKey === edit.original.field.fieldKey &&
-          saved.comparison === edit.original.comparison && saved.operand === edit.operand && saved.destinationId === edit.destinationId) return null;
+          samePredicate(saved.predicate, edit.predicate) && saved.destinationId === edit.destinationId) return null;
       return edit;
     },
   });
@@ -363,8 +369,18 @@ export class AqWorkspaceBranchPreview {
     const edit = this.replacement();
     const saved = this.savedSimpleRule();
     return !!edit && (edit.revision !== this.revision() || !saved || saved.field.fieldKey !== edit.original.field.fieldKey ||
-      saved.comparison !== edit.original.comparison || saved.operand !== edit.original.operand ||
+      !samePredicate(saved.predicate, edit.original.predicate) ||
       saved.destinationId !== edit.original.destinationId);
+  });
+  protected readonly presenceReplacementModes = computed<PresenceComparison[]>(() => {
+    const original = this.replacement()?.original;
+    if (!original || 'operand' in original.predicate) return [];
+    return original.field.required ? ['isPresent'] : ['isPresent', 'isAbsent'];
+  });
+  protected readonly replacementChanged = computed(() => {
+    const edit = this.replacement();
+    return !!edit && (!samePredicate(edit.predicate, edit.original.predicate) ||
+      edit.destinationId !== edit.original.destinationId);
   });
   protected readonly confirmClear = linkedSignal({ source: this.context, computation: () => false });
   protected readonly answers = linkedSignal({ source: this.context, computation: () => new Map<string, AnswerValue>() });
@@ -402,13 +418,21 @@ export class AqWorkspaceBranchPreview {
     const original = this.savedSimpleRule();
     if (!original || this.disabled() || this.loading() || this.replacement() || this.confirmClear()) return;
     this.replacement.set({
-      revision: this.revision(), original, operand: original.operand, destinationId: original.destinationId,
+      revision: this.revision(), original, predicate: original.predicate, destinationId: original.destinationId,
       destinations: this.destinationOptions(original.field), submitted: false,
     });
   }
 
   protected setReplacementOperand(operand: boolean | string): void {
-    this.replacement.update(edit => edit ? { ...edit, operand, submitted: false } : null);
+    this.replacement.update(edit => edit && 'operand' in edit.predicate
+      ? { ...edit, predicate: { ...edit.predicate, operand }, submitted: false } : edit);
+  }
+
+  protected setReplacementPresence(value: string): void {
+    const comparison = this.presenceReplacementModes().find(mode => mode === value);
+    if (comparison) {
+      this.replacement.update(edit => edit ? { ...edit, predicate: { comparison }, submitted: false } : null);
+    }
   }
 
   protected setReplacementDestination(destinationId: string): void {
@@ -417,15 +441,13 @@ export class AqWorkspaceBranchPreview {
 
   protected replaceSavedRule(): void {
     const edit = this.replacement();
-    if (!edit || this.disabled() || this.loading() || this.staleReplacement() ||
-        (edit.operand === edit.original.operand && edit.destinationId === edit.original.destinationId)) return;
-    const { field, comparison } = edit.original;
+    if (!edit || this.disabled() || this.loading() || this.staleReplacement() || !this.replacementChanged()) return;
+    const { field } = edit.original;
     const destination = this.destinationOptions(field).find(option => option.id === edit.destinationId)?.destination;
-    if (!destination || (field.type === 'boolean' ? typeof edit.operand !== 'boolean' :
-        !field.options?.some(option => option.optionKey === edit.operand))) return;
+    if (!destination || !this.validReplacementPredicate(field, edit.predicate)) return;
     this.replacement.set({ ...edit, submitted: true });
     this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
-      condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison, operand: edit.operand },
+      condition: { kind: 'comparison', fieldKey: field.fieldKey, ...edit.predicate },
       destination,
     }] }]);
   }
@@ -441,6 +463,29 @@ export class AqWorkspaceBranchPreview {
         'operand' in condition || Object.keys(condition).length !== 3) return undefined;
     const { comparison } = condition;
     return comparison === 'isPresent' || comparison === 'isAbsent' ? comparison : undefined;
+  }
+
+  private readReplacementPredicate(rule: AqDraftBranchRule, field: SurveyField): ReplacementPredicate | undefined {
+    const presence = this.savedPresence(rule);
+    if (presence) return presence === 'isAbsent' && field.required ? undefined : { comparison: presence };
+
+    const condition = rule.transitions[0].condition;
+    if (!condition || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
+        !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
+        !('operand' in condition) || Object.keys(condition).length !== 4) return undefined;
+    const { comparison, operand } = condition;
+    if ((comparison !== 'equal' && comparison !== 'containsOption') ||
+        (typeof operand !== 'boolean' && typeof operand !== 'string')) return undefined;
+    const predicate: ScalarPredicate = { comparison, operand };
+    return this.validReplacementPredicate(field, predicate) ? predicate : undefined;
+  }
+
+  private validReplacementPredicate(field: SurveyField, predicate: ReplacementPredicate): boolean {
+    if (!('operand' in predicate)) return predicate.comparison === 'isPresent' || !field.required;
+    if (field.type === 'boolean') return predicate.comparison === 'equal' && typeof predicate.operand === 'boolean';
+    return (field.type === 'singleChoice' || field.type === 'multipleChoice') &&
+      predicate.comparison === (field.type === 'multipleChoice' ? 'containsOption' : 'equal') &&
+      !!field.options?.some(option => option.optionKey === predicate.operand);
   }
 
   protected setNumericComparison(value: string): void {
