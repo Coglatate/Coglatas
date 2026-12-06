@@ -245,9 +245,10 @@ public sealed class FeedbackCsvLifecycleTests
         public Task<FeedbackEventScope?> GetEventScopeAsync(Guid tenantId, Guid eventId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<PresentationFeedbackScope>> GetCandidateScopesAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-            string visibility, FeedbackPagePosition? after, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
+            string visibility, FeedbackPagePosition? after, int take, string? versionRef,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
+            string? versionRef, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task AddAsync(Session session, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RevokeAsync(Guid sessionId, DateTimeOffset revokedAt, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId,
