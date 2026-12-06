@@ -216,12 +216,12 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var beforeSchemas = await db.Set<PublishedSurveySchema>().CountAsync();
             var beforeAudit = await db.AuditLogs.CountAsync();
             var beforeCodes = await db.Set<SurveyPublicCode>().CountAsync();
-            async Task AssertNoRolloutChangesAsync()
+            async Task AssertNoRolloutChangesAsync(DbContext context)
             {
                 Assert.Equal(beforeBindings, await bindings.ToListAsync());
-                Assert.Equal(beforeSchemas, await db.Set<PublishedSurveySchema>().CountAsync());
-                Assert.Equal(beforeAudit, await db.AuditLogs.CountAsync());
-                Assert.Equal(beforeCodes, await db.Set<SurveyPublicCode>().CountAsync());
+                Assert.Equal(beforeSchemas, await context.Set<PublishedSurveySchema>().CountAsync());
+                Assert.Equal(beforeAudit, await context.Set<AuditLog>().CountAsync());
+                Assert.Equal(beforeCodes, await context.Set<SurveyPublicCode>().CountAsync());
             }
 
             using var successful = await SendAsync(host.Client, HttpMethod.Post, previewRoute, selected);
@@ -249,7 +249,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 await ReadAsync(unknown, HttpStatusCode.NotFound);
             using (var noChange = await SendAsync(host.Client, HttpMethod.Post, previewRoute, originalVersion))
                 await ReadAsync(noChange, HttpStatusCode.Conflict);
-            await AssertNoRolloutChangesAsync();
+            await AssertNoRolloutChangesAsync(db);
             var reviewed = rows.Select(row => new AqCommonVersionRolloutSelection(
                 row.GetProperty("targetId").GetGuid(), row.GetProperty("targetVersionNo").GetInt64(),
                 row.GetProperty("currentCommonVersionId").GetGuid())).ToArray();
@@ -267,7 +267,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 await ReadAsync(deniedFormRead, HttpStatusCode.NotFound);
             using (var denied = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation))
                 await ReadAsync(denied, HttpStatusCode.NotFound);
-            await AssertNoRolloutChangesAsync();
+            await AssertNoRolloutChangesAsync(db);
             formEditGrant.RevokedAt = null;
             await db.SaveChangesAsync();
 
@@ -280,7 +280,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 using var stale = await SendAsync(host.Client, HttpMethod.Post, confirmRoute,
                     confirmation with { Targets = [reviewed[0], invalidSecond] });
                 await ReadAsync(stale, HttpStatusCode.Conflict);
-                await AssertNoRolloutChangesAsync();
+                await AssertNoRolloutChangesAsync(db);
             }
 
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
@@ -298,7 +298,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             {
                 using var unavailable = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
                 await ReadAsync(unavailable, HttpStatusCode.InternalServerError);
-                await AssertNoRolloutChangesAsync();
+                await AssertNoRolloutChangesAsync(db);
             }
             finally
             {
