@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Files;
@@ -136,6 +137,96 @@ public sealed class FileActivityServiceTests
         Assert.Equal(0, fixture.Files.VersionReadCalls);
     }
 
+    [Fact]
+    public async Task DesignCandidateUsesTheExactAuthorizedWorkspaceVersionAndRechecksDownload()
+    {
+        var fixture = new Fixture();
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=");
+        var oldVersion = new FileVersionRecord(Guid.NewGuid(), fixture.File.Id, 1, "logo.png",
+            "tenant/private/version-1", "image/png", png.Length, null, fixture.ActorUserId, "Owner", DateTimeOffset.UtcNow);
+        fixture.Files.Versions.Add(oldVersion with { Id = Guid.NewGuid(), VersionNumber = 2,
+            StorageKey = "tenant/private/version-2" });
+        fixture.Files.Versions.Add(oldVersion);
+        fixture.Storage.Content = png;
+
+        var foreignWorkspace = await fixture.Service.ReadWorkspaceImageCandidateAsync(
+            Guid.NewGuid(), fixture.File.Id, oldVersion.Id);
+        Assert.False(foreignWorkspace.IsSuccess);
+        Assert.Equal(0, fixture.Files.VersionReadCalls);
+        Assert.Null(fixture.Storage.LastOpenedStorageKey);
+
+        var candidate = await fixture.Service.ReadWorkspaceImageCandidateAsync(
+            fixture.WorkspaceId, fixture.File.Id, oldVersion.Id);
+        Assert.True(candidate.IsSuccess, candidate.Error);
+        Assert.Equal(png, candidate.Value!.Content);
+        Assert.Equal("image/png", candidate.Value.ContentType);
+        Assert.Equal(oldVersion.StorageKey, fixture.Storage.LastOpenedStorageKey);
+
+        fixture.Authorization.CanDownload = false;
+        var revoked = await fixture.Service.ReadWorkspaceImageCandidateAsync(
+            fixture.WorkspaceId, fixture.File.Id, oldVersion.Id);
+        Assert.False(revoked.IsSuccess);
+        Assert.Equal(1, fixture.Files.VersionReadCalls);
+        Assert.Equal(1, fixture.Storage.OpenCalls);
+    }
+
+    [Theory]
+    [InlineData("image/svg+xml", 8)]
+    [InlineData("image/png", 2 * 1024 * 1024 + 1)]
+    [InlineData("image/png", 7)]
+    public async Task DesignCandidateDeniesInvalidMetadataBeforeReadingBytes(string contentType, int size)
+    {
+        var fixture = new Fixture();
+        var version = new FileVersionRecord(Guid.NewGuid(), fixture.File.Id, 1, "logo.png",
+            "tenant/private/version-1", contentType, size, null, fixture.ActorUserId, "Owner", DateTimeOffset.UtcNow);
+        fixture.Files.Versions.Add(version);
+
+        var denied = await fixture.Service.ReadWorkspaceImageCandidateAsync(
+            fixture.WorkspaceId, fixture.File.Id, version.Id);
+
+        Assert.False(denied.IsSuccess);
+        Assert.Equal(0, fixture.Storage.OpenCalls);
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public async Task DesignCandidateRejectsWrongSignatureAndMismatchedStreamLength(int size)
+    {
+        var fixture = new Fixture();
+        fixture.Storage.Content = "not-image"u8.ToArray();
+        var version = new FileVersionRecord(Guid.NewGuid(), fixture.File.Id, 1, "logo.png",
+            "tenant/private/version-1", "image/png", size, null, fixture.ActorUserId, "Owner", DateTimeOffset.UtcNow);
+        fixture.Files.Versions.Add(version);
+
+        var denied = await fixture.Service.ReadWorkspaceImageCandidateAsync(
+            fixture.WorkspaceId, fixture.File.Id, version.Id);
+
+        Assert.False(denied.IsSuccess);
+        Assert.Equal(1, fixture.Storage.OpenCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DesignCandidateChecksTheVersionDigestWhenRecorded(bool matches)
+    {
+        var fixture = new Fixture();
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=");
+        fixture.Storage.Content = png;
+        var digest = matches ? Convert.ToHexStringLower(SHA256.HashData(png)) : new string('0', 64);
+        var version = new FileVersionRecord(Guid.NewGuid(), fixture.File.Id, 1, "logo.png",
+            "tenant/private/version-1", "image/png", png.Length, digest, fixture.ActorUserId, "Owner", DateTimeOffset.UtcNow);
+        fixture.Files.Versions.Add(version);
+
+        var result = await fixture.Service.ReadWorkspaceImageCandidateAsync(
+            fixture.WorkspaceId, fixture.File.Id, version.Id);
+
+        Assert.Equal(matches, result.IsSuccess);
+        Assert.Equal(1, fixture.Storage.OpenCalls);
+    }
+
     private sealed class Fixture
     {
         public Fixture()
@@ -183,7 +274,7 @@ public sealed class FileActivityServiceTests
         }
 
         private Guid TenantId { get; } = Guid.NewGuid();
-        private Guid WorkspaceId { get; } = Guid.NewGuid();
+        public Guid WorkspaceId { get; } = Guid.NewGuid();
         public Guid ActorUserId { get; } = Guid.NewGuid();
         public FileObject File { get; }
         private Attachment Attachment { get; }
@@ -278,12 +369,15 @@ public sealed class FileActivityServiceTests
     private sealed class FakeStorage : IFileStorageService
     {
         public string? LastOpenedStorageKey { get; private set; }
+        public byte[] Content { get; set; } = "version"u8.ToArray();
+        public int OpenCalls { get; private set; }
 
         public Task<Result> SaveAsync(string storageKey, Stream stream, string contentType, CancellationToken cancellationToken = default) => Task.FromResult(Result.Success());
         public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default)
         {
+            OpenCalls++;
             LastOpenedStorageKey = storageKey;
-            return Task.FromResult<Stream>(new MemoryStream("version"u8.ToArray()));
+            return Task.FromResult<Stream>(new MemoryStream(Content, writable: false));
         }
         public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default) => Task.FromResult(true);

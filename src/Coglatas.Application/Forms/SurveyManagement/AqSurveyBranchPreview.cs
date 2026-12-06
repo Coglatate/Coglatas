@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
@@ -6,7 +7,8 @@ using Coglatas.Domain.Entities;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqBranchPreviewRequest(
-    long? ExpectedDraftRevision, JsonElement Layout, IReadOnlyList<AqPublicAnswerInput?>? Answers = null,
+    long? ExpectedDraftRevision, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Layout,
+    IReadOnlyList<AqPublicAnswerInput?>? Answers = null,
     Guid? ExpectedCommonVersionId = null);
 
 public sealed record AqBranchPreview(
@@ -22,7 +24,8 @@ public sealed partial class AqSurveyManagementService
             if (!owner.IsSuccess)
                 return Failure<AqBranchPreview>(owner.ErrorDetail!);
 
-            if (request.ExpectedDraftRevision is not > 0 || request.Layout.ValueKind != JsonValueKind.Object ||
+            var useSavedRules = !forTarget && request.Layout.ValueKind == JsonValueKind.Undefined;
+            if (request.ExpectedDraftRevision is not > 0 || (!useSavedRules && request.Layout.ValueKind != JsonValueKind.Object) ||
                 (forTarget ? request.ExpectedCommonVersionId is null : request.ExpectedCommonVersionId is not null))
                 return Invalid<AqBranchPreview>("Supply the reviewed draft revision, branch layout and applicable common version.");
 
@@ -31,7 +34,7 @@ public sealed partial class AqSurveyManagementService
                 return Failure<AqBranchPreview>(new("RowVersionConflict", "Reload the draft before previewing branches."));
 
             var questions = draft.ReadQuestions().Select(question => question.Field).ToArray();
-            SurveyField[] fields = questions;
+            SurveyField[] commonFields = [];
             Guid? commonVersionId = null;
             if (forTarget)
             {
@@ -45,28 +48,21 @@ public sealed partial class AqSurveyManagementService
                     return Conflict<AqBranchPreview>("The pinned common version could not be read.");
 
                 commonVersionId = common.Id;
-                fields = [.. common.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()), .. questions];
+                commonFields = common.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()).ToArray();
             }
 
-            var answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            if (request.Answers is { } previewAnswers)
-            {
-                if (previewAnswers.Count > 400)
-                    return Invalid<AqBranchPreview>("The preview exceeds the supported answer count.");
+            var parsedAnswers = ReadBranchPreviewAnswers(request.Answers);
+            if (!parsedAnswers.IsSuccess)
+                return Failure<AqBranchPreview>(parsedAnswers.ErrorDetail!);
+            var answers = parsedAnswers.Value!;
 
-                foreach (var answer in previewAnswers)
-                {
-                    if (answer is null || string.IsNullOrWhiteSpace(answer.FieldKey) || answer.FieldKey.Length > 128 ||
-                        !answers.TryAdd(answer.FieldKey, answer.Value))
-                        return Invalid<AqBranchPreview>("Supply distinct question keys for the preview answers.");
-                }
-            }
-
-            SurveyBranchSnapshot branch;
+            SurveyBranchSnapshot? branch;
             try
             {
                 SurveySections.Validate(draft.ReadSections(), questions, publishing: true);
-                branch = SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), fields);
+                SurveySections.ValidateDistinctComposition(commonFields, questions);
+                branch = useSavedRules ? draft.CompileSavedBranchRules() :
+                    SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), [.. commonFields, .. questions]);
             }
             catch (JsonException)
             {
@@ -77,6 +73,9 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqBranchPreview>(exception.Message);
             }
 
+            if (branch is null)
+                return Invalid<AqBranchPreview>("Save branch rules or supply a hypothetical layout before previewing.");
+
             if (request.Answers is null)
                 return Success(new AqBranchPreview(draft.Revision, commonVersionId, [], null, null));
             if (answers.Count == 0)
@@ -86,4 +85,21 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqBranchPreview(draft.Revision, commonVersionId, preview.ReachedFields,
                 preview.Error is { } failure ? Wire(failure) : null, preview.FieldKey));
         }, cancellationToken);
+
+    private static Result<Dictionary<string, JsonElement>> ReadBranchPreviewAnswers(
+        IReadOnlyList<AqPublicAnswerInput?>? previewAnswers)
+    {
+        var answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (previewAnswers is { Count: > 400 })
+            return Invalid<Dictionary<string, JsonElement>>("The preview exceeds the supported answer count.");
+
+        foreach (var answer in previewAnswers ?? [])
+        {
+            if (answer is null || string.IsNullOrWhiteSpace(answer.FieldKey) || answer.FieldKey.Length > 128 ||
+                !answers.TryAdd(answer.FieldKey, answer.Value))
+                return Invalid<Dictionary<string, JsonElement>>("Supply distinct question keys for the preview answers.");
+        }
+
+        return Success(answers);
+    }
 }

@@ -7,6 +7,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
 
 describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
@@ -40,6 +41,108 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('explicitly saves a boolean rule and previews the saved revision with a typed false answer', () => {
+    const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
+    const rules = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: false },
+      destination: { kind: 'complete' },
+    }] }];
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ ...draft(5, source, field), branch: { rules } }))
+      .mockReturnValueOnce(of({ draftRevision: 5, reachedFields: [source.fieldKey] }))
+      .mockReturnValueOnce(of(draft(6, source, field)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, source, field))), command, true);
+    const panel = () => fixture.nativeElement.querySelector('app-aq-workspace-branch-preview') as HTMLElement;
+    const click = (name: string) => {
+      Array.from(panel().querySelectorAll('button')).find(button => button.textContent?.trim() === name)!.click();
+      fixture.detectChanges();
+    };
+
+    const [question, when] = panel().querySelectorAll('select');
+    question.value = source.fieldKey;
+    question.dispatchEvent(new Event('change'));
+    when.value = 'false';
+    when.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    click('Save rule');
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 4, fields: [source, field], branch: { rules } });
+    expect(panel().textContent).toContain('Rules after Continue?');
+    expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
+
+    panel().querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    fixture.detectChanges();
+    click('Preview saved rules');
+    expect(command).toHaveBeenLastCalledWith('POST', path + '/branch-preview', {
+      expectedDraftRevision: 5, answers: [{ fieldKey: source.fieldKey, value: false }],
+    });
+    expect(panel().querySelector('ol')?.textContent).toContain('Continue?');
+
+    click('Clear saved rules');
+    expect(command).toHaveBeenCalledTimes(2);
+    click('Confirm clearing rules');
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 5, fields: [source, field], branch: { rules: null },
+    });
+    expect(fixture.nativeElement.textContent).toContain('Review first publication');
+  });
+
+  it('replaces a saved Boolean rule against the reviewed revision without clearing or enabling publication', () => {
+    const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
+    const rules: AqDraftBranchRule[] = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: false },
+      destination: { kind: 'question', key: field.fieldKey },
+    }] }];
+    const replacement: AqDraftBranchRule[] = [{ ...rules[0], transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: true },
+      destination: { kind: 'complete' },
+    }] }];
+    const saved = { ...draft(4, source, field), branch: { rules } };
+    const command = vi.fn().mockReturnValue(of({ ...saved, revision: 5, branch: { rules: replacement } }));
+    const fixture = render(vi.fn().mockReturnValue(of(saved)), command, true);
+    const panel = fixture.nativeElement.querySelector('app-aq-workspace-branch-preview') as HTMLElement;
+    const button = (name: string) => Array.from(panel.querySelectorAll('button')).find(
+      item => item.textContent?.trim() === name)!;
+    const click = (name: string) => { button(name).click(); fixture.detectChanges(); };
+    click('Edit saved rule');
+    expect(panel.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')?.value).toBe('false');
+    expect(panel.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')[1].value)
+      .toBe('question:' + field.fieldKey);
+    expect(button('Save rule changes').disabled).toBe(true);
+    click('Cancel');
+    expect(command).not.toHaveBeenCalled();
+
+    click('Edit saved rule');
+    const [operand, destination] = panel.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select');
+    operand.value = 'true';
+    operand.dispatchEvent(new Event('change'));
+    destination.value = 'complete';
+    destination.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    click('Save rule changes');
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [source, field], branch: { rules: replacement },
+    });
+    expect(panel.querySelector('[data-testid=aq-saved-rule-editor]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
+  });
+
+  it.each([
+    [409, 'Another editor changed this draft'],
+    [403, 'This survey draft is unavailable'],
+  ])('handles a rejected saved-rule preview (%i) through the draft editor state', (status, message) => {
+    const saved = { ...draft(4, field), branch: { rules: [{ fieldKey: field.fieldKey, transitions: [] }] } };
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+    const fixture = render(vi.fn().mockReturnValue(of(saved)), command);
+    const root: HTMLElement = fixture.nativeElement;
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Preview saved rules')!.click();
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', path + '/branch-preview', { expectedDraftRevision: 4 });
+    expect(root.querySelector('[role=alert]')?.textContent ?? root.textContent).toContain(message);
+    if (status === 403) expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
   });
 
   it('saves one question against its version and adopts another editor’s independent change', () => {
@@ -713,5 +816,650 @@ describe('Workspace survey draft editor', () => {
     fixture.detectChanges();
     expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 0, restoreFromVersionId: 'immutable' });
     expect(root.querySelector<HTMLInputElement>('input[type=text]')?.value).toBe(field.label);
+  });
+});
+
+describe('Workspace saved branch preview context', () => {
+  it('preserves an unsaved choice replacement across revision changes and keeps unsupported rules read-only', () => {
+    const field: SurveyField = { fieldKey: 'choice', label: 'Choices', type: 'multipleChoice', required: false,
+      options: [{ optionKey: 'first', label: 'First' }, { optionKey: 'next', label: 'Next' }] };
+    const transition = {
+      condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison: 'containsOption', operand: 'first' },
+      destination: { kind: 'complete' } as const,
+    };
+    const single = { fieldKey: field.fieldKey, transitions: [transition] };
+    const complex = { ...single, transitions: [transition, transition] };
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [field]);
+    fixture.componentRef.setInput('rules', [complex]);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(
+      item => item.textContent?.trim() === name);
+    const unsupported = [
+      [complex],
+      [{ ...single, fallback: transition.destination }],
+      [{ ...single, transitions: [{ ...transition, condition: { kind: 'all', conditions: [transition.condition] } }] }],
+      [single, { ...single, fieldKey: 'other' }],
+    ];
+    for (const rules of unsupported) {
+      fixture.componentRef.setInput('rules', rules);
+      fixture.detectChanges();
+      expect(button('Edit saved rule')).toBeUndefined();
+      expect(button('Preview saved rules')).toBeDefined();
+      expect(button('Clear saved rules')).toBeDefined();
+    }
+
+    fixture.componentRef.setInput('rules', [single]);
+    fixture.detectChanges();
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    const operand = root.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')!;
+    expect(operand.value).toBe('first');
+    operand.value = 'next';
+    operand.dispatchEvent(new Event('change'));
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', [complex]);
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')?.value).toBe('next');
+    expect(root.querySelector<HTMLFieldSetElement>('[data-testid=aq-saved-rule-editor]')?.disabled).toBe(true);
+    expect(root.textContent).toContain('The saved draft changed');
+    expect(save).not.toHaveBeenCalled();
+    button('Cancel')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid=aq-saved-rule-editor]')).toBeNull();
+    expect(button('Edit saved rule')).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+
+    fixture.componentRef.setInput('revision', 6);
+    fixture.componentRef.setInput('rules', [single]);
+    fixture.detectChanges();
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    const currentOperand = root.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')!;
+    currentOperand.value = 'next';
+    currentOperand.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Save rule changes')!.click();
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...single, transitions: [
+      { ...transition, condition: { ...transition.condition, operand: 'next' } },
+    ] }]);
+  });
+
+  it.each([
+    { type: 'text' as const, constraints: { minLength: 3, maxLength: 5 }, initial: ' A ', invalid: ' ', next: ' B ' },
+    { type: 'date' as const, constraints: { minimumDate: '2026-02-01', maximumDate: '2026-02-28' },
+      initial: '2026-02-14', invalid: '2026-01-31', next: '2026-02-20' },
+  ])('replaces a saved $type comparison with an exact valid operand', ({ type, constraints, initial, invalid, next }) => {
+    const source: SurveyField = { fieldKey: 'source', label: 'Comparison field', type, constraints, required: false };
+    const original = { fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'notEqual', operand: initial },
+      destination: { kind: 'complete' } as const,
+    }] };
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [source]);
+    fixture.componentRef.setInput('rules', [original]);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === name);
+
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    const editor = root.querySelector<HTMLElement>('[data-testid=aq-saved-rule-editor]')!;
+    const operand = editor.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+    const comparison = editor.querySelector('select')!;
+    expect(operand.value).toBe(initial);
+    expect(comparison.value).toBe('notEqual');
+    expect(button('Save rule changes')?.disabled).toBe(true);
+
+    operand.value = invalid;
+    operand.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(operand.getAttribute('aria-invalid')).toBe('true');
+    expect(button('Save rule changes')?.disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+
+    operand.value = next;
+    operand.dispatchEvent(new Event('input'));
+    comparison.value = 'equal';
+    comparison.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Save rule changes')!.click();
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...original, transitions: [{
+      ...original.transitions[0], condition: { ...original.transitions[0].condition, comparison: 'equal', operand: next },
+    }] }]);
+  });
+
+  it('replaces only a supported presence rule and emits neither an operand nor a fallback', () => {
+    const source: SurveyField = { fieldKey: 'source', label: 'Optional text', type: 'text', required: false };
+    const end: SurveyField = { fieldKey: 'end', label: 'Next question', type: 'text', required: false };
+    const condition = { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'isPresent' };
+    const transition = { condition, destination: { kind: 'complete' } as const };
+    const rule = { fieldKey: source.fieldKey, transitions: [transition] };
+    const locale = signal<'en' | 'ja'>('en');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [source, end]);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const choose = (index: number, value: string) => {
+      const select = root.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')[index];
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    for (const unsupported of [
+      { ...rule, fallback: { kind: 'complete' } },
+      { ...rule, transitions: [{ ...transition, condition: { ...condition, operand: null } }] },
+      { ...rule, transitions: [{ ...transition, condition: { ...condition, fieldKey: 'end' } }] },
+    ]) {
+      fixture.componentRef.setInput('rules', [unsupported]);
+      fixture.detectChanges();
+      expect(button('Edit saved rule')).toBeUndefined();
+      expect(button('Preview saved rules')).toBeDefined();
+    }
+
+    fixture.componentRef.setInput('rules', [rule]);
+    fixture.detectChanges();
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    expect(button('Save rule changes')?.disabled).toBe(true);
+    choose(0, 'isAbsent');
+    choose(1, 'question:end');
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(root.querySelector('option[value=isAbsent]')?.textContent).toBe('未回答');
+    button('ルールの変更を保存')!.click();
+    const changed = { ...rule, transitions: [{
+      condition: { ...condition, comparison: 'isAbsent' },
+      destination: { kind: 'question', key: 'end' },
+    }] };
+    expect(save).toHaveBeenCalledExactlyOnceWith([changed]);
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', [changed]);
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid=aq-saved-rule-editor]')).toBeNull();
+
+    fixture.componentRef.setInput('fields', [{ ...source, required: true }, end]);
+    fixture.detectChanges();
+    expect(button('保存済みのルールを編集')).toBeUndefined();
+  });
+
+  it('offers only later question and section entries and saves keyed destinations without a fallback', () => {
+    const opening = { sectionKey: 'opening', label: 'Opening' };
+    const later = { sectionKey: 'later', label: 'Outcome', labelTranslations: { ja: '結果' } };
+    const question = (fieldKey: string, label: string, section: typeof opening, type: SurveyField['type'] = 'text'): SurveyField => ({
+      fieldKey, label, type, required: false, constraints: { section },
+    });
+    const locale = signal<'en' | 'ja'>('en');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      question('earlier', 'Earlier', opening),
+      question('source', 'Continue?', opening, 'boolean'),
+      question('skipped', 'Skipped', opening),
+      question('later', 'Next step', later),
+      question('end', 'Done?', later, 'boolean'),
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const [source, , destination] = root.querySelectorAll('select');
+    const choose = (control: HTMLSelectElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const button = root.querySelector('button')!;
+    choose(source, 'source');
+    expect(Array.from(destination.options, option => option.value)).toEqual([
+      'complete', 'question:skipped', 'question:later', 'question:end', 'section:later',
+    ]);
+
+    choose(destination, 'question:later');
+    button.click();
+    const condition = { kind: 'comparison', fieldKey: 'source', comparison: 'equal', operand: true };
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'source', transitions: [
+      { condition, destination: { kind: 'question', key: 'later' } },
+    ] }]);
+
+    choose(source, 'end');
+    expect(Array.from(destination.options, option => option.value)).toEqual(['complete']);
+    expect(destination.value).toBe('complete');
+    choose(source, 'source');
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(Array.from(destination.options).find(option => option.value === 'section:later')?.textContent)
+      .toContain('セクション · 結果');
+    choose(destination, 'section:later');
+    button.click();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'source', transitions: [
+      { condition, destination: { kind: 'section', key: 'later' } },
+    ] }]);
+  });
+
+  it('saves typed choice predicates with localized options and resets option selection when the source changes', () => {
+    const first: SurveyField = { fieldKey: 'single', label: 'Choose one', type: 'singleChoice', required: false, options: [
+      { optionKey: 'shared', label: 'Displayed text', labelTranslations: { ja: '表示する文言' } },
+      { optionKey: 'single-only', label: 'Other choice' },
+    ] };
+    const second: SurveyField = { fieldKey: 'multiple', label: 'Choose many', type: 'multipleChoice', required: false, options: [
+      { optionKey: 'shared', label: 'Same key, different label' },
+    ] };
+    const locale = signal<'en' | 'ja'>('en');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [first, second, { ...second, fieldKey: 'empty', options: [] }]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const select = (index: number) => root.querySelectorAll('select')[index];
+    const choose = (index: number, value: string) => {
+      const control = select(index);
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const button = root.querySelector('button')!;
+    expect(Array.from(select(0).options, option => option.value)).toEqual(['', 'single', 'multiple', 'empty']);
+    choose(0, 'single');
+    expect(button.disabled).toBe(true);
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(Array.from(select(1).options).find(option => option.value === 'shared')?.textContent).toBe('表示する文言');
+    choose(1, 'shared');
+    button.click();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'single', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'single', comparison: 'equal', operand: 'shared' },
+      destination: { kind: 'complete' },
+    }] }]);
+
+    choose(0, 'multiple');
+    expect(select(1).value).toBe('');
+    expect(button.disabled).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    choose(1, 'shared');
+    button.click();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'multiple', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'multiple', comparison: 'containsOption', operand: 'shared' },
+      destination: { kind: 'complete' },
+    }] }]);
+  });
+
+  it('saves exact numeric and rating predicates and resets thresholds when the source or revision changes', () => {
+    const locale = signal<'en' | 'ja'>('ja');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      { fieldKey: 'number', label: 'Number', type: 'number', required: false },
+      { fieldKey: 'rating', label: 'Rating', type: 'scale', required: false, constraints: { minimum: 1, maximum: 5, step: 1 } },
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (index: number, value: string) => {
+      const control = root.querySelectorAll('select')[index];
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const enter = (value: string) => {
+      const control = root.querySelector<HTMLInputElement>('input[inputmode=decimal]')!;
+      control.value = value;
+      control.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      return control;
+    };
+    const button = root.querySelector('button')!;
+    const expectCondition = (fieldKey: string, comparison: string, operand: number) => {
+      expect(save).toHaveBeenLastCalledWith([{ fieldKey, transitions: [{
+        condition: { kind: 'comparison', fieldKey, comparison, operand },
+        destination: { kind: 'complete' },
+      }] }]);
+    };
+
+    choose(0, 'number');
+    expect(button.disabled).toBe(true);
+    const comparisons = [...root.querySelectorAll('select')[1].options].map(option => option.value);
+    expect(comparisons).toEqual(['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast']);
+    expect(root.querySelectorAll('select')[1].options[5].textContent).toBe('以上');
+    choose(1, 'atLeast');
+    for (const invalid of ['Infinity', '1,5', '9007199254740992', '0.10000000000000001', '0.' + '0'.repeat(28) + '1']) {
+      expect(enter(invalid).getAttribute('aria-invalid')).toBe('true');
+      expect(button.disabled).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+    enter('-12.125');
+    button.click();
+    expectCondition('number', 'atLeast', -12.125);
+    enter('0.' + '0'.repeat(27) + '1');
+    button.click();
+    expectCondition('number', 'atLeast', 1e-28);
+
+    choose(0, 'rating');
+    expect(root.querySelectorAll('select')[1].value).toBe('equal');
+    expect(root.querySelector<HTMLInputElement>('input[inputmode=decimal]')!.value).toBe('');
+    for (const comparison of comparisons) {
+      choose(1, comparison);
+      enter('3');
+      button.click();
+      expectCondition('rating', comparison, 3);
+    }
+    choose(1, 'greaterThan');
+    enter('2.5');
+    button.click();
+    expectCondition('rating', 'greaterThan', 2.5);
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(root.querySelector('select')!.value).toBe('');
+    expect(button.disabled).toBe(true);
+  });
+
+  it('authors date equality and inequality within the question range and retains saved date rules', () => {
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal<'en' | 'ja'>('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      { fieldKey: 'date', label: 'Date', type: 'date', required: false,
+        constraints: { minimumDate: '2024-02-28', maximumDate: '2024-03-02' } },
+      { fieldKey: 'otherDate', label: 'Other date', type: 'date', required: false },
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (control: HTMLSelectElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const compare = () => {
+      root.querySelector<HTMLInputElement>('input[value=compare]')!.click();
+      fixture.detectChanges();
+    };
+    const dateInput = () => root.querySelector<HTMLInputElement>('input[type=date]')!;
+    const saveButton = () => root.querySelector<HTMLButtonElement>('button')!;
+    const enter = (value: string) => {
+      const input = dateInput();
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const rule = (comparison: string, operand: string) => [{ fieldKey: 'date', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'date', comparison, operand },
+      destination: { kind: 'complete' },
+    }] }];
+
+    choose(root.querySelector('select')!, 'date');
+    compare();
+    expect(dateInput().min).toBe('2024-02-28');
+    expect(dateInput().max).toBe('2024-03-02');
+    const comparison = root.querySelectorAll('select')[1];
+    expect([...comparison.options].map(option => option.value)).toEqual(['equal', 'notEqual']);
+    for (const rejected of ['2024-02-27', '2024-02-30', '2024-03-03', '02024-02-29']) {
+      enter(rejected);
+      expect(saveButton().disabled).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+    enter('2024-02-29');
+    saveButton().click();
+    expect(save).toHaveBeenLastCalledWith(rule('equal', '2024-02-29'));
+    choose(comparison, 'notEqual');
+    enter('2024-03-02');
+    saveButton().click();
+    const saved = rule('notEqual', '2024-03-02');
+    expect(save).toHaveBeenLastCalledWith(saved);
+
+    choose(root.querySelector('select')!, 'otherDate');
+    compare();
+    expect(dateInput().value).toBe('');
+    expect(root.querySelectorAll('select')[1].value).toBe('equal');
+    expect(saveButton().disabled).toBe(true);
+
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', saved);
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Edit saved rule');
+    expect(root.textContent).toContain('Preview saved rule');
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('authors bounded text comparisons without changing case, whitespace or line breaks', () => {
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal<'en' | 'ja'>('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      { fieldKey: 'text', label: 'Text', type: 'text', required: false, constraints: { minLength: 3, maxLength: 8 } },
+      { fieldKey: 'otherText', label: 'Other text', type: 'text', required: false },
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (control: HTMLSelectElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const compare = () => {
+      root.querySelector<HTMLInputElement>('input[value=compare]')!.click();
+      fixture.detectChanges();
+    };
+    const operand = () => root.querySelector('textarea')!;
+    const saveButton = () => root.querySelector<HTMLButtonElement>('button')!;
+    const enter = (value: string) => {
+      const input = operand();
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const rule = (comparison: string, value: string) => [{ fieldKey: 'text', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'text', comparison, operand: value },
+      destination: { kind: 'complete' },
+    }] }];
+
+    choose(root.querySelector('select')!, 'text');
+    compare();
+    expect(operand().minLength).toBe(3);
+    expect(operand().maxLength).toBe(8);
+    const comparison = root.querySelectorAll('select')[1];
+    expect([...comparison.options].map(option => option.value)).toEqual(['equal', 'notEqual']);
+    for (const rejected of ['  \u0085', 'Ab', '123456789']) {
+      enter(rejected);
+      expect(saveButton().disabled).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+    const exact = ' AbC\nD ';
+    enter(exact);
+    saveButton().click();
+    expect(save).toHaveBeenLastCalledWith(rule('equal', exact));
+    choose(comparison, 'notEqual');
+    saveButton().click();
+    const saved = rule('notEqual', exact);
+    expect(save).toHaveBeenLastCalledWith(saved);
+
+    choose(root.querySelector('select')!, 'otherText');
+    compare();
+    expect(operand().maxLength).toBe(1_000);
+    expect(operand().value).toBe('');
+    enter('a'.repeat(1_001));
+    expect(saveButton().disabled).toBe(true);
+
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', saved);
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Edit saved rule');
+    expect(root.textContent).toContain('Preview saved rules');
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('authors self-source presence rules without an operand across question types and retains the saved rule', () => {
+    const locale = signal<'en' | 'ja'>('en');
+    const fields: SurveyField[] = [
+      { fieldKey: 'text', label: 'Optional text', type: 'text', required: false },
+      { fieldKey: 'date', label: 'Required date', type: 'date', required: true },
+      { fieldKey: 'number', label: 'Optional number', type: 'number', required: false },
+    ];
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', fields);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const selectSource = (key: string) => {
+      const source = root.querySelector('select')!;
+      source.value = key;
+      source.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const mode = (value: string) => root.querySelector<HTMLInputElement>('input[value="' + value + '"]');
+    const clickSave = () => [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Save rule')!.click();
+
+    selectSource('date');
+    expect(mode('isAbsent')).toBeNull();
+    expect(mode('isPresent')?.checked).toBe(true);
+    clickSave();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'date', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'date', comparison: 'isPresent' },
+      destination: { kind: 'complete' },
+    }] }]);
+
+    selectSource('text');
+    mode('isAbsent')!.click();
+    fixture.detectChanges();
+    clickSave();
+    const absent = [{ fieldKey: 'text', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'text', comparison: 'isAbsent' },
+      destination: { kind: 'complete' },
+    }] }];
+    expect(save).toHaveBeenLastCalledWith(absent);
+
+    selectSource('number');
+    expect(mode('compare')?.checked).toBe(true);
+    expect(root.querySelector('input[inputmode=decimal]')).not.toBeNull();
+    mode('isPresent')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('input[inputmode=decimal]')).toBeNull();
+    clickSave();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'number', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'number', comparison: 'isPresent' },
+      destination: { kind: 'complete' },
+    }] }]);
+
+    fixture.componentRef.setInput('rules', absent);
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(root.querySelector('li')?.textContent).toContain('未回答');
+    expect(root.textContent).toContain('保存済みのルールを編集');
+    expect(root.textContent).toContain('保存済みのルールをプレビュー');
+  });
+
+  it('discards samples, late results and clear confirmations when form or revision changes', () => {
+    const pending = new Subject<{ draftRevision: number; reachedFields: string[] }>();
+    const command = vi.fn().mockReturnValueOnce(pending).mockReturnValue(of({ draftRevision: 4, reachedFields: [] }));
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: { command } },
+      { provide: I18nService, useValue: { locale: signal('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'first');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [{ fieldKey: 'choice', label: 'Continue?', type: 'boolean', required: true }]);
+    fixture.componentRef.setInput('rules', [{ fieldKey: 'choice', transitions: [] }]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === name);
+
+    root.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    fixture.detectChanges();
+    button('Preview saved rules')!.click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/first/question-draft/branch-preview', {
+      expectedDraftRevision: 4, answers: [{ fieldKey: 'choice', value: false }],
+    });
+    button('Clear saved rules')!.click();
+    fixture.detectChanges();
+    expect(button('Confirm clearing rules')).toBeDefined();
+
+    fixture.componentRef.setInput('formId', 'second');
+    fixture.detectChanges();
+    pending.next({ draftRevision: 4, reachedFields: ['choice'] });
+    fixture.detectChanges();
+    expect(root.querySelector('ol')).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input:checked')).toBeNull();
+    expect(button('Confirm clearing rules')).toBeUndefined();
+    button('Preview saved rules')!.click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/second/question-draft/branch-preview', {
+      expectedDraftRevision: 4,
+    });
+
+    button('Clear saved rules')!.click();
+    fixture.detectChanges();
+    expect(button('Confirm clearing rules')).toBeDefined();
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(button('Confirm clearing rules')).toBeUndefined();
+    expect(root.textContent).not.toContain('The saved rules are valid.');
   });
 });

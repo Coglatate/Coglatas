@@ -8,6 +8,14 @@ public static class SurveySections
     public static IReadOnlyList<SurveySection> FromFields(IEnumerable<SurveyField> fields) =>
         fields.Select(field => field.Constraints?.Section).OfType<SurveySection>().Distinct().ToArray();
 
+    public static void ValidateDistinctComposition(IEnumerable<SurveyField> common, IEnumerable<SurveyField> supplemental)
+    {
+        var commonKeys = FromFields(common).Select(section => section.SectionKey);
+        var supplementalKeys = FromFields(supplemental).Select(section => section.SectionKey);
+        if (commonKeys.Intersect(supplementalKeys, StringComparer.Ordinal).Any())
+            throw new ArgumentException("A section key cannot be shared by the common and presentation-specific versions.");
+    }
+
     public static void Validate(IReadOnlyList<SurveySection?> sections, IEnumerable<SurveyField> fields, bool publishing)
     {
         if (sections.Count > 200)

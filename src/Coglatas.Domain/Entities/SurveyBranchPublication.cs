@@ -51,7 +51,7 @@ public sealed class SurveyBranchPublication
 
         PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson, previousAdditional.SnapshotJson, null,
             previousSchema.SchemaDigest);
-        var branches = SurveyBranchSnapshot.Read(ruleJson,
+        var branches = SurveyBranchSnapshot.ReadForReviewedDraft(ruleJson,
             PublishedSurveySchema.ReadFields(common.SnapshotJson, previousAdditional.SnapshotJson));
         var appearance = previousSchema.AppearanceSnapshotJson is { } appearanceJson
             ? PublishedSurveyAppearance.ReadSnapshot(target, previousSchema, appearanceJson)

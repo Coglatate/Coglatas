@@ -39,13 +39,24 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(54, operations.Length);
+        Assert.Equal(71, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
             Assert.NotEqual(responses.TryGetProperty("200", out _), responses.TryGetProperty("201", out _));
             Assert.True(JsonSchema(root, responses.GetProperty("400")).TryGetProperty("error", out _));
         }
+        var receptionNotice = paths.GetProperty("/api/v1/core/events/{eventId}/reception-notice-subscription");
+        var noticePreference = EnvelopeData(root, receptionNotice.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(noticePreference.TryGetProperty("enabled", out _));
+        Assert.True(noticePreference.TryGetProperty("available", out _));
+        Assert.True(noticePreference.TryGetProperty("versionNo", out _));
+        var noticeUpdate = receptionNotice.GetProperty("put");
+        Assert.True(noticeUpdate.GetProperty("responses").TryGetProperty("409", out _));
+        var noticeRequest = JsonSchema(root, noticeUpdate.GetProperty("requestBody"));
+        Assert.True(noticeRequest.TryGetProperty("expectedVersionNo", out _));
+        Assert.False(noticeRequest.TryGetProperty("userId", out _));
+
         var forms = paths.GetProperty("/api/v1/core/forms");
         var create = forms.GetProperty("post").GetProperty("responses");
         Assert.False(create.TryGetProperty("200", out _));
@@ -82,6 +93,68 @@ public sealed class AqManagementOpenApiTests
             Assert.True(EnvelopeData(root, branchResponses, "200").TryGetProperty("reachedFields", out _));
             Assert.True(JsonSchema(root, branchPreview.GetProperty("requestBody")).TryGetProperty("expectedDraftRevision", out _));
         }
+        const string branchReviews = "/api/v1/core/forms/{formId}/branch-review-snapshots";
+        var branchCollection = paths.GetProperty(branchReviews);
+        var branchFreeze = branchCollection.GetProperty("post");
+        Assert.True(JsonSchema(root, branchFreeze.GetProperty("requestBody")).TryGetProperty("expectedDraftRevision", out _));
+        Assert.True(branchFreeze.GetProperty("responses").TryGetProperty("409", out _));
+        Assert.True(EnvelopeData(root, branchCollection.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("items", out _));
+        var snapshot = paths.GetProperty(branchReviews + "/{snapshotId}").GetProperty("get");
+        Assert.True(EnvelopeData(root, snapshot.GetProperty("responses"), "200").TryGetProperty("fields", out _));
+        var snapshotPreview = paths.GetProperty(branchReviews + "/{snapshotId}/preview").GetProperty("post");
+        Assert.True(EnvelopeData(root, snapshotPreview.GetProperty("responses"), "200").TryGetProperty("reachedFields", out _));
+
+        var designCandidate = paths.GetProperty(
+                "/api/v1/core/survey-targets/{targetId}/design-image-candidates/{fileObjectId}/versions/{versionId}")
+            .GetProperty("get").GetProperty("responses");
+        var candidateMedia = designCandidate.GetProperty("200").GetProperty("content");
+        Assert.True(candidateMedia.TryGetProperty("image/png", out _));
+        Assert.True(candidateMedia.TryGetProperty("image/jpeg", out _));
+        Assert.True(JsonSchema(root, designCandidate.GetProperty("404")).TryGetProperty("error", out _));
+
+        var workspaceAppearance = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-appearance");
+        var workspaceAppearanceData = EnvelopeData(root, workspaceAppearance.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(workspaceAppearanceData.TryGetProperty("revision", out _));
+        Assert.True(workspaceAppearanceData.TryGetProperty("sources", out _));
+        Assert.True(workspaceAppearance.GetProperty("put").GetProperty("responses").TryGetProperty("409", out _));
+
+        var eventAppearance = paths.GetProperty("/api/v1/core/events/{eventId}/survey-appearance");
+        Assert.True(EnvelopeData(root, eventAppearance.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("revision", out _));
+        var appearanceWrite = eventAppearance.GetProperty("put");
+        Assert.True(JsonSchema(root, appearanceWrite.GetProperty("requestBody")).TryGetProperty("overrides", out _));
+        Assert.True(appearanceWrite.GetProperty("responses").TryGetProperty("409", out _));
+        var inheritedAppearance = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/inherited-appearance")
+            .GetProperty("get").GetProperty("responses");
+        Assert.True(EnvelopeData(root, inheritedAppearance, "200").TryGetProperty("sources", out _));
+        Assert.True(inheritedAppearance.TryGetProperty("409", out _));
+
+        var pinnedAppearance = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/pinned-appearance").GetProperty("get");
+        var appearanceParameter = pinnedAppearance.GetProperty("parameters").EnumerateArray()
+            .Single(parameter => parameter.GetProperty("name").GetString() == "expectedVersionNo");
+        Assert.True(appearanceParameter.GetProperty("required").GetBoolean());
+        var appearanceResponses = pinnedAppearance.GetProperty("responses");
+        Assert.True(appearanceResponses.TryGetProperty("409", out _));
+        var pinnedAppearanceProperties = EnvelopeData(root, appearanceResponses, "200");
+        Assert.Equal(new[] { "targetVersionNo", "theme" },
+            pinnedAppearanceProperties.EnumerateObject().Select(item => item.Name).Order());
+
+        var graphVersions = paths.GetProperty("/api/v1/core/forms/{formId}/versions/{versionId}/branch-graphs");
+        Assert.True(EnvelopeData(root, graphVersions.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("items", out _));
+        var graphBind = graphVersions.GetProperty("post");
+        Assert.True(JsonSchema(root, graphBind.GetProperty("requestBody")).TryGetProperty("expectedDraftRevision", out _));
+        Assert.True(EnvelopeData(root, graphBind.GetProperty("responses"), "200").TryGetProperty("snapshotDigest", out _));
+
+        var composition = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/branch-review-composition");
+        Assert.True(EnvelopeData(root, composition.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("supplementalVersionId", out _));
+        var compositionPreview = composition.GetProperty("post");
+        Assert.True(JsonSchema(root, compositionPreview.GetProperty("requestBody")).TryGetProperty("snapshotDigest", out _));
+        Assert.True(EnvelopeData(root, compositionPreview.GetProperty("responses"), "200")
+            .TryGetProperty("candidateSchemaDigest", out _));
+
         var readiness = paths.GetProperty("/api/v1/core/events/{eventId}/program-readiness")
             .GetProperty("get").GetProperty("responses");
         var readinessData = EnvelopeData(root, readiness, "200");

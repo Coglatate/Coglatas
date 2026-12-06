@@ -36,7 +36,14 @@ export interface SurveyField {
 }
 export type ReceptionReason = 'responseCapacityExhausted' | 'notStarted' | 'windowExpired' | 'manualStop' | 'deactivated';
 
+export interface PublicSurveyAttempt {
+  reference: string;
+  orderAlgorithmVersion: number;
+  orderSeed: string;
+  expiresAtUtc: string;
+}
 export interface PublicSurvey {
+  attempt?: PublicSurveyAttempt;
   title: string;
   versionRef: string;
   schemaDigest: string;
@@ -74,6 +81,7 @@ export interface Program {
   nextCursor?: string;
 }
 export interface Submission {
+  attemptReference?: string;
   versionRef: string;
   schemaDigest: string;
   answers: { fieldKey: string; value: AnswerValue }[];
@@ -115,9 +123,10 @@ export class AqApi {
     ).pipe(map(response => response.data));
   }
 
-  form(code: string): Observable<PublicSurvey> {
+  form(code: string, requestAttempt = false): Observable<PublicSurvey> {
     return this.publicHttp.get<Envelope<PublicSurvey>>('/api/v1/public/surveys/' + aqSegment(code), {
       withCredentials: true,
+      ...(requestAttempt ? { params: { attemptProtocol: '1' } } : {}),
     }).pipe(map(response => response.data));
   }
 

@@ -53,9 +53,9 @@ public sealed class InviteTokenUrlExposureSecurityTests
     public void ValidateInviteRequest_AcceptsValidHexToken()
     {
         // Arrange
-        var request = new ValidateInviteRequest
-        {
-            Token = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("synthetic-invite-validation"u8))
+        var request = new ValidateInviteRequest 
+        { 
+            Token = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("synthetic-invite-validation"u8)) 
         };
         var context = new ValidationContext(request);
         var results = new List<ValidationResult>();
@@ -218,7 +218,7 @@ public sealed class InviteTokenUrlExposureSecurityTests
     {
         // This test documents the exact regex pattern used for token validation
         // Pattern: ^[a-f0-9]{64}$
-
+        
         // Arrange - Valid tokens
         var validTokens = new[]
         {

@@ -76,8 +76,8 @@ describe('AqManagement workspace navigation', () => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
             return () => {};
           },
-          registerProtectedStateClearer: (_owner: string, callback: () => void) => {
-            clearReportCount = callback;
+          registerProtectedStateClearer: (owner: string, callback: () => void) => {
+            if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
             return () => {};
           },
           initialSynchronizationSettled: signal(false),
@@ -1041,6 +1041,362 @@ describe('AqManagement workspace navigation', () => {
     ]);
     expect(['a', 'b']).not.toContain(request.fields[1].options[1].optionKey);
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
+  });
+
+  it('uses the current Event common draft for explicit branch saves, preview and publication gating', async () => {
+    const path = 'forms/form/question-draft';
+    const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
+    const published = [source, fields[0]];
+    const edited = { ...fields[0], label: 'Current question' };
+    const questions = (field: SurveyField, versionNo: number) => [
+      { field: source, versionNo: 4 }, { field, versionNo },
+    ];
+    const rules = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: true },
+      destination: { kind: 'complete' },
+    }] }];
+    read.mockImplementation(request => request === path
+      ? of({ revision: 4, questions: questions(fields[0], 4) })
+      : request === 'forms/form/versions/version' ? of({ fields: published }) : readDefault(request));
+    command.mockReturnValueOnce(of({ revision: 5, questions: questions(edited, 5) }))
+      .mockReturnValueOnce(of({ revision: 6, questions: questions(edited, 5), branch: { rules } }))
+      .mockReturnValueOnce(of({ draftRevision: 6, reachedFields: [] }))
+      .mockReturnValueOnce(of({ revision: 7, questions: questions(edited, 5) }))
+      .mockReturnValueOnce(of({ id: 'corrected' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const i18n = TestBed.inject(I18nService);
+    const locale = i18n.locale();
+    i18n.setLocale('en');
+    try {
+      const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+      const panel = () => root.querySelector('app-aq-workspace-branch-preview')!;
+      const branchButton = (text: string) => Array.from(panel().querySelectorAll('button'))
+        .find(item => item.textContent?.trim() === text)!;
+      const chooseSource = () => {
+        const question = panel().querySelector('select')!;
+        question.value = source.fieldKey;
+        question.dispatchEvent(new Event('change'));
+        harness.detectChanges();
+      };
+      select(harness, 'aq-common-form', 'form');
+      select(harness, 'aq-form-version', 'version');
+      expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
+      button('aq-load-question-draft').click();
+      harness.detectChanges();
+      chooseSource();
+
+      vi.useFakeTimers();
+      try {
+        const label = root.querySelectorAll('app-aq-common-question-row')[1].querySelector<HTMLInputElement>('input[type=text]')!;
+        label.value = edited.label;
+        label.dispatchEvent(new Event('input'));
+        harness.detectChanges();
+        expect(branchButton('Save rule').disabled).toBe(true);
+        expect(command).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(700);
+        harness.detectChanges();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(command).toHaveBeenLastCalledWith('PATCH', path + '/questions', { expectedVersionNo: 4, field: edited });
+
+      chooseSource();
+      branchButton('Save rule').click();
+      harness.detectChanges();
+      expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 5, fields: [source, edited], branch: { rules } });
+      expect(button('aq-publish-common').disabled).toBe(true);
+      expect(root.textContent).toContain('Clear the saved branch rules before publishing common questions.');
+      branchButton('Preview saved rules').click();
+      harness.detectChanges();
+      expect(command).toHaveBeenLastCalledWith('POST', path + '/branch-preview', { expectedDraftRevision: 6 });
+      branchButton('Clear saved rules').click();
+      harness.detectChanges();
+      branchButton('Confirm clearing rules').click();
+      harness.detectChanges();
+      expect(command).toHaveBeenLastCalledWith('PUT', path, {
+        expectedVersionNo: 6, fields: [source, edited], branch: { rules: null },
+      });
+      expect(button('aq-publish-common').disabled).toBe(false);
+
+      const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+      reason.value = 'Correct a label';
+      reason.dispatchEvent(new Event('input'));
+      button('aq-compatible-correction').click();
+      harness.detectChanges();
+      button('aq-publish-common').click();
+      expect(command).toHaveBeenLastCalledWith('POST', 'forms/form/versions', {
+        action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 7, changeReason: reason.value,
+        compatibility: published.map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey })),
+      });
+    } finally {
+      i18n.setLocale(locale);
+    }
+  });
+
+  it('ignores a late preview failure after switching from common draft to a target editor', async () => {
+    const path = 'forms/form/question-draft';
+    read.mockImplementation(request => request === path ? of({
+      revision: 4, questions: [{ field: fields[0], versionNo: 4 }],
+      branch: { rules: [{ fieldKey: fields[0].fieldKey, transitions: [] }] },
+    }) : readDefault(request));
+    const preview = new Subject();
+    command.mockReturnValue(preview);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    const panel = root.querySelector('app-aq-workspace-branch-preview')!;
+    Array.from(panel.querySelectorAll('button')).at(-1)!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', path + '/branch-preview', { expectedDraftRevision: 4 });
+
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    preview.error(new HttpErrorResponse({ status: 403 }));
+    harness.detectChanges();
+    expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
+    expect(button('aq-publish-target')).toBeTruthy();
+  });
+
+  it('uses the selected campaign form for target branch review and ignores a result after leaving the target', async () => {
+    const binding = new Subject();
+    const route = 'survey-targets/target/branch-review-composition';
+    read.mockImplementation(request => {
+      if (request === route) return binding;
+      if (request === 'forms/form/branch-review-snapshots') return of({ items: [], canFreeze: true });
+      return readDefault(request);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+    const details = root.querySelector<HTMLDetailsElement>('[data-testid=aq-target-branch-review] details')!;
+    expect(details).toBeTruthy();
+    expect(read).not.toHaveBeenCalledWith(route);
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(route);
+    expect(read).toHaveBeenCalledWith('forms/form/branch-review-snapshots', {});
+
+    select(harness, 'aq-target', '');
+    binding.next({ targetVersionNo: 3, publicationId: 'schema', commonVersionId: 'version', supplementalVersionId: 'pinned' });
+    binding.complete();
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid=aq-target-branch-review]')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('edits Event overrides and reads matching target inheritance without publishing', async () => {
+    const eventPath = 'events/event/survey-appearance';
+    const targetPath = 'survey-targets/target/inherited-appearance';
+    const baseTheme = {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA',
+      mode: 'light', font: 'coglatas', radius: 'medium', spacing: 'comfortable',
+    };
+    let revision = 0;
+    let overrides: { font?: string } = {};
+    const sources = Object.fromEntries(Object.keys(baseTheme).map(key => [key, 'default']));
+    read.mockImplementation(request => {
+      if (request === eventPath) return of({ revision, overrides });
+      if (request === targetPath) return of({
+        targetVersionNo: 3, eventAppearanceRevision: revision, tokens: { ...baseTheme, ...overrides },
+        sources: { ...sources, font: overrides.font ? 'event' : 'default' }, contrastIssues: [],
+      });
+      return readDefault(request);
+    });
+    command.mockImplementationOnce(() => {
+      revision++;
+      overrides = { font: 'systemSerif' };
+      return of({ revision, overrides });
+    });
+
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+    const panel = root.querySelector('app-aq-appearance-settings')!;
+    panel.querySelector<HTMLDetailsElement>('details')!.open = true;
+    const button = (label: string) => [...panel.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    button('Load Event theme').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(targetPath, { expectedVersionNo: '3' });
+    expect(panel.textContent).toContain('coglatas · Default');
+
+    const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
+      ?.querySelector('select')!;
+    font.value = 'systemSerif';
+    font.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    button('Save Event theme').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', eventPath, {
+      expectedRevision: 0, overrides: { font: 'systemSerif' },
+    });
+    expect(panel.textContent).toContain('systemSerif · Event');
+
+    select(harness, 'aq-target', '');
+    expect(root.querySelector('app-aq-appearance-settings')).toBeNull();
+    TestBed.inject(I18nService).setLocale('ja');
+  });
+
+  it('binds the published theme swatch to the selected target revision and drops late responses', async () => {
+    const route = 'survey-targets/target/pinned-appearance';
+    const appearance = new Subject<{ targetVersionNo: number; theme: null }>();
+    read.mockImplementation(request => request === route ? appearance : readDefault(request));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+
+    expect(read).toHaveBeenCalledWith(route, { expectedVersionNo: '3' });
+    appearance.next({ targetVersionNo: 2, theme: null });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-pinned-target-appearance"]')).toBeNull();
+    appearance.next({ targetVersionNo: 3, theme: null });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-pinned-target-appearance"]')).toBeTruthy();
+
+    select(harness, 'aq-target', '');
+    appearance.next({ targetVersionNo: 3, theme: null });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-pinned-target-appearance"]')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('saves a target theme in the draft before publishing that reviewed revision', async () => {
+    const path = 'survey-targets/target/question-draft';
+    const draft = { revision: 4, questions: [{ field: fields[0], versionNo: 4 }] };
+    const edited = { ...fields[0], constraints: { labelTranslations: { ja: 'Reviewed question' } } };
+    read.mockImplementation(request => request === path ? of(draft) : readDefault(request));
+    command.mockReturnValueOnce(of({ revision: 5, publicThemePreset: 'event', questions: [{ field: edited, versionNo: 5 }] }))
+      .mockReturnValueOnce(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    const themeStatus = () => root.querySelector('#aq-target-draft-theme-status')?.textContent?.trim();
+    const carryStatus = themeStatus();
+    expect(carryStatus).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      const label = root.querySelector<HTMLInputElement>('[data-testid="aq-question-drop-list"] input[lang=ja]')!;
+      label.value = edited.constraints.labelTranslations.ja;
+      label.dispatchEvent(new Event('input'));
+      select(harness, 'aq-target-draft-theme', 'event');
+      vi.advanceTimersByTime(700);
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(button('aq-publish-target').disabled).toBe(true);
+    const unsavedStatus = themeStatus();
+    expect(unsavedStatus).toBeTruthy();
+    expect(unsavedStatus).not.toBe(carryStatus);
+    expect(root.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
+      .toBe('#6753BD');
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 4, fields: [edited], appearance: { publicThemePreset: 'event' },
+    });
+    harness.detectChanges();
+    expect(button('aq-publish-target').disabled).toBe(false);
+    expect(themeStatus()).toBeTruthy();
+    expect(themeStatus()).not.toBe(carryStatus);
+    expect(themeStatus()).not.toBe(unsavedStatus);
+    button('aq-publish-target').click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
+      action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 5,
+    });
+  });
+
+  it('saves and restores a custom theme proposal while blocking target publication', async () => {
+    const path = 'survey-targets/target/question-draft';
+    const questions = [{ field: fields[0], versionNo: 4 }];
+    const custom = {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#087b65', actionText: '#F0F4FA',
+      mode: 'light', font: 'coglatas', radius: 'medium', spacing: 'comfortable',
+    };
+    read.mockImplementation(route => route === path ? of({ revision: 4, questions }) : readDefault(route));
+    command.mockReturnValueOnce(of({ revision: 5, questions, customTheme: { ...custom, actionBackground: '#087B65' } }))
+      .mockReturnValueOnce(of({ revision: 6, questions }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    select(harness, 'aq-target-draft-theme', 'custom');
+    const actionColor = root.querySelectorAll<HTMLInputElement>('input[type=color]')[2];
+    actionColor.value = '#087b65';
+    actionColor.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 4, fields: [fields[0]], appearance: { publicThemePreset: 'custom', customTheme: custom },
+    });
+    harness.detectChanges();
+    expect(button('aq-publish-target').disabled).toBe(true);
+    expect(root.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
+      .toBe('#087B65');
+    select(harness, 'aq-target-draft-theme', '');
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 5, fields: [fields[0]], appearance: { publicThemePreset: null },
+    });
+    harness.detectChanges();
+    expect(button('aq-publish-target').disabled).toBe(false);
+  });
+
+  it('identifies a conflicting remote custom theme while preserving the local carry choice', async () => {
+    const path = 'survey-targets/target/question-draft';
+    const questions = [{ field: fields[0], versionNo: 4 }];
+    read.mockImplementation(route => route === path ? of({ revision: 4, questions }) : readDefault(route));
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    button('aq-save-question-draft').click();
+    harness.detectChanges();
+
+    read.mockImplementation(route => route === path ? of({ revision: 5, questions, customTheme: {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#087B65', actionText: '#FFFFFF',
+      mode: 'light', font: 'systemSerif', radius: 'small', spacing: 'spacious',
+    } }) : readDefault(route));
+    button('aq-review-draft-conflict').click();
+    harness.detectChanges();
+    const comparison = root.querySelector('[data-testid="aq-draft-conflict-details"] dl')!;
+    expect(comparison.textContent).toContain('Custom review proposal');
+    expect(comparison.textContent).toContain('Keep the published theme');
+    expect(comparison.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
+      .toBe('#087B65');
+    expect(button('aq-publish-target').disabled).toBe(true);
   });
 
   it('sends target replacement confirmation only after an explicit choice for the saved draft and reason', async () => {

@@ -64,6 +64,18 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId));
     }
 
+    public async Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
+        Guid formId, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var rows = Rows<SurveyBranchReviewSnapshot>().Where(row =>
+            row.FormDefinitionId == formId && row.FormatVersion == SurveyBranchReviewSnapshot.CurrentFormatVersion);
+        if (after is { } id)
+            rows = rows.Where(row => row.Id.CompareTo(id) > 0);
+        return await rows.OrderBy(row => row.Id).Take(take)
+            .Select(row => new AqBranchReviewSnapshotSummary(row.Id, row.SourceDraftRevision, row.Digest, row.CreatedAtUtc))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
     {
         var ids = await Rows<PublishedSurveySchemaField>()

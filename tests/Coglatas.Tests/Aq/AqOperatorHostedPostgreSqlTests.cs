@@ -4,21 +4,24 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Auth;
+using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
 
 [Trait("Feature", "AQ")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class AqOperatorHostedPostgreSqlTests
+public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
     public Task WorkspaceAuthoringEditsRevisionCheckedSurveyDraftsWithoutAnEvent() =>
@@ -319,21 +322,34 @@ public sealed class AqOperatorHostedPostgreSqlTests
                     settings = new { enabled = true, resultsStopped = false }
                 }, HttpStatusCode.Created);
             var targetDraft = $"{core}/survey-targets/{target.GetProperty("id").GetGuid():D}/question-draft";
+            var reflection = new AqFormField("reflection", "Reflection", "text", true, null,
+                new(Section: new("reflection-section", "Reflection")));
             var supplemental = await WriteAsync(host.Client, HttpMethod.Put, targetDraft,
-                new AqReplaceQuestionDraftRequest(0, [new("reflection", "Reflection", "text", true, null, null)]));
-            var reflection = JsonSerializer.SerializeToElement(new { fieldKey = "reflection", transitions = Array.Empty<object>() });
-            var targetLayout = JsonSerializer.SerializeToElement(new
+                new AqReplaceQuestionDraftRequest(0, [reflection]));
+            JsonElement TargetLayout(string sectionKey) => JsonSerializer.SerializeToElement(new
             {
                 version = 1,
-                questions = layout.RootElement.GetProperty("questions").EnumerateArray().Append(reflection).ToArray()
+                questions = layout.RootElement.GetProperty("questions").EnumerateArray().Append(JsonSerializer.SerializeToElement(
+                    new { fieldKey = "reflection", sectionKey, transitions = Array.Empty<object>() })).ToArray()
             });
-            var targetRequest = new AqBranchPreviewRequest(supplemental.GetProperty("revision").GetInt64(), targetLayout,
+            var targetRequest = new AqBranchPreviewRequest(supplemental.GetProperty("revision").GetInt64(), TargetLayout("reflection-section"),
                 [Answer("score", 2), Answer("details", "Reached")], commonId);
             var targetPreview = targetDraft + "/branch-preview";
             using (var wrongCommon = await SendAsync(host.Client, HttpMethod.Post, targetPreview,
                 targetRequest with { ExpectedCommonVersionId = Guid.NewGuid() }))
                 Assert.Equal(HttpStatusCode.Conflict, wrongCommon.StatusCode);
             await AssertPathAsync(targetPreview, targetRequest, ["continue", "score", "details", "reflection"], "required");
+            var colliding = await WriteAsync(host.Client, HttpMethod.Put, targetDraft,
+                new AqReplaceQuestionDraftRequest(targetRequest.ExpectedDraftRevision, [reflection with
+                {
+                    Constraints = new(Section: new("details", "Separate presentation section"))
+                }], Sections: [new("details", "Separate presentation section")]));
+            using (var ambiguousSection = await SendAsync(host.Client, HttpMethod.Post, targetPreview,
+                targetRequest with { ExpectedDraftRevision = colliding.GetProperty("revision").GetInt64(), Layout = TargetLayout("details") }))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, ambiguousSection.StatusCode);
+                Assert.Contains("A section key cannot be shared", await ambiguousSection.Content.ReadAsStringAsync());
+            }
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Empty(await db.Set<FormSubmission>().ToListAsync());
             Assert.Empty(await db.Set<SubmissionIdempotency>().ToListAsync());
@@ -348,6 +364,154 @@ public sealed class AqOperatorHostedPostgreSqlTests
         });
 
     private static AqPublicAnswerInput Answer<T>(string key, T value) => new(key, JsonSerializer.SerializeToElement(value));
+
+    [PostgreSqlFact]
+    public Task CommonBranchRulesStayProtectedAndBlockLinearPublicationUntilExplicitlyCleared() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+            var form = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                new AqCreateFormRequest(new("project", project.Id), "survey", "Synthetic stored branch", null),
+                HttpStatusCode.Created);
+            var formId = form.GetProperty("id").GetGuid();
+            var formRoute = $"{forms}/{formId:D}";
+            var versions = formRoute + "/versions";
+            var draftRoute = formRoute + "/question-draft";
+            AqFormField[] fields =
+            [
+                new("first", "Continue", "boolean", false, null, null),
+                new("details", "Details", "text", true, null, null)
+            ];
+            var previous = await WriteAsync(host.Client, HttpMethod.Post, versions,
+                new AqPublishQuestionVersionRequest(form.GetProperty("versionNo").GetInt64(),
+                    "publish", fields, null, null), HttpStatusCode.Created);
+            var versionBefore = previous.GetProperty("versionNo").GetInt64() + 1;
+            var priorId = previous.GetProperty("id").GetGuid();
+            var legacyDraft = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, new AqReplaceQuestionDraftRequest(0, fields));
+            var oldRevision = legacyDraft.GetProperty("revision").GetInt64();
+            Assert.False(legacyDraft.TryGetProperty("branch", out _));
+            using var source = JsonDocument.Parse("""
+                [{"fieldKey":"first","transitions":[
+                  {"condition":{"kind":"comparison","fieldKey":"first","comparison":"equal","operand":false},
+                   "destination":{"kind":"complete"}}
+                ]}]
+                """);
+            var save = new AqReplaceQuestionDraftRequest(oldRevision, fields, Branch: new(source.RootElement));
+
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
+            using (var denied = await SendAsync(guest, HttpMethod.Put, draftRoute, save))
+                Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (var denied = await guest.GetAsync(draftRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (var empty = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                save with { Branch = new(JsonSerializer.SerializeToElement(Array.Empty<object>())) }))
+                Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+            using (var malformedRule = JsonDocument.Parse("""
+                [{"fieldKey":"first","sectionKey":"invented","transitions":[],"fallback":{"kind":"complete"}}]
+                """))
+            using (var malformed = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                save with { Branch = new(malformedRule.RootElement) }))
+                Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+
+            var saved = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, save);
+            var reviewedRevision = saved.GetProperty("revision").GetInt64();
+            Assert.Equal(oldRevision + 1, reviewedRevision);
+            var loaded = await GetAsync(host.Client, draftRoute);
+            Assert.Equal("first", Assert.Single(loaded.GetProperty("branch").GetProperty("rules").EnumerateArray())
+                .GetProperty("fieldKey").GetString());
+            var preserved = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, new AqReplaceQuestionDraftRequest(reviewedRevision, fields));
+            Assert.Equal(reviewedRevision, preserved.GetProperty("revision").GetInt64());
+            Assert.True(preserved.TryGetProperty("branch", out _));
+            using (var stale = await SendAsync(host.Client, HttpMethod.Put, draftRoute, save with { Branch = new(null) }))
+                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            using (var invalid = await SendAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
+                new AqUpdateDraftQuestionRequest(oldRevision, fields[0] with { Type = "text" })))
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+            var savedPreview = new AqBranchPreviewRequest(reviewedRevision, default, Answers: [Answer("first", false)]);
+            var simulated = await WriteAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview", savedPreview);
+            Assert.Equal(["first"], simulated.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+            using (var stale = await SendAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
+                savedPreview with { ExpectedDraftRevision = oldRevision }))
+                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+            var blankCaption = await WriteAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
+                new AqUpdateDraftQuestionRequest(oldRevision, fields[0] with { Label = "" }));
+            Assert.True(blankCaption.TryGetProperty("branch", out _));
+            var blankCaptionRevision = blankCaption.GetProperty("revision").GetInt64();
+            var explicitRuleSave = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, save with
+            {
+                ExpectedVersionNo = blankCaptionRevision,
+                Fields = [fields[0] with { Label = "" }, fields[1]]
+            });
+            Assert.Equal(blankCaptionRevision, explicitRuleSave.GetProperty("revision").GetInt64());
+            Assert.Equal("", explicitRuleSave.GetProperty("questions")[0].GetProperty("field").GetProperty("label").GetString());
+            Assert.True(explicitRuleSave.TryGetProperty("branch", out _));
+            using (var unready = await SendAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
+                savedPreview with { ExpectedDraftRevision = blankCaptionRevision }))
+                Assert.Equal(HttpStatusCode.BadRequest, unready.StatusCode);
+
+            var mixedEdit = await WriteAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
+                new AqUpdateDraftQuestionRequest(oldRevision, fields[1] with { Required = false }));
+            Assert.True(mixedEdit.TryGetProperty("branch", out _));
+            await WriteAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
+                new AqUpdateDraftQuestionRequest(mixedEdit.GetProperty("revision").GetInt64(), fields[1]));
+            var validCaption = await WriteAsync(host.Client, HttpMethod.Patch, draftRoute + "/questions",
+                new AqUpdateDraftQuestionRequest(blankCaption.GetProperty("revision").GetInt64(), fields[0]));
+            reviewedRevision = validCaption.GetProperty("revision").GetInt64();
+
+            var publish = new AqPublishQuestionVersionRequest(versionBefore, "publish", null, null, null, reviewedRevision);
+            using (var guarded = await SendAsync(host.Client, HttpMethod.Post, versions, publish))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, guarded.StatusCode);
+                Assert.Contains("Clear the saved branch rules", await guarded.Content.ReadAsStringAsync());
+            }
+            using (var legacy = await SendAsync(host.Client, HttpMethod.Post, versions,
+                publish with { ExpectedDraftRevision = null, Fields = fields }))
+                Assert.Equal(HttpStatusCode.Conflict, legacy.StatusCode);
+            using (var restored = await SendAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(0, null, RestoreFromVersionId: priorId)))
+                Assert.Equal(HttpStatusCode.Conflict, restored.StatusCode);
+
+            var cleared = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, save with
+            {
+                ExpectedVersionNo = reviewedRevision, Branch = new(null)
+            });
+            Assert.False(cleared.TryGetProperty("branch", out _));
+            var clearedRevision = cleared.GetProperty("revision").GetInt64();
+            Assert.Equal(reviewedRevision + 1, clearedRevision);
+            using (var absent = await SendAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
+                savedPreview with { ExpectedDraftRevision = clearedRevision }))
+                Assert.Equal(HttpStatusCode.BadRequest, absent.StatusCode);
+            await WriteAsync(host.Client, HttpMethod.Post, versions, publish with { ExpectedDraftRevision = clearedRevision },
+                HttpStatusCode.Created);
+            var historical = await GetAsync(host.Client, $"{versions}/{priorId:D}");
+            Assert.Equal(["first", "details"], historical.GetProperty("fields").EnumerateArray()
+                .Select(field => field.GetProperty("fieldKey").GetString()));
+            var currentDraft = await GetAsync(host.Client, draftRoute);
+            var draftToArchive = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                save with { ExpectedVersionNo = currentDraft.GetProperty("revision").GetInt64() });
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var beforeArchive = await db.Set<SurveyQuestionDraft>().AsNoTracking().SingleAsync(draft =>
+                draft.FormDefinitionId == formId && draft.ArchivedAtUtc == null);
+            using (var envelope = JsonDocument.Parse(beforeArchive.QuestionsJson))
+            {
+                Assert.Equal(1, envelope.RootElement.GetProperty("BranchDraftVersion").GetInt32());
+                Assert.Equal(JsonValueKind.Object, envelope.RootElement.GetProperty("Questions").ValueKind);
+            }
+            await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(draftToArchive.GetProperty("revision").GetInt64(), null, Archive: true));
+            Assert.False((await GetAsync(host.Client, draftRoute)).TryGetProperty("branch", out _));
+            var archived = await db.Set<SurveyQuestionDraft>().SingleAsync(draft =>
+                draft.FormDefinitionId == formId && draft.ArchivedAtUtc != null);
+            Assert.Equal(beforeArchive.QuestionsJson, archived.QuestionsJson);
+            Assert.Equal("first", Assert.Single(archived.ReadBranchRules()!.Value.EnumerateArray()).GetProperty("fieldKey").GetString());
+            Assert.Empty(await db.Set<FormSubmission>().ToListAsync());
+            Assert.Empty(await db.Set<PublishedSurveySchema>().Where(schema => schema.BranchSnapshotJson != null).ToListAsync());
+        }, enableDraftArchival: true);
 
     [PostgreSqlFact]
     public Task ScopedTemplatesPublishImmutableVersionsAndInstantiateIndependentDrafts() =>
@@ -564,6 +728,81 @@ public sealed class AqOperatorHostedPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task RejectedRetentionChangesDoNotApplyOtherCampaignSettings() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = 1, startAt = activity.StartsAt, endAt = activity.EndsAt, timeZone = "UTC"
+            });
+            var form = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                new AqCreateFormRequest(new("project", project.Id), "survey", "Synthetic retention guard", null),
+                HttpStatusCode.Created);
+            var campaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns",
+                new AqCreateCampaignRequest(form.GetProperty("id").GetGuid(), null), HttpStatusCode.Created);
+            var campaignId = campaign.GetProperty("id").GetGuid();
+            var route = $"/api/v1/core/survey-campaigns/{campaignId:D}";
+            var revision = campaign.GetProperty("versionNo").GetInt64();
+            var mixed = new AqUpdateCampaignRequest(revision, Enabled: true, Published: true,
+                Retention: new(Guid.NewGuid(), "Synthetic unapproved policy"), ResponseCapacity: new(2));
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.TenantId == project.TenantId &&
+                row.ScopeId == project.WorkspaceId && row.SubjectUserId == host.Actor.Id &&
+                row.CapabilityKey == "survey.retention.manage");
+            var initialAudit = await db.AuditLogs.AsNoTracking().SingleAsync(row =>
+                row.TenantId == project.TenantId && row.EntityId == campaignId && row.Action == "aq.campaign.create");
+
+            grant.RevokedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            using (var forbidden = await SendAsync(host.Client, HttpMethod.Patch, route, mixed))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+                using var error = JsonDocument.Parse(await forbidden.Content.ReadAsStringAsync());
+                Assert.Equal("CapabilityDenied", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+            await AssertCampaignUnchangedAsync(db, project.TenantId, campaignId, revision, initialAudit.Id);
+
+            grant.RevokedAt = null;
+            await db.SaveChangesAsync();
+            using (var unapproved = await SendAsync(host.Client, HttpMethod.Patch, route, mixed))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, unapproved.StatusCode);
+                using var error = JsonDocument.Parse(await unapproved.Content.ReadAsStringAsync());
+                Assert.Equal("InvalidStateTransition", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+            await AssertCampaignUnchangedAsync(db, project.TenantId, campaignId, revision, initialAudit.Id);
+
+            var updated = await WriteAsync(host.Client, HttpMethod.Patch, route, mixed with { Retention = null });
+            Assert.Equal(revision + 1, updated.GetProperty("versionNo").GetInt64());
+            Assert.True(updated.GetProperty("enabled").GetBoolean());
+            Assert.True(updated.GetProperty("published").GetBoolean());
+            Assert.Equal(2L, updated.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            Assert.Single(await db.AuditLogs.AsNoTracking().Where(row => row.TenantId == project.TenantId &&
+                row.EntityId == campaignId && row.Action == "aq.campaign.settings.update").ToListAsync());
+
+            static async Task AssertCampaignUnchangedAsync(
+                AppDbContext db, Guid tenantId, Guid campaignId, long revision, Guid initialAuditId)
+            {
+                var stored = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(row =>
+                    row.TenantId == tenantId && row.Id == campaignId);
+                Assert.Equal(revision, stored.VersionNo);
+                Assert.False(stored.IsEnabled);
+                Assert.False(stored.IsPublished);
+                Assert.Null(stored.RetentionPolicyId);
+                Assert.Null(stored.ResponseLimit);
+                Assert.Equal(0L, stored.AcceptedResponseCount);
+                var auditIds = await db.AuditLogs.AsNoTracking().Where(row =>
+                    row.TenantId == tenantId && row.EntityId == campaignId).Select(row => row.Id).ToListAsync();
+                Assert.Equal(initialAuditId, Assert.Single(auditIds));
+            }
+        });
+
+    [PostgreSqlFact]
     public Task OperatorBuildsSurveyAndRotatesTheSameTargetThroughHostedRoutes() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
@@ -681,6 +920,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
             }, HttpStatusCode.Created);
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
+            await AssertProtectedDesignCandidateAsync(database, host, project, targetId);
 
             // A presentation can have one target in each of several campaigns.
             var otherCampaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns", new
@@ -1036,6 +1276,190 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(publishedDescription, republished.GetProperty("descriptionMarkdown").GetString());
             Assert.Equal(pinnedTheme.GetRawText(), republished.GetProperty("theme").GetRawText());
             var republishedTarget = await GetAsync(host.Client, targetRoute);
+            var themeDraftRoute = targetRoute + "/question-draft";
+            AqFormField[] themeDraftFields = [new("note", "Synthetic note", "text", false, null, null)];
+            using (var targetBranch = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(0, themeDraftFields, Branch: new(null))))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, targetBranch.StatusCode);
+                Assert.Contains("common survey draft", await targetBranch.Content.ReadAsStringAsync());
+            }
+            var initialThemeDraft = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(0, themeDraftFields));
+            var previousThemeRevision = initialThemeDraft.GetProperty("revision").GetInt64();
+            var themeChange = new AqReplaceQuestionDraftRequest(previousThemeRevision, themeDraftFields, Appearance: new("event"));
+            using (var deniedThemeEdit = await SendAsync(guest, HttpMethod.Put, themeDraftRoute, themeChange))
+                Assert.Equal(HttpStatusCode.Unauthorized, deniedThemeEdit.StatusCode);
+            using (var invalidThemeEdit = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                themeChange with { Appearance = new("custom") }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidThemeEdit.StatusCode);
+            var customTheme = new AqCustomDraftTheme("#FFFFFF", "#29374C", "#087B65", "#FFFFFF",
+                "light", "systemSerif", "small", "spacious");
+            var customChange = themeChange with { Appearance = new("custom", customTheme) };
+            using (var invalidCustom = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                customChange with { Appearance = new("custom", customTheme with { Text = "#FFFFFF" }) }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidCustom.StatusCode);
+            var custom = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute, customChange);
+            var customRevision = custom.GetProperty("revision").GetInt64();
+            Assert.Equal(previousThemeRevision + 1, customRevision);
+            Assert.Equal("#087B65", custom.GetProperty("customTheme").GetProperty("actionBackground").GetString());
+            Assert.False(custom.TryGetProperty("publicThemePreset", out _));
+            await using (var proposalDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var stored = await proposalDb.Set<SurveyQuestionDraft>().SingleAsync(candidate => candidate.SurveyTargetId == targetId &&
+                    candidate.ArchivedAtUtc == null);
+                using var envelope = JsonDocument.Parse(stored.QuestionsJson);
+                Assert.Equal(1, envelope.RootElement.GetProperty("ThemeDraftVersion").GetInt32());
+                Assert.Throws<JsonException>(() => envelope.RootElement.GetProperty("Questions").Deserialize<SurveyDraftQuestion[]>());
+            }
+            var compatibleSave = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(customRevision, themeDraftFields));
+            Assert.Equal(customRevision, compatibleSave.GetProperty("revision").GetInt64());
+            Assert.Equal(custom.GetProperty("customTheme").GetRawText(), compatibleSave.GetProperty("customTheme").GetRawText());
+            var customPublished = await SendAsync(host.Client, HttpMethod.Post, targetRoute + "/question-set-versions",
+                new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
+                    "publish", null, "Review a custom proposal", [new("note", "note")], customRevision));
+            using (customPublished)
+                Assert.Equal(HttpStatusCode.Conflict, customPublished.StatusCode);
+            Assert.Equal(pinnedTheme.GetRawText(), (await GetAsync(guest, "/api/v1/public/surveys/" + newCode))
+                .GetProperty("theme").GetRawText());
+
+            var themeDraft = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute, themeChange with { ExpectedVersionNo = customRevision });
+            var themeRevision = themeDraft.GetProperty("revision").GetInt64();
+            Assert.Equal(customRevision + 1, themeRevision);
+            Assert.Equal("event", (await GetAsync(host.Client, themeDraftRoute)).GetProperty("publicThemePreset").GetString());
+            var olderClient = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(themeRevision, themeDraftFields));
+            Assert.Equal(themeRevision, olderClient.GetProperty("revision").GetInt64());
+            Assert.Equal("event", olderClient.GetProperty("publicThemePreset").GetString());
+            var beforeThemePublication = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
+            Assert.Equal(pinnedTheme.GetRawText(), beforeThemePublication.GetProperty("theme").GetRawText());
+
+            var appearanceRoute = targetRoute + "/pinned-appearance";
+            var pinnedVersionNo = republishedTarget.GetProperty("versionNo").GetInt64();
+            var pinnedAppearanceRoute = appearanceRoute + $"?expectedVersionNo={pinnedVersionNo}";
+            using (var appearance = await host.Client.GetAsync(pinnedAppearanceRoute))
+            {
+                Assert.Equal(HttpStatusCode.OK, appearance.StatusCode);
+                Assert.True(appearance.Headers.CacheControl?.NoStore is true);
+                using var payload = JsonDocument.Parse(await appearance.Content.ReadAsStringAsync());
+                var data = payload.RootElement.GetProperty("data");
+                Assert.Equal(pinnedVersionNo, data.GetProperty("targetVersionNo").GetInt64());
+                Assert.Equal("#087B65", data.GetProperty("theme").GetProperty("actionBackground").GetString());
+                Assert.False(data.TryGetProperty("descriptionMarkdown", out _));
+            }
+            using (var guestAppearance = await guest.GetAsync(pinnedAppearanceRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
+
+            var workspaceAppearanceRoute = $"{core}/workspaces/{project.WorkspaceId:D}/survey-appearance";
+            using (var missingWorkspaceAuthority = await host.Client.GetAsync(workspaceAppearanceRoute))
+                Assert.Equal(HttpStatusCode.NotFound, missingWorkspaceAuthority.StatusCode);
+            await using var workspaceDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var workspaceMember = await workspaceDb.WorkspaceMembers.SingleAsync(member =>
+                member.WorkspaceId == project.WorkspaceId && member.UserId == host.Actor.Id);
+            var initialWorkspaceRole = workspaceMember.Role;
+            workspaceMember.Role = WorkspaceRole.Admin;
+            await workspaceDb.SaveChangesAsync();
+
+            var workspaceAppearance = await WriteAsync(host.Client, HttpMethod.Put, workspaceAppearanceRoute,
+                new { expectedRevision = 0, overrides = new { font = "systemSans", radius = "large" } });
+            Assert.Equal(1, workspaceAppearance.GetProperty("revision").GetInt64());
+            Assert.Equal("workspace", workspaceAppearance.GetProperty("sources").GetProperty("font").GetString());
+            using (var staleWorkspace = await SendAsync(host.Client, HttpMethod.Put, workspaceAppearanceRoute,
+                new { expectedRevision = 0, overrides = new Dictionary<string, string>() }))
+                Assert.Equal(HttpStatusCode.Conflict, staleWorkspace.StatusCode);
+            workspaceMember.Role = initialWorkspaceRole;
+            await workspaceDb.SaveChangesAsync();
+
+            var eventAppearanceRoute = eventRoute + "/survey-appearance";
+            var inheritedAppearanceRoute = targetRoute + $"/inherited-appearance?expectedVersionNo={pinnedVersionNo}";
+            Assert.Equal(0, (await GetAsync(host.Client, eventAppearanceRoute)).GetProperty("revision").GetInt64());
+            var baselineInherited = await GetAsync(host.Client, inheritedAppearanceRoute);
+            Assert.Equal("workspace", baselineInherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("default", baselineInherited.GetProperty("sources").GetProperty("mode").GetString());
+            using (var guestAppearance = await guest.GetAsync(inheritedAppearanceRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
+
+            using (var invalidLayer = await SendAsync(host.Client, HttpMethod.Put, eventAppearanceRoute,
+                new { expectedRevision = 0, overrides = new { logo = "unsupported" } }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidLayer.StatusCode);
+            var eventOverride = new { expectedRevision = 0, overrides = new { font = "systemSerif", mode = "dark" } };
+            var eventAppearance = await WriteAsync(host.Client, HttpMethod.Put, eventAppearanceRoute, eventOverride);
+            Assert.Equal(1, eventAppearance.GetProperty("revision").GetInt64());
+            using (var staleLayer = await SendAsync(host.Client, HttpMethod.Put, eventAppearanceRoute, eventOverride))
+                Assert.Equal(HttpStatusCode.Conflict, staleLayer.StatusCode);
+            using var inheritedResponse = await host.Client.GetAsync(inheritedAppearanceRoute);
+            Assert.Equal(HttpStatusCode.OK, inheritedResponse.StatusCode);
+            Assert.True(inheritedResponse.Headers.CacheControl?.NoStore is true);
+            using var inheritedPayload = JsonDocument.Parse(await inheritedResponse.Content.ReadAsStringAsync());
+            var inherited = inheritedPayload.RootElement.GetProperty("data");
+            Assert.Equal(1, inherited.GetProperty("eventAppearanceRevision").GetInt64());
+            Assert.Equal("systemSerif", inherited.GetProperty("tokens").GetProperty("font").GetString());
+            Assert.Equal("event", inherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal(1, inherited.GetProperty("workspaceAppearanceRevision").GetInt64());
+            Assert.Equal("workspace", inherited.GetProperty("sources").GetProperty("radius").GetString());
+            Assert.Equal("default", inherited.GetProperty("sources").GetProperty("background").GetString());
+            Assert.False(inherited.GetProperty("tokens").TryGetProperty("logo", out _));
+            Assert.Equal(pinnedTheme.GetRawText(), (await GetAsync(guest, "/api/v1/public/surveys/" + newCode))
+                .GetProperty("theme").GetRawText());
+
+            var clearedLayer = await WriteAsync(host.Client, HttpMethod.Put, eventAppearanceRoute,
+                new { expectedRevision = 1, overrides = new Dictionary<string, string>() });
+            Assert.Equal(2, clearedLayer.GetProperty("revision").GetInt64());
+            var clearedInherited = await GetAsync(host.Client, inheritedAppearanceRoute);
+            Assert.Equal("workspace", clearedInherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("systemSans", clearedInherited.GetProperty("tokens").GetProperty("font").GetString());
+            workspaceMember.Role = WorkspaceRole.Admin;
+            await workspaceDb.SaveChangesAsync();
+            await WriteAsync(host.Client, HttpMethod.Put, workspaceAppearanceRoute,
+                new { expectedRevision = 1, overrides = new Dictionary<string, string>() });
+            var clearedWorkspace = await GetAsync(host.Client, inheritedAppearanceRoute);
+            Assert.Equal("default", clearedWorkspace.GetProperty("sources").GetProperty("font").GetString());
+
+            var publishTheme = new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
+                "publish", null, "Change preset without changing the answer contract", [new("note", "note")], themeRevision);
+            var targetVersionsRoute = targetRoute + "/question-set-versions";
+            await using (var grantDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var manageGrant = await grantDb.Set<CapabilityGrant>().SingleAsync(grant =>
+                    grant.SubjectUserId == host.Actor.Id && grant.ScopeId == project.WorkspaceId &&
+                    grant.CapabilityKey == "survey.manage");
+                manageGrant.RevokedAt = DateTimeOffset.UtcNow;
+                await grantDb.SaveChangesAsync();
+                using (var deniedWorkspaceAppearance = await host.Client.GetAsync(workspaceAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedWorkspaceAppearance.StatusCode);
+                using (var deniedEventAppearance = await host.Client.GetAsync(eventAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedEventAppearance.StatusCode);
+                using (var deniedInheritedAppearance = await host.Client.GetAsync(inheritedAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedInheritedAppearance.StatusCode);
+                using (var revokedAppearance = await host.Client.GetAsync(pinnedAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, revokedAppearance.StatusCode);
+                Assert.Equal(themeRevision, (await GetAsync(host.Client, themeDraftRoute)).GetProperty("revision").GetInt64());
+                using (var editOnly = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                    new AqReplaceQuestionDraftRequest(themeRevision, themeDraftFields, Appearance: new("business"))))
+                    Assert.Equal(HttpStatusCode.NotFound, editOnly.StatusCode);
+                using (var editOnly = await SendAsync(host.Client, HttpMethod.Post, targetVersionsRoute, publishTheme))
+                    Assert.Equal(HttpStatusCode.NotFound, editOnly.StatusCode);
+                manageGrant.RevokedAt = null;
+                await grantDb.SaveChangesAsync();
+            }
+            workspaceMember.Role = initialWorkspaceRole;
+            await workspaceDb.SaveChangesAsync();
+            using (var staleThemePublication = await SendAsync(host.Client, HttpMethod.Post, targetVersionsRoute,
+                publishTheme with { ExpectedDraftRevision = previousThemeRevision }))
+                Assert.Equal(HttpStatusCode.Conflict, staleThemePublication.StatusCode);
+            var themedVersion = await WriteAsync(host.Client, HttpMethod.Post, targetVersionsRoute, publishTheme, HttpStatusCode.Created);
+            var themedForm = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
+            Assert.NotEqual(republished.GetProperty("versionRef").GetString(), themedForm.GetProperty("versionRef").GetString());
+            Assert.Equal(republished.GetProperty("schemaDigest").GetString(), themedForm.GetProperty("schemaDigest").GetString());
+            Assert.Equal(publishedDescription, themedForm.GetProperty("descriptionMarkdown").GetString());
+            Assert.Equal("#6753BD", themedForm.GetProperty("theme").GetProperty("actionBackground").GetString());
+            republishedTarget = await GetAsync(host.Client, targetRoute);
+            using (var staleAppearance = await host.Client.GetAsync(pinnedAppearanceRoute))
+                Assert.Equal(HttpStatusCode.Conflict, staleAppearance.StatusCode);
+            var newPinnedAppearance = await GetAsync(host.Client, appearanceRoute +
+                $"?expectedVersionNo={republishedTarget.GetProperty("versionNo").GetInt64()}");
+            Assert.Equal("#6753BD", newPinnedAppearance.GetProperty("theme").GetProperty("actionBackground").GetString());
             await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/revoke", new
             {
                 expectedVersionNo = republishedTarget.GetProperty("versionNo").GetInt64()
@@ -1074,6 +1498,25 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var oldDesign = await db.Set<PublishedSurveySchema>().AsNoTracking().SingleAsync(row =>
+                row.SurveyTargetId == targetId && row.VersionRef == republished.GetProperty("versionRef").GetString());
+            var storedTarget = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == targetId);
+            var oldAppearance = PublishedSurveyAppearance.ReadSnapshot(storedTarget, oldDesign,
+                Assert.IsType<string>(oldDesign.AppearanceSnapshotJson));
+            Assert.Equal(FormDesignColor.Parse("#087B65"), oldAppearance.Theme.ActionBackground);
+            Assert.Equal(publishedDescription, oldAppearance.DescriptionMarkdown);
+            var newDesign = await db.Set<PublishedSurveySchema>().AsNoTracking().SingleAsync(row =>
+                row.SurveyTargetId == targetId && row.VersionRef == themedForm.GetProperty("versionRef").GetString());
+            var originalNote = await db.Set<FormFieldDefinition>().SingleAsync(row =>
+                row.TargetQuestionSetVersionId == oldDesign.TargetQuestionSetVersionId && row.FieldKey == "note");
+            var republishedNote = await db.Set<FormFieldDefinition>().SingleAsync(row =>
+                row.TargetQuestionSetVersionId == newDesign.TargetQuestionSetVersionId && row.FieldKey == "note");
+            Assert.Equal(originalNote.Id, republishedNote.CompatiblePreviousFieldId);
+            var themeAudit = await db.AuditLogs.SingleAsync(row => row.Action == "aq.target.questions.publish" &&
+                row.EntityId == themedVersion.GetProperty("id").GetGuid());
+            using var themeAuditMetadata = JsonDocument.Parse(themeAudit.MetadataJson!);
+            Assert.Equal(themeRevision, themeAuditMetadata.RootElement.GetProperty("reviewedDraftRevision").GetInt64());
+            Assert.Equal("event", themeAuditMetadata.RootElement.GetProperty("publicThemePreset").GetString());
             var storedSelection = await db.Set<SurveyProgramEntry>().SingleAsync(x => x.PresentationId == presentationId);
             Assert.Equal(targetId, storedSelection.SurveyTargetId);
             Assert.Equal(2, await db.Set<SurveyPublicCode>().CountAsync(x => x.SurveyTargetId == targetId && x.RevokedAtUtc.HasValue));
@@ -1479,6 +1922,69 @@ public sealed class AqOperatorHostedPostgreSqlTests
         {
             schedule = new AqPresentationSchedule(title, activity.StartsAt, activity.EndsAt, Venue: null)
         }, HttpStatusCode.Created);
+
+    private static async Task AssertProtectedDesignCandidateAsync(
+        string database, AdmissionHost host, Project project, Guid targetId)
+    {
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=");
+        var file = new FileObject
+        {
+            TenantId = project.TenantId,
+            WorkspaceId = project.WorkspaceId,
+            UploadedByUserId = host.Actor.Id,
+            OriginalFileName = "synthetic-logo.png",
+            StorageKey = $"synthetic/{Guid.NewGuid():N}/logo.png",
+            ContentType = "image/png",
+            SizeBytes = png.Length,
+            Classification = DataClassification.Private,
+        };
+        await using var scope = host.Services.CreateAsyncScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IFileStorageService>();
+        await using var content = new MemoryStream(png, writable: false);
+        Assert.True((await storage.SaveAsync(file.StorageKey, content, file.ContentType)).IsSuccess);
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var attachment = new Attachment
+        {
+            TenantId = project.TenantId,
+            WorkspaceId = project.WorkspaceId,
+            FileObject = file,
+            FileObjectId = file.Id,
+            OwnerType = AttachmentOwnerType.Workspace,
+            OwnerId = project.WorkspaceId,
+            OwnerUserId = host.Actor.Id,
+            UploadedByUserId = host.Actor.Id,
+            FileName = file.OriginalFileName,
+            StoredFileName = file.Id.ToString("N"),
+            FilePath = file.StorageKey,
+            StorageKey = file.StorageKey,
+            StorageProvider = "Configured",
+            ContentType = file.ContentType,
+            Extension = ".png",
+            SizeBytes = file.SizeBytes,
+            ScanStatus = FileScanStatus.Clean,
+        };
+        db.Attachments.Add(attachment);
+        await db.SaveChangesAsync();
+
+        var path = $"/api/v1/core/survey-targets/{targetId:D}/design-image-candidates/{file.Id:D}/versions/";
+        using var preview = await host.Client.GetAsync(path + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.True(preview.Headers.CacheControl?.NoStore is true);
+        Assert.Equal("image/png", preview.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", preview.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal(png, await preview.Content.ReadAsByteArrayAsync());
+
+        using var missing = await host.Client.GetAsync(path + Guid.NewGuid().ToString("D"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+        using var guestDenied = await guest.GetAsync(path + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.Unauthorized, guestDenied.StatusCode);
+
+        file.Status = FileObjectStatus.Quarantined;
+        await db.SaveChangesAsync();
+        using var quarantined = await host.Client.GetAsync(path + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.NotFound, quarantined.StatusCode);
+    }
 
     private static async Task<byte[]> AssertTargetQrAsync(HttpClient client, string path, string mediaType, string fileName)
     {

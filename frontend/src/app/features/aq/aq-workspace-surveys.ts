@@ -7,6 +7,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
 interface SurveySummary { id: string; title: string; versionNo?: number; canPublishFirstVersion?: boolean }
@@ -30,7 +31,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, AqWorkspaceDraftEditor],
+  imports: [RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -43,6 +44,9 @@ const copy = {
       }
       @if (created()) { <p role="status">{{ labels().created }}</p> }
       @if (publishedVersion()) { <p role="status">{{ labels().published }}</p> }
+      @for (workspace of appearanceContexts(); track workspace.key) {
+        <app-aq-appearance-settings [workspaceId]="workspace.id" />
+      }
       @if (editing(); as form) {
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true"
@@ -117,6 +121,12 @@ export class AqWorkspaceSurveys {
   private readonly scope = computed(() => {
     const workspaceId = this.routeWorkspace();
     return workspaceId && this.selection().workspaceId === workspaceId ? workspaceId : null;
+  });
+  protected readonly appearanceContexts = computed(() => {
+    const id = this.scope();
+    const actor = this.auth.currentUser();
+    const tenant = this.auth.currentTenant();
+    return id && actor && tenant ? [{ id, key: id + ':' + tenant.tenantId + ':' + actor.userId }] : [];
   });
   private revision = 0;
   protected readonly page = signal<Page<SurveySummary> | null>(null);

@@ -86,6 +86,7 @@
         @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
         <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" kind="program" />
       </fieldset>
+      <app-aq-reception-notice-toggle [eventId]="id" />
       <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"
         (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
         <h3>{{ copy.eventReceptionWindow }}</h3>
@@ -384,6 +385,74 @@
               (click)="restoreQuestionDraft()">{{ copy.restoreQuestionDraft }}</button>
           </div>
         }
+        @if (editingKind() === 'target') {
+          <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.draft }}
+            <select data-testid="aq-target-draft-theme" [value]="draftThemePreset()" [disabled]="busy()"
+              aria-describedby="aq-target-draft-theme-status"
+              (change)="editDraftTheme($any($event.target).value)">
+              <option value="">{{ targetThemeCopy.carry }}</option>
+              <option value="custom">{{ targetThemeCopy.custom }}</option>
+              @for (option of targetThemeOptions; track option) {
+                <option [value]="option">{{ targetThemeCopy[option] }}</option>
+              }
+            </select>
+          </label>
+          <p id="aq-target-draft-theme-status" role="status" [attr.lang]="i18n.localeTag()">
+            {{ targetThemeCopy[draftThemeStatus()] }}
+          </p>
+          @for (target of designImageTargets(); track target.key) {
+            <app-aq-design-image-picker [targetId]="target.id" [projectId]="target.projectId" />
+            <app-aq-appearance-settings [eventId]="id" [targetId]="target.id" [targetVersionNo]="target.versionNo" />
+          }
+          @if (pinnedAppearance(); as current) {
+            @if (current === 'loading' || current === 'unavailable') {
+              <p role="status">{{ current === 'loading' ? targetThemeCopy.appearanceLoading : targetThemeCopy.appearanceUnavailable }}</p>
+            } @else {
+              <div class="aq-panel" [aqSurveyTheme]="current.theme" data-testid="aq-pinned-target-appearance">
+                <p>{{ targetThemeCopy.pinned }}</p>
+                @if (!current.theme) { <p>{{ targetThemeCopy.defaultAppearance }}</p> }
+                <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+              </div>
+            }
+          }
+          @if (draftThemePreset() === 'custom') {
+            <fieldset [disabled]="busy()">
+              <legend>{{ targetThemeCopy.customPreview }}</legend>
+              @for (role of customThemeColors; track role) {
+                <label>{{ targetThemeCopy[role] }}
+                  <input type="color" [value]="draftCustomTheme()[role]" #color (input)="editCustomDraftTheme(role, color.value)">
+                </label>
+              }
+              <label>{{ targetThemeCopy.mode }}
+                <select #mode [value]="draftCustomTheme().mode" (change)="editCustomDraftTheme('mode', $any(mode.value))">
+                  <option value="light">{{ targetThemeCopy.light }}</option>
+                  <option value="dark">{{ targetThemeCopy.dark }}</option>
+                </select>
+              </label>
+              <label>{{ targetThemeCopy.font }}
+                <select #font [value]="draftCustomTheme().font" (change)="editCustomDraftTheme('font', $any(font.value))">
+                  @for (item of customThemeFonts; track item) { <option [value]="item">{{ targetThemeCopy[item] }}</option> }
+                </select>
+              </label>
+              <label>{{ targetThemeCopy.radius }}
+                <select #radius [value]="draftCustomTheme().radius" (change)="editCustomDraftTheme('radius', $any(radius.value))">
+                  @for (item of customThemeRadii; track item) { <option [value]="item">{{ targetThemeCopy[item] }}</option> }
+                </select>
+              </label>
+              <label>{{ targetThemeCopy.spacing }}
+                <select #spacing [value]="draftCustomTheme().spacing" (change)="editCustomDraftTheme('spacing', $any(spacing.value))">
+                  @for (item of customThemeSpacings; track item) { <option [value]="item">{{ targetThemeCopy[item] }}</option> }
+                </select>
+              </label>
+            </fieldset>
+          }
+          @if (draftThemePreview(); as theme) {
+            <div class="aq-panel" [aqSurveyTheme]="theme">
+              <p>{{ draftThemePreset() === 'custom' ? targetThemeCopy.customPreview : targetThemeCopy.draft }}</p>
+              <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+            </div>
+          }
+        }
         <div class="aq-actions">
           <button type="button" data-testid="aq-save-question-draft" [disabled]="busy()"
             (click)="saveQuestionDraft()">{{ copy.saveQuestionDraft }}</button>
@@ -417,6 +486,21 @@
           @if (conflictReview(); as current) {
             <div class="aq-panel" data-testid="aq-draft-conflict-details">
               <p>{{ copy.latestDraftRevision }} {{ current.revision }}</p>
+              @if (conflictThemeChanged(current)) {
+                <dl [attr.lang]="i18n.localeTag()">
+                  <dt>{{ targetThemeCopy.saved }}</dt>
+                  <dd>
+                    {{ targetThemeCopy[current.customTheme ? 'custom' : current.publicThemePreset ?? 'carry'] }}
+                    @if (current.customTheme; as savedTheme) {
+                      <div class="aq-panel" [aqSurveyTheme]="savedTheme">
+                        <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+                      </div>
+                    }
+                  </dd>
+                  <dt>{{ targetThemeCopy.proposed }}</dt>
+                  <dd>{{ targetThemeCopy[draftThemePreset() || 'carry'] }}</dd>
+                </dl>
+              }
               @for (change of conflictChanges(); track change.key) {
                 <dl>
                   <dt>{{ copy.savedDraftQuestion }}</dt>
@@ -540,6 +624,20 @@
         @if (editingKind() === 'common' && formId()) {
           <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
         }
+        @for (form of branchReviewForms(); track form.id + '/' + (selectedCommonGraphVersion()?.id ?? '')) {
+          <app-aq-branch-review-history [formId]="form.id" [selectedCommonVersion]="selectedCommonGraphVersion()"
+            [freezeRevision]="canEditCommonBranchDraft() && commonBranchDraft()?.rules?.length
+              ? (commonBranchDraft()?.revision ?? null) : null" />
+        }
+        @for (target of branchReviewTargets(); track target.id + '/' + target.version + '/' + target.formId) {
+          <app-aq-branch-review-history data-testid="aq-target-branch-review" [formId]="target.formId" [targetId]="target.id" />
+        }
+        @if (commonBranchDraft(); as draft) {
+          <app-aq-workspace-branch-preview [formId]="draft.formId" [revision]="draft.revision" [fields]="fields()"
+            [rules]="draft.rules" [disabled]="!canEditCommonBranchDraft()"
+            (save)="saveCommonBranchRules($event)" (accessLost)="handleCommonBranchFailure($event)" />
+          @if (draft.rules.length) { <p role="status" [attr.lang]="i18n.localeTag()">{{ branchPublicationNotice() }}</p> }
+        }
         <label>{{ copy.versionReason }}
           <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
             (input)="versionReason.set($any($event.target).value); incompatibleTargetPublication.set(false)">
@@ -611,7 +709,7 @@
         <div class="aq-actions">
           @if (editingKind() === 'common') {
             <button type="button" data-testid="aq-publish-common"
-              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('common')">共通設問を公開</button>
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending() || !!commonBranchDraft()?.rules?.length" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
             <button type="button" data-testid="aq-publish-target" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }

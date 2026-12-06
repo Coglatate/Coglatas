@@ -1,7 +1,7 @@
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
@@ -15,18 +15,23 @@ import { AqParticipantEditor } from './aq-participant-editor';
 import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
+import { AqDesignImagePicker } from './aq-design-image-picker';
+import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
-import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
+import { aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrHistory } from './aq-qr-history';
 import { AqQrShare } from './aq-qr-share';
 import { AqReceptionCountdown } from './aq-reception-countdown';
+import { AqReceptionNoticeToggle } from './aq-reception-notice-toggle';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
@@ -109,7 +114,17 @@ interface Target {
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
-interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean }
+type CustomDraftTheme = AqSurveyTheme & { mode: 'light' | 'dark' };
+type DraftThemeSelection = AqBuiltInTheme | 'custom' | '';
+
+interface QuestionDraft {
+  revision: number;
+  questions: DraftQuestion[];
+  archiveEnabled?: boolean;
+  publicThemePreset?: AqBuiltInTheme;
+  customTheme?: CustomDraftTheme;
+  branch?: { rules: AqDraftBranchRule[] };
+}
 interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
@@ -233,8 +248,8 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
-  styleUrl: './aq-page.css',
+  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
   templateUrl: './aq-management.html',
 })
 export class AqManagement {
@@ -313,15 +328,74 @@ export class AqManagement {
     this.commonVersion();
     return '';
   });
+  protected readonly designImageTargets = computed(() => {
+    const target = this.selectedTarget();
+    const projectId = this.projectId();
+    return target && projectId && this.editingKind() === 'target'
+      ? [{ id: target.id, projectId, versionNo: target.versionNo, key: projectId + ':' + target.id + ':' + target.versionNo }] : [];
+  });
   protected readonly targetThemeOptions = Object.keys(aqBuiltInThemes) as AqBuiltInTheme[];
+  protected readonly draftThemePreset = signal<DraftThemeSelection>('');
+  private savedDraftThemePreset: DraftThemeSelection = '';
+  protected readonly draftCustomTheme = signal<CustomDraftTheme>({ ...aqBuiltInThemes.standard, mode: 'light' });
+  private savedDraftCustomTheme?: CustomDraftTheme;
+  protected readonly customThemeColors = ['background', 'text', 'actionBackground', 'actionText'] as const;
+  protected readonly customThemeFonts = Object.keys(aqThemeFonts) as (keyof typeof aqThemeFonts)[];
+  protected readonly customThemeRadii = Object.keys(aqThemeRadii) as (keyof typeof aqThemeRadii)[];
+  protected readonly customThemeSpacings = Object.keys(aqThemeSpacing) as (keyof typeof aqThemeSpacing)[];
+  protected readonly draftThemePreview = computed(() => {
+    const preset = this.draftThemePreset();
+    return preset === 'custom' ? this.draftCustomTheme() : preset ? aqBuiltInThemes[preset] : null;
+  });
+  private readonly pinnedAppearanceBinding = computed(() => {
+    const target = this.selectedTarget();
+    return target && this.editingKind() === 'target' ? target.id + ':' + target.versionNo : '';
+  });
+  protected readonly pinnedAppearance = linkedSignal({
+    source: this.pinnedAppearanceBinding,
+    computation: (): 'loading' | 'unavailable' | { theme: AqSurveyTheme | null } => 'loading',
+  });
+  protected draftThemeStatus(): 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' | 'unsavedCustom' | 'savedCustom' {
+    const preset = this.draftThemePreset();
+    if (preset === 'custom') return this.draftThemeChanged() ? 'unsavedCustom' : 'savedCustom';
+    if (this.draftThemeChanged()) return 'unsavedDraftTheme';
+    return preset ? 'savedDraftTheme' : 'carryDraftTheme';
+  }
+
   protected readonly targetThemePreview = computed(() => {
     const preset = this.targetTheme();
     return preset ? aqBuiltInThemes[preset] : null;
   });
   protected get targetThemeCopy() {
     return this.i18n.locale() === 'ja'
-      ? { theme: '公開テーマ', inherit: '標準表示のまま', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', sample: '送信' }
-      : { theme: 'Public theme', inherit: 'Keep current appearance', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', sample: 'Submit' };
+      ? { theme: '公開テーマ', inherit: '標準表示のまま', carry: '現在公開中のテーマを維持',
+          draft: '次の公開版のテーマ', custom: 'カスタム（レビュー用）',
+          customPreview: 'カスタムテーマのレビュー', unsavedCustom: 'レビュー案を下書きに保存してください。',
+          savedCustom: 'レビュー案を保存しました。公開するには、標準テーマまたは公開中のテーマを選択して保存してください。',
+          background: '背景', text: '本文', actionBackground: 'ボタン背景', actionText: 'ボタン文字',
+          mode: 'モード', light: 'ライト', dark: 'ダーク', font: 'フォント', radius: '角の丸み', spacing: '間隔',
+          coglatas: '標準', systemSans: 'ゴシック', systemSerif: '明朝', none: 'なし', small: '小', medium: '中',
+          large: '大', extraLarge: '特大', compact: '狭い', comfortable: '標準', spacious: '広い', pinned: '現在公開中のテーマ', defaultAppearance: '標準表示',
+          appearanceLoading: '公開中のテーマを読み込んでいます。', appearanceUnavailable: '公開中のテーマを確認できません。',
+          unsavedDraftTheme: '選択内容を下書きに保存してください。保存後、公開すると反映されます。',
+          savedDraftTheme: '下書きに保存済みです。公開すると反映されます。',
+          carryDraftTheme: '次の公開版でも現在公開中の外観を引き継ぎます。',
+          saved: '保存済みのテーマ', proposed: '編集中のテーマ', standard: '標準', school: '学校',
+          event: 'イベント', business: 'ビジネス', sample: '送信' }
+      : { theme: 'Public theme', inherit: 'Keep current appearance', carry: 'Keep the published theme',
+          draft: 'Theme for the next publication', custom: 'Custom review proposal',
+          customPreview: 'Custom theme review', unsavedCustom: 'Save the custom proposal to the draft for review.',
+          savedCustom: 'The proposal is saved for review. To publish, select and save a built-in theme or keep the published theme.',
+          background: 'Background', text: 'Text', actionBackground: 'Button background', actionText: 'Button text',
+          mode: 'Mode', light: 'Light', dark: 'Dark', font: 'Font', radius: 'Corners', spacing: 'Spacing',
+          coglatas: 'Default', systemSans: 'System sans', systemSerif: 'System serif', none: 'None', small: 'Small',
+          medium: 'Medium', large: 'Large', extraLarge: 'Extra large', compact: 'Compact', comfortable: 'Comfortable', spacious: 'Spacious', pinned: 'Currently published theme', defaultAppearance: 'Default appearance',
+          appearanceLoading: 'Loading the published theme.', appearanceUnavailable: 'Could not verify the published theme.',
+          unsavedDraftTheme: 'Save this selection to the draft before publishing it.',
+          savedDraftTheme: 'Saved in the draft. The theme takes effect when you publish.',
+          carryDraftTheme: 'The next publication will keep the current published appearance.',
+          saved: 'Saved theme', proposed: 'Proposed theme', standard: 'Standard', school: 'School',
+          event: 'Event', business: 'Business', sample: 'Submit' };
   }
   protected readonly targetDescription = linkedSignal({
     source: () => [this.campaignId(), this.targetPresentation(), this.commonVersion()],
@@ -381,6 +455,16 @@ export class AqManagement {
   });
   private questionDraftPath = '';
   private questionDraftRevision = 0;
+  private readonly savedCommonBranch = signal<{
+    formId: string; revision: number; rules: readonly AqDraftBranchRule[];
+  } | null>(null);
+  protected readonly commonBranchDraft = computed(() => {
+    const draft = this.savedCommonBranch();
+    return this.editingKind() === 'common' && draft?.formId === this.formId() ? draft : null;
+  });
+  protected readonly branchPublicationNotice = computed(() => this.i18n.locale() === 'ja'
+    ? '共通設問を公開する前に、保存済みの分岐ルールを消去してください。'
+    : 'Clear the saved branch rules before publishing common questions.');
   private readonly questionDraftArchiveEnabled = signal(false);
   private draftQuestions: DraftQuestion[] = [];
   private questionDraftGeneration = 0;
@@ -391,6 +475,21 @@ export class AqManagement {
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
   protected readonly editingKind = signal<'common' | 'target'>('common');
+  protected readonly branchReviewForms = computed(() => {
+    const id = this.formId();
+    return this.editingKind() === 'common' && id ? [{ id }] : [];
+  });
+  protected readonly selectedCommonGraphVersion = computed(() => {
+    const selected = this.versions.items().find(item => item.id === this.loadedCommonVersionId() && item.state === 'published');
+    const form = this.forms.items().find(item => item.id === this.formId());
+    return selected && form ? { id: selected.id, number: selected.versionNo, formVersionNo: form.versionNo } : null;
+  });
+  protected readonly branchReviewTargets = computed(() => {
+    const target = this.selectedTarget();
+    if (this.editingKind() !== 'target' || !target || target.campaignId !== this.campaignId()) return [];
+    const campaign = this.campaigns.items().find(item => item.id === target.campaignId);
+    return campaign ? [{ id: target.id, formId: campaign.formDefinitionId, version: target.versionNo }] : [];
+  });
   protected readonly previousFields = signal<SurveyField[]>([]);
   protected readonly correctionAvailable = computed(() => {
     const previous = this.previousFields();
@@ -421,6 +520,23 @@ export class AqManagement {
   private previewKey = '';
 
   constructor() {
+    effect(onCleanup => {
+      const binding = this.pinnedAppearanceBinding();
+      if (!binding) return;
+      const [id, version] = binding.split(':');
+      const request = this.api.read<{ targetVersionNo: number; theme?: AqSurveyTheme | null }>(
+        'survey-targets/' + aqSegment(id) + '/pinned-appearance', { expectedVersionNo: version },
+      ).subscribe({
+        next: result => {
+          if (this.pinnedAppearanceBinding() === binding) this.pinnedAppearance.set(
+            String(result.targetVersionNo) === version ? { theme: result.theme ?? null } : 'unavailable');
+        },
+        error: () => {
+          if (this.pinnedAppearanceBinding() === binding) this.pinnedAppearance.set('unavailable');
+        },
+      });
+      onCleanup(() => request.unsubscribe());
+    });
     this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
     const realtime = inject(RealtimeFacade);
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));
@@ -1302,7 +1418,45 @@ export class AqManagement {
     const status = this.questionDraftStatus();
     if (status === 'conflict' || status === 'failed') return;
     this.questionDraftStatus.set('unsaved');
-    if (autosave && this.questionDraftRevision > 0) this.scheduleQuestionAutosave();
+    if (autosave && this.questionDraftRevision > 0 && !this.draftThemeChanged())
+      this.scheduleQuestionAutosave();
+  }
+
+  protected editDraftTheme(preset: DraftThemeSelection): void {
+    if (this.busy() || this.editingKind() !== 'target' || preset === this.draftThemePreset()) return;
+    if (preset !== '' && preset !== 'custom' && !Object.hasOwn(aqBuiltInThemes, preset)) return;
+    this.cancelQuestionAutosave();
+    if (preset === 'custom' && !this.savedDraftCustomTheme) {
+      const current = this.draftThemePreview();
+      this.draftCustomTheme.set({ ...(current ?? aqBuiltInThemes.standard), mode: 'light' });
+    }
+    this.draftThemePreset.set(preset);
+    this.markDraftEdited(false);
+  }
+
+  protected editCustomDraftTheme<K extends keyof CustomDraftTheme>(key: K, value: CustomDraftTheme[K]): void {
+    if (this.busy() || this.draftThemePreset() !== 'custom' || this.draftCustomTheme()[key] === value) return;
+    this.cancelQuestionAutosave();
+    this.draftCustomTheme.update(theme => ({ ...theme, [key]: value }));
+    this.markDraftEdited(false);
+  }
+
+  protected conflictThemeChanged(current: QuestionDraft): boolean {
+    if (this.editingKind() !== 'target') return false;
+    const saved = current.customTheme ? 'custom' : current.publicThemePreset ?? '';
+    return saved !== this.draftThemePreset() || (saved === 'custom' && this.customThemesDiffer(current.customTheme));
+  }
+
+  private customThemesDiffer(other?: CustomDraftTheme): boolean {
+    return !other || this.customThemeColors.some(role =>
+      this.draftCustomTheme()[role].toUpperCase() !== other[role].toUpperCase()) ||
+      this.draftCustomTheme().mode !== other.mode || this.draftCustomTheme().font !== other.font ||
+      this.draftCustomTheme().radius !== other.radius || this.draftCustomTheme().spacing !== other.spacing;
+  }
+
+  private draftThemeChanged(): boolean {
+    return this.draftThemePreset() !== this.savedDraftThemePreset ||
+      (this.draftThemePreset() === 'custom' && this.customThemesDiffer(this.savedDraftCustomTheme));
   }
 
   private scheduleQuestionAutosave(): void {
@@ -1513,6 +1667,8 @@ export class AqManagement {
       this.incompatibleTargetPublication.set(false);
       this.questionDraftRevision = draft.revision;
       this.draftQuestions = draft.questions;
+      this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
+      this.rememberCommonBranch(draft);
       this.resetQuestionHistory(draft.questions.map(question => question.field));
       this.questionDraftStatus.set('loaded');
     } catch (error) {
@@ -1525,15 +1681,42 @@ export class AqManagement {
     }
   }
 
-  protected saveQuestionDraft(): void {
+  protected saveCommonBranchRules(rules: readonly AqDraftBranchRule[] | null): void {
+    if (this.canEditCommonBranchDraft()) this.saveQuestionDraft({ rules });
+  }
+
+  protected handleCommonBranchFailure(error: unknown): void {
+    if (!this.canEditCommonBranchDraft()) return;
+    if (isAccessLost(error)) {
+      this.failed.set(true);
+      this.clearEventAccess();
+    } else if (normalizeApiError(error).httpStatus === 409) {
+      this.questionDraftStatus.set('conflict');
+    }
+  }
+
+  protected canEditCommonBranchDraft(): boolean {
+    const draft = this.commonBranchDraft();
+    return draft !== null && this.questionDraftPath === this.currentQuestionDraftPath()
+      && draft.revision === this.questionDraftRevision && !this.busy() && !this.draftReviewPending();
+  }
+
+  protected saveQuestionDraft(branch?: { rules: readonly AqDraftBranchRule[] | null }): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
     const fields = this.fields();
     const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
-    const singleChange = expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
+    const preset = this.draftThemePreset();
+    const themeChanged = this.editingKind() === 'target' && this.draftThemeChanged();
+    const appearance = preset === 'custom'
+      ? { publicThemePreset: 'custom', customTheme: this.draftCustomTheme() }
+      : { publicThemePreset: preset || null };
+    const singleChange = !themeChanged && !branch && expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
     const operation = singleChange
       ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
-      : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields });
+      : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields,
+          ...(themeChanged ? { appearance } : {}),
+          ...(branch ? { branch } : {}) });
 
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
       const persisted = draft.questions.map(question => question.field);
@@ -1561,10 +1744,12 @@ export class AqManagement {
     const generation = this.generation;
     const formGeneration = this.formGeneration;
     const targetGeneration = this.targetGeneration;
+    const draftGeneration = this.questionDraftGeneration;
     ++this.questionDraftWriteGeneration;
     this.draftArchiveRevision.set(null);
     const current = () => generation === this.generation && formGeneration === this.formGeneration
-      && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
+      && targetGeneration === this.targetGeneration && draftGeneration === this.questionDraftGeneration
+      && path === this.currentQuestionDraftPath();
 
     this.cancelQuestionAutosave();
     this.incompatibleTargetPublication.set(false);
@@ -1581,6 +1766,8 @@ export class AqManagement {
         this.questionDraftRevision = draft.revision;
         this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
         this.draftQuestions = draft.questions;
+        this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
+        this.rememberCommonBranch(draft);
         apply(draft);
       },
       error: failure => {
@@ -1599,6 +1786,19 @@ export class AqManagement {
     return id ? `${common ? 'forms' : 'survey-targets'}/${aqSegment(id)}/question-draft` : '';
   }
 
+  private setSavedDraftTheme(preset?: AqBuiltInTheme, customTheme?: CustomDraftTheme): void {
+    this.savedDraftCustomTheme = customTheme;
+    this.draftCustomTheme.set(customTheme ?? { ...aqBuiltInThemes.standard, mode: 'light' });
+    this.savedDraftThemePreset = customTheme ? 'custom' : preset ?? '';
+    this.draftThemePreset.set(this.savedDraftThemePreset);
+  }
+
+  private rememberCommonBranch(draft: QuestionDraft): void {
+    this.savedCommonBranch.set(this.editingKind() === 'common' && draft.revision > 0
+      ? { formId: this.formId(), revision: draft.revision, rules: draft.branch?.rules ?? [] }
+      : null);
+  }
+
   private clearQuestionDraft(): void {
     this.incompatibleTargetPublication.set(false);
     ++this.questionDraftGeneration;
@@ -1608,8 +1808,10 @@ export class AqManagement {
     this.restorationVersionId.set('');
     this.draftArchiveRevision.set(null);
     this.questionDraftRevision = 0;
+    this.savedCommonBranch.set(null);
     this.questionDraftArchiveEnabled.set(false);
     this.draftQuestions = [];
+    this.setSavedDraftTheme();
     this.conflictReview.set(null);
     this.conflictReviewFailed.set(false);
     this.questionDraftStatus.set(null);
@@ -1618,6 +1820,7 @@ export class AqManagement {
   protected draftReviewPending(): boolean {
     const status = this.questionDraftStatus();
     return this.questionDraftRefreshing() || status === 'conflict' || status === 'restore-conflict' ||
+      (this.editingKind() === 'target' && (this.draftThemePreset() === 'custom' || this.draftThemeChanged())) ||
       (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
   }
 
@@ -1627,7 +1830,8 @@ export class AqManagement {
   }
 
   protected publishQuestions(kind: 'common' | 'target'): void {
-    if (kind !== this.editingKind() || this.draftReviewPending()) return;
+    if (kind !== this.editingKind() || this.draftReviewPending() ||
+        (kind === 'common' && this.commonBranchDraft()?.rules.length)) return;
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;

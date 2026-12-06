@@ -21,14 +21,14 @@ public sealed record NotificationTargetResolution(
 public static class NotificationCurrentAuthorizationPolicy
 {
     public static bool RequiresCurrentTargetResolution(string? relatedEntityType) =>
-        relatedEntityType is "TaskItem" or "Task" or "Artifact" or "Message" ||
+        relatedEntityType is "TaskItem" or "Task" or "Artifact" or "Message" or AqReceptionNotice.RelatedEntityType ||
         string.Equals(
             relatedEntityType,
             TaskDeadlineDigestPolicy.RelatedEntityType,
             StringComparison.Ordinal);
 
     public static bool RequiresReferenceOnlyCreatedPayload(string? relatedEntityType) =>
-        relatedEntityType is "TaskItem" or "Task" ||
+        relatedEntityType is "TaskItem" or "Task" or AqReceptionNotice.RelatedEntityType ||
         string.Equals(
             relatedEntityType,
             TaskDeadlineDigestPolicy.RelatedEntityType,

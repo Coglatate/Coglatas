@@ -3,6 +3,7 @@ using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Coglatas.Web.Controllers;
 
@@ -57,6 +58,48 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> SetParticipants(Guid presentationId, AqParticipantUpdateRequest request, CancellationToken ct) =>
         Respond(await service.SetParticipantsAsync(presentationId, request, ct));
+
+    [HttpGet("workspaces/{workspaceId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> WorkspaceAppearance(Guid workspaceId, CancellationToken ct) =>
+        Respond(await service.ReadWorkspaceAppearanceAsync(workspaceId, ct));
+
+    [HttpPut("workspaces/{workspaceId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> ReplaceWorkspaceAppearance(Guid workspaceId, AqAppearanceOverridesWrite request, CancellationToken ct) =>
+        Respond(await service.WriteWorkspaceAppearanceAsync(workspaceId, request, ct));
+
+    [HttpGet("events/{eventId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> EventAppearance(Guid eventId, CancellationToken ct) =>
+        Respond(await service.ReadEventAppearanceAsync(eventId, ct));
+
+    [HttpPut("events/{eventId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> ReplaceEventAppearance(Guid eventId, AqAppearanceOverridesWrite request, CancellationToken ct) =>
+        Respond(await service.WriteEventAppearanceAsync(eventId, request, ct));
+
+    [HttpGet("events/{eventId:guid}/reception-notice-subscription")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqReceptionNoticeSubscription>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ReceptionNoticeSubscription(Guid eventId, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.ReadReceptionNoticeSubscriptionAsync(eventId, ct));
+    }
+
+    [HttpPut("events/{eventId:guid}/reception-notice-subscription")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqReceptionNoticeSubscription>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> SetReceptionNoticeSubscription(
+        Guid eventId, AqSetReceptionNoticeSubscriptionRequest request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.SetReceptionNoticeSubscriptionAsync(eventId, request, ct));
+    }
 
     [HttpGet("events/{eventId:guid}/feedback-settings")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
@@ -150,6 +193,51 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> PreviewCommonDraftBranches(Guid formId, AqBranchPreviewRequest request, CancellationToken ct) =>
         Respond(await service.PreviewDraftBranchesAsync(formId, false, request, ct));
 
+    [HttpPost("forms/{formId:guid}/branch-review-snapshots")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotSummary>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> FreezeBranchReviewSnapshot(
+        Guid formId, AqFreezeBranchReviewSnapshotRequest request, CancellationToken ct) =>
+        Respond(await service.FreezeBranchReviewSnapshotAsync(formId, request, ct));
+
+    [HttpGet("forms/{formId:guid}/versions/{versionId:guid}/branch-graphs")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCommonBranchGraphVersion>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> CommonBranchGraphs(Guid formId, Guid versionId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ListCommonBranchGraphsAsync(formId, versionId, cursor, pageSize, ct));
+
+    [HttpPost("forms/{formId:guid}/versions/{versionId:guid}/branch-graphs")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqCommonBranchGraphVersion>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> BindCommonBranchGraph(
+        Guid formId, Guid versionId, AqBindCommonBranchGraphRequest request, CancellationToken ct) =>
+        Respond(await service.BindCommonBranchGraphAsync(formId, versionId, request, ct));
+
+    [HttpGet("forms/{formId:guid}/branch-review-snapshots")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotPage>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> BranchReviewSnapshots(Guid formId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ListBranchReviewSnapshotsAsync(formId, cursor, pageSize, ct));
+
+    [HttpGet("forms/{formId:guid}/branch-review-snapshots/{snapshotId:guid}")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotDetail>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> BranchReviewSnapshot(Guid formId, Guid snapshotId, CancellationToken ct) =>
+        Respond(await service.GetBranchReviewSnapshotAsync(formId, snapshotId, ct));
+
+    [HttpPost("forms/{formId:guid}/branch-review-snapshots/{snapshotId:guid}/preview")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotPreview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PreviewBranchReviewSnapshot(
+        Guid formId, Guid snapshotId, AqPreviewBranchReviewSnapshotRequest request, CancellationToken ct) =>
+        Respond(await service.PreviewBranchReviewSnapshotAsync(formId, snapshotId, request, ct));
+
     [HttpPut("forms/{formId:guid}/question-draft")]
     [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -225,10 +313,56 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> CreateTarget(Guid campaignId, AqCreateTargetRequest request, CancellationToken ct) =>
         Respond(await service.CreateTargetAsync(campaignId, request, ct), StatusCodes.Status201Created);
 
+    [HttpGet("survey-targets/{targetId:guid}/branch-review-composition")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewCompositionBinding>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> BranchReviewCompositionBinding(Guid targetId, CancellationToken ct) =>
+        Respond(await service.GetBranchReviewCompositionBindingAsync(targetId, ct));
+
+    [HttpPost("survey-targets/{targetId:guid}/branch-review-composition")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewCompositionPreview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PreviewBranchReviewComposition(
+        Guid targetId, AqPreviewBranchReviewCompositionRequest request, CancellationToken ct) =>
+        Respond(await service.PreviewBranchReviewCompositionAsync(targetId, request, ct));
+
     [HttpGet("survey-targets/{targetId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTargetSummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Target(Guid targetId, CancellationToken ct) =>
         Respond(await service.GetTargetAsync(targetId, ct));
+
+    [HttpGet("survey-targets/{targetId:guid}/design-image-candidates/{fileObjectId:guid}/versions/{versionId:guid}")]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/jpeg")]
+    public async Task<IActionResult> TargetDesignImageCandidate(Guid targetId, Guid fileObjectId, Guid versionId,
+        CancellationToken ct)
+    {
+        var result = await service.ReadTargetDesignImageCandidateAsync(targetId, fileObjectId, versionId, ct);
+        if (!result.IsSuccess)
+            return Respond(result);
+
+        Response.Headers.CacheControl = "no-store, private";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(result.Value!.Content, result.Value.ContentType, "preview-image");
+    }
+
+    [HttpGet("survey-targets/{targetId:guid}/inherited-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqInheritedTargetAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> InheritedTargetAppearance(Guid targetId, [FromQuery, BindRequired] long expectedVersionNo,
+        CancellationToken ct) =>
+        Respond(await service.ReadInheritedTargetAppearanceAsync(targetId, expectedVersionNo, ct));
+
+    [HttpGet("survey-targets/{targetId:guid}/pinned-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqPinnedTargetAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> PinnedTargetAppearance(Guid targetId, [FromQuery, BindRequired] long expectedVersionNo,
+        CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.ReadPinnedTargetAppearanceAsync(targetId, expectedVersionNo, ct));
+    }
 
     [HttpPatch("survey-targets/{targetId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTargetSummary>>(StatusCodes.Status200OK, "application/json")]

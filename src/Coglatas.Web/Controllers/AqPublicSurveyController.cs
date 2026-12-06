@@ -107,14 +107,14 @@ public sealed class AqPublicSurveyController(
     [EnableRateLimiting(HttpSecurityPolicy.AqPublicReadRateLimitPolicy)]
     [ProducesResponseType<ApiSuccessEnvelope<AqPublicForm>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetForm(string code, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetForm(string code, CancellationToken cancellationToken, [FromQuery] string? attemptProtocol = null)
     {
         if (!IsEnabled())
         {
             return Fail("NotFound");
         }
 
-        var form = await surveys.ReadFormAsync(code, cancellationToken);
+        var form = await surveys.ReadFormAsync(code, cancellationToken, requestAttempt: attemptProtocol == "1");
         return form is null ? Fail("NotFound") : Ok(ApiEnvelope.Success(HttpContext, form));
     }
 
@@ -165,7 +165,8 @@ public sealed class AqPublicSurveyController(
                 new JsonDocumentOptions { AllowDuplicateProperties = false },
                 cancellationToken);
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                document.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.Null)
+                document.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.Null ||
+                document.RootElement.TryGetProperty("attemptReference", out var attempt) && attempt.ValueKind == JsonValueKind.Null)
             {
                 return Fail("ValidationFailed");
             }
