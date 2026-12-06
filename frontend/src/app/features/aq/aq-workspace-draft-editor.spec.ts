@@ -780,6 +780,66 @@ describe('Workspace survey draft editor', () => {
 });
 
 describe('Workspace saved branch preview context', () => {
+  it('offers only later question and section entries and saves keyed destinations without a fallback', () => {
+    const opening = { sectionKey: 'opening', label: 'Opening' };
+    const later = { sectionKey: 'later', label: 'Outcome', labelTranslations: { ja: '結果' } };
+    const question = (fieldKey: string, label: string, section: typeof opening, type: SurveyField['type'] = 'text'): SurveyField => ({
+      fieldKey, label, type, required: false, constraints: { section },
+    });
+    const locale = signal<'en' | 'ja'>('en');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      question('earlier', 'Earlier', opening),
+      question('source', 'Continue?', opening, 'boolean'),
+      question('skipped', 'Skipped', opening),
+      question('later', 'Next step', later),
+      question('end', 'Done?', later, 'boolean'),
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const [source, , destination] = root.querySelectorAll('select');
+    const choose = (control: HTMLSelectElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const button = root.querySelector('button')!;
+    choose(source, 'source');
+    expect(Array.from(destination.options, option => option.value)).toEqual([
+      'complete', 'question:skipped', 'question:later', 'question:end', 'section:later',
+    ]);
+
+    choose(destination, 'question:later');
+    button.click();
+    const condition = { kind: 'comparison', fieldKey: 'source', comparison: 'equal', operand: true };
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'source', transitions: [
+      { condition, destination: { kind: 'question', key: 'later' } },
+    ] }]);
+
+    choose(source, 'end');
+    expect(Array.from(destination.options, option => option.value)).toEqual(['complete']);
+    expect(destination.value).toBe('complete');
+    choose(source, 'source');
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(Array.from(destination.options).find(option => option.value === 'section:later')?.textContent)
+      .toContain('セクション · 結果');
+    choose(destination, 'section:later');
+    button.click();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'source', transitions: [
+      { condition, destination: { kind: 'section', key: 'later' } },
+    ] }]);
+  });
+
   it('discards samples, late results and clear confirmations when form or revision changes', () => {
     const pending = new Subject<{ draftRevision: number; reachedFields: string[] }>();
     const command = vi.fn().mockReturnValueOnce(pending).mockReturnValue(of({ draftRevision: 4, reachedFields: [] }));

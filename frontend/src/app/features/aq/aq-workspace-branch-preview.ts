@@ -4,12 +4,20 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
 import { AqSurveyQuestion } from './aq-survey-question';
-import { hasSurveyAnswer } from './aq-survey-pages';
+import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
+
+type BranchDestination = { kind: 'complete' } | { kind: 'question' | 'section'; key: string };
+
+interface DestinationOption {
+  id: string;
+  destination: BranchDestination;
+  label: string;
+}
 
 export interface AqDraftBranchRule {
   fieldKey: string;
-  transitions: readonly { condition: unknown; destination: unknown }[];
-  fallback?: unknown;
+  transitions: readonly { condition: unknown; destination: BranchDestination }[];
+  fallback?: BranchDestination | null;
 }
 
 interface BranchPreview {
@@ -22,7 +30,8 @@ interface BranchPreview {
 const copy = {
   en: {
     heading: 'Draft branching', noSource: 'Add a yes or no question to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
-    source: 'Rules after', question: 'Yes or no question', when: 'Finish when the answer is', yes: 'Yes', no: 'No',
+    source: 'Rules after', question: 'Yes or no question', when: 'When the answer is', destination: 'Go to', finish: 'Finish',
+    laterQuestion: 'Question', laterSection: 'Section', yes: 'Yes', no: 'No',
     select: 'Select a question', save: 'Save rule', clear: 'Clear saved rules', confirm: 'Confirm clearing rules',
     cancel: 'Cancel', preview: 'Preview saved rules', answers: 'Enter sample answers to preview a response path.',
     working: 'Previewing…', checked: 'The saved rules are valid.', reached: 'Questions reached',
@@ -34,7 +43,8 @@ const copy = {
   },
   ja: {
     heading: '下書きの分岐', noSource: 'ルールを作成するには、はい・いいえの設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
-    source: '分岐元', question: 'はい・いいえの設問', when: '回答が次の場合に終了', yes: 'はい', no: 'いいえ',
+    source: '分岐元', question: 'はい・いいえの設問', when: '回答が次の場合', destination: '移動先', finish: '終了',
+    laterQuestion: '設問', laterSection: 'セクション', yes: 'はい', no: 'いいえ',
     select: '設問を選択', save: 'ルールを保存', clear: '保存済みのルールを消去', confirm: 'ルールの消去を確定',
     cancel: 'キャンセル', preview: '保存済みのルールをプレビュー', answers: '回答経路を確認するには、回答例を入力してください。',
     working: 'プレビュー中…', checked: '保存済みのルールは有効です。', reached: '回答経路の設問',
@@ -56,7 +66,12 @@ const copy = {
       @if (rules().length) {
         <ul>
           @for (rule of rules(); track rule.fieldKey) {
-            <li>{{ labels().source }} {{ questionLabel(rule.fieldKey) }}</li>
+            <li>
+              {{ labels().source }} {{ questionLabel(rule.fieldKey) }}
+              @if (rule.transitions.length === 1 && !rule.fallback) {
+                <span> · {{ destinationLabel(rule.transitions[0].destination) }}</span>
+              }
+            </li>
           }
         </ul>
         @if (confirmClear()) {
@@ -105,7 +120,15 @@ const copy = {
             <option value="false">{{ labels().no }}</option>
           </select>
         </label>
-        <button type="button" [disabled]="disabled() || !selectedSource()" (click)="saveRule()">{{ labels().save }}</button>
+        <label>{{ labels().destination }}
+          <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
+            (change)="destinationId.set($any($event.target).value)">
+            @for (option of destinations(); track option.id) {
+              <option [value]="option.id">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" [disabled]="disabled() || !selectedSource() || !selectedDestination()" (click)="saveRule()">{{ labels().save }}</button>
       } @else {
         <p>{{ labels().noSource }}</p>
       }
@@ -129,6 +152,29 @@ export class AqWorkspaceBranchPreview {
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
   protected readonly source = linkedSignal({ source: this.context, computation: () => '' });
   protected readonly selectedSource = computed(() => this.booleanQuestions().find(field => field.fieldKey === this.source()));
+  private readonly destinationSource = computed(() => ({ context: this.context(), source: this.source() }));
+  protected readonly destinationId = linkedSignal({ source: this.destinationSource, computation: () => 'complete' });
+  protected readonly destinations = computed<DestinationOption[]>(() => {
+    const options: DestinationOption[] = [{ id: 'complete', destination: { kind: 'complete' }, label: this.labels().finish }];
+    const source = this.selectedSource();
+    if (!source) return options;
+    const fields = this.fields();
+    const sourceIndex = fields.indexOf(source);
+    for (const field of fields.slice(sourceIndex + 1)) {
+      const destination = { kind: 'question', key: field.fieldKey } as const;
+      options.push({ id: 'question:' + field.fieldKey, destination, label: this.destinationLabel(destination) });
+    }
+    const seen = new Set<string>();
+    for (const { section, start } of surveyPages(fields)) {
+      if (!section || seen.has(section.sectionKey)) continue;
+      seen.add(section.sectionKey);
+      if (start <= sourceIndex) continue;
+      const destination = { kind: 'section', key: section.sectionKey } as const;
+      options.push({ id: 'section:' + section.sectionKey, destination, label: this.destinationLabel(destination) });
+    }
+    return options;
+  });
+  protected readonly selectedDestination = computed(() => this.destinations().find(option => option.id === this.destinationId()));
   protected readonly finishOn = linkedSignal({ source: this.context, computation: () => true });
   protected readonly confirmClear = linkedSignal({ source: this.context, computation: () => false });
   protected readonly answers = linkedSignal({ source: this.context, computation: () => new Map<string, AnswerValue>() });
@@ -145,6 +191,14 @@ export class AqWorkspaceBranchPreview {
   protected questionLabel(key: string): string {
     const field = this.fields().find(item => item.fieldKey === key);
     return field?.constraints?.labelTranslations?.[this.i18n.locale()] ?? field?.label ?? key;
+  }
+
+  protected destinationLabel(destination: BranchDestination): string {
+    if (destination.kind === 'complete') return this.labels().finish;
+    if (destination.kind === 'question') return this.labels().laterQuestion + ' · ' + this.questionLabel(destination.key);
+    const section = this.fields().find(field => field.constraints?.section?.sectionKey === destination.key)?.constraints?.section;
+    const label = section?.labelTranslations?.[this.i18n.locale()] ?? section?.label ?? destination.key;
+    return this.labels().laterSection + ' · ' + label;
   }
 
   protected answer(key: string, value: AnswerValue): void {
@@ -164,10 +218,11 @@ export class AqWorkspaceBranchPreview {
 
   protected saveRule(): void {
     const field = this.selectedSource();
-    if (this.disabled() || this.rules().length || !field) return;
+    const option = this.selectedDestination();
+    if (this.disabled() || this.rules().length || !field || !option) return;
     this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
       condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison: 'equal', operand: this.finishOn() },
-      destination: { kind: 'complete' },
+      destination: option.destination,
     }] }]);
   }
 
