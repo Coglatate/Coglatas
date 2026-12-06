@@ -95,12 +95,14 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
         string? changeReason = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
+        var snapshot = SurveySchemaSnapshot.Write(fields);
+        SurveySections.Validate(SurveySections.FromFields(fields), fields, publishing: true);
         var version = new FormVersion
         {
             TenantId = definition.TenantId,
             FormDefinitionId = definition.Id,
             Number = number,
-            SnapshotJson = SurveySchemaSnapshot.Write(fields),
+            SnapshotJson = snapshot,
             PublishedAtUtc = publishedAt.ToUniversalTime(),
             CompatibilityChangeReason = changeReason
         };
@@ -158,7 +160,9 @@ public sealed class TargetQuestionSetVersion : AuditableEntity, ITenantEntity
         string? changeReason = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
-        var version = FromSnapshot(target, number, SurveySchemaSnapshot.Write(fields), publishedAt);
+        var snapshot = SurveySchemaSnapshot.Write(fields);
+        SurveySections.Validate(SurveySections.FromFields(fields), fields, publishing: true);
+        var version = FromSnapshot(target, number, snapshot, publishedAt);
         version.CompatibilityChangeReason = changeReason;
         return version;
     }
@@ -285,10 +289,10 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
         return WithoutPresentationSettings(previous) == WithoutPresentationSettings(next);
 
         static bool HasPresentationSettings(SurveyFieldConstraints? constraints) =>
-            constraints?.ChoiceOrderVersion is not null || constraints?.LabelTranslations is not null;
+            constraints?.ChoiceOrderVersion is not null || constraints?.LabelTranslations is not null || constraints?.Section is not null;
 
         static SurveyFieldConstraints WithoutPresentationSettings(SurveyFieldConstraints? constraints) =>
-            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null, LabelTranslations = null };
+            constraints is null ? new SurveyFieldConstraints() : constraints with { ChoiceOrderVersion = null, LabelTranslations = null, Section = null };
     }
 
     public SurveyField ToSurveyField() =>

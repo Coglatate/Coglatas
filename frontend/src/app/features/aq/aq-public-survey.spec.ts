@@ -93,6 +93,58 @@ describe('AqPublicSurvey', () => {
     expect(root.querySelector('app-aq-description')).toBeNull();
   });
 
+  it('retains answers across published sections and submits in snapshot order', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/survey-code';
+    http.expectOne(endpoint).flush({ data: {
+      ...survey,
+      fields: [
+        { ...survey.fields[0], constraints: {
+          section: { sectionKey: 'intro', label: 'Introduction', labelTranslations: { ja: '導入' } },
+        } },
+        { fieldKey: 'follow-up', label: '続きの感想', type: 'text', required: true, constraints: {
+          section: { sectionKey: 'details', label: '詳細' },
+        } },
+      ],
+    } });
+    fixture.detectChanges();
+
+    function answer(value: string) {
+      const input = root.querySelector<HTMLTextAreaElement>('form textarea')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    function advance() {
+      root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      fixture.detectChanges();
+    }
+
+    expect(root.querySelector('form h2')?.textContent).toBe('導入');
+    advance();
+    expect(root.querySelector('form [role="status"]')?.textContent).toContain('1 / 2');
+    answer('First answer');
+    advance();
+    expect(root.querySelector('form h2')?.textContent).toBe('詳細');
+    expect(root.querySelector('form [role="status"]')?.textContent).toContain('2 / 2');
+    http.expectNone('/api/security/csrf-token');
+    answer('Second answer');
+    root.querySelector<HTMLButtonElement>('form button[type="button"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('First answer');
+    advance();
+    expect(root.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('Second answer');
+    advance();
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    const request = http.expectOne(endpoint + '/submissions');
+    expect(request.request.body.answers).toEqual([
+      { fieldKey: 'feedback', value: 'First answer' },
+      { fieldKey: 'follow-up', value: 'Second answer' },
+    ]);
+    request.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+  });
+
   it('renders pinned theme tokens and clears the appearance on a legacy form', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;

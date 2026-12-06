@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -5,10 +6,12 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqDraftQuestion(AqFormField Field, long VersionNo);
-public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions, bool ArchiveEnabled);
+public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions, bool ArchiveEnabled,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null);
 public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
-    long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false);
+    long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false,
+    IReadOnlyList<SurveySection>? Sections = null);
 public sealed record AqUpdateDraftQuestionRequest(long? ExpectedVersionNo, AqFormField? Field);
 
 public sealed partial class AqSurveyManagementService
@@ -57,7 +60,21 @@ public sealed partial class AqSurveyManagementService
 
             var draft = existing ?? owner.Value!;
             var previousRevision = draft.Revision;
-            draft.ReplaceQuestions(fields);
+            var sections = request.Sections;
+            if (sections is null && draft.ReadSections() is { Count: > 0 } previousSections)
+            {
+                // Older editors omit the section list. Retain existing assignments and reject inconsistent order.
+                sections = previousSections;
+                var assignments = draft.ReadQuestions().ToDictionary(question => question.Field.FieldKey,
+                    question => question.Field.Constraints?.Section, StringComparer.Ordinal);
+                for (var index = 0; index < fields.Count; index++)
+                {
+                    var field = fields[index];
+                    if (field.Constraints?.Section is null && assignments.GetValueOrDefault(field.FieldKey) is { } section)
+                        fields[index] = field with { Constraints = (field.Constraints ?? new SurveyFieldConstraints()) with { Section = section } };
+                }
+            }
+            draft.ReplaceQuestions(fields, sections);
             if (existing is null)
                 await AddNewQuestionDraftAsync(ownerId, forTarget, draft, token);
             if (draft.Revision != previousRevision)
@@ -71,7 +88,7 @@ public sealed partial class AqSurveyManagementService
         CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || versionId == Guid.Empty)
+            if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || request.Sections is not null || versionId == Guid.Empty)
                 return Invalid<AqQuestionDraft>("Supply a publication and the expected draft revision without editable fields.");
 
             SurveyQuestionDraft draft;
@@ -122,7 +139,7 @@ public sealed partial class AqSurveyManagementService
                 return Failure<AqQuestionDraft>(owner.ErrorDetail!);
             if (!archivalPolicy.Enabled)
                 return Conflict<AqQuestionDraft>("Draft archival is disabled.");
-            if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.RestoreFromVersionId is not null)
+            if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.Sections is not null || request.RestoreFromVersionId is not null)
                 return Invalid<AqQuestionDraft>("Supply the expected revision of the draft to archive.");
 
             var draft = await FindDraftAsync(ownerId, forTarget, token);
@@ -229,7 +246,7 @@ public sealed partial class AqSurveyManagementService
                 return new AqDraftQuestion(
                     new AqFormField(field.FieldKey, field.Label, Wire(field.Type), field.Required, field.Options, field.Constraints),
                     question.VersionNo);
-            }).ToArray(), archivalPolicy.Enabled);
+            }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null);
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
         Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)
@@ -252,6 +269,7 @@ public sealed partial class AqSurveyManagementService
         }
 
         IReadOnlyList<SurveyField> reviewed = draft.ReadQuestions().Select(question => question.Field).ToArray();
+        SurveySections.Validate(draft.ReadSections(), reviewed, publishing: true);
         return Success((reviewed, (SurveyQuestionDraft?)draft));
     }
 

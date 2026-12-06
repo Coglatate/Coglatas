@@ -49,7 +49,11 @@ async function readSavedWorkspaceDraft(page: Page, formId: string) {
   await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
   const response = await page.request.get(`${formPath}/${formId}/question-draft`);
   expect(response.status()).toBe(200);
-  const { data } = await response.json() as { data: { revision: number; questions: { field: { fieldKey: string; label: string; options?: { optionKey: string; label: string; labelTranslations?: { ja?: string } }[] } }[] } };
+  const { data } = await response.json() as { data: {
+    revision: number;
+    sections?: { sectionKey: string; label: string; labelTranslations?: { ja?: string } }[];
+    questions: { field: { fieldKey: string; label: string; options?: { optionKey: string; label: string; labelTranslations?: { ja?: string } }[] } }[];
+  } };
   expect(data.revision).toBeGreaterThan(0);
   return data;
 }
@@ -82,6 +86,22 @@ async function readPublication(page: Page, formId: string, fields: unknown[], dr
   const { data } = await persisted.json();
   expect(data.fields).toMatchObject(fields);
   return id;
+}
+
+async function openEventReception(page: Page, eventId: string) {
+  await page.goto(`/app/aq/manage/${eventId}`);
+  const eventFormTitle = page.getByRole('textbox', { name: '新しいフォーム名', exact: true });
+  const setReception = page.getByRole('button', { name: '受付を設定', exact: true });
+  await expect(eventFormTitle.or(setReception)).toBeVisible();
+  if (await setReception.isVisible()) {
+    await page.getByRole('textbox', { name: '受付開始', exact: true }).fill(new Date(Date.now() - 120_000).toISOString());
+    await page.getByRole('textbox', { name: '受付終了', exact: true }).fill(new Date(Date.now() + 600_000).toISOString());
+    await page.getByRole('textbox', { name: '公開プログラムの時間帯', exact: true }).fill('UTC');
+    const configuring = observe(page, 'PATCH', `${core}/events/${eventId}/feedback-settings`);
+    await setReception.click();
+    expect((await configuring).status()).toBe(200);
+  }
+  return eventFormTitle;
 }
 
 test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }) => {
@@ -139,25 +159,54 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('Workspace common review');
+  const draftPath = `${formPath}/${workspaceForm.id}/question-draft`;
+  const addSection = page.getByRole('button', { name: 'セクションを追加', exact: true });
+  await addSection.click();
+  await page.getByRole('textbox', { name: 'セクション 1', exact: true }).fill('Introduction');
+  await addSection.click();
+  await page.getByRole('textbox', { name: 'セクション 2', exact: true }).fill('Details');
+  await page.getByRole('combobox', { name: '設問 2 · セクション', exact: true }).selectOption({ label: 'Details' });
+  await page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }).selectOption({ label: 'Introduction' });
+  const sectionSave = observe(page, 'PUT', draftPath);
+  await page.getByRole('button', { name: 'セクション 2 上へ移動', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: 'セクション 1 下へ移動', exact: true })).toBeFocused();
+  expect((await sectionSave).status()).toBe(200);
+  const sectioned = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  expect(sectioned.sections?.map(section => section.label)).toEqual(['Details', 'Introduction']);
+  const sectionUndo = observe(page, 'PUT', draftPath);
+  await page.getByRole('button', { name: '設問の編集を元に戻す', exact: true }).press('Enter');
+  expect((await sectionUndo).status()).toBe(200);
+  const sectionRedo = observe(page, 'PUT', draftPath);
+  await page.getByRole('button', { name: '設問の編集をやり直す', exact: true }).press('Enter');
+  expect((await sectionRedo).status()).toBe(200);
+  const redone = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  expect(redone.sections).toEqual(sectioned.sections);
+  await page.reload();
+  await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
+  await expect(page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }))
+    .toHaveValue(sectioned.sections![0].sectionKey);
+  await expect(page.getByRole('button', { name: 'セクションを削除 1', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'フォームの表示をプレビュー', exact: true }).click();
+  const preview = page.locator('app-aq-design-preview');
+  await expect(preview.getByRole('heading', { name: 'Details' })).toBeVisible();
+  await preview.getByRole('textbox', { name: 'Workspace common review', exact: true }).fill('Synthetic preview');
+  await preview.getByRole('button', { name: '次のページ', exact: true }).press('Enter');
+  await expect(preview.getByRole('heading', { name: 'Introduction' })).toBeVisible();
+  await preview.getByRole('textbox', { name: 'First after reorder', exact: true }).fill('Second preview answer');
+  await preview.getByRole('button', { name: '送信', exact: true }).press('Enter');
+  await expect(preview.getByText('プレビューの回答を確認しました。')).toBeVisible();
+  const stillSaved = await page.request.get(draftPath);
+  expect(await stillSaved.json()).toMatchObject({ data: { revision: redone.revision } });
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   await readPublication(page, workspaceForm.id, [
-    { fieldKey: reorderedFields[0].fieldKey, label: 'First after reorder' },
-    { fieldKey: reorderedFields[1].fieldKey, label: 'Workspace common review', constraints: { minLength: 3 } },
-  ], workspaceDraft.revision, () =>
+    { fieldKey: reorderedFields[1].fieldKey, label: 'Workspace common review',
+      constraints: { minLength: 3, section: sectioned.sections![0] } },
+    { fieldKey: reorderedFields[0].fieldKey, label: 'First after reorder',
+      constraints: { section: sectioned.sections![1] } },
+  ], redone.revision, () =>
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
 
-  await page.goto(`/app/aq/manage/${eventId}`);
-  const eventFormTitle = page.getByRole('textbox', { name: '新しいフォーム名', exact: true });
-  const setReception = page.getByRole('button', { name: '受付を設定', exact: true });
-  await expect(eventFormTitle.or(setReception)).toBeVisible();
-  if (await setReception.isVisible()) {
-    await page.getByRole('textbox', { name: '受付開始', exact: true }).fill(new Date(Date.now() - 120_000).toISOString());
-    await page.getByRole('textbox', { name: '受付終了', exact: true }).fill(new Date(Date.now() + 600_000).toISOString());
-    await page.getByRole('textbox', { name: '公開プログラムの時間帯', exact: true }).fill('UTC');
-    const configuring = observe(page, 'PATCH', `${core}/events/${eventId}/feedback-settings`);
-    await setReception.click();
-    expect((await configuring).status()).toBe(200);
-  }
+  const eventFormTitle = await openEventReception(page, eventId);
   await eventFormTitle.fill(eventTitle);
   const eventCreate = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '共通フォームを追加', exact: true }).click();
@@ -253,6 +302,72 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(savedSupplemental.fields).toMatchObject([
     { label: 'Presentation supplemental review', constraints: { minLength: 3 } },
   ]);
+});
+
+test('renders the pinned sections on the public respondent route', async ({ page, browser }) => {
+  const eventId = fixture('EVENT_ID');
+  const eventPath = `${core}/events/${eventId}`;
+  const owner = { scopeType: 'project', scopeId: fixture('EVENT_PROJECT_ID') };
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  await openEventReception(page, eventId);
+  const form = await csrfAwareRequest(page.request, 'POST', formPath, {
+    data: { owner, purpose: 'survey', title: `Synthetic sectional Event survey ${randomUUID()}` },
+  });
+  expect(form.status()).toBe(201);
+  const { data: { id: formId, versionNo } } = await form.json();
+  const publication = await csrfAwareRequest(page.request, 'POST', `${formPath}/${formId}/versions`, {
+    data: { expectedVersionNo: versionNo, action: 'publish', fields: [
+      { fieldKey: 'first', label: 'First answer', type: 'text', required: true, constraints: {
+        section: { sectionKey: 'intro', label: 'Introduction', labelTranslations: { ja: '導入セクション' } },
+      } },
+      { fieldKey: 'second', label: 'Second answer', type: 'text', required: true, constraints: {
+        section: { sectionKey: 'details', label: 'Details', labelTranslations: { ja: '詳細セクション' } },
+      } },
+    ] },
+  });
+  expect(publication.status()).toBe(201);
+  const { data: { id: commonVersionId } } = await publication.json();
+  const campaign = await csrfAwareRequest(page.request, 'POST', eventPath + '/survey-campaigns', {
+    data: { formDefinitionId: formId },
+  });
+  expect(campaign.status()).toBe(201);
+  const { data: linked } = await campaign.json();
+  const presentation = await csrfAwareRequest(page.request, 'POST', eventPath + '/presentations', {
+    data: { schedule: { title: 'Synthetic sectional presentation', startAt: new Date().toISOString(),
+      endAt: new Date(Date.now() + 60_000).toISOString() } },
+  });
+  expect(presentation.status()).toBe(201);
+  const { data: createdPresentation } = await presentation.json();
+  const campaignPath = `${core}/survey-campaigns/${linked.id}`;
+  const target = await csrfAwareRequest(page.request, 'POST', campaignPath + '/targets', {
+    data: { presentationId: createdPresentation.presentation.id, commonVersionId,
+      settings: { enabled: true, resultsStopped: false } },
+  });
+  expect(target.status()).toBe(201);
+  const { data: { surveyEntryRef } } = await target.json();
+  const enabled = await csrfAwareRequest(page.request, 'PATCH', campaignPath, {
+    data: { expectedVersionNo: linked.versionNo, enabled: true, published: true },
+  });
+  expect(enabled.status()).toBe(200);
+
+  const guest = await browser.newContext({ baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
+  try {
+    const audience = await guest.newPage();
+    await audience.goto(`/app/aq/surveys/${surveyEntryRef}`);
+    await expect(audience.getByRole('heading', { name: '導入セクション' })).toBeVisible();
+    await audience.getByRole('textbox', { name: 'First answer', exact: true }).fill('First synthetic answer');
+    await audience.getByRole('button', { name: '次のページ', exact: true }).press('Enter');
+    await expect(audience.getByRole('heading', { name: '詳細セクション' })).toBeVisible();
+    await audience.getByRole('textbox', { name: 'Second answer', exact: true }).fill('Second synthetic answer');
+    await audience.getByRole('button', { name: '前のページ', exact: true }).press('Enter');
+    await expect(audience.getByRole('textbox', { name: 'First answer', exact: true })).toHaveValue('First synthetic answer');
+    await audience.getByRole('button', { name: '次のページ', exact: true }).press('Enter');
+    const receipt = observe(audience, 'POST', `/api/v1/public/surveys/${surveyEntryRef}/submissions`);
+    await audience.getByRole('button', { name: '送信', exact: true }).press('Enter');
+    expect((await receipt).status()).toBe(201);
+  } finally {
+    await guest.close();
+  }
 });
 
 test('authors and publishes all seven Workspace survey question types', async ({ page }) => {
