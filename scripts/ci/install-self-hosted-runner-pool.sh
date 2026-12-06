@@ -14,7 +14,7 @@ runner services, allowing up to four self-hosted jobs to execute concurrently.
 
 Usage:
   sudo RUNNER_TOKEN='<registration-token>' \
-    ./scripts/ci/install-self-hosted-runner-pool.sh \
+    bash ./scripts/ci/install-self-hosted-runner-pool.sh \
     --url https://github.com/Coglatate/Coglatas
 
 Options:
