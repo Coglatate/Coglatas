@@ -296,7 +296,7 @@ it('does not offer binding when the server reports editor-only access', () => {
   expect(command).not.toHaveBeenCalled();
 });
 
-it('lists exact pinned bound graphs without auto-selecting and sends only the explicitly selected graph identity', () => {
+it('previews only the explicitly selected bound graph and discards a reply for another graph', () => {
   const target = 'survey-targets/target';
   const route = target + '/branch-review-composition';
   const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
@@ -311,10 +311,13 @@ it('lists exact pinned bound graphs without auto-selecting and sends only the ex
     if (request === path + '/other') return of({ snapshot: other, fields });
     return of({ id: 'pinned', fields: [] });
   });
-  const command = vi.fn().mockReturnValue(of({
+  const preview = {
     binding, snapshotId: other.id, snapshotDigest: other.digest, graphVersionId: secondGraph.id,
     candidateSchemaDigest: 'candidate', reachedFields: ['route'],
-  }));
+  };
+  const command = vi.fn()
+    .mockReturnValueOnce(of(preview))
+    .mockReturnValueOnce(of({ ...preview, graphVersionId: firstGraph.id }));
   const { root, fixture, button, click, openHistory } = setup(read, command, null, 'target');
   openHistory();
   click('Load bound graph versions');
@@ -332,4 +335,55 @@ it('lists exact pinned bound graphs without auto-selecting and sends only the ex
     binding, graphVersionId: secondGraph.id, snapshotDigest: other.digest,
   });
   expect(root.querySelector('ol')?.textContent).toContain('Frozen yes or no');
+
+  const sample = root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
+  sample.checked = true;
+  sample.dispatchEvent(new Event('change'));
+  click('Preview this composition');
+  expect(command).toHaveBeenLastCalledWith('POST', route, {
+    binding, graphVersionId: secondGraph.id, snapshotDigest: other.digest,
+    answers: [{ fieldKey: 'route', value: false }],
+  });
+  expect(root.textContent).toContain('The review action could not be completed.');
+  expect(root.querySelector('ol')).toBeNull();
+  expect(root.querySelector('app-aq-survey-question')).toBeNull();
+  expect(button('Preview this composition')).toBeUndefined();
+});
+
+it('clears the pinned graph and its preview when a catalog refresh is denied', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const graphPath = 'forms/form-a/versions/common/branch-graphs';
+  const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
+  const graph = { id: 'g1', commonVersionId: 'common', snapshotId: frozen.id, snapshotDigest: frozen.digest,
+    createdAtUtc: frozen.createdAtUtc };
+  const catalog = vi.fn()
+    .mockReturnValueOnce(of({ items: [graph] }))
+    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+  const read = vi.fn((request: string) => {
+    if (request === path) return of({ items: [frozen], canFreeze: false });
+    if (request === route) return of(binding);
+    if (request === graphPath) return catalog();
+    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    return of({ id: 'pinned', fields: [] });
+  });
+  const command = vi.fn().mockReturnValue(of({
+    binding, snapshotId: frozen.id, snapshotDigest: frozen.digest, graphVersionId: graph.id,
+    candidateSchemaDigest: 'candidate', reachedFields: ['route'],
+  }));
+  const { root, button, click, openHistory } = setup(read, command, null, 'target');
+  openHistory();
+  click('Load bound graph versions');
+  click('Preview graph version');
+  click('Preview this composition');
+  expect(root.querySelector('ol')?.textContent).toContain('Frozen yes or no');
+
+  click('Load bound graph versions');
+  expect(root.textContent).toContain('Branch review history is unavailable.');
+  expect(root.querySelector('ol')).toBeNull();
+  expect(root.querySelector('app-aq-survey-question')).toBeNull();
+  expect(button('Open snapshot')).toBeUndefined();
+  expect(button('Preview graph version')).toBeUndefined();
+  expect(button('Preview this composition')).toBeUndefined();
+  expect(command).toHaveBeenCalledTimes(1);
 });
