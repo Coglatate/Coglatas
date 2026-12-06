@@ -604,8 +604,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         return await client.SendAsync(request);
     }
 
+    private static Task<string> CaptureReplayStateAsync(
+        string database, int acceptedCount, params Guid[] targetIds) =>
+        CaptureReplayStateAsync(database, acceptedCount, 1, targetIds);
+
     private static async Task<string> CaptureReplayStateAsync(
-        string database, int acceptedCount, params Guid[] targetIds)
+        string database, int acceptedCount, int valuesPerSubmission, params Guid[] targetIds)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var targets = await db.Set<SurveyTarget>()
@@ -634,7 +638,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.ValueJson })
             .ToArrayAsync();
 
-        Assert.Equal(submissionIds.AsEnumerable(), values.Select(row => row.FormSubmissionId).Order());
+        Assert.Equal(
+            submissionIds.SelectMany(id => Enumerable.Repeat(id, valuesPerSubmission)),
+            values.Select(row => row.FormSubmissionId).Order());
 
         var receipts = await db.Set<SubmissionIdempotency>()
             .Where(row => targetIds.Contains(row.SurveyTargetId)).OrderBy(row => row.FormSubmissionId)
