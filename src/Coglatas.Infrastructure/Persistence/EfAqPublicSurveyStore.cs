@@ -345,7 +345,7 @@ public sealed class EfAqPublicSurveyStore(
         }
         var accountEligible = await IsAccountEligibleAsync(session, lockIdentity, token);
         return new AqPublicSurveyTarget(picked.Target, picked.Schema, picked.Settings, picked.Campaign,
-            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive);
+            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive, EntryGenerationId: code.Id);
     }
 
     private async Task<bool> IsAccountEligibleAsync(AqPublicSession? account, bool lockIdentity, CancellationToken token)

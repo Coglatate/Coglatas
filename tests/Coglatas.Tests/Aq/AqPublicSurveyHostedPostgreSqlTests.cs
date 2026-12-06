@@ -442,17 +442,20 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             schema.VersionRef, schema.SchemaDigest);
     }
 
-    private static async Task<string> StopAndRotateAsync(string database, AdmissionHost host, SeededSurvey survey)
+    private static async Task<string> StopAndRotateAsync(string database, AdmissionHost host, SeededSurvey survey, bool retainEntry = false)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == survey.SettingsId);
         settings.SetReception(settings.VersionNo, settings.StartsAtUtc, settings.EndsAtUtc, "UTC", stopped: true);
-        var old = await db.Set<SurveyPublicCode>().SingleAsync(row => row.SurveyTargetId == survey.TargetId);
-        old.Revoke(DateTimeOffset.UtcNow);
+        if (!retainEntry)
+        {
+            var old = await db.Set<SurveyPublicCode>().SingleAsync(row => row.SurveyTargetId == survey.TargetId);
+            old.Revoke(DateTimeOffset.UtcNow);
+        }
         await db.SaveChangesAsync();
 
-        var replacement = Guid.NewGuid().ToString("N");
+        var replacement = retainEntry ? survey.TargetCode : Guid.NewGuid().ToString("N");
         var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
         var original = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == survey.SchemaId);
         var common = await db.Set<FormVersion>().Include(row => row.Fields)
@@ -466,8 +469,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         db.Add(changed);
         await db.SaveChangesAsync();
         target.Publish(target.VersionNo, changed);
-        var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
-        db.Add(SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(replacement), codec.ProtectEntry(replacement)));
+        if (!retainEntry)
+        {
+            var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
+            db.Add(SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(replacement), codec.ProtectEntry(replacement)));
+        }
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return replacement;
