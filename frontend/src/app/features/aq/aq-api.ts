@@ -7,6 +7,12 @@ import type { AppLocale } from '../../core/i18n/i18n.service';
 
 export type AnswerValue = string | number | boolean | string[];
 export type SurveyLabelTranslations = Partial<Record<AppLocale, string>>;
+export interface SurveySection {
+  sectionKey: string;
+  label: string;
+  labelTranslations?: SurveyLabelTranslations;
+}
+
 export interface SurveyField {
   fieldKey: string;
   label: string;
@@ -24,6 +30,7 @@ export interface SurveyField {
     minChoices?: number;
     maxChoices?: number;
     choiceOrderVersion?: number;
+    section?: SurveySection;
     labelTranslations?: SurveyLabelTranslations;
   };
 }

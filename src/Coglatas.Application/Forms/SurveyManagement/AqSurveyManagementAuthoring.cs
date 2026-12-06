@@ -97,9 +97,15 @@ public sealed partial class AqSurveyManagementService
             if (draftFields is not null)
             {
                 var draft = SurveyQuestionDraft.Create(form);
+                var sections = SurveySections.FromFields(draftFields).ToDictionary(
+                    section => section.SectionKey, section => section with { SectionKey = Guid.NewGuid().ToString("N") },
+                    StringComparer.Ordinal);
                 draft.ReplaceQuestions(draftFields.Select(field => field with
                     {
                         FieldKey = Guid.NewGuid().ToString("N"),
+                        Constraints = field.Constraints?.Section is { } section
+                            ? field.Constraints with { Section = sections[section.SectionKey] }
+                            : field.Constraints,
                         Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
                     }).ToArray());
                 store.Add(draft);

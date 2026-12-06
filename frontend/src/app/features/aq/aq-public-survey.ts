@@ -11,6 +11,7 @@ import { AqSurveyThemeStyle } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { orderSurveyShuffleGroup } from './aq-attempt-order';
+import { hasSurveyAnswer, surveyPages, validSurveyAnswer } from './aq-survey-pages';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
 type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'replacementMismatch' | 'publicationChanged';
@@ -51,13 +52,16 @@ export class AqPublicSurvey {
     const selected = new Map(this.reviewBody()?.answers.map(answer => [answer.fieldKey, answer.value] as const));
     return (this.survey()?.fields ?? []).flatMap(field => {
       const value = selected.get(field.fieldKey);
-      return this.hasAnswer(value) ? [{ key: field.fieldKey, label: this.displayLabel(field.label, field.constraints?.labelTranslations), value: this.reviewValue(field, value) }] : [];
+      return hasSurveyAnswer(value) ? [{ key: field.fieldKey, label: this.displayLabel(field.label, field.constraints?.labelTranslations), value: this.reviewValue(field, value) }] : [];
     });
   });
   protected readonly answeredQuestions = computed(() => {
     const values = this.answers();
-    return (this.survey()?.fields ?? []).filter(field => this.hasAnswer(values.get(field.fieldKey))).length;
+    return (this.survey()?.fields ?? []).filter(field => hasSurveyAnswer(values.get(field.fieldKey))).length;
   });
+  protected readonly pageIndex = signal(0);
+  protected readonly pages = computed(() => surveyPages(this.survey()?.fields ?? []));
+  protected readonly responsePage = computed(() => this.pages()[this.pageIndex()]);
   private readonly outcome = viewChild<ElementRef<HTMLElement>>('outcome');
   private readonly responseForm = viewChild<ElementRef<HTMLFormElement>>('responseForm');
   private readonly api = inject(AqApi);
@@ -95,6 +99,7 @@ export class AqPublicSurvey {
     this.loading.set(true);
     this.loadFailed.set(false);
     this.survey.set(null);
+    this.pageIndex.set(0);
     this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: survey => this.applyChoiceOrder(survey, generation,
         ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation)),
@@ -194,6 +199,12 @@ export class AqPublicSurvey {
     });
   }
 
+  protected openResponsePage(index: number): void {
+    if (index < 0 || index >= this.pages().length) return;
+    this.pageIndex.set(index);
+    setTimeout(() => this.responseForm()?.nativeElement.focus());
+  }
+
   protected submit(event: Event): void {
     event.preventDefault();
     const survey = this.survey();
@@ -201,17 +212,31 @@ export class AqPublicSurvey {
         (this.state() !== 'ready' && this.state() !== 'rejected')) return;
 
     const values = this.answers();
-    const invalid = survey.fields.filter(field => !this.validField(field, values.get(field.fieldKey)));
+    const hasNextPage = this.pageIndex() + 1 < this.pages().length;
+    const fields = hasNextPage ? this.responsePage()?.fields ?? [] : survey.fields;
+    const invalid = fields.filter(field => !validSurveyAnswer(field, values.get(field.fieldKey)));
     this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
     const name = survey.nameMode === 'anonymous' ? '' : this.displayName().trim();
-    if (invalid.length || (survey.nameMode === 'requiredName' && !name)) return;
+    if (survey.nameMode === 'requiredName' && !name) {
+      if (this.pageIndex() !== 0) this.openResponsePage(0);
+      return;
+    }
+    if (invalid.length) {
+      const invalidPage = this.pages().findIndex(page => page.fields.includes(invalid[0]));
+      if (invalidPage !== this.pageIndex()) this.openResponsePage(invalidPage);
+      return;
+    }
+    if (hasNextPage) {
+      this.openResponsePage(this.pageIndex() + 1);
+      return;
+    }
 
     const body: Submission = {
       versionRef: survey.versionRef,
       schemaDigest: survey.schemaDigest,
       answers: survey.fields.flatMap(field => {
         const value = values.get(field.fieldKey);
-        return this.hasAnswer(value) ? [{ fieldKey: field.fieldKey, value }] : [];
+        return hasSurveyAnswer(value) ? [{ fieldKey: field.fieldKey, value }] : [];
       }),
       ...(name ? { name } : {}),
       ...(survey.nameMode !== 'anonymous' && survey.accountOptInAvailable && this.consent() ? { accountOptIn: true } : {}),
@@ -405,13 +430,6 @@ export class AqPublicSurvey {
     setTimeout(() => this.outcome()?.nativeElement.focus());
   }
 
-  private hasAnswer(value: AnswerValue | undefined): value is AnswerValue {
-    if (typeof value === 'string') return value.trim().length > 0;
-    if (Array.isArray(value)) return value.length > 0;
-    if (typeof value === 'number') return Number.isFinite(value);
-    return typeof value === 'boolean';
-  }
-
   private reviewValue(field: SurveyField, value: AnswerValue): string {
     if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
       const selected = Array.isArray(value) ? value : [value];
@@ -421,16 +439,6 @@ export class AqPublicSurvey {
       }).join(this.i18n.locale() === 'ja' ? '、' : ', ');
     }
     return typeof value === 'boolean' ? (value ? this.copy.yes : this.copy.no) : String(value);
-  }
-
-  private validField(field: SurveyField, value: AnswerValue | undefined): boolean {
-    if (!this.hasAnswer(value)) return !field.required;
-    const constraints = field.constraints;
-    if (Array.isArray(value)) {
-      return value.length >= (constraints?.minChoices ?? 0) &&
-        value.length <= (constraints?.maxChoices ?? Number.MAX_SAFE_INTEGER);
-    }
-    return true;
   }
 
   private readMarker(key: string): boolean {
