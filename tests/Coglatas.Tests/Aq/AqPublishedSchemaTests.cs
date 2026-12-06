@@ -283,6 +283,30 @@ public sealed class AqPublishedSchemaTests
     }
 
     [Fact]
+    public void InactiveBranchRevisionRetainsThePinnedPublicAppearance()
+    {
+        var (_, definition, target) = NewPublicationScope();
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var (previous, appearance) = PublishedSurveyAppearance.Compose(target, common, extra, "legacy", PublishedAt,
+            null, null, null, new FormDesignLayer(Radius: FormDesignRadius.Large), "Published notice", renderTheme: true);
+        target.Publish(target.VersionNo, previous);
+
+        var revision = SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "branch", BranchRules, PublishedAt);
+        var inactive = PublishedSurveySchema.AssembleInactiveBranch(target, common, revision);
+        var retained = PublishedSurveyAppearance.ReadSnapshot(target, inactive, Assert.IsType<string>(inactive.AppearanceSnapshotJson));
+
+        Assert.Equal(appearance.Theme, retained.Theme);
+        Assert.Equal(appearance.DescriptionMarkdown, retained.DescriptionMarkdown);
+        Assert.True(retained.RenderTheme);
+        Assert.Equal(appearance.WriteSnapshot(), previous.AppearanceSnapshotJson);
+        Assert.Throws<InvalidOperationException>(() =>
+            PublishedSurveyAppearance.ReadSnapshot(target, previous, retained.WriteSnapshot()));
+        Assert.Equal(previous.Id, target.PublishedSchemaId);
+        Assert.Throws<InvalidOperationException>(() => target.Publish(target.VersionNo, inactive));
+    }
+
+    [Fact]
     public void TrustedSubmissionValidationRequiresPinnedBranchComponentsAndRejectsUnvisitedValues()
     {
         var (activity, definition, target) = NewPublicationScope();
