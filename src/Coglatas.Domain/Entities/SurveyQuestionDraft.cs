@@ -58,18 +58,31 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         return draft;
     }
 
-    public IReadOnlyList<SurveyDraftQuestion> ReadQuestions() =>
-        JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
-        ?? throw new InvalidOperationException("The saved survey draft has no question payload.");
+    private sealed record DraftContent(SurveyDraftQuestion[] Questions, SurveySection[] Sections);
 
-    public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields)
+    private DraftContent ReadContent()
+    {
+        // Existing drafts persist a bare question array.
+        return QuestionsJson.TrimStart().StartsWith('[')
+            ? new DraftContent(JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
+                ?? throw new InvalidOperationException("The saved survey draft has no question payload."), [])
+            : JsonSerializer.Deserialize<DraftContent>(QuestionsJson)
+                ?? throw new InvalidOperationException("The saved survey draft has no question payload.");
+    }
+
+    public IReadOnlyList<SurveyDraftQuestion> ReadQuestions() => ReadContent().Questions;
+
+    public IReadOnlyList<SurveySection> ReadSections() => ReadContent().Sections;
+
+    public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections = null)
     {
         ArgumentNullException.ThrowIfNull(fields);
         if (fields.Count > MaximumQuestions)
             throw new ArgumentException("The draft exceeds the supported question count.");
 
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        var previous = ReadQuestions();
+        var current = ReadContent();
+        var previous = current.Questions;
         var byKey = previous.Select((question, index) => (question, index))
             .ToDictionary(entry => entry.question.Field.FieldKey, StringComparer.Ordinal);
         var nextRevision = checked(Revision + 1);
@@ -85,24 +98,42 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
                 ? existing.question
                 : new SurveyDraftQuestion(field, nextRevision);
         }).ToArray();
-        if (Revision > 0 && updated.SequenceEqual(previous))
+        sections ??= SurveySections.FromFields(updated.Select(question => question.Field));
+        SurveySections.Validate(sections, updated.Select(question => question.Field), publishing: false);
+        var remainingSections = sections.Select(section => section.SectionKey).ToHashSet(StringComparer.Ordinal);
+        if (previous.Any(question => question.Field.Constraints?.Section is { } section
+            && !remainingSections.Contains(section.SectionKey) && !keys.Contains(question.Field.FieldKey)))
+        {
+            throw new ArgumentException("Move the questions out of a section before removing it.");
+        }
+
+        if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections))
             return;
 
-        Store(updated);
+        Store(updated, sections);
     }
 
     public bool TryUpdateQuestion(SurveyField field, long expectedVersionNo)
     {
         Validate(field);
-        var previous = ReadQuestions().ToArray();
+        var content = ReadContent();
+        var previous = content.Questions;
         var index = Array.FindIndex(previous, question => question.Field.FieldKey == field.FieldKey);
         if (index < 0 || previous[index].VersionNo != expectedVersionNo)
             return false;
+        // Question PATCH cannot move a question or modify its section's definition.
+        var section = previous[index].Field.Constraints?.Section;
+        if (section != field.Constraints?.Section)
+        {
+            if (field.Constraints?.Section is not null)
+                throw new ArgumentException("Use a structural draft edit to change a question section.");
+            field = field with { Constraints = (field.Constraints ?? new SurveyFieldConstraints()) with { Section = section } };
+        }
         if (Equivalent(previous[index].Field, field))
             return true;
 
         previous[index] = new SurveyDraftQuestion(field, checked(Revision + 1));
-        Store(previous);
+        Store(previous, content.Sections);
         return true;
     }
 
@@ -124,15 +155,20 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             return;
 
         var revision = checked(previousRevision + 1);
-        QuestionsJson = JsonSerializer.Serialize(ReadQuestions().Select(question => question with { VersionNo = revision }));
+        var content = ReadContent();
+        WriteContent(content.Questions.Select(question => question with { VersionNo = revision }).ToArray(), content.Sections);
         Revision = revision;
     }
 
-    private void Store(SurveyDraftQuestion[] questions)
+    private void Store(SurveyDraftQuestion[] questions, IReadOnlyList<SurveySection> sections)
     {
-        QuestionsJson = JsonSerializer.Serialize(questions);
+        WriteContent(questions, sections);
         Revision = checked(Revision + 1);
     }
+
+    private void WriteContent(SurveyDraftQuestion[] questions, IReadOnlyList<SurveySection> sections) =>
+        QuestionsJson = sections.Count == 0 ? JsonSerializer.Serialize(questions) :
+            JsonSerializer.Serialize(new DraftContent(questions, sections.ToArray()));
 
     private static bool Equivalent(SurveyField previous, SurveyField field) =>
         previous.Label == field.Label && previous.Type == field.Type && previous.Required == field.Required

@@ -62,6 +62,7 @@ public sealed class SurveyBranchSnapshot
 
         var fieldSnapshot = SurveySchemaSnapshot.Write(fields);
         var pinnedFields = SurveySchemaSnapshot.ReadPart<SurveyField[]>(fieldSnapshot);
+        var hasPublishedSections = pinnedFields.Any(field => field.Constraints?.Section is not null);
         var byKey = pinnedFields.ToDictionary(field => field.FieldKey, StringComparer.Ordinal);
         var remainingConditions = MaximumConditions;
         var layout = new SurveyBranchLayoutQuestion[questions.Length];
@@ -73,6 +74,8 @@ public sealed class SurveyBranchSnapshot
             {
                 throw new ArgumentException("A branch question or rule list does not match its published field.", nameof(json));
             }
+            if (hasPublishedSections && question.SectionKey != pinnedFields[index].Constraints?.Section?.SectionKey)
+                throw new ArgumentException($"The branch section for '{question.FieldKey}' must match its published section.", nameof(json));
 
             var transitions = new SurveyBranchTransition[rules.Length];
             for (var ruleIndex = 0; ruleIndex < rules.Length; ruleIndex++)

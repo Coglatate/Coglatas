@@ -62,6 +62,18 @@ public sealed class SurveyBranchSnapshotTests
     }
 
     [Fact]
+    public void BranchSectionsMustMatchTheAuthoredPublishedLayout()
+    {
+        var published = PublishedSurveySchema.ReadFields(Common, Additional).ToArray();
+        published[1] = published[1] with { Constraints = new SurveyFieldConstraints(Section: new("more", "More details")) };
+        Assert.NotNull(SurveyBranchSnapshot.Read(Metadata, published));
+        var changed = Metadata.Replace("\"sectionKey\":\"more\"", "\"sectionKey\":\"other\"", StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => SurveyBranchSnapshot.Read(changed, published));
+        Assert.Throws<ArgumentException>(() =>
+            SurveyBranchSnapshot.Read(Metadata.Replace("\"sectionKey\":\"more\",", "", StringComparison.Ordinal), published));
+    }
+
+    [Fact]
     public void VerifiesStoredRoundTripsBeforeReturningTheCompiledRules()
     {
         var fields = PublishedSurveySchema.ReadFields(Common, Additional);

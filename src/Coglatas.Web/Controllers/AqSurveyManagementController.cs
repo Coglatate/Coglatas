@@ -113,6 +113,14 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> CommonQuestionDraft(Guid formId, CancellationToken ct) =>
         Respond(await service.GetQuestionDraftAsync(formId, false, ct));
 
+    [HttpPost("forms/{formId:guid}/question-draft/branch-preview")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchPreview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PreviewCommonDraftBranches(Guid formId, AqBranchPreviewRequest request, CancellationToken ct) =>
+        Respond(await service.PreviewDraftBranchesAsync(formId, false, request, ct));
+
     [HttpPut("forms/{formId:guid}/question-draft")]
     [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -205,6 +213,14 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> TargetQuestionDraft(Guid targetId, CancellationToken ct) =>
         Respond(await service.GetQuestionDraftAsync(targetId, true, ct));
+
+    [HttpPost("survey-targets/{targetId:guid}/question-draft/branch-preview")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchPreview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PreviewTargetDraftBranches(Guid targetId, AqBranchPreviewRequest request, CancellationToken ct) =>
+        Respond(await service.PreviewDraftBranchesAsync(targetId, true, request, ct));
 
     [HttpPut("survey-targets/{targetId:guid}/question-draft")]
     [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]

@@ -35,7 +35,8 @@ public sealed record SurveyFieldConstraints(
     int? MinChoices = null,
     int? MaxChoices = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChoiceOrderVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveySection? Section = null)
 {
     public bool SupportsChoiceOrder(SurveyFieldType type) =>
         ChoiceOrderVersion is null ||
@@ -230,6 +231,10 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
         {
             throw new ArgumentException("Published field records must match the snapshot with unique composed keys.");
         }
+        var commonSectionKeys = SurveySections.FromFields(snapshotFields.Take(common.Fields.Count)).Select(section => section.SectionKey);
+        var additionalSectionKeys = SurveySections.FromFields(snapshotFields.Skip(common.Fields.Count)).Select(section => section.SectionKey);
+        if (commonSectionKeys.Intersect(additionalSectionKeys, StringComparer.Ordinal).Any())
+            throw new ArgumentException("A section key cannot be shared by the common and presentation-specific versions.");
 
         var schema = new PublishedSurveySchema
         {
