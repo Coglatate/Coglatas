@@ -9,6 +9,7 @@ using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Coglatas.Tests.Aq;
 
@@ -85,10 +86,25 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await db.SaveChangesAsync();
             version = await SetReceptionStopAsync(host.Client, survey.TargetId, version, false);
             var finalVersion = await SetReceptionStopAsync(host.Client, survey.TargetId, version, true);
-            using var worker = ActivatorUtilities.CreateInstance<AqReceptionStopNoticeWorker>(host.Services);
+            var finalIntent = await db.Set<SurveyReceptionStopNoticeIntent>().AsNoTracking()
+                .SingleAsync(row => row.StopRevision == finalVersion);
+            Assert.Equal(2, finalIntent.EnrollmentWatermark);
+            await using (var eligibility = host.Services.CreateAsyncScope())
+            {
+                eligibility.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
+                var authorization = eligibility.ServiceProvider.GetRequiredService<AqReceptionNoticeAuthorization>();
+                var key = AqReceptionNotice.LogicalKey(survey.TargetId, finalVersion, subscriptionId, 3);
+                Assert.NotNull(await authorization.ResolveAsync(survey.TargetId, host.Actor.Id, key, CancellationToken.None));
+            }
+            var diagnostics = new ReceptionWorkerLog();
+            using var worker = ActivatorUtilities.CreateInstance<AqReceptionStopNoticeWorker>(host.Services, diagnostics);
             await worker.RunOnceAsync(CancellationToken.None);
             await worker.RunOnceAsync(CancellationToken.None);
 
+            var completedIntent = await db.Set<SurveyReceptionStopNoticeIntent>().AsNoTracking()
+                .SingleAsync(row => row.StopRevision == finalVersion);
+            Assert.True(completedIntent.CompletedAt.HasValue,
+                $"The intent remained incomplete. Active claim: {completedIntent.ClaimToken.HasValue}. {string.Join(" | ", diagnostics.Messages)}");
             var notice = await db.Notifications.AsNoTracking().SingleAsync();
             Assert.Equal(host.Actor.Id, notice.UserId);
             Assert.Equal(AqReceptionNotice.Title, notice.Title);
@@ -99,8 +115,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 .SingleAsync(row => row.AggregateId == notice.Id && row.EventType == "Notifications.NotificationCreated.v1");
             using var payload = JsonDocument.Parse(signal.PayloadJson);
             Assert.Equal(new[] { "notificationId", "requiresRefetch", "stateVersion" },
-                payload.RootElement.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
-            Assert.True(payload.RootElement.GetProperty("requiresRefetch").GetBoolean());
+                payload.RootElement.GetProperty("payload").EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+            Assert.True(payload.RootElement.GetProperty("payload").GetProperty("requiresRefetch").GetBoolean());
             Assert.Equal(4, await db.Set<SurveyReceptionStopNoticeIntent>().CountAsync(row => row.CompletedAt != null));
 
             Task<long> ReadOrdinalAsync() => db.Set<SurveyReceptionNoticeSubscription>()
@@ -145,6 +161,15 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 return services.GetRequiredService<AqReceptionStopNoticeProcessor>();
             }
         }, enableReceptionStopNotices: true);
+
+    private sealed class ReceptionWorkerLog : ILogger<AqReceptionStopNoticeWorker>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
+    }
 
     private static async Task<long> SetReceptionStopAsync(HttpClient client, Guid targetId, long expected, bool stopped)
     {
