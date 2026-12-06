@@ -43,6 +43,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var version = await db.Set<SurveyTarget>().Where(row => row.Id == survey.TargetId)
                 .Select(row => row.VersionNo).SingleAsync();
             var subscriptionId = Guid.NewGuid();
+            using (var response = await host.Client.GetAsync($"/api/v1/core/events/{activity.Id:D}/reception-notice-subscription"))
+            {
+                response.EnsureSuccessStatusCode();
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.True(body.RootElement.GetProperty("data").GetProperty("available").GetBoolean());
+            }
+
 
             version = await SetReceptionStopAsync(host.Client, survey.TargetId, version, true);
             version = await SetReceptionStopAsync(host.Client, survey.TargetId, version, true);

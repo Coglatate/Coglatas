@@ -86,6 +86,7 @@
         @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
         <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" kind="program" />
       </fieldset>
+      <app-aq-reception-notice-toggle [eventId]="id" />
       <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"
         (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
         <h3>{{ copy.eventReceptionWindow }}</h3>

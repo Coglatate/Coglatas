@@ -76,8 +76,8 @@ describe('AqManagement workspace navigation', () => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
             return () => {};
           },
-          registerProtectedStateClearer: (_owner: string, callback: () => void) => {
-            clearReportCount = callback;
+          registerProtectedStateClearer: (owner: string, callback: () => void) => {
+            if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
             return () => {};
           },
           initialSynchronizationSettled: signal(false),
