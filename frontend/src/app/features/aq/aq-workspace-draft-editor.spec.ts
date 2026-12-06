@@ -1147,6 +1147,80 @@ describe('Workspace saved branch preview context', () => {
     expect(button.disabled).toBe(true);
   });
 
+  it('authors date equality and inequality within the question range and retains saved date rules', () => {
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal<'en' | 'ja'>('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      { fieldKey: 'date', label: 'Date', type: 'date', required: false,
+        constraints: { minimumDate: '2024-02-28', maximumDate: '2024-03-02' } },
+      { fieldKey: 'otherDate', label: 'Other date', type: 'date', required: false },
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (control: HTMLSelectElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const compare = () => {
+      root.querySelector<HTMLInputElement>('input[value=compare]')!.click();
+      fixture.detectChanges();
+    };
+    const dateInput = () => root.querySelector<HTMLInputElement>('input[type=date]')!;
+    const saveButton = () => root.querySelector<HTMLButtonElement>('button')!;
+    const enter = (value: string) => {
+      const input = dateInput();
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const rule = (comparison: string, operand: string) => [{ fieldKey: 'date', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'date', comparison, operand },
+      destination: { kind: 'complete' },
+    }] }];
+
+    choose(root.querySelector('select')!, 'date');
+    compare();
+    expect(dateInput().min).toBe('2024-02-28');
+    expect(dateInput().max).toBe('2024-03-02');
+    const comparison = root.querySelectorAll('select')[1];
+    expect([...comparison.options].map(option => option.value)).toEqual(['equal', 'notEqual']);
+    for (const rejected of ['2024-02-27', '2024-02-30', '2024-03-03', '02024-02-29']) {
+      enter(rejected);
+      expect(saveButton().disabled).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+    enter('2024-02-29');
+    saveButton().click();
+    expect(save).toHaveBeenLastCalledWith(rule('equal', '2024-02-29'));
+    choose(comparison, 'notEqual');
+    enter('2024-03-02');
+    saveButton().click();
+    const saved = rule('notEqual', '2024-03-02');
+    expect(save).toHaveBeenLastCalledWith(saved);
+
+    choose(root.querySelector('select')!, 'otherDate');
+    compare();
+    expect(dateInput().value).toBe('');
+    expect(root.querySelectorAll('select')[1].value).toBe('equal');
+    expect(saveButton().disabled).toBe(true);
+
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', saved);
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Edit saved rule');
+    expect(root.textContent).toContain('Preview saved rule');
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it('authors self-source presence rules without an operand across question types and retains the saved rule', () => {
     const locale = signal<'en' | 'ja'>('en');
     const fields: SurveyField[] = [
