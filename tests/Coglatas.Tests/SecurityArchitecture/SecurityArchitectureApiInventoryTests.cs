@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 12),
-        (typeof(AqSurveyManagementController), 58),
+        (typeof(AqSurveyManagementController), 59),
         (typeof(FeedbackCsvController), 4),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -179,6 +179,17 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.False(qrOperation.GetProperty("allowAnonymous").GetBoolean());
                 Assert.True(qrOperation.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", qrOperation.GetProperty("policySource").GetString());
+            }
+            foreach (var action in new[] { "preview" })
+            {
+                var rollout = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() ==
+                        $"/api/v1/core/survey-campaigns/{{campaignId}}/common-version-rollout/{action}" &&
+                    row.GetProperty("method").GetString() == "POST");
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, rollout.GetProperty("controller").GetString());
+                Assert.False(rollout.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(rollout.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", rollout.GetProperty("policySource").GetString());
             }
             var targetReportCount = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() ==
