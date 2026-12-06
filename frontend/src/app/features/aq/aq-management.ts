@@ -15,6 +15,7 @@ import { AqParticipantEditor } from './aq-participant-editor';
 import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
@@ -240,7 +241,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -432,6 +433,10 @@ export class AqManagement {
     !field.label.trim() || field.options?.some(option => !option.label.trim())));
   protected readonly invalidQuestionSettings = computed(() => this.fields().some(field => !validQuestionSettings(field)));
   protected readonly editingKind = signal<'common' | 'target'>('common');
+  protected readonly branchReviewForms = computed(() => {
+    const id = this.formId();
+    return this.editingKind() === 'common' && id ? [{ id }] : [];
+  });
   protected readonly previousFields = signal<SurveyField[]>([]);
   protected readonly correctionAvailable = computed(() => {
     const previous = this.previousFields();

@@ -64,6 +64,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var originalPublic = await GetAsync(guest, publicRoute);
 
+            Assert.True((await GetAsync(host.Client, collection)).GetProperty("canFreeze").GetBoolean());
             var emptyDraft = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, new AqReplaceQuestionDraftRequest(0, fields));
             var initialRevision = emptyDraft.GetProperty("revision").GetInt64();
             await AssertWriteStatus(HttpStatusCode.BadRequest, collection, new AqFreezeBranchReviewSnapshotRequest(null));
@@ -105,6 +106,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 manage.RevokedAt = DateTimeOffset.UtcNow;
                 await grantDb.SaveChangesAsync();
                 await AssertWriteStatus(HttpStatusCode.NotFound, collection, freeze);
+                Assert.False((await GetAsync(host.Client, collection)).GetProperty("canFreeze").GetBoolean());
                 Assert.Equal(snapshotId, (await GetAsync(host.Client, snapshotRoute)).GetProperty("snapshot").GetProperty("id").GetGuid());
                 manage.RevokedAt = null;
                 await grantDb.SaveChangesAsync();
