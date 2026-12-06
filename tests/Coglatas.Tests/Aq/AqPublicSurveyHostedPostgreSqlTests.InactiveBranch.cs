@@ -103,5 +103,35 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(fixture.SchemaId, saved.PublishedSurveySchemaId);
             Assert.Equal(2, await db.Set<FormSubmissionValue>().CountAsync(row => row.FormSubmissionId == saved.Id));
             Assert.Equal(1, await db.Set<SubmissionIdempotency>().CountAsync(row => row.FormSubmissionId == saved.Id));
+
+            var healthy = await SeedAsync(database, host, project, activity, existingSettingsId: fixture.SettingsId);
+            await host.LoginAsync();
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            var settingsRoute = $"/api/v1/core/events/{activity.Id:D}/feedback-settings";
+            var readinessRoute = $"/api/v1/core/events/{activity.Id:D}/program-readiness";
+            using (var ready = await GetDataAsync(host.Client, readinessRoute))
+                Assert.True(ready.RootElement.GetProperty("data").GetProperty("ready").GetBoolean());
+
+            // Model an inconsistent restored pointer. The normal publication method cannot set it.
+            Assert.Equal(1, await db.Set<SurveyTarget>()
+                .Where(row => row.Id == fixture.TargetId && row.TenantId == project.TenantId)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.PublishedSchemaId, (Guid?)inactive.Id)));
+            using var readiness = await GetDataAsync(host.Client, readinessRoute);
+            var blocked = readiness.RootElement.GetProperty("data");
+            Assert.False(blocked.GetProperty("ready").GetBoolean());
+            var issue = Assert.Single(blocked.GetProperty("issues").EnumerateArray(), item =>
+                item.GetProperty("code").GetString() == "ProgramQuestionsUnpublished" && item.GetProperty("blocking").GetBoolean());
+            Assert.Equal(fixture.PresentationId, issue.GetProperty("presentationId").GetGuid());
+            using (var rejected = await PatchAsync(host.Client, settingsRoute, new
+            {
+                expectedVersionNo = blocked.GetProperty("expectedVersionNo").GetInt64(), programPublished = true
+            }))
+                await AssertErrorAsync(rejected, HttpStatusCode.Conflict, "InvalidStateTransition");
+
+            using (var unavailable = await guest.GetAsync(SurveyRoute + fixture.TargetCode))
+                Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
+            using var guestProgram = await GetDataAsync(guest, $"/api/v1/public/events/{fixture.ProgramCode}/presentations");
+            var visible = Assert.Single(guestProgram.RootElement.GetProperty("data").GetProperty("presentations").EnumerateArray());
+            Assert.Equal(healthy.TargetCode, visible.GetProperty("surveyEntryRef").GetString());
         });
 }

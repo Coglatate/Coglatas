@@ -261,6 +261,28 @@ public sealed class AqPublishedSchemaTests
     }
 
     [Fact]
+    public void NewBranchPreparationRejectsInventedSectionsWhileHistoricalSnapshotsRemainReadable()
+    {
+        var (_, definition, target) = NewPublicationScope();
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var previous = PublishedSurveySchema.Compose(target, common, extra, "legacy", PublishedAt);
+        target.Publish(target.VersionNo, previous);
+        var inventedSection = BranchRules.Replace("\"fieldKey\":\"details\",", "\"fieldKey\":\"details\",\"sectionKey\":\"invented\",",
+            StringComparison.Ordinal);
+
+        var error = Assert.Throws<ArgumentException>(() => SurveyBranchPublication.Prepare(
+            target, previous, common, extra, 2, "branch", inventedSection, PublishedAt));
+        Assert.Contains("must match its field section", error.Message);
+
+        var oldMetadata = SurveyBranchSnapshot.Read(inventedSection,
+            PublishedSurveySchema.ReadFields(common.SnapshotJson, extra.SnapshotJson));
+        var oldDigest = PublishedSurveySchema.ComputeDigest(common.SnapshotJson, extra.SnapshotJson, oldMetadata);
+        Assert.Equal(oldMetadata.Json, PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson,
+            extra.SnapshotJson, oldMetadata.Json, oldDigest)?.Json);
+    }
+
+    [Fact]
     public void PreparingABranchRevisionRejectsStaleOrMismatchedComponentIdentity()
     {
         var (_, definition, target) = NewPublicationScope();
