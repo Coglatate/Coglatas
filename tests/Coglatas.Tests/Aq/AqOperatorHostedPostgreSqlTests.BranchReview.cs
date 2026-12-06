@@ -60,6 +60,14 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             {
                 expectedVersionNo = campaign.GetProperty("versionNo").GetInt64(), enabled = true, published = true,
             });
+            var targetId = target.GetProperty("id").GetGuid();
+            var targetRoute = $"/api/v1/core/survey-targets/{targetId:D}";
+            var supplementalField = new AqFormField("reflection", "Reflection", "text", true, null,
+                new(Section: new("reflection-section", "Reflection")));
+            var supplemental = await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/question-set-versions",
+                new AqPublishQuestionVersionRequest(target.GetProperty("versionNo").GetInt64(), "publish",
+                    [supplementalField], null, null), HttpStatusCode.Created);
+            var compositionRoute = targetRoute + "/branch-review-composition";
             var publicRoute = "/api/v1/public/surveys/" + target.GetProperty("surveyEntryRef").GetString();
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var originalPublic = await GetAsync(guest, publicRoute);
@@ -99,6 +107,36 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(revision, frozen.GetProperty("sourceDraftRevision").GetInt64());
             Assert.Equal(revision, (await GetAsync(host.Client, draftRoute)).GetProperty("revision").GetInt64());
 
+            var binding = (await GetAsync(host.Client, compositionRoute))
+                .Deserialize<AqBranchReviewCompositionBinding>(JsonSerializerOptions.Web)!;
+            Assert.Equal(originalVersion.GetProperty("id").GetGuid(), binding.CommonVersionId);
+            Assert.Equal(supplemental.GetProperty("id").GetGuid(), binding.SupplementalVersionId);
+            var compositionRequest = new AqPreviewBranchReviewCompositionRequest(binding, snapshotId, digest,
+                [Answer(first, false)]);
+            var early = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, compositionRequest);
+            Assert.Equal([first], early.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+            var rejectedAnswer = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, compositionRequest with
+            {
+                Answers = [Answer(first, false), Answer("reflection", "Skipped")],
+            });
+            Assert.Equal("outsidePath", rejectedAnswer.GetProperty("error").GetString());
+            var fallthrough = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, compositionRequest with
+            {
+                Answers = [Answer(first, true), Answer("details", "Reached")],
+            });
+            Assert.Equal(["first", "details", "reflection"], fallthrough.GetProperty("reachedFields")
+                .EnumerateArray().Select(field => field.GetString()));
+            Assert.Equal("required", fallthrough.GetProperty("error").GetString());
+            Assert.Equal(early.GetProperty("candidateSchemaDigest").GetString(), fallthrough.GetProperty("candidateSchemaDigest").GetString());
+            Assert.NotEqual(originalPublic.GetProperty("schemaDigest").GetString(), early.GetProperty("candidateSchemaDigest").GetString());
+            await AssertWriteStatus(HttpStatusCode.Conflict, compositionRoute, compositionRequest with
+            {
+                Binding = binding with { TargetVersionNo = binding.TargetVersionNo - 1 },
+            });
+            await AssertWriteStatus(HttpStatusCode.Conflict, compositionRoute, compositionRequest with { SnapshotDigest = new string('0', 64) });
+            using (var denied = await guest.GetAsync(compositionRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+
             await using (var grantDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
                 var manage = await grantDb.Set<CapabilityGrant>().SingleAsync(grant => grant.SubjectUserId == host.Actor.Id &&
@@ -109,6 +147,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.False((await GetAsync(host.Client, collection)).GetProperty("canFreeze").GetBoolean());
                 Assert.Equal(snapshotId, (await GetAsync(host.Client, snapshotRoute)).GetProperty("snapshot").GetProperty("id").GetGuid());
                 manage.RevokedAt = null;
+                await grantDb.SaveChangesAsync();
+
+                var editor = await grantDb.Set<CapabilityGrant>().SingleAsync(grant => grant.SubjectUserId == host.Actor.Id &&
+                    grant.ScopeId == project.WorkspaceId && grant.CapabilityKey == "survey.questions.edit");
+                editor.RevokedAt = DateTimeOffset.UtcNow;
+                await grantDb.SaveChangesAsync();
+                using (var denied = await host.Client.GetAsync(compositionRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                await AssertWriteStatus(HttpStatusCode.NotFound, compositionRoute, compositionRequest);
+                editor.RevokedAt = null;
                 await grantDb.SaveChangesAsync();
             }
 
@@ -131,6 +179,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var next = await WriteAsync(host.Client, HttpMethod.Post, collection, new AqFreezeBranchReviewSnapshotRequest(changedRevision));
             Assert.NotEqual(snapshotId, next.GetProperty("id").GetGuid());
             Assert.NotEqual(digest, next.GetProperty("digest").GetString());
+            await AssertWriteStatus(HttpStatusCode.Conflict, compositionRoute, new AqPreviewBranchReviewCompositionRequest(
+                binding, next.GetProperty("id").GetGuid(), next.GetProperty("digest").GetString(), null));
             await WriteAsync(host.Client, HttpMethod.Put, draftRoute, new AqReplaceQuestionDraftRequest(
                 changedRevision, null, Archive: true));
 
@@ -144,6 +194,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.NotNull(cursor);
             var last = await GetAsync(host.Client, collection + "?pageSize=1&cursor=" + Uri.EscapeDataString(cursor));
             Assert.Contains(snapshotId, new[] { page, last }.Select(item => item.GetProperty("items")[0].GetProperty("id").GetGuid()));
+            var afterArchive = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, compositionRequest);
+            Assert.Equal(early.GetProperty("candidateSchemaDigest").GetString(),
+                afterArchive.GetProperty("candidateSchemaDigest").GetString());
             var historical = await GetAsync(host.Client, snapshotRoute);
             Assert.Equal("Original details", historical.GetProperty("fields")[1].GetProperty("label").GetString());
             var preview = await WriteAsync(host.Client, HttpMethod.Post, snapshotRoute + "/preview",
@@ -167,8 +220,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(originalPublic.GetProperty("versionRef").GetString(), currentPublic.GetProperty("versionRef").GetString());
             Assert.Equal(originalPublic.GetProperty("schemaDigest").GetString(), currentPublic.GetProperty("schemaDigest").GetString());
             Assert.Single(await db.Set<FormVersion>().Where(version => version.FormDefinitionId == formId).ToArrayAsync());
-            var activeSchema = Assert.Single(await db.Set<PublishedSurveySchema>().ToArrayAsync());
-            Assert.Null(activeSchema.BranchSnapshotJson);
+            var schemas = await db.Set<PublishedSurveySchema>().ToArrayAsync();
+            Assert.Equal(2, schemas.Length);
+            Assert.All(schemas, schema => Assert.Null(schema.BranchSnapshotJson));
+            Assert.Equal(binding.PublicationId, await db.Set<SurveyTarget>().Where(row => row.Id == targetId)
+                .Select(row => row.PublishedSchemaId).SingleAsync());
             Assert.Empty(await db.Set<FormSubmission>().ToArrayAsync());
             var update = await Assert.ThrowsAsync<PostgresException>(() => db.Set<SurveyBranchReviewSnapshot>()
                 .Where(row => row.Id == snapshotId).ExecuteUpdateAsync(set => set.SetProperty(row => row.Digest, "invalid")));
