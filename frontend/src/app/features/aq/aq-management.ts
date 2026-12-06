@@ -19,6 +19,7 @@ import { AqCommonQuestionRow } from './aq-common-question-row';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
 import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
@@ -109,7 +110,13 @@ interface Target {
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
-interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean; publicThemePreset?: AqBuiltInTheme }
+interface QuestionDraft {
+  revision: number;
+  questions: DraftQuestion[];
+  archiveEnabled?: boolean;
+  publicThemePreset?: AqBuiltInTheme;
+  branch?: { rules: AqDraftBranchRule[] };
+}
 interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
@@ -233,7 +240,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -391,6 +398,16 @@ export class AqManagement {
   });
   private questionDraftPath = '';
   private questionDraftRevision = 0;
+  private readonly savedCommonBranch = signal<{
+    formId: string; revision: number; rules: readonly AqDraftBranchRule[];
+  } | null>(null);
+  protected readonly commonBranchDraft = computed(() => {
+    const draft = this.savedCommonBranch();
+    return this.editingKind() === 'common' && draft?.formId === this.formId() ? draft : null;
+  });
+  protected readonly branchPublicationNotice = computed(() => this.i18n.locale() === 'ja'
+    ? '共通設問を公開する前に、保存済みの分岐ルールを消去してください。'
+    : 'Clear the saved branch rules before publishing common questions.');
   private readonly questionDraftArchiveEnabled = signal(false);
   private draftQuestions: DraftQuestion[] = [];
   private questionDraftGeneration = 0;
@@ -1532,6 +1549,7 @@ export class AqManagement {
       this.questionDraftRevision = draft.revision;
       this.draftQuestions = draft.questions;
       this.setSavedDraftTheme(draft.publicThemePreset);
+      this.rememberCommonBranch(draft);
       this.resetQuestionHistory(draft.questions.map(question => question.field));
       this.questionDraftStatus.set('loaded');
     } catch (error) {
@@ -1544,18 +1562,39 @@ export class AqManagement {
     }
   }
 
-  protected saveQuestionDraft(): void {
+  protected saveCommonBranchRules(rules: readonly AqDraftBranchRule[] | null): void {
+    if (this.canEditCommonBranchDraft()) this.saveQuestionDraft({ rules });
+  }
+
+  protected handleCommonBranchFailure(error: unknown): void {
+    if (!this.canEditCommonBranchDraft()) return;
+    if (isAccessLost(error)) {
+      this.failed.set(true);
+      this.clearEventAccess();
+    } else if (normalizeApiError(error).httpStatus === 409) {
+      this.questionDraftStatus.set('conflict');
+    }
+  }
+
+  protected canEditCommonBranchDraft(): boolean {
+    const draft = this.commonBranchDraft();
+    return draft !== null && this.questionDraftPath === this.currentQuestionDraftPath()
+      && draft.revision === this.questionDraftRevision && !this.busy() && !this.draftReviewPending();
+  }
+
+  protected saveQuestionDraft(branch?: { rules: readonly AqDraftBranchRule[] | null }): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
     const fields = this.fields();
     const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
     const preset = this.draftThemePreset();
     const themeChanged = this.editingKind() === 'target' && preset !== this.savedDraftThemePreset;
-    const singleChange = !themeChanged && expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
+    const singleChange = !themeChanged && !branch && expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
     const operation = singleChange
       ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
       : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields,
-          ...(themeChanged ? { appearance: { publicThemePreset: preset || null } } : {}) });
+          ...(themeChanged ? { appearance: { publicThemePreset: preset || null } } : {}),
+          ...(branch ? { branch } : {}) });
 
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
       const persisted = draft.questions.map(question => question.field);
@@ -1583,10 +1622,12 @@ export class AqManagement {
     const generation = this.generation;
     const formGeneration = this.formGeneration;
     const targetGeneration = this.targetGeneration;
+    const draftGeneration = this.questionDraftGeneration;
     ++this.questionDraftWriteGeneration;
     this.draftArchiveRevision.set(null);
     const current = () => generation === this.generation && formGeneration === this.formGeneration
-      && targetGeneration === this.targetGeneration && path === this.currentQuestionDraftPath();
+      && targetGeneration === this.targetGeneration && draftGeneration === this.questionDraftGeneration
+      && path === this.currentQuestionDraftPath();
 
     this.cancelQuestionAutosave();
     this.incompatibleTargetPublication.set(false);
@@ -1604,6 +1645,7 @@ export class AqManagement {
         this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
         this.draftQuestions = draft.questions;
         this.setSavedDraftTheme(draft.publicThemePreset);
+        this.rememberCommonBranch(draft);
         apply(draft);
       },
       error: failure => {
@@ -1627,6 +1669,12 @@ export class AqManagement {
     this.draftThemePreset.set(this.savedDraftThemePreset);
   }
 
+  private rememberCommonBranch(draft: QuestionDraft): void {
+    this.savedCommonBranch.set(this.editingKind() === 'common' && draft.revision > 0
+      ? { formId: this.formId(), revision: draft.revision, rules: draft.branch?.rules ?? [] }
+      : null);
+  }
+
   private clearQuestionDraft(): void {
     this.incompatibleTargetPublication.set(false);
     ++this.questionDraftGeneration;
@@ -1636,6 +1684,7 @@ export class AqManagement {
     this.restorationVersionId.set('');
     this.draftArchiveRevision.set(null);
     this.questionDraftRevision = 0;
+    this.savedCommonBranch.set(null);
     this.questionDraftArchiveEnabled.set(false);
     this.draftQuestions = [];
     this.setSavedDraftTheme();
@@ -1657,7 +1706,8 @@ export class AqManagement {
   }
 
   protected publishQuestions(kind: 'common' | 'target'): void {
-    if (kind !== this.editingKind() || this.draftReviewPending()) return;
+    if (kind !== this.editingKind() || this.draftReviewPending() ||
+        (kind === 'common' && this.commonBranchDraft()?.rules.length)) return;
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
