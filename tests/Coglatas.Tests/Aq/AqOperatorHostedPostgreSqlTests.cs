@@ -8,6 +8,7 @@ using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
@@ -762,7 +763,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 using var error = JsonDocument.Parse(await forbidden.Content.ReadAsStringAsync());
                 Assert.Equal("CapabilityDenied", error.RootElement.GetProperty("error").GetProperty("code").GetString());
             }
-            await AssertCampaignUnchangedAsync();
+            await AssertCampaignUnchangedAsync(db, project.TenantId, campaignId, revision, initialAudit.Id);
 
             grant.RevokedAt = null;
             await db.SaveChangesAsync();
@@ -772,7 +773,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 using var error = JsonDocument.Parse(await unapproved.Content.ReadAsStringAsync());
                 Assert.Equal("InvalidStateTransition", error.RootElement.GetProperty("error").GetProperty("code").GetString());
             }
-            await AssertCampaignUnchangedAsync();
+            await AssertCampaignUnchangedAsync(db, project.TenantId, campaignId, revision, initialAudit.Id);
 
             var updated = await WriteAsync(host.Client, HttpMethod.Patch, route, mixed with { Retention = null });
             Assert.Equal(revision + 1, updated.GetProperty("versionNo").GetInt64());
@@ -782,10 +783,11 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Single(await db.AuditLogs.AsNoTracking().Where(row => row.TenantId == project.TenantId &&
                 row.EntityId == campaignId && row.Action == "aq.campaign.settings.update").ToListAsync());
 
-            async Task AssertCampaignUnchangedAsync()
+            static async Task AssertCampaignUnchangedAsync(
+                AppDbContext db, Guid tenantId, Guid campaignId, long revision, Guid initialAuditId)
             {
                 var stored = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(row =>
-                    row.TenantId == project.TenantId && row.Id == campaignId);
+                    row.TenantId == tenantId && row.Id == campaignId);
                 Assert.Equal(revision, stored.VersionNo);
                 Assert.False(stored.IsEnabled);
                 Assert.False(stored.IsPublished);
@@ -793,8 +795,8 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Null(stored.ResponseLimit);
                 Assert.Equal(0L, stored.AcceptedResponseCount);
                 var auditIds = await db.AuditLogs.AsNoTracking().Where(row =>
-                    row.TenantId == project.TenantId && row.EntityId == campaignId).Select(row => row.Id).ToListAsync();
-                Assert.Equal(initialAudit.Id, Assert.Single(auditIds));
+                    row.TenantId == tenantId && row.EntityId == campaignId).Select(row => row.Id).ToListAsync();
+                Assert.Equal(initialAuditId, Assert.Single(auditIds));
             }
         });
 
