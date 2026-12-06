@@ -712,6 +712,8 @@ The AQ draft archival migration keeps archived rows and enforces one active draf
 
 The common branch review snapshot migration adds an append-only survey table with tenant and form ownership. Snapshots are separate from mutable drafts and active publications. Roll back the binary with the migration still applied to retain frozen reviews. The down migration refuses to run while any review snapshots exist.
 
+The common branch graph version migration adds an append-only binding between the tenant/form-scoped common version and frozen review. A binary rollback can retain the additive migration. The down migration refuses to remove recorded bindings.
+
 Before merging a migration:
 
 1. Review generated SQL.

@@ -11,11 +11,12 @@ public sealed record AqBranchReviewCompositionBinding(long TargetVersionNo, Guid
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqPreviewBranchReviewCompositionRequest(AqBranchReviewCompositionBinding? Binding,
-    Guid SnapshotId, string? SnapshotDigest, IReadOnlyList<AqPublicAnswerInput?>? Answers);
+    Guid SnapshotId, string? SnapshotDigest, IReadOnlyList<AqPublicAnswerInput?>? Answers, Guid? GraphVersionId = null);
 
 public sealed record AqBranchReviewCompositionPreview(AqBranchReviewCompositionBinding Binding,
     Guid SnapshotId, string SnapshotDigest, string CandidateSchemaDigest, IReadOnlyList<string> ReachedFields,
-    string? Error, string? FieldKey);
+    string? Error, string? FieldKey,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GraphVersionId = null);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -37,9 +38,10 @@ public sealed partial class AqSurveyManagementService
             var (target, publication) = result.Value;
             if (request.Binding is not { TargetVersionNo: > 0 } expected || expected.PublicationId == Guid.Empty ||
                 expected.CommonVersionId == Guid.Empty || expected.SupplementalVersionId == Guid.Empty ||
-                request.SnapshotId == Guid.Empty || request.SnapshotDigest is not { Length: 64 } digest ||
-                digest.Any(character => !char.IsAsciiHexDigitLower(character)))
-                return Invalid<AqBranchReviewCompositionPreview>("Supply the exact target binding and frozen review digest.");
+                !IsBranchReviewDigest(request.SnapshotDigest) || request.GraphVersionId == Guid.Empty ||
+                (request.SnapshotId == Guid.Empty) == (request.GraphVersionId is null))
+                return Invalid<AqBranchReviewCompositionPreview>("Supply the target binding and select exactly one frozen or bound graph.");
+            var digest = request.SnapshotDigest!;
 
             var binding = CompositionBinding(target, publication);
             if (binding != expected)
@@ -48,8 +50,18 @@ public sealed partial class AqSurveyManagementService
             var parsed = ReadBranchPreviewAnswers(request.Answers);
             if (!parsed.IsSuccess)
                 return Failure<AqBranchReviewCompositionPreview>(parsed.ErrorDetail!);
-            var frozen = await store.FindAsync<SurveyBranchReviewSnapshot>(
-                row => row.Id == request.SnapshotId && row.FormDefinitionId == target.FormDefinitionId, token);
+            var snapshotId = request.SnapshotId;
+            if (request.GraphVersionId is { } graphVersionId)
+            {
+                var graph = await store.FindAsync<SurveyCommonBranchGraphVersion>(row => row.Id == graphVersionId &&
+                    row.FormDefinitionId == target.FormDefinitionId && row.CommonVersionId == binding.CommonVersionId, token);
+                if (graph is null)
+                    return NotFound<AqBranchReviewCompositionPreview>();
+                if (!string.Equals(graph.SnapshotDigest, digest, StringComparison.Ordinal))
+                    return Conflict<AqBranchReviewCompositionPreview>("The bound graph digest did not match.");
+                snapshotId = graph.SnapshotId;
+            }
+            var frozen = await FindBranchReviewSnapshotAsync(target.FormDefinitionId, snapshotId, token);
             if (frozen is null)
                 return NotFound<AqBranchReviewCompositionPreview>();
             if (!string.Equals(frozen.Digest, digest, StringComparison.Ordinal))
@@ -66,11 +78,11 @@ public sealed partial class AqSurveyManagementService
                 var answers = parsed.Value!;
                 if (answers.Count == 0)
                     return Success(new AqBranchReviewCompositionPreview(binding, frozen.Id, digest, composition.Digest, [],
-                        request.Answers is null ? null : Wire(SurveyBranchAnswerError.Empty), null));
+                        request.Answers is null ? null : Wire(SurveyBranchAnswerError.Empty), null, request.GraphVersionId));
 
                 var preview = composition.Branch.ValidateAnswers(answers);
                 return Success(new AqBranchReviewCompositionPreview(binding, frozen.Id, digest, composition.Digest,
-                    preview.ReachedFields, preview.Error is { } error ? Wire(error) : null, preview.FieldKey));
+                    preview.ReachedFields, preview.Error is { } error ? Wire(error) : null, preview.FieldKey, request.GraphVersionId));
             }
             catch (ArgumentException exception)
             {

@@ -6393,6 +6393,53 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyCommonBranchGraphVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CommonVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FormDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SnapshotDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SnapshotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("CommonVersionId", "TenantId", "FormDefinitionId");
+
+                    b.HasIndex("SnapshotId", "TenantId", "FormDefinitionId");
+
+                    b.HasIndex("TenantId", "CommonVersionId", "Id")
+                        .HasDatabaseName("IX_aq_common_branch_graph_history");
+
+                    b.HasIndex("TenantId", "CommonVersionId", "SnapshotId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_aq_common_branch_graph_source");
+
+                    b.ToTable("survey_common_branch_graph_versions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_common_branch_graph_digest", " \"SnapshotDigest\" ~ '^[0-9a-f]{64}$' ");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyFeedbackExportGrant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10555,6 +10602,23 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("FormDefinitionId", "TenantId")
                         .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyCommonBranchGraphVersion", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.FormVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CommonVersionId", "TenantId", "FormDefinitionId")
+                        .HasPrincipalKey("Id", "TenantId", "FormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coglatas.Domain.Entities.SurveyBranchReviewSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("SnapshotId", "TenantId", "FormDefinitionId")
+                        .HasPrincipalKey("Id", "TenantId", "FormDefinitionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

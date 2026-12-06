@@ -90,13 +90,21 @@ public sealed class SurveyBranchReviewSnapshot : Entity, ITenantEntity
         if (publication.AppearanceSnapshotJson is { } appearance)
             PublishedSurveyAppearance.ReadSnapshot(target, publication, appearance);
 
-        var (fields, _, branch) = Read();
-        if (!string.Equals(SurveySchemaSnapshot.Write(fields), common.SnapshotJson, StringComparison.Ordinal))
-            throw new ArgumentException("The frozen common questions do not match the pinned common version.");
-
+        var branch = ReadForCommonVersion(common);
         var additionalFields = SurveySchemaSnapshot.ReadPart<SurveyField[]>(additional.SnapshotJson);
         var composition = branch.AppendLinearFields(additionalFields);
         return (composition, PublishedSurveySchema.ComputeDigest(common.SnapshotJson, additional.SnapshotJson, composition));
+    }
+
+    internal SurveyBranchSnapshot ReadForCommonVersion(FormVersion common)
+    {
+        if (TenantId != common.TenantId || FormDefinitionId != common.FormDefinitionId)
+            throw new ArgumentException("The frozen review and common version must belong to the same survey form.");
+
+        var (fields, _, branch) = Read();
+        if (!string.Equals(SurveySchemaSnapshot.Write(fields), common.SnapshotJson, StringComparison.Ordinal))
+            throw new ArgumentException("The frozen common questions do not match the pinned common version.");
+        return branch;
     }
 
     private string ComputeDigest()

@@ -254,6 +254,80 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             await AssertWriteStatus(HttpStatusCode.Conflict, futureRoute + "/preview",
                 new AqPreviewBranchReviewSnapshotRequest([Answer(first, false)]));
 
+            var graphRoute = $"{formRoute}/versions/{binding.CommonVersionId:D}/branch-graphs";
+            var resumedRevision = restored.GetProperty("revision").GetInt64();
+            var firstGraph = await FreezeAndBindGraphAsync(resumedRevision, rules.RootElement);
+            using var opposite = JsonDocument.Parse(rules.RootElement.GetRawText().Replace("false", "true", StringComparison.Ordinal));
+            var secondGraph = await FreezeAndBindGraphAsync(firstGraph.Revision, opposite.RootElement);
+            Assert.NotEqual(firstGraph.Id, secondGraph.Id);
+            var options = (await GetAsync(host.Client, graphRoute)).GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(new[] { firstGraph.Id, secondGraph.Id }.Order(), options.Select(item => item.GetProperty("id").GetGuid()).Order());
+
+            await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(secondGraph.Revision, null, Archive: true));
+
+            var chosen = compositionRequest with
+            {
+                SnapshotId = Guid.Empty, SnapshotDigest = firstGraph.Digest, GraphVersionId = firstGraph.Id,
+            };
+            var firstChosen = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, chosen);
+            Assert.Equal(firstGraph.Id, firstChosen.GetProperty("graphVersionId").GetGuid());
+            Assert.Equal([first], firstChosen.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+            var secondChosen = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, chosen with
+            {
+                GraphVersionId = secondGraph.Id, SnapshotDigest = secondGraph.Digest,
+                Answers = [Answer(first, false), Answer("details", "Reached")],
+            });
+            Assert.Equal(["first", "details", "reflection"], secondChosen.GetProperty("reachedFields").EnumerateArray()
+                .Select(field => field.GetString()));
+            await AssertWriteStatus(HttpStatusCode.BadRequest, compositionRoute, chosen with { SnapshotId = snapshotId });
+            await AssertWriteStatus(HttpStatusCode.NotFound, compositionRoute, chosen with { GraphVersionId = Guid.NewGuid() });
+
+            await using (var grantDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var manage = await grantDb.Set<CapabilityGrant>().SingleAsync(grant => grant.SubjectUserId == host.Actor.Id &&
+                    grant.ScopeId == project.WorkspaceId && grant.CapabilityKey == "survey.manage");
+                manage.RevokedAt = DateTimeOffset.UtcNow;
+                await grantDb.SaveChangesAsync();
+                await AssertWriteStatus(HttpStatusCode.NotFound, graphRoute, new AqBindCommonBranchGraphRequest(
+                    versionNo, secondGraph.Revision, secondChosen.GetProperty("snapshotId").GetGuid(), secondGraph.Digest));
+                Assert.Equal(2, (await GetAsync(host.Client, graphRoute)).GetProperty("items").GetArrayLength());
+            }
+
+            using (var wrongFormGraphs = await host.Client.GetAsync(
+                $"{forms}/{otherId:D}/versions/{binding.CommonVersionId:D}/branch-graphs"))
+                Assert.Equal(HttpStatusCode.NotFound, wrongFormGraphs.StatusCode);
+            var graphRows = await db.Set<SurveyCommonBranchGraphVersion>().ToArrayAsync();
+            Assert.Equal(2, graphRows.Length);
+            Assert.Equal(2, await db.AuditLogs.CountAsync(log => log.Action == "aq.form.branch-graph.bind"));
+            var graphRollback = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261206083250_AddSurveyBranchReviewSnapshots"));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, graphRollback.SqlState);
+            Assert.Contains("while it contains graph versions", graphRollback.MessageText);
+            Assert.Equal(2, (await GetAsync(host.Client, graphRoute)).GetProperty("items").GetArrayLength());
+            Assert.Equal(currentPublic.GetProperty("schemaDigest").GetString(),
+                (await GetAsync(guest, publicRoute)).GetProperty("schemaDigest").GetString());
+            Assert.Equal(2, await db.Set<PublishedSurveySchema>().CountAsync());
+
+            async Task<(Guid Id, string Digest, long Revision)> FreezeAndBindGraphAsync(long expectedRevision, JsonElement graphRules)
+            {
+                var draftWithRules = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                    new AqReplaceQuestionDraftRequest(expectedRevision, fields, Branch: new(graphRules)));
+                var draftRevision = draftWithRules.GetProperty("revision").GetInt64();
+                var selected = await WriteAsync(host.Client, HttpMethod.Post, collection,
+                    new AqFreezeBranchReviewSnapshotRequest(draftRevision));
+                var sourceId = selected.GetProperty("id").GetGuid();
+                var sourceDigest = selected.GetProperty("digest").GetString()!;
+                var bind = new AqBindCommonBranchGraphRequest(versionNo, draftRevision, sourceId, sourceDigest);
+                await AssertWriteStatus(HttpStatusCode.Conflict, graphRoute, bind with { ExpectedDraftRevision = expectedRevision });
+                var created = await WriteAsync(host.Client, HttpMethod.Post, graphRoute, bind);
+                var retried = await WriteAsync(host.Client, HttpMethod.Post, graphRoute, bind);
+                var id = created.GetProperty("id").GetGuid();
+                Assert.Equal(id, retried.GetProperty("id").GetGuid());
+                Assert.Equal(sourceId, created.GetProperty("snapshotId").GetGuid());
+                return (id, sourceDigest, draftRevision);
+            }
+
             async Task AssertWriteStatus<T>(HttpStatusCode expected, string route, T command)
             {
                 using var response = await SendAsync(host.Client, HttpMethod.Post, route, command);
