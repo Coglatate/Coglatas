@@ -456,6 +456,48 @@ test('authors and publishes all seven Workspace survey question types', async ({
   })));
 });
 
+test('selects a published Workspace template and opens an independent draft', async ({ page }) => {
+  const workspaceId = fixture('WORKSPACE_ID');
+  const owner = { scopeType: 'workspace', scopeId: workspaceId };
+  const suffix = randomUUID();
+  const name = `Workspace template ${suffix}`;
+  const title = `Template copy ${suffix}`;
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  const source = await csrfAwareRequest(page.request, 'POST', formPath, {
+    data: { owner, purpose: 'survey', title: `Template source ${suffix}` },
+  });
+  expect(source.status()).toBe(201);
+  const { data: sourceForm } = await source.json();
+  const version = await csrfAwareRequest(page.request, 'POST', `${formPath}/${sourceForm.id}/versions`, {
+    data: { expectedVersionNo: sourceForm.versionNo, action: 'publish',
+      fields: [{ fieldKey: 'original', label: 'Template question', type: 'text', required: true }] },
+  });
+  expect(version.status()).toBe(201);
+  const { data: sourceVersion } = await version.json();
+  const template = await csrfAwareRequest(page.request, 'POST', core + '/survey-templates', {
+    data: { expectedRevision: 0, owner, source: { formId: sourceForm.id, versionId: sourceVersion.id }, title: name },
+  });
+  expect(template.status()).toBe(201);
+  const { data: templateVersion } = await template.json();
+
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.getByRole('button', { name: 'テンプレートライブラリを開く', exact: true }).click();
+  await page.getByRole('button', { name: `テンプレートを選択 · ${name}`, exact: true }).click();
+  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+  const creation = observe(page, 'POST', formPath);
+  await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
+  const created = await creation;
+  const { id } = await readData<{ id: string }>(created, 201);
+  expect(created.request().postDataJSON()).toMatchObject({
+    template: { templateId: templateVersion.id, templateVersionId: templateVersion.versionId },
+  });
+  await page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('Template question');
+  const saved = await page.request.get(`${formPath}/${id}/question-draft`);
+  const { data } = await saved.json();
+  expect(data.questions[0].field.fieldKey).not.toBe('original');
+});
+
 test('creates independent Workspace drafts from the standard template version', async ({ page }) => {
   test.setTimeout(75_000);
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
@@ -337,6 +338,121 @@ public sealed class AqOperatorHostedPostgreSqlTests
         });
 
     private static AqPublicAnswerInput Answer<T>(string key, T value) => new(key, JsonSerializer.SerializeToElement(value));
+
+    [PostgreSqlFact]
+    public Task ScopedTemplatesPublishImmutableVersionsAndInstantiateIndependentDrafts() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            const string templates = "/api/v1/core/survey-templates";
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+            var destination = new AqFormOwnerRequest("project", project.Id);
+            var form = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                new AqCreateFormRequest(destination, "survey", "Template source", null), HttpStatusCode.Created);
+            var formId = form.GetProperty("id").GetGuid();
+            var section = new SurveySection("first-section", "Template section");
+            var field = new AqFormField("first", "Original", "singleChoice", true, [new("one", "One")], new(Section: section));
+            var initial = await WriteAsync(host.Client, HttpMethod.Post, $"{forms}/{formId:D}/versions",
+                new AqPublishQuestionVersionRequest(1, "publish", [field], null, null), HttpStatusCode.Created);
+            var source = new AqFormCopySource(formId, initial.GetProperty("id").GetGuid());
+            var replacement = await WriteAsync(host.Client, HttpMethod.Post, $"{forms}/{formId:D}/versions",
+                new AqPublishQuestionVersionRequest(2, "publish", [field with { Label = "Updated source" }], null, null), HttpStatusCode.Created);
+            var updatedSource = new AqFormCopySource(formId, replacement.GetProperty("id").GetGuid());
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
+            using (var denied = await SendAsync(guest, HttpMethod.Post, templates,
+                new AqTemplatePublishRequest(0, source, "Guest", new("personal", host.Actor.Id))))
+                Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, templates,
+                new AqTemplatePublishRequest(0, source, "Foreign", new("personal", host.ForeignRecipient.Id))))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            var tenantOwner = new AqFormOwnerRequest("tenant", host.Tenant.Id);
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, templates,
+                new AqTemplatePublishRequest(0, source, "Tenant", tenantOwner)))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var member = await db.Set<TenantUser>().SingleAsync(row => row.TenantId == host.Tenant.Id && row.UserId == host.Actor.Id);
+            member.Role = TenantUserRole.Admin;
+            var workspaceMember = await db.WorkspaceMembers.SingleAsync(row => row.WorkspaceId == project.WorkspaceId && row.UserId == host.Actor.Id);
+            workspaceMember.Role = WorkspaceRole.Admin;
+            var foreignUser = await db.Users.SingleAsync(row => row.Id == host.ForeignRecipient.Id);
+            foreignUser.PasswordHash = host.Actor.PasswordHash;
+            var foreignSlug = await (from foreignMembership in db.Set<TenantUser>()
+                                     join tenant in db.Tenants on foreignMembership.TenantId equals tenant.Id
+                                     where foreignMembership.UserId == foreignUser.Id
+                                     select tenant.Slug).SingleAsync();
+            await db.SaveChangesAsync();
+            using var foreign = AqPostgreSqlScenario.CreateGuestClient(host);
+            foreign.DefaultRequestHeaders.Add("X-Tenant-Slug", foreignSlug);
+            using (var login = await AdmissionHost.PostAsync(foreign, "/api/auth/login",
+                new LoginRequest(foreignUser.Email, AdmissionHost.Password)))
+                Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+            foreach (var owner in new[] { new AqFormOwnerRequest("personal", host.Actor.Id),
+                new AqFormOwnerRequest("workspace", project.WorkspaceId), tenantOwner })
+            {
+                var created = await WriteAsync(host.Client, HttpMethod.Post, templates,
+                    new AqTemplatePublishRequest(0, source, "First version", owner), HttpStatusCode.Created);
+                var templateId = created.GetProperty("id").GetGuid();
+                var firstVersion = created.GetProperty("versionId").GetGuid();
+                var route = $"{templates}/{templateId:D}";
+                var listing = $"{templates}?scopeType={owner.ScopeType}&scopeId={owner.ScopeId:D}";
+                Assert.Equal(templateId, Assert.Single((await GetAsync(host.Client, listing)).GetProperty("items").EnumerateArray())
+                    .GetProperty("id").GetGuid());
+                using (var denied = await foreign.GetAsync(route + "/versions"))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+                var update = new AqTemplatePublishRequest(1, updatedSource, "Second version");
+                var competitors = await Task.WhenAll(
+                    SendAsync(host.Client, HttpMethod.Post, route + "/versions", update),
+                    SendAsync(host.Client, HttpMethod.Post, route + "/versions", update with { Title = "Competing version" }));
+                using var firstResult = competitors[0];
+                using var secondResult = competitors[1];
+                Assert.Single(competitors, response => response.StatusCode == HttpStatusCode.Created);
+                Assert.Single(competitors, response => response.StatusCode == HttpStatusCode.Conflict);
+                using var current = JsonDocument.Parse(await competitors.Single(response => response.IsSuccessStatusCode).Content.ReadAsStringAsync());
+                Assert.NotEqual(firstVersion, current.RootElement.GetProperty("data").GetProperty("versionId").GetGuid());
+                Assert.Equal(2, (await GetAsync(host.Client, route + "/versions")).GetProperty("items").GetArrayLength());
+
+                var use = new AqTemplateUseRequest(templateId, firstVersion, Guid.NewGuid());
+                var request = new AqCreateFormRequest(destination, "survey", "Independent copy", null, Template: use);
+                using (var stale = await SendAsync(host.Client, HttpMethod.Post, forms,
+                    request with { Template = use with { TemplateVersionId = Guid.NewGuid() } }))
+                    Assert.Equal(HttpStatusCode.NotFound, stale.StatusCode);
+                var copy = await WriteAsync(host.Client, HttpMethod.Post, forms, request, HttpStatusCode.Created);
+                var copyId = copy.GetProperty("id").GetGuid();
+                var replay = await WriteAsync(host.Client, HttpMethod.Post, forms, request, HttpStatusCode.Created);
+                Assert.Equal(copyId, replay.GetProperty("id").GetGuid());
+                using (var changed = await SendAsync(host.Client, HttpMethod.Post, forms, request with { Title = "Changed intent" }))
+                    Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+                var draft = await db.Set<SurveyQuestionDraft>().AsNoTracking().SingleAsync(row => row.FormDefinitionId == copyId);
+                var independent = Assert.Single(draft.ReadQuestions()).Field;
+                Assert.Equal("Original", independent.Label);
+                Assert.NotEqual(field.FieldKey, independent.FieldKey);
+                Assert.NotEqual(section.SectionKey, independent.Constraints?.Section?.SectionKey);
+                Assert.NotEqual("one", Assert.Single(independent.Options).OptionKey);
+                var provenance = await db.Set<SurveyTemplateInstantiation>().AsNoTracking().SingleAsync(row => row.FormId == copyId);
+                Assert.Equal(firstVersion, provenance.TemplateVersionId);
+
+                if (owner == tenantOwner)
+                {
+                    member.Role = TenantUserRole.Member;
+                    await db.SaveChangesAsync();
+                    using var denied = await SendAsync(host.Client, HttpMethod.Post, route + "/retire", new AqTemplateRetireRequest(2));
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                    member.Role = TenantUserRole.Admin;
+                    await db.SaveChangesAsync();
+                }
+                await WriteAsync(host.Client, HttpMethod.Post, route + "/retire", new AqTemplateRetireRequest(2));
+                Assert.Empty((await GetAsync(host.Client, listing)).GetProperty("items").EnumerateArray());
+                using var retired = await SendAsync(host.Client, HttpMethod.Post, forms,
+                    request with { Template = use with { IntentId = Guid.NewGuid() } });
+                Assert.Equal(HttpStatusCode.NotFound, retired.StatusCode);
+            }
+            Assert.Empty(await db.Set<FormSubmission>().ToListAsync());
+            Assert.Empty(await db.Set<SurveyPublicCode>().ToListAsync());
+        });
 
     [PostgreSqlFact]
     public Task StandardTemplateCreatesIndependentProjectDraftsUnderExistingCreationAuthority() =>
