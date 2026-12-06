@@ -95,6 +95,7 @@
       "stateOwners": [
         "AqWorkspaceSurveys",
         "AqApi",
+        "AuthSessionFacade",
         "WorkspaceSelectionFacade"
       ],
       "access": "workspace"
