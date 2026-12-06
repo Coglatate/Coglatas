@@ -61,6 +61,10 @@ jobs:
       - name: Execute ESLint, Angular ESLint and Stylelint against the existing debt ceilings
         run: npm run lint:frontend:enforce
 
+      - name: Verify and report the complete native rule debt inventory
+        if: always()
+        run: python3 scripts/ci/report-frontend-lint-counts.py artifacts/frontend-inspections tools/frontend-inspections/baseline.json
+
       - name: Retain actual inspection evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

@@ -1,11 +1,15 @@
-name: Independent Coverage Evidence (manual qualification)
+name: Independent Coverage Evidence (qualification)
 
-# Migration candidate: manual evidence only. No external scanner or quality
+# Migration candidate: manual and exact retirement-branch evidence only.
+# No external scanner or quality
 # service credentials. Do not treat this as an enforced quality gate until
 # QSEC-MIG-03/07/08 qualify the native evidence and required-check contracts.
 # The legacy internal artifact/validator names remain temporarily stable.
 on:
   workflow_dispatch:
+  # Temporary exact-branch qualification for #2633; remove before Main merge.
+  push:
+    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]
 
 concurrency:
   group: independent-coverage-${{ github.ref }}

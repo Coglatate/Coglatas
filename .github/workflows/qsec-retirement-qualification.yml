@@ -1,0 +1,174 @@
+name: QSEC retirement qualification (temporary)
+
+# Branch-only diagnostics, not a required status context. Remove before Main merge.
+on:
+  push:
+    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qsec-retirement-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  retirement-publication-qualification:
+    name: retirement-publication-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout complete history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test publication and trust-boundary parsers
+        run: |
+          python3 -m py_compile \
+            scripts/ci/required_check_contract.py \
+            scripts/ci/check-required-pr-checks.py \
+            scripts/ci/github_action_pins.py \
+            scripts/ci/test_github_action_pins.py \
+            scripts/ci/verify-mvp-a-final-checks.py \
+            scripts/ci/test-mvp-a-final-checks.py
+          ruby scripts/ci/test-workflow-trust-boundaries-upper-bound.rb
+          python3 scripts/ci/test-required-pr-checks.py
+          python3 -B scripts/ci/test-setup-main-merge-queue.py
+          python3 -B scripts/ci/test-merge-queue-metrics.py
+          python3 scripts/ci/test-publication-readiness.py
+          python3 scripts/ci/test-ubuntu-hosted-runner-pins.py
+          python3 scripts/ci/test_github_action_pins.py
+          python3 -B scripts/ci/test-required-check-workflow-gates.py
+          python3 scripts/ci/test-mvp-a-final-checks.py
+          python3 scripts/ci/test-main-check-results.py
+          python3 -B scripts/ci/test-merge-queue-concurrency.py
+
+      - name: Verify dependency update ownership and fast-lane safety
+        run: ruby scripts/ci/test-dependency-update-policy.rb
+
+      - name: Enforce publication safety, trust boundaries, required-check topology, and Action pins
+        run: |
+          ruby scripts/ci/check-workflow-trust-boundaries-upper-bound.rb
+          python3 scripts/ci/github_action_pins.py --inventory-out "${RUNNER_TEMP}/github-actions-inventory.json"
+          python3 scripts/ci/check-publication-readiness.py
+          python3 scripts/ci/check-ubuntu-hosted-runner-pins.py
+          python3 scripts/ci/check-required-pr-checks.py
+
+      - name: Scan PR diff or current ref history with Gitleaks
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          # With no --log-opts, Gitleaks scans --all local refs. Full-history
+          # checkout fetches topic branches too, so bind non-PR scans to this ref.
+          scan_log_opts="$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            merge_base="$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")"
+            [[ -n "$merge_base" ]] || {
+              echo "::error::Unable to resolve the PR merge base for Gitleaks."
+              exit 1
+            }
+            scan_log_opts="${merge_base}..${PR_HEAD_SHA}"
+          elif [[ "$GITHUB_EVENT_NAME" == "merge_group" ]]; then
+            git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$GITHUB_SHA"
+            scan_log_opts="${MERGE_GROUP_BASE_SHA}..${GITHUB_SHA}"
+          fi
+          set +e
+          docker run --rm \
+            -v "$PWD:/repo" \
+            zricethezav/gitleaks:v8.24.3 \
+            detect --source /repo --redact --verbose \
+            --log-opts="$scan_log_opts" \
+            --gitleaks-ignore-path /repo/.gitleaksignore \
+            --report-format json \
+            --report-path /repo/gitleaks-publication-report.json
+          status=$?
+          set -e
+          [[ -f gitleaks-publication-report.json ]] || printf '[]\n' > gitleaks-publication-report.json
+          exit "$status"
+
+      - name: Upload Action inventory on failure
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: publication-readiness-action-inventory
+          path: ${{ runner.temp }}/github-actions-inventory.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload redacted Gitleaks report
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: publication-readiness-gitleaks-report
+          path: gitleaks-publication-report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend-main-control:
+    name: Exact Main frontend lint control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout qualification helper at the candidate revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: candidate
+
+      - name: Checkout the unmodified audited Main control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: fe9576cfe2544c9b0cf36a94897c842478148a8e
+          persist-credentials: false
+          path: main-control
+
+      - name: Verify exact revisions and unchanged toolchain inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C main-control rev-parse HEAD)" = "fe9576cfe2544c9b0cf36a94897c842478148a8e"
+          for path in package.json package-lock.json frontend/package.json frontend/package-lock.json tools/frontend-inspections/package.json tools/frontend-inspections/package-lock.json tools/frontend-inspections/baseline.json tools/frontend-inspections/eslint.config.mjs tools/frontend-inspections/stylelint.config.mjs; do
+            cmp "candidate/$path" "main-control/$path"
+          done
+
+      - name: Set up repository frontend Node toolchain
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+
+      - name: Install repository-pinned npm without lifecycle scripts
+        run: npm install --global npm@11.17.0 --no-audit --no-fund --ignore-scripts
+
+      - name: Install identical locked frontend inspection inputs
+        working-directory: main-control
+        run: |
+          bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh frontend --ignore-scripts
+          bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
+
+      - name: Execute the unmodified Main lint ratchet
+        working-directory: main-control
+        run: npm run lint:frontend:enforce
+
+      - name: Verify and report the complete control rule debt inventory
+        if: always()
+        run: python3 candidate/scripts/ci/report-frontend-lint-counts.py main-control/artifacts/frontend-inspections main-control/tools/frontend-inspections/baseline.json
+
+      - name: Retain the exact Main control evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-main-control
+          path: main-control/artifacts/frontend-inspections/
+          if-no-files-found: error
+          retention-days: 7

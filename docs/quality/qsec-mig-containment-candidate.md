@@ -3,7 +3,7 @@
 Status: **UNQUALIFIED / DO NOT MERGE**. Parent: #2633. Source Main: `fe9576cfe2544c9b0cf36a94897c842478148a8e`.
 
 This source candidate removes the two scanner workflows, isolates the Qodana-only
-acquisition check, and retains native coverage producers behind manual dispatch.
+acquisition check, and retains native coverage producers behind manual dispatch and temporary exact-branch qualification.
 It is not an operational shutdown receipt, an approved replacement SAST, or a
 required quality gate. GitHub metadata confirms the original three workflow IDs are manually disabled.
 The owner must still confirm service-side Default Setup/Automatic Analysis and
@@ -19,7 +19,7 @@ complete run quiescence before opening a PR or qualifying this candidate.
 - Legacy coverage artifact and helper names remain temporarily unchanged so
   the existing provenance verifiers can be migrated without false-green results.
 - The prior credentialed routing-specific tests are retired in this candidate;
-  native coverage, scope, and source tests remain, and the manual workflow is
+  native coverage, scope, and source tests remain, and the coverage workflow is
   statically checked for reintroduced scanner execution or secrets.
 - CodeQL-specific PR write exceptions and live strategy/README references are
   removed; the shared action pin is restricted to upload-sarif. Spec, SAST
@@ -40,8 +40,11 @@ policy from the self-contained v2 registry. Therefore no canonical allowlist
 entries need to be added; the existing seven unrelated entries remain
 unchanged. Actual hosted validation is still required.
 
-For #2633, Publication Readiness, workflow static analysis, and the restored
-Frontend Static Analysis run on the exact retirement branch. The temporary
+For #2633, the temporary QSEC qualification workflow runs a copy of the
+unchanged Publication Readiness job under a distinct non-required name,
+plus an unmodified exact-Main frontend lint control. Workflow static analysis,
+restored Frontend Static Analysis, and native coverage run on the exact
+retirement branch. The original Publication Readiness trigger is restored. The temporary
 branch triggers must be removed before Main merge. They use read-only hosted
 jobs and do not invoke the retired analyzers. This permits qualification
 without opening a PR that might trigger still-unverified service-side
@@ -56,3 +59,17 @@ development tools. The dependency metadata includes one missing license
 https://github.com/element-io/svg-tags/blob/master/LICENSE) and an LGPL-2.1+
 entry, so complete transitive license/notice and exact package verification
 remains open. No new dependencies or subscriptions are introduced here.
+
+## Hosted qualification observations
+
+At `33198125c7ee15e346d62dcda996df5412db9c07`, workflow static analysis and LegacyNameGuard passed.
+Publication Readiness failed because the temporary push branch violated
+its Main-only trigger contract; the original workflow is now restored
+byte-for-byte. The separate diagnostic job preserves the validation steps
+without modifying the required status producer or its tests.
+
+The frontend analyzers ran: ESLint 82,753 findings, Stylelint 3,445 findings,
+159 rule ceilings exceeded. No baseline change is authorized. The matched
+control is the unchanged audited Main, with identical lockfiles, configs,
+and baseline. Full per-rule inventories are retained to distinguish inherited
+debt from candidate changes. This is not a waiver, rebaseline, or gate pass.
