@@ -114,7 +114,51 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(priorField.Id, nextField.CompatibilityRootFieldId);
             Assert.Equal(2, await db.Set<PublishedSurveySchema>().CountAsync(x => x.SurveyTargetId == survey.Target.Id));
             Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(x => x.SurveyTargetId == survey.Target.Id));
+
+            await SubmitAsync(guest, publicRoute, currentForm, "correction-intent-three", 6, HttpStatusCode.Created);
+            await AssertPublicationFeedbackAsync(host.Client, feedbackRoute, initialForm, currentForm);
         });
+
+    private static async Task AssertPublicationFeedbackAsync(HttpClient client, string route, JsonElement oldForm, JsonElement newForm)
+    {
+        var oldRef = Uri.EscapeDataString(oldForm.GetProperty("versionRef").GetString()!);
+        var newRef = Uri.EscapeDataString(newForm.GetProperty("versionRef").GetString()!);
+        var oldFilter = $"?fieldKey=rating&versionRef={oldRef}";
+        var newFilter = $"?fieldKey=rating&versionRef={newRef}";
+        var older = Assert.Single((await GetDataAsync(client, route + oldFilter)).GetProperty("items").EnumerateArray());
+        var oldAnswer = Assert.Single(older.GetProperty("answers").EnumerateArray());
+        Assert.Equal("Raiting", oldAnswer.GetProperty("label").GetString());
+        Assert.Equal(2, oldAnswer.GetProperty("value").GetInt32());
+
+        var first = await GetDataAsync(client, route + newFilter + "&pageSize=1");
+        var cursor = Uri.EscapeDataString(first.GetProperty("nextCursor").GetString()!);
+        var second = await GetDataAsync(client, route + newFilter + $"&pageSize=1&cursor={cursor}");
+        var currentAnswers = first.GetProperty("items").EnumerateArray().Concat(second.GetProperty("items").EnumerateArray())
+            .Select(row => Assert.Single(row.GetProperty("answers").EnumerateArray())).ToArray();
+        Assert.Equal(new[] { 4, 6 }, currentAnswers.Select(answer => answer.GetProperty("value").GetInt32()).Order());
+        Assert.All(currentAnswers, answer => Assert.Equal("Rating", answer.GetProperty("label").GetString()));
+
+        foreach (var filter in new[] { oldFilter, "?fieldKey=rating" })
+        {
+            using var mismatchedCursor = await client.GetAsync(route + filter + $"&pageSize=1&cursor={cursor}");
+            await ReadAsync(mismatchedCursor, HttpStatusCode.BadRequest);
+        }
+
+        foreach (var (filter, label, count, mean) in new[] { (oldFilter, "Raiting", 1, 2m), (newFilter, "Rating", 2, 5m) })
+        {
+            var summary = await GetDataAsync(client, route + "-summary" + filter);
+            Assert.Equal(count, summary.GetProperty("responses").GetInt64());
+            var question = Assert.Single(summary.GetProperty("questions").EnumerateArray());
+            Assert.Equal(count, question.GetProperty("denominator").GetInt64());
+            Assert.Equal(mean, question.GetProperty("mean").GetDecimal());
+            Assert.Equal(new[] { label }, Labels(question, "labels"));
+        }
+
+        using var blank = await client.GetAsync(route + "?versionRef=");
+        await ReadAsync(blank, HttpStatusCode.BadRequest);
+        using var tooLong = await client.GetAsync(route + "-summary?versionRef=" + new string('a', 129));
+        await ReadAsync(tooLong, HttpStatusCode.BadRequest);
+    }
 
     [PostgreSqlFact]
     public Task ReviewedIncompatibleCommonPublicationRequiresExplicitTargetReplacement() =>
