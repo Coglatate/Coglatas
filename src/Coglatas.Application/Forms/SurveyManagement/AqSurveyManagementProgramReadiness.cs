@@ -111,11 +111,8 @@ public sealed partial class AqSurveyManagementService
             issues.Add(new("ProgramTargetReceptionDisabled", false, presentation.Id, presentation.Title));
         var hasPresenter = false;
         var hasReviewer = false;
-        foreach (var participant in participants)
+        foreach (var participant in participants.Where(participant => participant.UserId.HasValue))
         {
-            if (!participant.UserId.HasValue)
-                continue;
-
             hasPresenter |= participant.Role == PresentationParticipantRole.Presenter;
             hasReviewer |= participant.Role == PresentationParticipantRole.Reviewer;
             if (hasPresenter && hasReviewer)

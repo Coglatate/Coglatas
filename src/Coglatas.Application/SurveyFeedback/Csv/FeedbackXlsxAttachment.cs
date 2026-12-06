@@ -80,13 +80,9 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
             return;
 
         _disposed = true;
-        try
+        using (_archive)
         {
             _sheet.Dispose();
-        }
-        finally
-        {
-            _archive.Dispose();
         }
     }
 
