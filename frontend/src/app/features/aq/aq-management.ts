@@ -473,8 +473,9 @@ export class AqManagement {
         this.presentations.replace(result.presentations);
         const resultPresentation = this.resultPresentationId();
         if (resultPresentation) {
-          this.loadPresentationResults(result.presentations.items.some(row => row.presentation.id === resultPresentation)
-            ? resultPresentation : '');
+          const selectionVisible = !this.presentationSearch()
+            && result.presentations.items.some(row => row.presentation.id === resultPresentation);
+          this.loadPresentationResults(selectionVisible ? resultPresentation : '');
         }
         this.campaigns.replace(result.campaigns);
         if (selectedCampaign && result.campaigns.items.some(item => item.id === selectedCampaign)) {
@@ -550,12 +551,14 @@ export class AqManagement {
       this.presentationFeedback.set(null);
       this.failed.set(false);
     }
+    if (this.presentationSearch()) this.loadPresentationResults('');
     this.presentationSearchText.set('');
     this.presentationSearch.set('');
     this.presentationSearchResults.reset();
   }
 
   private loadPresentationSearch(): void {
+    this.loadPresentationResults('');
     this.failed.set(false);
     if (this.presentationFeedback() === 'presentationFailed') this.presentationFeedback.set(null);
     this.presentationSearchResults.loadFirst(
@@ -900,6 +903,7 @@ export class AqManagement {
     this.presentations.loadFirst(this.api.read<Page<Presentation>>(this.eventPath() + '/presentations'),
       this.destroyRef, () => this.failed.set(true));
     if (this.data() && this.presentationSearch()) this.loadPresentationSearch();
+    else this.loadPresentationResults('');
     if (restoreFocus) afterNextRender(() => this.presentationHeading()?.nativeElement.focus(), { injector: this.injector });
   }
 
