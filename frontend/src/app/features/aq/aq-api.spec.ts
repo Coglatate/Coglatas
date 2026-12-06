@@ -22,3 +22,23 @@ describe('AQ workspace member reads', () => {
     http.verify();
   });
 });
+
+it('encodes the selected QR PDF target IDs as repeated query values', () => {
+  TestBed.configureTestingModule({ providers: [
+    provideHttpClient(), provideHttpClientTesting(), { provide: CsrfTokenService, useValue: {} },
+  ] });
+  const api = TestBed.inject(AqApi);
+  const http = TestBed.inject(HttpTestingController);
+  const route = 'survey-campaigns/campaign/qr-export/selected';
+  const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
+  const received = vi.fn();
+  api.download(route, { targetIds: ['first', 'second'], layout: 'poster' }).subscribe(received);
+  const request = http.expectOne({
+    method: 'GET',
+    url: '/api/v1/core/' + route + '?targetIds=first&targetIds=second&layout=poster',
+  });
+  expect(request.request.responseType).toBe('blob');
+  request.flush(pdf);
+  expect(received).toHaveBeenCalledExactlyOnceWith(pdf);
+  http.verify();
+});

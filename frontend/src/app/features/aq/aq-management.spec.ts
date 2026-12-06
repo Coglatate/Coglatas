@@ -22,6 +22,7 @@ describe('AqManagement workspace navigation', () => {
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
   let clearReportCount: () => void;
+  let clearSelectedQr: () => void;
   let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
@@ -77,7 +78,8 @@ describe('AqManagement workspace navigation', () => {
             return () => {};
           },
           registerProtectedStateClearer: (owner: string, callback: () => void) => {
-            if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
+            if (owner.startsWith('aq-selected-qr')) clearSelectedQr = callback;
+            else if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
             return () => {};
           },
           initialSynchronizationSettled: signal(false),
@@ -1908,6 +1910,116 @@ describe('AqManagement workspace navigation', () => {
       expect(click).toHaveBeenCalledTimes(2);
     } finally {
       click.mockRestore();
+    }
+  });
+
+  it('downloads only the explicitly reviewed QR PDF target IDs across authorized page loads', async () => {
+    const list = 'survey-campaigns/campaign/targets';
+    const target = (id: string) => ({ id, presentationId: id + '-presentation', campaignId: 'campaign',
+      versionNo: 1, settings: { enabled: true, resultsStopped: false } });
+    const first = target('first');
+    const omitted = target('omitted');
+    const later = target('later');
+    read.mockImplementation((path, params) => {
+      if (path === list) return params?.['cursor']
+        ? of({ items: [later] }) : of({ items: [first, omitted], nextCursor: 'page-two' });
+      if (path === 'events/event/presentations') return of({ items: [first, omitted, later].map(item => ({
+        presentation: { id: item.presentationId, title: item.id + ' presentation' }, versionNo: 1,
+      })) });
+      return readDefault(path);
+    });
+    download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      select(harness, 'aq-campaign', 'campaign');
+      const root = harness.routeNativeElement!;
+      const check = (id: string) =>
+        root.querySelector<HTMLInputElement>(`[data-testid=aq-selected-qr-target][value=${id}]`);
+      const click = (id: string) => {
+        root.querySelector<HTMLButtonElement>(`[data-testid=${id}]`)!.click();
+        harness.detectChanges();
+      };
+      expect(check('later')).toBeNull();
+      check('first')!.click();
+      harness.detectChanges();
+      click('aq-more-targets');
+      expect(check('first')?.checked).toBe(true);
+      expect(read).toHaveBeenCalledWith(list, { cursor: 'page-two' });
+      check('later')!.click();
+      harness.detectChanges();
+
+      const layout = root.querySelector<HTMLSelectElement>('[data-testid=aq-batch-print-layout]')!;
+      layout.value = 'poster';
+      click('aq-review-selected-qr');
+      const reviewed = () => [...root.querySelectorAll('[data-testid=aq-selected-qr-review] li')]
+        .map(item => item.textContent?.trim());
+      expect(reviewed()).toEqual(['first presentation', 'later presentation']);
+      expect(download).not.toHaveBeenCalled();
+      click('aq-cancel-selected-qr');
+      expect(download).not.toHaveBeenCalled();
+      expect(check('omitted')?.checked).toBe(false);
+      expect(check('later')?.checked).toBe(true);
+      click('aq-review-selected-qr');
+      layout.value = 'compact';
+      click('aq-confirm-selected-qr');
+      expect(download).toHaveBeenCalledExactlyOnceWith('survey-campaigns/campaign/qr-export/selected',
+        { targetIds: ['first', 'later'], layout: 'poster' });
+      expect(save).toHaveBeenCalledOnce();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it('clears selected QR PDF intent on campaign or protected scope changes and discards a late PDF', async () => {
+    const target = (id: string, campaignId: string) => ({ id, presentationId: 'presentation', campaignId,
+      versionNo: 1, settings: { enabled: true, resultsStopped: false } });
+    read.mockImplementation(path => {
+      if (path === 'events/event/survey-campaigns') return of({ items: ['campaign', 'other'].map(id => ({
+        id, eventId: 'event', formDefinitionId: 'form', enabled: true, published: true, versionNo: 1,
+      })) });
+      if (path === 'survey-campaigns/campaign/targets') return of({ items: [target('first', 'campaign')] });
+      if (path === 'survey-campaigns/other/targets') return of({ items: [target('second', 'other')] });
+      return readDefault(path);
+    });
+    const response = new Subject<Blob>();
+    download.mockReturnValue(response);
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      select(harness, 'aq-campaign', 'campaign');
+      const root = harness.routeNativeElement!;
+      const check = () => root.querySelector<HTMLInputElement>('[data-testid=aq-selected-qr-target]')!;
+      const review = () => {
+        check().click();
+        harness.detectChanges();
+        root.querySelector<HTMLButtonElement>('[data-testid=aq-review-selected-qr]')!.click();
+        harness.detectChanges();
+      };
+      review();
+      select(harness, 'aq-campaign', 'other');
+      expect(root.querySelector('[data-testid=aq-selected-qr-review]')).toBeNull();
+      expect(check().value).toBe('second');
+      expect(check().checked).toBe(false);
+      expect(download).not.toHaveBeenCalled();
+
+      review();
+      clearSelectedQr();
+      harness.detectChanges();
+      expect(root.querySelector('[data-testid=aq-selected-qr-review]')).toBeNull();
+      expect(check().checked).toBe(false);
+      review();
+      root.querySelector<HTMLButtonElement>('[data-testid=aq-confirm-selected-qr]')!.click();
+      expect(download).toHaveBeenCalledExactlyOnceWith('survey-campaigns/other/qr-export/selected',
+        { targetIds: ['second'], layout: 'compact' });
+      clearSelectedQr();
+      response.next(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
+      response.complete();
+      harness.detectChanges();
+      expect(save).not.toHaveBeenCalled();
+      expect(check().checked).toBe(false);
+    } finally {
+      save.mockRestore();
     }
   });
 
