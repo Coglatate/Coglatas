@@ -40,10 +40,11 @@ describe('AqQuestionSummaryCard', () => {
     const table = root.querySelector('.aq-choice-distribution')!;
     expect(table.querySelector('caption')?.textContent).toBe('Choices / Earlier choices · 選択肢の分布');
     expect(Array.from(table.querySelectorAll('thead th[scope="col"]'), header => header.textContent))
-      .toEqual(['選択肢', '選択した回答数']);
+      .toEqual(['選択肢', '選択した回答数', '有効回答に占める割合']);
     expect(Array.from(table.querySelectorAll('tbody tr'), row =>
-      [row.querySelector('th[scope="row"]')?.textContent, row.querySelector('td')?.textContent?.trim()]))
-      .toEqual([['Blue / Sky blue', '4件'], ['Green', '3件']]);
+      Array.from(row.querySelectorAll('th, td'), cell => cell.textContent?.trim())))
+      .toEqual([['Blue / Sky blue', '4件', '80%'], ['Green', '3件', '60%']]);
+    expect(root.textContent).toContain('割合の合計が100%を超えることがあります。');
   });
 
   it('switches chart and table labels while preserving source labels and released numeric values', () => {
@@ -77,6 +78,9 @@ describe('AqQuestionSummaryCard', () => {
     expect(root.querySelector('.aq-frequency-axis span:last-child')?.textContent).toBe('2 responses');
     expect(root.querySelector('.aq-choice-distribution tbody th')?.textContent).toBe('選択肢 A');
     expect(root.querySelector('.aq-choice-distribution td')?.textContent?.trim()).toBe('1 response');
+    expect(root.querySelector('.aq-choice-distribution thead th:last-child')?.textContent).toBe('Share of valid responses');
+    expect(root.querySelector('.aq-choice-distribution td:last-child')?.textContent?.trim()).toBe('50%');
+    expect(root.textContent).toContain('When respondents can select multiple choices');
     expect(totals()).toEqual([[2, 2], [1, 2]]);
     expect(root.textContent).not.toContain('protected-');
   });
@@ -87,10 +91,24 @@ describe('AqQuestionSummaryCard', () => {
     expect(empty.textContent).toContain('0件');
     expect(empty.textContent).toContain('質問名を確認できません');
     expect(empty.textContent).toContain('選択肢名を確認できません');
+    expect(empty.textContent).toContain('有効回答がないため、割合は表示できません。');
+    expect(empty.querySelector('.aq-choice-distribution td:last-child')?.textContent?.trim()).toBe('表示できません');
     expect(empty.textContent).not.toContain('first');
     const inconsistent = render({ fieldKey: 'count', denominator: 2, distribution: [{ optionKey: 'first', responses: 3 }] });
     expect(inconsistent.querySelectorAll('meter')).toHaveLength(0);
     expect(inconsistent.textContent).toContain('3件');
+    expect(inconsistent.querySelector('.aq-choice-distribution td:last-child')?.textContent?.trim()).toBe('表示できません');
+  });
+
+  it('rounds a valid fraction and distinguishes a valid zero count from an unavailable share', () => {
+    const root = render({
+      fieldKey: 'choices', denominator: 3, distribution: [
+        { optionKey: 'first', responses: 1 },
+        { optionKey: 'second', responses: 0 },
+      ],
+    });
+    expect(Array.from(root.querySelectorAll('.aq-choice-distribution td:last-child'), cell => cell.textContent?.trim()))
+      .toEqual(['33.33%', '0%']);
   });
 
   it('shows projected numeric statistics and frequencies with their labels', () => {
