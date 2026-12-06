@@ -1043,6 +1043,49 @@ describe('AqManagement workspace navigation', () => {
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
   });
 
+  it('saves a target theme in the draft before publishing that reviewed revision', async () => {
+    const path = 'survey-targets/target/question-draft';
+    const draft = { revision: 4, questions: [{ field: fields[0], versionNo: 4 }] };
+    const edited = { ...fields[0], constraints: { labelTranslations: { ja: 'Reviewed question' } } };
+    read.mockImplementation(request => request === path ? of(draft) : readDefault(request));
+    command.mockReturnValueOnce(of({ revision: 5, publicThemePreset: 'event', questions: [{ field: edited, versionNo: 5 }] }))
+      .mockReturnValueOnce(of({ id: 'new-version' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${name}"]`)!;
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    vi.useFakeTimers();
+    try {
+      const label = root.querySelector<HTMLInputElement>('[data-testid="aq-question-drop-list"] input[lang=ja]')!;
+      label.value = edited.constraints.labelTranslations.ja;
+      label.dispatchEvent(new Event('input'));
+      select(harness, 'aq-target-draft-theme', 'event');
+      vi.advanceTimersByTime(700);
+      expect(command).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(button('aq-publish-target').disabled).toBe(true);
+    expect(root.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
+      .toBe('#6753BD');
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 4, fields: [edited], appearance: { publicThemePreset: 'event' },
+    });
+    harness.detectChanges();
+    expect(button('aq-publish-target').disabled).toBe(false);
+    button('aq-publish-target').click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'survey-targets/target/question-set-versions', {
+      action: 'publish', expectedVersionNo: 3, expectedDraftRevision: 5,
+    });
+  });
+
   it('sends target replacement confirmation only after an explicit choice for the saved draft and reason', async () => {
     read.mockImplementation(path => path === 'survey-targets/target/question-draft'
       ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }) : readDefault(path));

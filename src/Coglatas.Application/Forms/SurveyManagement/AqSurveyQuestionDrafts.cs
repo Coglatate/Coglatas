@@ -7,11 +7,13 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqDraftQuestion(AqFormField Field, long VersionNo);
 public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions, bool ArchiveEnabled,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublicThemePreset = null);
 public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
     long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false,
-    IReadOnlyList<SurveySection>? Sections = null);
+    IReadOnlyList<SurveySection>? Sections = null, AqDraftAppearanceChange? Appearance = null);
+public sealed record AqDraftAppearanceChange([property: JsonRequired] string? PublicThemePreset);
 public sealed record AqUpdateDraftQuestionRequest(long? ExpectedVersionNo, AqFormField? Field);
 
 public sealed partial class AqSurveyManagementService
@@ -46,6 +48,23 @@ public sealed partial class AqSurveyManagementService
             if (request.ExpectedVersionNo is not >= 0 || request.Fields is not { } inputs)
                 return Invalid<AqQuestionDraft>("Supply the expected draft revision and the ordered questions.");
 
+            FormDesignPreset? selectedPreset = null;
+            if (request.Appearance is { } appearance)
+            {
+                if (!forTarget)
+                    return Invalid<AqQuestionDraft>("Select a public theme on a presentation survey draft.");
+                var target = await RequireTargetAsync(ownerId, Manage, token);
+                if (!target.IsSuccess)
+                    return Failure<AqQuestionDraft>(target.ErrorDetail!);
+                if (appearance.PublicThemePreset is { } preset)
+                {
+                    if (!TryWireEnum(preset, out FormDesignPreset parsed))
+                        return Failure<AqQuestionDraft>(new("ValidationFailed",
+                            "Select a supported survey theme.", Target: "publicThemePreset"));
+                    selectedPreset = parsed;
+                }
+            }
+
             var fields = new List<SurveyField>(inputs.Count);
             foreach (var input in inputs)
             {
@@ -74,11 +93,14 @@ public sealed partial class AqSurveyManagementService
                         fields[index] = field with { Constraints = (field.Constraints ?? new SurveyFieldConstraints()) with { Section = section } };
                 }
             }
-            draft.ReplaceQuestions(fields, sections);
+            if (request.Appearance is null)
+                draft.ReplaceQuestions(fields, sections);
+            else
+                draft.ReplaceQuestions(fields, sections, selectedPreset);
             if (existing is null)
                 await AddNewQuestionDraftAsync(ownerId, forTarget, draft, token);
             if (draft.Revision != previousRevision)
-                await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token);
+                await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token, request.Appearance);
 
             return Success(ToDraft(draft));
         }, cancellationToken);
@@ -88,7 +110,8 @@ public sealed partial class AqSurveyManagementService
         CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || request.Sections is not null || versionId == Guid.Empty)
+            if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || request.Sections is not null ||
+                request.Appearance is not null || versionId == Guid.Empty)
                 return Invalid<AqQuestionDraft>("Supply a publication and the expected draft revision without editable fields.");
 
             SurveyQuestionDraft draft;
@@ -139,7 +162,8 @@ public sealed partial class AqSurveyManagementService
                 return Failure<AqQuestionDraft>(owner.ErrorDetail!);
             if (!archivalPolicy.Enabled)
                 return Conflict<AqQuestionDraft>("Draft archival is disabled.");
-            if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.Sections is not null || request.RestoreFromVersionId is not null)
+            if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.Sections is not null ||
+                request.Appearance is not null || request.RestoreFromVersionId is not null)
                 return Invalid<AqQuestionDraft>("Supply the expected revision of the draft to archive.");
 
             var draft = await FindDraftAsync(ownerId, forTarget, token);
@@ -246,7 +270,8 @@ public sealed partial class AqSurveyManagementService
                 return new AqDraftQuestion(
                     new AqFormField(field.FieldKey, field.Label, Wire(field.Type), field.Required, field.Options, field.Constraints),
                     question.VersionNo);
-            }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null);
+            }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null,
+            draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null);
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
         Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)
@@ -276,18 +301,29 @@ public sealed partial class AqSurveyManagementService
     private static Result<AqQuestionDraft> DraftConflict() =>
         Failure<AqQuestionDraft>(new("RowVersionConflict", "Reload the current draft before updating it."));
 
-    private Task AuditDraftRevisionAsync(Guid ownerId, bool forTarget, long revision, CancellationToken token) =>
-        AuditAsync(currentUser.UserId!.Value, forTarget ? "aq.target.draft.save" : "aq.form.draft.save", ownerId, token,
-            new Dictionary<string, object?> { ["draftRevision"] = revision });
+    private Task AuditDraftRevisionAsync(Guid ownerId, bool forTarget, long revision, CancellationToken token,
+        AqDraftAppearanceChange? appearance = null)
+    {
+        var metadata = new Dictionary<string, object?> { ["draftRevision"] = revision };
+        if (appearance is not null)
+            metadata["publicThemePreset"] = appearance.PublicThemePreset;
+        return AuditAsync(currentUser.UserId!.Value, forTarget ? "aq.target.draft.save" : "aq.form.draft.save", ownerId, token,
+            metadata);
+    }
 
     private Task AuditQuestionVersionAsync(Guid actor, string action, Guid versionId, Guid ownerId, int versionNumber,
-        long? reviewedDraftRevision, CancellationToken token) =>
-        AuditAsync(actor, action, versionId, token, reviewedDraftRevision is { } revision
-            ? new Dictionary<string, object?>
-            {
-                ["ownerId"] = ownerId,
-                ["publishedVersion"] = versionNumber,
-                ["reviewedDraftRevision"] = revision
-            }
-            : null);
+        long? reviewedDraftRevision, CancellationToken token, FormDesignPreset? publicThemePreset = null)
+    {
+        if (reviewedDraftRevision is not { } revision)
+            return AuditAsync(actor, action, versionId, token);
+        var metadata = new Dictionary<string, object?>
+        {
+            ["ownerId"] = ownerId,
+            ["publishedVersion"] = versionNumber,
+            ["reviewedDraftRevision"] = revision
+        };
+        if (publicThemePreset is { } preset)
+            metadata["publicThemePreset"] = Wire(preset);
+        return AuditAsync(actor, action, versionId, token, metadata);
+    }
 }

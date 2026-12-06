@@ -1421,6 +1421,8 @@ The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` a
 
 The same target creation route accepts optional `publicThemePreset` with `standard`, `school`, `event`, or `business`. The server validates and pins the resolved palette, font, radius, and spacing. The guest response includes the pinned values in optional `theme` and retains them on supported republication. An omitted preset keeps the existing appearance.
 
+An authorized target question draft replacement accepts an optional `appearance` object with `publicThemePreset` from the same allowlist. Omit `appearance` to preserve the saved selection or supply `publicThemePreset: null` inside it to keep the currently published theme at the next publication. A saved selection advances the draft revision and is returned as optional `publicThemePreset` on the draft. The existing target question publication command applies the saved selection only when the caller submits the reviewed draft revision and current target version. The new publication retains its description and existing answer-compatibility rules. Earlier publications keep their pinned appearance.
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.

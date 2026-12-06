@@ -1036,6 +1036,57 @@ public sealed class AqOperatorHostedPostgreSqlTests
             Assert.Equal(publishedDescription, republished.GetProperty("descriptionMarkdown").GetString());
             Assert.Equal(pinnedTheme.GetRawText(), republished.GetProperty("theme").GetRawText());
             var republishedTarget = await GetAsync(host.Client, targetRoute);
+            var themeDraftRoute = targetRoute + "/question-draft";
+            AqFormField[] themeDraftFields = [new("note", "Synthetic note", "text", false, null, null)];
+            var initialThemeDraft = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(0, themeDraftFields));
+            var previousThemeRevision = initialThemeDraft.GetProperty("revision").GetInt64();
+            var themeChange = new AqReplaceQuestionDraftRequest(previousThemeRevision, themeDraftFields, Appearance: new("event"));
+            using (var deniedThemeEdit = await SendAsync(guest, HttpMethod.Put, themeDraftRoute, themeChange))
+                Assert.Equal(HttpStatusCode.Unauthorized, deniedThemeEdit.StatusCode);
+            using (var invalidThemeEdit = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                themeChange with { Appearance = new("custom") }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidThemeEdit.StatusCode);
+            var themeDraft = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute, themeChange);
+            var themeRevision = themeDraft.GetProperty("revision").GetInt64();
+            Assert.Equal(previousThemeRevision + 1, themeRevision);
+            Assert.Equal("event", (await GetAsync(host.Client, themeDraftRoute)).GetProperty("publicThemePreset").GetString());
+            var olderClient = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(themeRevision, themeDraftFields));
+            Assert.Equal(themeRevision, olderClient.GetProperty("revision").GetInt64());
+            Assert.Equal("event", olderClient.GetProperty("publicThemePreset").GetString());
+            var beforeThemePublication = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
+            Assert.Equal(pinnedTheme.GetRawText(), beforeThemePublication.GetProperty("theme").GetRawText());
+
+            var publishTheme = new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
+                "publish", null, "Change preset without changing the answer contract", [new("note", "note")], themeRevision);
+            var targetVersionsRoute = targetRoute + "/question-set-versions";
+            await using (var grantDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var manageGrant = await grantDb.Set<CapabilityGrant>().SingleAsync(grant =>
+                    grant.SubjectUserId == host.Actor.Id && grant.ScopeId == project.WorkspaceId &&
+                    grant.CapabilityKey == "survey.manage");
+                manageGrant.RevokedAt = DateTimeOffset.UtcNow;
+                await grantDb.SaveChangesAsync();
+                Assert.Equal(themeRevision, (await GetAsync(host.Client, themeDraftRoute)).GetProperty("revision").GetInt64());
+                using (var editOnly = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                    new AqReplaceQuestionDraftRequest(themeRevision, themeDraftFields, Appearance: new("business"))))
+                    Assert.Equal(HttpStatusCode.NotFound, editOnly.StatusCode);
+                using (var editOnly = await SendAsync(host.Client, HttpMethod.Post, targetVersionsRoute, publishTheme))
+                    Assert.Equal(HttpStatusCode.NotFound, editOnly.StatusCode);
+                manageGrant.RevokedAt = null;
+                await grantDb.SaveChangesAsync();
+            }
+            using (var staleThemePublication = await SendAsync(host.Client, HttpMethod.Post, targetVersionsRoute,
+                publishTheme with { ExpectedDraftRevision = previousThemeRevision }))
+                Assert.Equal(HttpStatusCode.Conflict, staleThemePublication.StatusCode);
+            var themedVersion = await WriteAsync(host.Client, HttpMethod.Post, targetVersionsRoute, publishTheme, HttpStatusCode.Created);
+            var themedForm = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
+            Assert.NotEqual(republished.GetProperty("versionRef").GetString(), themedForm.GetProperty("versionRef").GetString());
+            Assert.Equal(republished.GetProperty("schemaDigest").GetString(), themedForm.GetProperty("schemaDigest").GetString());
+            Assert.Equal(publishedDescription, themedForm.GetProperty("descriptionMarkdown").GetString());
+            Assert.Equal("#6753BD", themedForm.GetProperty("theme").GetProperty("actionBackground").GetString());
+            republishedTarget = await GetAsync(host.Client, targetRoute);
             await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/revoke", new
             {
                 expectedVersionNo = republishedTarget.GetProperty("versionNo").GetInt64()
@@ -1074,6 +1125,25 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var oldDesign = await db.Set<PublishedSurveySchema>().AsNoTracking().SingleAsync(row =>
+                row.SurveyTargetId == targetId && row.VersionRef == republished.GetProperty("versionRef").GetString());
+            var storedTarget = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == targetId);
+            var oldAppearance = PublishedSurveyAppearance.ReadSnapshot(storedTarget, oldDesign,
+                Assert.IsType<string>(oldDesign.AppearanceSnapshotJson));
+            Assert.Equal(FormDesignColor.Parse("#087B65"), oldAppearance.Theme.ActionBackground);
+            Assert.Equal(publishedDescription, oldAppearance.DescriptionMarkdown);
+            var newDesign = await db.Set<PublishedSurveySchema>().AsNoTracking().SingleAsync(row =>
+                row.SurveyTargetId == targetId && row.VersionRef == themedForm.GetProperty("versionRef").GetString());
+            var originalNote = await db.Set<FormFieldDefinition>().SingleAsync(row =>
+                row.TargetQuestionSetVersionId == oldDesign.TargetQuestionSetVersionId && row.FieldKey == "note");
+            var republishedNote = await db.Set<FormFieldDefinition>().SingleAsync(row =>
+                row.TargetQuestionSetVersionId == newDesign.TargetQuestionSetVersionId && row.FieldKey == "note");
+            Assert.Equal(originalNote.Id, republishedNote.CompatiblePreviousFieldId);
+            var themeAudit = await db.AuditLogs.SingleAsync(row => row.Action == "aq.target.questions.publish" &&
+                row.EntityId == themedVersion.GetProperty("id").GetGuid());
+            using var themeAuditMetadata = JsonDocument.Parse(themeAudit.MetadataJson!);
+            Assert.Equal(themeRevision, themeAuditMetadata.RootElement.GetProperty("reviewedDraftRevision").GetInt64());
+            Assert.Equal("event", themeAuditMetadata.RootElement.GetProperty("publicThemePreset").GetString());
             var storedSelection = await db.Set<SurveyProgramEntry>().SingleAsync(x => x.PresentationId == presentationId);
             Assert.Equal(targetId, storedSelection.SurveyTargetId);
             Assert.Equal(2, await db.Set<SurveyPublicCode>().CountAsync(x => x.SurveyTargetId == targetId && x.RevokedAtUtc.HasValue));
