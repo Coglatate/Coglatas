@@ -47,7 +47,7 @@ const copy = {
     freeze: 'Freeze saved revision', unavailable: 'Branch review history is unavailable.',
     stale: 'Reload the current draft before freezing this revision.', failed: 'The review action could not be completed.',
     close: 'Close snapshot', revision: 'Draft revision', preview: 'Preview frozen questions',
-    answers: 'Enter sample answers to preview a path through this snapshot.',
+    answers: 'Enter sample answers to preview a path through this snapshot.', clearSkippedAnswer: 'Clear the skipped sample answer',
     loading: 'Working…', valid: 'The frozen branch rules are valid.', reached: 'Questions reached',
     errors: {
       required: 'A reached question needs an answer.', invalid: 'Check the answer for this question.',
@@ -65,7 +65,7 @@ const copy = {
     freeze: '保存済みの版を固定する', unavailable: '分岐レビュー履歴を利用できません。',
     stale: 'この版を固定する前に、現在の下書きを読み直してください。', failed: 'レビュー操作を完了できませんでした。',
     close: 'スナップショットを閉じる', revision: '下書きの版', preview: '固定した設問をプレビュー',
-    answers: 'このスナップショットの回答経路を確認するには、回答例を入力してください。',
+    answers: 'このスナップショットの回答経路を確認するには、回答例を入力してください。', clearSkippedAnswer: '経路外の回答例を消去',
     loading: '処理中…', valid: '固定した分岐ルールは有効です。', reached: '回答経路の設問',
     errors: {
       required: '回答経路に必須の設問があります。', invalid: 'この設問の回答を確認してください。',
@@ -131,6 +131,9 @@ const copy = {
           }
           @if (outcome.error; as error) {
             <p role="status">{{ labels().errors[error] }} {{ questionLabel(current.fields, outcome.fieldKey) }}</p>
+            @if (skippedSampleKey(); as key) {
+              <button type="button" [disabled]="pending()" (click)="clearSkippedSample(key)">{{ labels().clearSkippedAnswer }}</button>
+            }
           } @else if (!outcome.reachedFields.length) {
             <p role="status">{{ targetId() ? labels().targetValid : labels().valid }}</p>
           }
@@ -161,6 +164,11 @@ export class AqBranchReviewHistory {
   protected readonly questionPages = computed(() => surveyPages(this.detail()?.fields ?? []));
   protected readonly answers = signal(new Map<string, AnswerValue>());
   protected readonly result = signal<SnapshotPreview | null>(null);
+  protected readonly skippedSampleKey = computed(() => {
+    const outcome = this.result();
+    return outcome?.error === 'outsidePath' && outcome.fieldKey && this.answers().has(outcome.fieldKey)
+      ? outcome.fieldKey : null;
+  });
   protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | null>(null);
 
   protected loadWhenOpened(event: Event): void {
@@ -263,6 +271,15 @@ export class AqBranchReviewHistory {
     const answers = new Map(this.answers());
     if (hasSurveyAnswer(value)) answers.set(key, value);
     else answers.delete(key);
+    this.answers.set(answers);
+    this.result.set(null);
+  }
+
+  protected clearSkippedSample(key: string): void {
+    if (this.pending() || this.skippedSampleKey() !== key) return;
+
+    const answers = new Map(this.answers());
+    answers.delete(key);
     this.answers.set(answers);
     this.result.set(null);
   }
