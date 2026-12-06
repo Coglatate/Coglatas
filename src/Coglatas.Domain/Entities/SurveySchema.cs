@@ -318,6 +318,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
 
         var schema = Compose(target, common, revision.AdditionalVersion, revision.VersionRef,
             revision.AdditionalVersion.PublishedAtUtc);
+        revision.Appearance?.BindTo(schema);
         schema.BranchSnapshotJson = revision.Branches.Json;
         schema.SchemaDigest = revision.SchemaDigest;
         return schema;

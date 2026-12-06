@@ -67,15 +67,18 @@ public sealed partial class AqSurveyManagementService
             {
                 var format = root.TryGetProperty("format", out var value) && value.ValueKind == JsonValueKind.String
                     && value.GetString() is "preview" or "png" or "svg" or "pdf" ? value.GetString() : null;
-                var references = new List<Guid>();
                 if (root.TryGetProperty("codeGenerationRefs", out var values) && values.ValueKind == JsonValueKind.Array
                     && values.GetArrayLength() <= AssignmentLimit)
                 {
-                    foreach (var reference in values.EnumerateArray())
-                        if (reference.ValueKind == JsonValueKind.String && reference.TryGetGuid(out var id) && id != Guid.Empty)
-                            references.Add(id);
+                    var references = values.EnumerateArray()
+                        .Select(reference => reference.ValueKind == JsonValueKind.String && reference.TryGetGuid(out var id)
+                            ? id : Guid.Empty)
+                        .Where(id => id != Guid.Empty)
+                        .ToArray();
+                    return (format, references);
                 }
-                return (format, references);
+
+                return (format, []);
             }
         }
         catch (JsonException)

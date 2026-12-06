@@ -523,6 +523,42 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('holds target editing until the version list and initial question version have both loaded', async () => {
+    const versionsPath = 'survey-targets/target/question-set-versions';
+    const versions = new Subject();
+    const detail = new Subject();
+    read.mockImplementation(path => {
+      if (path === versionsPath) return versions;
+      if (path === versionsPath + '/latest') return detail;
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    expect(button('aq-load-question-draft').disabled).toBe(true);
+
+    versions.next({ items: [{ id: 'latest', versionNo: 2, state: 'published' }] });
+    harness.detectChanges();
+    expect(button('aq-load-question-draft').disabled).toBe(true);
+
+    detail.next({ fields: [fields[0]] });
+    harness.detectChanges();
+    expect(button('aq-load-question-draft').disabled).toBe(false);
+    const label = button('aq-question-duplicate').closest('li')!.querySelector<HTMLInputElement>('label input')!;
+    expect(label.value).toBe('First');
+    label.value = 'Edited target question';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(button('aq-undo-question-edit').disabled).toBe(false);
+    button('aq-undo-question-edit').click();
+    harness.detectChanges();
+    expect(label.value).toBe('First');
+  });
+
   it('compares a target draft with a selected historical publication without replacing local edits', async () => {
     const versionsPath = 'survey-targets/target/question-set-versions';
     const historical = { ...fields[0], label: 'Original target question' };
@@ -892,6 +928,53 @@ describe('AqManagement workspace navigation', () => {
     await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
       'PATCH', path + '/questions', { expectedVersionNo: 4, field },
     ), { timeout: 2500 });
+  });
+
+  it('preserves undo across sectioned translation saves and compares sections by value', async () => {
+    const path = 'forms/form/question-draft';
+    const section = { sectionKey: 'overview', label: 'Overview', labelTranslations: { ja: '概要' } };
+    const original: SurveyField = { ...fields[0], constraints: { section } };
+    const edited: SurveyField = {
+      ...original, constraints: { section, labelTranslations: { en: 'Translated question' } },
+    };
+    read.mockImplementation(request => {
+      if (request === path) return of({ revision: 4, questions: [{ field: original, versionNo: 4 }] });
+      if (request === 'forms/form/versions') return of({ items: [
+        { id: 'version', versionNo: 1, state: 'published' },
+        { id: 'changed', versionNo: 2, state: 'published' },
+      ] });
+      if (request === 'forms/form/versions/version') return of({ fields: [structuredClone(original)] });
+      if (request === 'forms/form/versions/changed') return of({ fields: [{
+        ...original, constraints: { section: { ...section, labelTranslations: { ja: '変更後の概要' } } },
+      }] });
+      return readDefault(request);
+    });
+    command.mockReturnValue(of({ revision: 5, questions: [{ field: structuredClone(edited), versionNo: 5 }] }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    const differences = () => root.querySelector('[data-testid="aq-question-differences"]');
+    select(harness, 'aq-common-form', 'form');
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    select(harness, 'aq-compare-version', 'version');
+    expect(differences()?.textContent).toContain('設問に変更はありません。');
+    select(harness, 'aq-compare-version', 'changed');
+    expect(differences()?.textContent).toContain('変更 First');
+
+    const label = root.querySelector<HTMLInputElement>('input[lang=en]')!;
+    label.value = 'Translated question';
+    label.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
+      'PATCH', path + '/questions', { expectedVersionNo: 4, field: edited },
+    ), { timeout: 2500 });
+    harness.detectChanges();
+
+    const undo = button('aq-undo-question-edit');
+    expect(undo.disabled).toBe(false);
+    undo.click();
+    harness.detectChanges();
+    expect(label.value).toBe('');
   });
 
   it('publishes authored translations as an explicit correction with the original keys', async () => {
@@ -1558,6 +1641,43 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(harness.routeNativeElement!.querySelector('[data-testid="aq-presentation-results"]')!.textContent)
       .not.toContain('発表全体の結果閲覧を再開');
+  });
+
+  it('clears presentation result controls when a new search or clearing it replaces the directory', async () => {
+    const delayed = new Subject<unknown>();
+    const poster = { presentation: { id: 'poster', title: 'Poster' }, versionNo: 1 };
+    read.mockImplementation((path, params) => {
+      if (path === 'events/event/presentations' && params?.['search'] === 'Poster') {
+        return of({ items: [poster] });
+      }
+      if (path === 'presentations/presentation/feedback-settings') {
+        return of({ resultsStopped: false, effectiveResultsStopped: false, versionNo: 7 });
+      }
+      if (path === 'presentations/poster/feedback-settings') return delayed;
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const resultPanel = () => root.querySelector('[data-testid="aq-presentation-results"]')!;
+    const resultSelection = () => root.querySelector<HTMLSelectElement>('[data-testid="aq-presentation-results-selection"]')!;
+    select(harness, 'aq-presentation-results-selection', 'presentation');
+    expect(resultPanel().querySelector('button')).not.toBeNull();
+
+    const search = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
+    search.value = 'Poster';
+    search.dispatchEvent(new Event('input'));
+    search.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(resultSelection().value).toBe('');
+    expect(resultPanel().querySelector('button')).toBeNull();
+
+    select(harness, 'aq-presentation-results-selection', 'poster');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-search-clear"]')!.click();
+    delayed.next({ resultsStopped: true, effectiveResultsStopped: true, versionNo: 8 });
+    harness.detectChanges();
+    expect(resultSelection().value).toBe('');
+    expect(resultPanel().querySelector('button')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('displays only the authorized report count for the selected target and clears protected state', async () => {

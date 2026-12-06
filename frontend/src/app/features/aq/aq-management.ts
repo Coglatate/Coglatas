@@ -134,12 +134,14 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
   const earlier = previous.constraints;
   const later = next.constraints;
   const hasPresentationSettings = (constraints: SurveyField['constraints']) =>
-    constraints?.choiceOrderVersion != null || constraints?.labelTranslations != null;
+    constraints?.choiceOrderVersion != null || constraints?.labelTranslations != null || constraints?.section != null;
   if (!hasPresentationSettings(earlier) && !hasPresentationSettings(later) && Boolean(earlier) !== Boolean(later)) return false;
   type ConstraintKey = keyof NonNullable<SurveyField['constraints']>;
   const keys = new Set([...Object.keys(earlier ?? {}), ...Object.keys(later ?? {})] as ConstraintKey[]);
-  if ([...keys].some(key => key !== 'choiceOrderVersion' && key !== 'labelTranslations' &&
-      (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
+  keys.delete('choiceOrderVersion');
+  keys.delete('labelTranslations');
+  keys.delete('section');
+  if ([...keys].some(key => (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
 
   const previousOptions = previous.options ?? [];
   const nextOptions = next.options ?? [];
@@ -152,9 +154,14 @@ function sameLabelTranslations(previous?: SurveyLabelTranslations, next?: Survey
 }
 
 function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
+  const previousSection = previous.constraints?.section;
+  const nextSection = next.constraints?.section;
   return previous.label === next.label && sameAnswerContract(previous, next)
     && previous.constraints?.choiceOrderVersion === next.constraints?.choiceOrderVersion
     && sameLabelTranslations(previous.constraints?.labelTranslations, next.constraints?.labelTranslations)
+    && previousSection?.sectionKey === nextSection?.sectionKey
+    && previousSection?.label === nextSection?.label
+    && sameLabelTranslations(previousSection?.labelTranslations, nextSection?.labelTranslations)
     && (previous.options ?? []).every((option, index) => {
       const nextOption = next.options?.[index];
       return option.label === nextOption?.label && sameLabelTranslations(option.labelTranslations, nextOption?.labelTranslations);
@@ -473,8 +480,9 @@ export class AqManagement {
         this.presentations.replace(result.presentations);
         const resultPresentation = this.resultPresentationId();
         if (resultPresentation) {
-          this.loadPresentationResults(result.presentations.items.some(row => row.presentation.id === resultPresentation)
-            ? resultPresentation : '');
+          const selectionVisible = !this.presentationSearch()
+            && result.presentations.items.some(row => row.presentation.id === resultPresentation);
+          this.loadPresentationResults(selectionVisible ? resultPresentation : '');
         }
         this.campaigns.replace(result.campaigns);
         if (selectedCampaign && result.campaigns.items.some(item => item.id === selectedCampaign)) {
@@ -550,12 +558,14 @@ export class AqManagement {
       this.presentationFeedback.set(null);
       this.failed.set(false);
     }
+    if (this.presentationSearch()) this.loadPresentationResults('');
     this.presentationSearchText.set('');
     this.presentationSearch.set('');
     this.presentationSearchResults.reset();
   }
 
   private loadPresentationSearch(): void {
+    this.loadPresentationResults('');
     this.failed.set(false);
     if (this.presentationFeedback() === 'presentationFailed') this.presentationFeedback.set(null);
     this.presentationSearchResults.loadFirst(
@@ -900,6 +910,7 @@ export class AqManagement {
     this.presentations.loadFirst(this.api.read<Page<Presentation>>(this.eventPath() + '/presentations'),
       this.destroyRef, () => this.failed.set(true));
     if (this.data() && this.presentationSearch()) this.loadPresentationSearch();
+    else this.loadPresentationResults('');
     if (restoreFocus) afterNextRender(() => this.presentationHeading()?.nativeElement.focus(), { injector: this.injector });
   }
 
@@ -1333,24 +1344,28 @@ export class AqManagement {
     if (kind !== 'target' || !this.targetId()) return;
     const target = this.targetId();
     const path = 'survey-targets/' + aqSegment(target) + '/question-set-versions';
-    this.api.read<Page<QuestionVersion>>(path, { pageSize: '100' }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: page => {
-        if (this.editingKind() !== 'target' || this.targetId() !== target) return;
+    const draftGeneration = this.questionDraftGeneration;
+    const targetGeneration = this.targetGeneration;
+    const currentEditor = () => this.questionDraftGeneration === draftGeneration
+      && this.targetGeneration === targetGeneration && this.targetId() === target;
+    const initialVersion = this.api.read<Page<QuestionVersion>>(path, { pageSize: '100' }).pipe(
+      switchMap(page => {
+        if (!currentEditor()) return of(null);
         this.targetVersions.replace(page);
         const latest = [...page.items].sort((left, right) => right.versionNo - left.versionNo)[0];
-        if (!latest) return;
-        this.act(this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)),
-          '発表の設問を読み込みました。', version => {
-            if (this.editingKind() === 'target' && this.targetId() === target) {
-              this.resetQuestionHistory(version.fields);
-              this.previousFields.set(version.fields);
-              this.questionComparisonSource.set({ id: latest.id, versionNo: latest.versionNo, fields: version.fields });
-              this.compatibleCorrection.set(false);
-            }
-          }, false);
-      },
-      error: () => this.failed.set(true),
-    });
+        return latest
+          ? this.api.read<{ fields: SurveyField[] }>(path + '/' + aqSegment(latest.id)).pipe(
+            map(version => ({ id: latest.id, versionNo: latest.versionNo, fields: version.fields })))
+          : of(null);
+      }),
+    );
+    this.act(initialVersion, '', version => {
+      if (!currentEditor() || !version) return;
+      this.resetQuestionHistory(version.fields);
+      this.previousFields.set(version.fields);
+      this.questionComparisonSource.set(version);
+      this.outcome.set('発表の設問を読み込みました。');
+    }, false);
   }
 
   protected compareQuestionVersion(versionId: string): void {

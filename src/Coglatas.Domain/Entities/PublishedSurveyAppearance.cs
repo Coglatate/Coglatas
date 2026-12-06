@@ -58,7 +58,15 @@ public sealed class PublishedSurveyAppearance
         if (next.SurveyTargetId != target.Id || next.TenantId != target.TenantId)
             throw new ArgumentException("A survey appearance can only be carried to another publication of the same target.", nameof(next));
         var appearance = ReadSnapshot(target, previous, json);
-        next.SetNewAppearance(new PublishedSurveyAppearance(appearance._snapshot with { PublishedSchemaId = next.Id }));
+        appearance.BindTo(next);
+    }
+
+    internal void BindTo(PublishedSurveySchema next)
+    {
+        if (_snapshot.TenantId != next.TenantId || _snapshot.TargetId != next.SurveyTargetId)
+            throw new ArgumentException("A survey appearance can only be carried to another publication of the same target.", nameof(next));
+
+        next.SetNewAppearance(new PublishedSurveyAppearance(_snapshot with { PublishedSchemaId = next.Id }));
     }
 
     public string WriteSnapshot()

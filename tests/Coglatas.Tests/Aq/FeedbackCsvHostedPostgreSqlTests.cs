@@ -18,6 +18,8 @@ namespace Coglatas.Tests.Aq;
 [Trait("Category", "PostgreSQLIntegration")]
 public sealed class FeedbackCsvHostedPostgreSqlTests
 {
+    private const string XlsxMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     [PostgreSqlFact]
     public Task CsvRequestReplayAndScopedGrantDeliverOnlyCurrentVisibleFeedback() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
@@ -68,9 +70,9 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
 
             using var spreadsheet = await host.Client.GetAsync(delivery + "?format=xlsx");
             Assert.Equal(HttpStatusCode.OK, spreadsheet.StatusCode);
-            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                spreadsheet.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(XlsxMediaType, spreadsheet.Content.Headers.ContentType!.MediaType);
             Assert.Equal("presentation-feedback.xlsx", spreadsheet.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+            Assert.True(spreadsheet.Headers.CacheControl!.NoStore);
             using var spreadsheetBytes = new MemoryStream(await spreadsheet.Content.ReadAsByteArrayAsync());
             using var workbook = new ZipArchive(spreadsheetBytes);
             using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
@@ -162,6 +164,9 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.NotEqual("text/csv", stopped.Content.Headers.ContentType?.MediaType);
             using var stoppedJson = await host.Client.GetAsync(delivery + "?format=json");
             Assert.Equal(HttpStatusCode.NotFound, stoppedJson.StatusCode);
+            using var stoppedWorkbook = await host.Client.GetAsync(delivery + "?format=xlsx");
+            Assert.Equal(HttpStatusCode.NotFound, stoppedWorkbook.StatusCode);
+            Assert.NotEqual(XlsxMediaType, stoppedWorkbook.Content.Headers.ContentType?.MediaType);
         });
 
     private static async Task<(Guid PresentationId, Guid AnswerId)> SeedAsync(
