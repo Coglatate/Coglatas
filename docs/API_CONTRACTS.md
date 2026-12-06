@@ -1457,6 +1457,22 @@ most 2 MiB of bytes. Clients must decode, bound the dimensions and normalize
 the image before displaying it. This read creates no design, storage or
 publication state and applies no guest or print permissions.
 
+## Synthetic AQ attempt references
+
+Only the Test host with `AQ:EnableSyntheticAttemptReferences` enabled issues attempt references.
+An explicit `attemptProtocol=1` query on the existing public survey read returns an
+optional `attempt` for an open linear publication. The response includes an opaque reference,
+an independent order seed, the existing order algorithm version, and a two-hour expiry.
+The reference binds the exact target, published schema and current entry-code generation.
+The response retains the public survey endpoint's no-store policy.
+
+A synthetic submission can include `attemptReference` alongside the existing version and
+schema digest. New writes validate the reference against the current pin before admission.
+A previously committed identical intent continues to replay its original receipt under the
+existing current-entry and 24-hour receipt rules, independently of attempt expiry.
+Requests without the optional protocol fields retain their existing behavior. This contract
+does not issue references for dormant branch graphs or activate public branching.
+
 ## Public AQ survey appearance
 
 The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` accepts optional `publicDescriptionMarkdown` for the new target publication. The guest form shows the pinned value as `descriptionMarkdown` when present and renders it with the bounded safe Markdown subset. The protected form catalogue description is a separate field. Target question publication and common-version replacement retain the pinned description. The existing 4,000-character and 8,192-byte serialized snapshot limits apply.

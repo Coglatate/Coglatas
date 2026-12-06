@@ -15,7 +15,8 @@ public sealed record AqPublicSubmissionInput(
     [property: JsonRequired] string SchemaDigest,
     [property: JsonRequired] IReadOnlyList<AqPublicAnswerInput> Answers,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
-    bool AccountOptIn);
+    bool AccountOptIn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AttemptReference = null);
 
 public sealed record AqPublicProgram(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
@@ -61,7 +62,8 @@ public sealed record AqPublicForm(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReceptionReason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicAttempt? Attempt = null);
 
 public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
     string ActionText, string Font, string Radius, string Spacing);
@@ -85,7 +87,7 @@ public sealed record AqPublicSurveyTarget(
     IReadOnlyList<FormFieldDefinition> Fields,
     bool AccountEligible,
     bool ParentCanReceive = true,
-    PublishedSurveyComponentSnapshots? Components = null);
+    PublishedSurveyComponentSnapshots? Components = null, Guid EntryGenerationId = default);
 
 public sealed record AqPublicWritePlan(
     string IntentDigest,
@@ -126,4 +128,17 @@ public interface IAqPublicProjectionCodec
     string? UnprotectEntry(string protectedCode);
     string ProtectCursor(AqProgramCursor cursor);
     AqProgramCursor? UnprotectCursor(string protectedCursor);
+}
+
+
+public sealed record AqPublicAttempt(string Reference, int OrderAlgorithmVersion, string OrderSeed, DateTimeOffset ExpiresAtUtc);
+public sealed record AqPublicAttemptPolicy(bool Enabled);
+public sealed record AqPublicAttemptBinding(int FormatVersion, Guid TenantId, Guid TargetId, Guid PublishedSchemaId,
+    Guid EntryGenerationId, string VersionRef, string SchemaDigest, int OrderAlgorithmVersion, string OrderSeed,
+    DateTimeOffset IssuedAtUtc, DateTimeOffset ExpiresAtUtc);
+
+public interface IAqPublicAttemptCodec
+{
+    string Protect(AqPublicAttemptBinding binding);
+    AqPublicAttemptBinding? Unprotect(string reference);
 }
