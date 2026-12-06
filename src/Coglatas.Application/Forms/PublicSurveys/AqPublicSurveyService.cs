@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +16,9 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
     public const int MaximumPageSize = 100;
     public const string ResponseCapacityExhausted = "responseCapacityExhausted";
     private const int MaximumRespondentNameLength = 120;
+    private static readonly Meter AdmissionMeter = new("Coglatas.Aq");
+    private static readonly Histogram<double> AdmissionDuration = AdmissionMeter.CreateHistogram<double>(
+        "coglatas.aq.admission.duration", "s", "Time spent processing a public survey admission request.");
     private static readonly JsonSerializerOptions PublicFieldOptions = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
@@ -75,25 +80,47 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         }
     }
 
-    public Task<AqPublicCommandResult> SubmitAsync(
+    public async Task<AqPublicCommandResult> SubmitAsync(
         string code, string? idempotencyKey, AqPublicSubmissionInput input,
         string requestId, CancellationToken cancellationToken)
     {
-        if (idempotencyKey is null)
+        long? start = AdmissionDuration.Enabled ? Stopwatch.GetTimestamp() : null;
+        var outcome = "error";
+        try
         {
-            return Task.FromResult(AqPublicCommandResult.Reject("MissingIdempotencyKey"));
+            if (idempotencyKey is null)
+            {
+                outcome = "rejected";
+                return AqPublicCommandResult.Reject("MissingIdempotencyKey");
+            }
+            if (idempotencyKey.Length is < 8 or > 128 ||
+                idempotencyKey.All(character => character == ' ') ||
+                idempotencyKey.Any(character => character is < ' ' or > '~'))
+            {
+                outcome = "rejected";
+                return AqPublicCommandResult.Reject("InvalidIdempotencyKey");
+            }
+            var session = input.AccountOptIn ? GetSession() : null;
+            var result = await store.SubmitAsync(
+                Hash(code), Hash(idempotencyKey), session,
+                (survey, receipt) => Decide(survey, receipt, session, input, requestId),
+                cancellationToken);
+            outcome = result.Receipt is null ? "rejected" : "success";
+            return result;
         }
-        if (idempotencyKey.Length is < 8 or > 128 ||
-            idempotencyKey.All(character => character == ' ') ||
-            idempotencyKey.Any(character => character is < ' ' or > '~'))
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromResult(AqPublicCommandResult.Reject("InvalidIdempotencyKey"));
+            outcome = "canceled";
+            throw;
         }
-        var session = input.AccountOptIn ? GetSession() : null;
-        return store.SubmitAsync(
-            Hash(code), Hash(idempotencyKey), session,
-            (survey, receipt) => Decide(survey, receipt, session, input, requestId),
-            cancellationToken);
+        finally
+        {
+            if (start is { } timestamp)
+            {
+                AdmissionDuration.Record(Stopwatch.GetElapsedTime(timestamp).TotalSeconds,
+                    new KeyValuePair<string, object?>("outcome", outcome));
+            }
+        }
     }
 
     private AqPublicWriteDecision Decide(
