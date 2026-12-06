@@ -148,6 +148,9 @@ describe('AqPublicSurvey', () => {
   it('renders pinned theme tokens and clears the appearance on a legacy form', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;
+    // Simulate the subtle surface of the dark application theme around a light publication.
+    const noticeSurface = '--coglatas-color-bg-surface-subtle';
+    root.style.setProperty(noticeSurface, '#192939');
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
       ...survey,
@@ -158,6 +161,8 @@ describe('AqPublicSurvey', () => {
 
     const page = root.querySelector('main')!;
     expect(page.classList.contains('aq-themed')).toBe(true);
+    expect(page.querySelector('.aq-notice')?.textContent).toContain(survey.notice);
+    expect(page.style.getPropertyValue(noticeSurface)).toBe('#FFFFFF');
     expect(page.style.getPropertyValue('--coglatas-color-action-primary-fill')).toBe('#087B65');
     expect(page.style.getPropertyValue('--aq-theme-spacing')).toBe('var(--coglatas-space-5)');
 
@@ -165,6 +170,8 @@ describe('AqPublicSurvey', () => {
     http.expectOne('/api/v1/public/surveys/legacy').flush({ data: survey });
     fixture.detectChanges();
     expect(page.classList.contains('aq-themed')).toBe(false);
+    expect(page.style.getPropertyValue(noticeSurface)).toBe('');
+    expect(root.style.getPropertyValue(noticeSurface)).toBe('#192939');
     expect(page.style.getPropertyValue('--coglatas-color-action-primary-fill')).toBe('');
   });
 
