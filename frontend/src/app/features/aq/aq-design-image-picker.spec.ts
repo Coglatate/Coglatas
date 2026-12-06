@@ -101,6 +101,61 @@ it('normalizes the selected exact version and clears the preview on a concealed 
   http.verify();
 });
 
+it('previews bounded crop, placement and accessible text without saving, then discards them', async () => {
+  normalizeImage.mockResolvedValue(normalized);
+  const { fixture, http, root, select, open } = render();
+  open();
+  select(1, 'older');
+  http.expectOne(collection + 'older').flush(source);
+  await vi.waitFor(() => expect(normalizeImage).toHaveBeenCalled());
+  await fixture.whenStable();
+  fixture.detectChanges();
+
+  const fill = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  const [top, right, , left] = root.querySelectorAll<HTMLInputElement>('input[type=number]');
+  fill(top, '10');
+  fill(left, '25');
+  select(2, 'end');
+  fill(root.querySelector<HTMLInputElement>('input[type=text]')!, 'Synthetic header art');
+  const image = () => root.querySelector('img');
+  expect(image()?.style.clipPath).toBe('inset(10% 0% 0% 25%)');
+  expect(image()?.parentElement?.style.justifyContent).toBe('end');
+  expect(image()?.alt).toBe('Synthetic header art');
+
+  root.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+  fixture.detectChanges();
+  expect(image()?.alt).toBe('');
+  fill(right, '75');
+  expect(image()).toBeNull();
+  expect(root.textContent).toContain('leave some of the image visible');
+  fill(right, '20');
+  expect(image()).not.toBeNull();
+
+  select(1, 'current');
+  expect(image()).toBeNull();
+  http.expectOne(collection + 'current').flush(source);
+  await vi.waitFor(() => expect(normalizeImage).toHaveBeenCalledTimes(2));
+  await fixture.whenStable();
+  fixture.detectChanges();
+  expect(image()?.alt).toBe('Selected image preview');
+  expect(image()?.style.clipPath).toMatch(/^inset\(0%(?: 0%){0,3}\)$/);
+  expect(image()?.parentElement?.style.justifyContent).toBe('center');
+  expect(root.querySelectorAll('select')[2]?.value).toBe('center');
+
+  fixture.componentRef.setInput('targetId', 'other-target');
+  fixture.detectChanges();
+  expect(image()).toBeNull();
+  http.expectOne('/api/projects/project').flush(null, { status: 404, statusText: 'Not Found' });
+  fixture.detectChanges();
+  expect(root.querySelector('input[type=number]')).toBeNull();
+  expect(root.textContent).not.toContain('Synthetic header art');
+  http.verify();
+});
+
 it('drops a normalization result after closing the parent preview', async () => {
   let complete!: (value: string) => void;
   normalizeImage.mockImplementation(() => new Promise(resolve => complete = resolve));
