@@ -38,6 +38,20 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssertScopedFeedbackAsync(firstHost.Client, firstFeedback, firstAnswer);
             await AssertScopedFeedbackAsync(secondHost.Client, secondFeedback, secondAnswer);
 
+            var foreignVersion = "?versionRef=" + Uri.EscapeDataString(second.VersionRef);
+            var absentVersion = "?versionRef=" + Guid.NewGuid().ToString("N");
+            foreach (var filter in new[] { foreignVersion, absentVersion })
+            {
+                using var filtered = await GetDataAsync(firstHost.Client, firstFeedback + filter);
+                Assert.Empty(filtered.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+                using var summary = await GetDataAsync(firstHost.Client, firstFeedback + "-summary" + filter);
+                var data = summary.RootElement.GetProperty("data");
+                Assert.Equal(0, data.GetProperty("responses").GetInt64());
+                Assert.Empty(data.GetProperty("questions").EnumerateArray());
+            }
+            using (var denied = await firstHost.Client.GetAsync(secondFeedback + foreignVersion))
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+
             foreach (var (host, foreignRoute) in new[] { (firstHost, secondFeedback), (secondHost, firstFeedback) })
             {
                 using var summary = await host.Client.GetAsync(foreignRoute + "-summary");

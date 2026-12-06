@@ -67,6 +67,18 @@ public sealed class AqResponseOpenApiTests
         Assert.Equal(["readerState", "submission"], schemas.GetProperty("FeedbackInboxRow")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
 
+        var paths = document.RootElement.GetProperty("paths");
+        foreach (var route in new[] { "feedback", "feedback-summary" })
+        {
+            var operation = paths.GetProperty($"/api/v1/core/presentations/{{id}}/{route}").GetProperty("get");
+            var publication = Assert.Single(operation.GetProperty("parameters").EnumerateArray(),
+                parameter => parameter.GetProperty("name").GetString() == "versionRef");
+            Assert.Equal("query", publication.GetProperty("in").GetString());
+            Assert.False(publication.TryGetProperty("required", out var required) && required.GetBoolean());
+            Assert.True(operation.GetProperty("responses").GetProperty("400").GetProperty("content")
+                .TryGetProperty("application/json", out _));
+        }
+
         var followUp = document.RootElement.GetProperty("paths")
             .GetProperty("/api/v1/core/feedback/reports/{id}/follow-up-task").GetProperty("post");
         var followUpRequest = followUp.GetProperty("requestBody").GetProperty("content")

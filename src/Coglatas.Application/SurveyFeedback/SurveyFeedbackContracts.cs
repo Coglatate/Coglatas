@@ -93,7 +93,7 @@ public interface ISurveyFeedbackRepository
     Task<IReadOnlyList<Guid>> GetActiveGrantIssuersAsync(Guid tenantId, Guid presentationId, Guid userId,
         DateTimeOffset now, CancellationToken cancellationToken);
     Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        string visibility, FeedbackPagePosition? after, int take, CancellationToken cancellationToken);
+        string visibility, FeedbackPagePosition? after, int take, string? versionRef, CancellationToken cancellationToken);
     Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        CancellationToken cancellationToken);
+        string? versionRef, CancellationToken cancellationToken);
 }
