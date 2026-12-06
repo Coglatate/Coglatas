@@ -117,10 +117,17 @@ it('previews bounded crop, placement and accessible text without saving, then di
     fixture.detectChanges();
   };
   const [top, right, , left] = root.querySelectorAll<HTMLInputElement>('input[type=number]');
+  const description = root.querySelector<HTMLInputElement>('input[type=text]')!;
+  const describedBy = (input: HTMLInputElement) => {
+    const id = input.getAttribute('aria-describedby');
+    return id ? root.querySelector('#' + id)?.textContent : undefined;
+  };
+  expect(describedBy(description)).toBe('Describe the image for assistive technology.');
   fill(top, '10');
   fill(left, '25');
   select(2, 'end');
-  fill(root.querySelector<HTMLInputElement>('input[type=text]')!, 'Synthetic header art');
+  fill(description, 'Synthetic header art');
+  expect(description.hasAttribute('aria-describedby')).toBe(false);
   const image = () => root.querySelector('img');
   expect(image()?.style.clipPath).toBe('inset(10% 0% 0% 25%)');
   expect(image()?.parentElement?.style.justifyContent).toBe('end');
@@ -131,9 +138,15 @@ it('previews bounded crop, placement and accessible text without saving, then di
   expect(image()?.alt).toBe('');
   fill(right, '75');
   expect(image()).toBeNull();
-  expect(root.textContent).toContain('leave some of the image visible');
+  expect(right.getAttribute('aria-invalid')).toBe('true');
+  expect(left.getAttribute('aria-invalid')).toBe('true');
+  expect(top.hasAttribute('aria-invalid')).toBe(false);
+  expect(describedBy(right)).toContain('leave some of the image visible');
+  expect(describedBy(left)).toBe(describedBy(right));
   fill(right, '20');
   expect(image()).not.toBeNull();
+  expect(right.hasAttribute('aria-invalid')).toBe(false);
+  expect(right.hasAttribute('aria-describedby')).toBe(false);
 
   select(1, 'current');
   expect(image()).toBeNull();
