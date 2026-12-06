@@ -21,7 +21,7 @@ describe('AqManagement reception initialization', () => {
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
-        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {} } },
+        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {}, registerProtectedStateClearer: () => () => {} } },
         { provide: AuthSessionFacade, useValue: { csrfCacheKey: () => 'synthetic-organizer' } },
         { provide: CsrfTokenService, useValue: {
           ensureToken: () => of({ headerName: 'X-CSRF-TOKEN', token: 'synthetic-token' }),
@@ -95,6 +95,19 @@ describe('AqManagement reception initialization', () => {
 
     expect(root.textContent).not.toContain('受付の初期設定');
     expect(root.querySelector('#aq-management-reception')).not.toBeNull();
+    const preferencePath = eventPath + '/reception-notice-subscription';
+    http.expectOne({ method: 'GET', url: preferencePath })
+      .flush({ data: { available: true, enabled: false, versionNo: 0 } });
+    harness.detectChanges();
+    const toggle = root.querySelector<HTMLButtonElement>('app-aq-reception-notice-toggle [role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
+    const preference = http.expectOne({ method: 'PUT', url: preferencePath });
+    expect(preference.request.headers.get('X-CSRF-TOKEN')).toBe('synthetic-token');
+    expect(preference.request.body).toEqual({ expectedVersionNo: 0, enabled: true });
+    preference.flush({ data: { available: true, enabled: true, versionNo: 1 } });
+    harness.detectChanges();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 

@@ -24,6 +24,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
             var defaults = await GetAsync(host.Client, route);
             Assert.False(defaults.GetProperty("enabled").GetBoolean());
+            Assert.False(defaults.GetProperty("available").GetBoolean());
             Assert.Equal(0, defaults.GetProperty("versionNo").GetInt64());
             using (var forbiddenSubject = await SendAsync(host.Client, HttpMethod.Put, route,
                 new { expectedVersionNo = 0, enabled = true, userId = Guid.NewGuid() }))

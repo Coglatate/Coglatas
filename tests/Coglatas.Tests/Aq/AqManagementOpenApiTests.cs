@@ -49,6 +49,7 @@ public sealed class AqManagementOpenApiTests
         var receptionNotice = paths.GetProperty("/api/v1/core/events/{eventId}/reception-notice-subscription");
         var noticePreference = EnvelopeData(root, receptionNotice.GetProperty("get").GetProperty("responses"), "200");
         Assert.True(noticePreference.TryGetProperty("enabled", out _));
+        Assert.True(noticePreference.TryGetProperty("available", out _));
         Assert.True(noticePreference.TryGetProperty("versionNo", out _));
         var noticeUpdate = receptionNotice.GetProperty("put");
         Assert.True(noticeUpdate.GetProperty("responses").TryGetProperty("409", out _));

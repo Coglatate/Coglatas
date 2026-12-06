@@ -1495,6 +1495,8 @@ custom proposals with the current server before rolling back those writers.
 Current Event survey managers can read or replace their own reception notice
 preference at `/api/v1/core/events/{eventId}/reception-notice-subscription`.
 Without a stored preference, GET returns `enabled: false` and `versionNo: 0`.
+The response includes `available` from the synthetic producer policy. Event
+management displays the toggle only when this value is true.
 PUT accepts `expectedVersionNo` and `enabled` only. A changed state advances
 the preference version and records an audit entry. Revoked managers receive
 the concealed resource response. The preference does not grant access to

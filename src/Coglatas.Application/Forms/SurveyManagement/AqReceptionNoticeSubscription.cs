@@ -7,7 +7,7 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqSetReceptionNoticeSubscriptionRequest(long? ExpectedVersionNo, bool? Enabled);
 
-public sealed record AqReceptionNoticeSubscription(long VersionNo, bool Enabled);
+public sealed record AqReceptionNoticeSubscription(long VersionNo, bool Enabled, bool Available);
 
 public sealed record AqReceptionStopNoticePolicy(bool Enabled)
 {
@@ -68,6 +68,6 @@ public sealed partial class AqSurveyManagementService
         store.FindAsync<SurveyReceptionNoticeSubscription>(
             row => row.EventId == scope.Event.Id && row.UserId == scope.Actor, cancellationToken);
 
-    private static AqReceptionNoticeSubscription ToReceptionNoticeSubscription(SurveyReceptionNoticeSubscription? row) =>
-        new(row?.VersionNo ?? 0, row?.Enabled ?? false);
+    private AqReceptionNoticeSubscription ToReceptionNoticeSubscription(SurveyReceptionNoticeSubscription? row) =>
+        new(row?.VersionNo ?? 0, row?.Enabled ?? false, receptionStopNotices.Enabled);
 }
