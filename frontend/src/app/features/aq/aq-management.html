@@ -604,22 +604,24 @@
             </li>
           } @empty { <li>編集する設問はありません。</li> }
         </ul>
-        <form (submit)="addField($event)">
-          <label>質問文 <input type="text" required [value]="questionLabel()" (input)="questionLabel.set($any($event.target).value)"></label>
-          <label>回答の種類
+        <form [attr.lang]="i18n.localeTag()" (submit)="addField($event)">
+          <label>{{ questionCreationCopy().label }} <input type="text" required [value]="questionLabel()"
+            (input)="questionLabel.set($any($event.target).value)"></label>
+          <label>{{ questionCreationCopy().type }}
             <select [value]="questionKind()" (change)="questionKind.set($any($event.target).value)">
-              <option value="text">自由記述</option><option value="number">数値</option><option value="scale">評価</option>
-              <option value="date">日付</option><option value="boolean">はい・いいえ</option>
-              <option value="singleChoice">単一選択</option><option value="multipleChoice">複数選択</option>
+              @for (kind of questionKinds; track kind) {
+                <option [value]="kind" [selected]="questionKind() === kind">{{ questionCreationCopy().types[kind] }}</option>
+              }
             </select>
           </label>
           @if (questionKind() === 'singleChoice' || questionKind() === 'multipleChoice') {
-            <label>選択肢（1行に1件）
+            <label>{{ questionCreationCopy().options }}
               <textarea required [value]="options()" (input)="options.set($any($event.target).value)"></textarea>
             </label>
           }
-          <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)"> 必須</label>
-          <button type="submit" [disabled]="busy()">設問を追加</button>
+          <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)">
+            {{ questionCreationCopy().required }}</label>
+          <button type="submit" [disabled]="busy()">{{ questionCreationCopy().add }}</button>
         </form>
         @if (editingKind() === 'common' && formId()) {
           <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
