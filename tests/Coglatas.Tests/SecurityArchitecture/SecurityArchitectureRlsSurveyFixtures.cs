@@ -33,6 +33,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyBranchReviewSnapshot),
         typeof(SurveyCampaign),
         typeof(SurveyCommonBranchGraphVersion),
+        typeof(SurveyEventAppearance),
         typeof(SurveyFeedbackExportGrant),
         typeof(SurveyFeedbackExportRequest),
         typeof(SurveyProgramEntry),
