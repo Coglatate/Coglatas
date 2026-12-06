@@ -20,6 +20,7 @@ public sealed class SurveyReceptionNoticeSubscription : Entity, ITenantEntity
     public Guid EventId { get; private init; }
     public Guid UserId { get; private init; }
     public bool Enabled { get; private set; }
+    public long EnrollmentOrdinal { get; private set; }
     public long VersionNo { get; private set; } = 1;
 
     public static SurveyReceptionNoticeSubscription Enroll(ActivityEvent activity, Guid userId)

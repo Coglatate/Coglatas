@@ -28,6 +28,7 @@ public sealed partial class AqSurveyManagementService(
     ISurveyFeedbackInvalidation feedbackInvalidation,
     FeedbackEventInvitationPolicyManagement invitationPolicies,
     AqDraftArchivalPolicy archivalPolicy,
+    AqReceptionStopNoticePolicy receptionStopNotices,
     IFileActivityService fileActivity)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;

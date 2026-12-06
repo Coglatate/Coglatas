@@ -12,6 +12,10 @@ public static class AqSurveyManagementServices
         services.AddScoped<IAqSurveyManagementStore, AqSurveyManagementRepository>();
         services.AddScoped<AqManagedEventAuthorization>();
         services.AddScoped<AqReceptionNoticeAuthorization>();
+        services.AddSingleton(provider => new AqReceptionStopNoticePolicy(
+            provider.GetService<IHostEnvironment>()?.IsEnvironment("Test") == true &&
+            provider.GetRequiredService<IConfiguration>().GetValue<bool>(AqReceptionStopNoticePolicy.ConfigurationKey)));
+        services.AddScoped<AqReceptionStopNoticeProcessor>();
         services.AddScoped<AqSurveyManagementService>();
     }
 }
