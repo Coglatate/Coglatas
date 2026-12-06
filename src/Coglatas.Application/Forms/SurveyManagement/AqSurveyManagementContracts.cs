@@ -25,6 +25,8 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
         Guid targetId, Guid? after, int take, CancellationToken cancellationToken);
     Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
+        Guid formId, Guid? after, int take, CancellationToken cancellationToken);
     Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;

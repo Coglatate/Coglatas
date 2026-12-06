@@ -30,6 +30,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(PublishedSurveySchemaField),
         typeof(SharedTeacherFeedback),
         typeof(SubmissionIdempotency),
+        typeof(SurveyBranchReviewSnapshot),
         typeof(SurveyCampaign),
         typeof(SurveyFeedbackExportGrant),
         typeof(SurveyFeedbackExportRequest),
