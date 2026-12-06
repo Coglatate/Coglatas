@@ -984,7 +984,7 @@ describe('Workspace saved branch preview context', () => {
       fixture.detectChanges();
     };
     const button = root.querySelector('button')!;
-    expect(Array.from(select(0).options, option => option.value)).toEqual(['', 'single', 'multiple']);
+    expect(Array.from(select(0).options, option => option.value)).toEqual(['', 'single', 'multiple', 'empty']);
     choose(0, 'single');
     expect(button.disabled).toBe(true);
     locale.set('ja');
@@ -1034,7 +1034,7 @@ describe('Workspace saved branch preview context', () => {
       fixture.detectChanges();
     };
     const enter = (value: string) => {
-      const control = root.querySelector('input')!;
+      const control = root.querySelector<HTMLInputElement>('input[inputmode=decimal]')!;
       control.value = value;
       control.dispatchEvent(new Event('input'));
       fixture.detectChanges();
@@ -1068,7 +1068,7 @@ describe('Workspace saved branch preview context', () => {
 
     choose(0, 'rating');
     expect(root.querySelectorAll('select')[1].value).toBe('equal');
-    expect(root.querySelector('input')!.value).toBe('');
+    expect(root.querySelector<HTMLInputElement>('input[inputmode=decimal]')!.value).toBe('');
     for (const comparison of comparisons) {
       choose(1, comparison);
       enter('3');
@@ -1083,6 +1083,74 @@ describe('Workspace saved branch preview context', () => {
     fixture.detectChanges();
     expect(root.querySelector('select')!.value).toBe('');
     expect(button.disabled).toBe(true);
+  });
+
+  it('authors self-source presence rules without an operand across question types and retains the saved rule', () => {
+    const locale = signal<'en' | 'ja'>('en');
+    const fields: SurveyField[] = [
+      { fieldKey: 'text', label: 'Optional text', type: 'text', required: false },
+      { fieldKey: 'date', label: 'Required date', type: 'date', required: true },
+      { fieldKey: 'number', label: 'Optional number', type: 'number', required: false },
+    ];
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', fields);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const selectSource = (key: string) => {
+      const source = root.querySelector('select')!;
+      source.value = key;
+      source.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const mode = (value: string) => root.querySelector<HTMLInputElement>('input[value="' + value + '"]');
+    const clickSave = () => [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Save rule')!.click();
+
+    selectSource('date');
+    expect(mode('isAbsent')).toBeNull();
+    expect(mode('isPresent')?.checked).toBe(true);
+    clickSave();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'date', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'date', comparison: 'isPresent' },
+      destination: { kind: 'complete' },
+    }] }]);
+
+    selectSource('text');
+    mode('isAbsent')!.click();
+    fixture.detectChanges();
+    clickSave();
+    const absent = [{ fieldKey: 'text', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'text', comparison: 'isAbsent' },
+      destination: { kind: 'complete' },
+    }] }];
+    expect(save).toHaveBeenLastCalledWith(absent);
+
+    selectSource('number');
+    expect(mode('compare')?.checked).toBe(true);
+    expect(root.querySelector('input[inputmode=decimal]')).not.toBeNull();
+    mode('isPresent')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('input[inputmode=decimal]')).toBeNull();
+    clickSave();
+    expect(save).toHaveBeenLastCalledWith([{ fieldKey: 'number', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'number', comparison: 'isPresent' },
+      destination: { kind: 'complete' },
+    }] }]);
+
+    fixture.componentRef.setInput('rules', absent);
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(root.querySelector('li')?.textContent).toContain('未回答');
+    expect(root.textContent).not.toContain('保存済みのルールを編集');
+    expect(root.textContent).toContain('保存済みのルールをプレビュー');
   });
 
   it('discards samples, late results and clear confirmations when form or revision changes', () => {
