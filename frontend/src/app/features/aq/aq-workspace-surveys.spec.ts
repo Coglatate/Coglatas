@@ -2,12 +2,14 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
 describe('AQ workspace survey forms', () => {
+  const auth = { currentUser: () => ({ userId: 'person' }), currentTenant: () => ({ tenantId: 'tenant' }) };
   it.each(['', AQ_PRESENTATION_FEEDBACK_TEMPLATE])(
     'creates a Workspace survey draft without an Event for template version "%s"', template => {
     const read = vi.fn()
@@ -18,6 +20,7 @@ describe('AQ workspace survey forms', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: AuthSessionFacade, useValue: auth },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
         { provide: AqApi, useValue: { read, command } },
@@ -52,6 +55,7 @@ describe('AQ workspace survey forms', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: AuthSessionFacade, useValue: auth },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
         { provide: AqApi, useValue: { read } },
@@ -66,5 +70,42 @@ describe('AQ workspace survey forms', () => {
 
     expect(fixture.nativeElement.textContent).not.toContain('Protected survey');
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
+  });
+
+  it('browses a scoped library and pins the selected version when creating a draft', () => {
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const read = vi.fn().mockImplementation((path: string, query: { scopeType?: string }) =>
+      of({ items: path === 'survey-templates' && query.scopeType === 'personal'
+        ? [{ id: 'library-template', versionId: 'pinned-version', title: 'Personal template' }] : [] }));
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthSessionFacade, useValue: auth },
+        { provide: WorkspaceSelectionFacade, useValue: { selection: signal({ workspaceId: 'workspace' }) } },
+        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
+        { provide: AqApi, useValue: { read, command } },
+        { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AqWorkspaceSurveys);
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+    const click = (label: string) => {
+      Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    click('Personal');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: 'person' });
+    click('Personal template');
+    const title = root.querySelector('input')!;
+    title.value = 'Library copy';
+    title.dispatchEvent(new Event('input'));
+    expect(root.querySelector('select')?.value).toBe('pinned-version');
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey', title: 'Library copy',
+      template: { templateId: 'library-template', templateVersionId: 'pinned-version', intentId: expect.any(String) },
+    });
   });
 });

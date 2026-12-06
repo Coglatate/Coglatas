@@ -59,7 +59,31 @@ public sealed partial class AqSurveyManagementService
                 return NotFound<AqFormCreated>();
             var description = request.Description;
             IReadOnlyList<SurveyField>? draftFields = null;
+            SurveyTemplateVersion? templateVersion = null;
             var createdAction = "aq.form.create";
+            if (request.Template is { } selected)
+            {
+                if (request.CopyFrom is not null || request.StandardTemplateVersion is not null)
+                    return Invalid<AqFormCreated>("Select a single source template or published survey version.");
+                var version = await RequireTemplateVersionAsync(selected, token);
+                if (!version.IsSuccess)
+                    return Failure<AqFormCreated>(version.ErrorDetail!);
+                templateVersion = version.Value!;
+                var prior = await store.FindAsync<SurveyTemplateInstantiation>(row =>
+                    row.ActorId == actor && row.IntentId == selected.IntentId, token);
+                if (prior is not null)
+                {
+                    var existing = await store.FindAsync<FormDefinition>(row => row.Id == prior.FormId &&
+                        row.DeletedAt == null, token);
+                    return prior.TemplateVersionId == templateVersion.Id && existing is not null &&
+                        existing.WorkspaceId == workspaceId && existing.GroupId == groupId && existing.ProjectId == projectId
+                        && existing.Title == request.Title && existing.Description == request.Description
+                        ? Success(new AqFormCreated(existing.Id, "draft", 1))
+                        : Conflict<AqFormCreated>("The template creation intent was already used.");
+                }
+                draftFields = templateVersion.ReadFields();
+                createdAction = "aq.form.template.instantiate";
+            }
             if (request.StandardTemplateVersion is { } template)
             {
                 if (request.CopyFrom is not null || template != "presentation-feedback-v1")
@@ -94,6 +118,8 @@ public sealed partial class AqSurveyManagementService
             var form = FormDefinition.Create(currentTenant.TenantId, actor, workspaceId, groupId, projectId,
                 FormPurpose.Survey, request.Title, description);
             store.Add(form);
+            if (request.Template is { } sourceTemplate && templateVersion is not null)
+                store.Add(SurveyTemplateInstantiation.Record(form, templateVersion, sourceTemplate.IntentId));
             if (draftFields is not null)
             {
                 var draft = SurveyQuestionDraft.Create(form);

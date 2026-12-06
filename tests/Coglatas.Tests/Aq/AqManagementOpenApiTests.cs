@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(46, operations.Length);
+        Assert.Equal(51, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -58,6 +58,9 @@ public sealed class AqManagementOpenApiTests
             .GetProperty("get").GetProperty("responses");
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
+        var templates = paths.GetProperty("/api/v1/core/survey-templates");
+        Assert.True(EnvelopeData(root, templates.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
+        Assert.True(EnvelopeData(root, templates.GetProperty("post").GetProperty("responses"), "201").TryGetProperty("versionId", out _));
 
         foreach (var owner in new[] { "/api/v1/core/forms/{formId}", "/api/v1/core/survey-targets/{targetId}" })
         {
