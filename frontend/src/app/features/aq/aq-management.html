@@ -564,6 +564,12 @@
         @if (editingKind() === 'common' && formId()) {
           <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
         }
+        @if (commonBranchDraft(); as draft) {
+          <app-aq-workspace-branch-preview [formId]="draft.formId" [revision]="draft.revision" [fields]="fields()"
+            [rules]="draft.rules" [disabled]="!canEditCommonBranchDraft()"
+            (save)="saveCommonBranchRules($event)" (accessLost)="handleCommonBranchFailure($event)" />
+          @if (draft.rules.length) { <p role="status" [attr.lang]="i18n.localeTag()">{{ branchPublicationNotice() }}</p> }
+        }
         <label>{{ copy.versionReason }}
           <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
             (input)="versionReason.set($any($event.target).value); incompatibleTargetPublication.set(false)">
@@ -635,7 +641,7 @@
         <div class="aq-actions">
           @if (editingKind() === 'common') {
             <button type="button" data-testid="aq-publish-common"
-              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('common')">共通設問を公開</button>
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending() || !!commonBranchDraft()?.rules?.length" (click)="publishQuestions('common')">共通設問を公開</button>
           } @else {
             <button type="button" data-testid="aq-publish-target" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">この発表の追加設問を公開</button>
           }

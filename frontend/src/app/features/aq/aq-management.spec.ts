@@ -1043,6 +1043,125 @@ describe('AqManagement workspace navigation', () => {
     expect(fields[1].options?.map(option => option.optionKey)).toEqual(['a', 'b']);
   });
 
+  it('uses the current Event common draft for explicit branch saves, preview and publication gating', async () => {
+    const path = 'forms/form/question-draft';
+    const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
+    const published = [source, fields[0]];
+    const edited = { ...fields[0], label: 'Current question' };
+    const questions = (field: SurveyField, versionNo: number) => [
+      { field: source, versionNo: 4 }, { field, versionNo },
+    ];
+    const rules = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: true },
+      destination: { kind: 'complete' },
+    }] }];
+    read.mockImplementation(request => request === path
+      ? of({ revision: 4, questions: questions(fields[0], 4) })
+      : request === 'forms/form/versions/version' ? of({ fields: published }) : readDefault(request));
+    command.mockReturnValueOnce(of({ revision: 5, questions: questions(edited, 5) }))
+      .mockReturnValueOnce(of({ revision: 6, questions: questions(edited, 5), branch: { rules } }))
+      .mockReturnValueOnce(of({ draftRevision: 6, reachedFields: [] }))
+      .mockReturnValueOnce(of({ revision: 7, questions: questions(edited, 5) }))
+      .mockReturnValueOnce(of({ id: 'corrected' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const i18n = TestBed.inject(I18nService);
+    const locale = i18n.locale();
+    i18n.setLocale('en');
+    try {
+      const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+      const panel = () => root.querySelector('app-aq-workspace-branch-preview')!;
+      const branchButton = (text: string) => Array.from(panel().querySelectorAll('button'))
+        .find(item => item.textContent?.trim() === text)!;
+      const chooseSource = () => {
+        const question = panel().querySelector('select')!;
+        question.value = source.fieldKey;
+        question.dispatchEvent(new Event('change'));
+        harness.detectChanges();
+      };
+      select(harness, 'aq-common-form', 'form');
+      select(harness, 'aq-form-version', 'version');
+      expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
+      button('aq-load-question-draft').click();
+      harness.detectChanges();
+      chooseSource();
+
+      vi.useFakeTimers();
+      try {
+        const label = root.querySelectorAll('app-aq-common-question-row')[1].querySelector<HTMLInputElement>('input[type=text]')!;
+        label.value = edited.label;
+        label.dispatchEvent(new Event('input'));
+        harness.detectChanges();
+        expect(branchButton('Save rule').disabled).toBe(true);
+        expect(command).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(700);
+        harness.detectChanges();
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(command).toHaveBeenLastCalledWith('PATCH', path + '/questions', { expectedVersionNo: 4, field: edited });
+
+      chooseSource();
+      branchButton('Save rule').click();
+      harness.detectChanges();
+      expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 5, fields: [source, edited], branch: { rules } });
+      expect(button('aq-publish-common').disabled).toBe(true);
+      expect(root.textContent).toContain('Clear the saved branch rules before publishing common questions.');
+      branchButton('Preview saved rules').click();
+      harness.detectChanges();
+      expect(command).toHaveBeenLastCalledWith('POST', path + '/branch-preview', { expectedDraftRevision: 6 });
+      branchButton('Clear saved rules').click();
+      harness.detectChanges();
+      branchButton('Confirm clearing rules').click();
+      harness.detectChanges();
+      expect(command).toHaveBeenLastCalledWith('PUT', path, {
+        expectedVersionNo: 6, fields: [source, edited], branch: { rules: null },
+      });
+      expect(button('aq-publish-common').disabled).toBe(false);
+
+      const reason = root.querySelector<HTMLInputElement>('[data-testid="aq-version-reason"]')!;
+      reason.value = 'Correct a label';
+      reason.dispatchEvent(new Event('input'));
+      button('aq-compatible-correction').click();
+      harness.detectChanges();
+      button('aq-publish-common').click();
+      expect(command).toHaveBeenLastCalledWith('POST', 'forms/form/versions', {
+        action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 7, changeReason: reason.value,
+        compatibility: published.map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey })),
+      });
+    } finally {
+      i18n.setLocale(locale);
+    }
+  });
+
+  it('ignores a late preview failure after switching from common draft to a target editor', async () => {
+    const path = 'forms/form/question-draft';
+    read.mockImplementation(request => request === path ? of({
+      revision: 4, questions: [{ field: fields[0], versionNo: 4 }],
+      branch: { rules: [{ fieldKey: fields[0].fieldKey, transitions: [] }] },
+    }) : readDefault(request));
+    const preview = new Subject();
+    command.mockReturnValue(preview);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    const panel = root.querySelector('app-aq-workspace-branch-preview')!;
+    Array.from(panel.querySelectorAll('button')).at(-1)!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', path + '/branch-preview', { expectedDraftRevision: 4 });
+
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    preview.error(new HttpErrorResponse({ status: 403 }));
+    harness.detectChanges();
+    expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
+    expect(button('aq-publish-target')).toBeTruthy();
+  });
+
   it('saves a target theme in the draft before publishing that reviewed revision', async () => {
     const path = 'survey-targets/target/question-draft';
     const draft = { revision: 4, questions: [{ field: fields[0], versionNo: 4 }] };
