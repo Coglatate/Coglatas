@@ -16,10 +16,9 @@ type PresenceComparison = 'isPresent' | 'isAbsent';
 type RuleConditionMode = 'compare' | PresenceComparison;
 
 type PresencePredicate = { comparison: PresenceComparison };
-type ScalarPredicate = { comparison: 'equal' | 'containsOption'; operand: boolean | string };
+type ScalarPredicate = { comparison: StringComparison | 'containsOption'; operand: boolean | string };
 type ReplacementPredicate = PresencePredicate | ScalarPredicate;
-type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number }
-  | { comparison: StringComparison; operand: string };
+type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number };
 
 function samePredicate(left: ReplacementPredicate, right: ReplacementPredicate): boolean {
   return left.comparison === right.comparison &&
@@ -29,6 +28,22 @@ function samePredicate(left: ReplacementPredicate, right: ReplacementPredicate):
 function canCompareValue(field: SurveyField): boolean {
   return ['boolean', 'number', 'scale'].includes(field.type) ||
     ((field.type === 'singleChoice' || field.type === 'multipleChoice') && !!field.options?.length);
+}
+
+function stringOperand(field: SurveyField | undefined, value: string): string | undefined {
+  const bounds = field?.constraints;
+  if (field?.type === 'text') {
+    // A textarea cannot round-trip carriage returns from a stored comparison.
+    return !value.includes('\r') && /[^\p{White_Space}]/u.test(value) &&
+      value.length >= (bounds?.minLength ?? 0) && value.length <= (bounds?.maxLength ?? defaultTextComparisonLimit)
+      ? value : undefined;
+  }
+  if (field?.type !== 'date' || !/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith('0000-') ||
+      (bounds?.minimumDate && value < bounds.minimumDate) || (bounds?.maximumDate && value > bounds.maximumDate)) {
+    return undefined;
+  }
+  const date = new Date(value + 'T00:00:00Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined;
 }
 
 function numericOperand(raw: string): number | undefined {
@@ -291,6 +306,31 @@ const copy = {
                 <option value="false" [selected]="'operand' in edit.predicate && edit.predicate.operand === false">{{ labels().no }}</option>
               </select>
             </label>
+          } @else if (edit.original.field.type === 'text' || edit.original.field.type === 'date') {
+            <label>{{ labels().comparison }}
+              <select #editComparison (change)="setReplacementStringComparison(editComparison.value)">
+                @for (option of stringOptions; track option) {
+                  <option [value]="option" [selected]="option === edit.predicate.comparison">{{ labels().numeric[option] }}</option>
+                }
+              </select>
+            </label>
+            @let operand = 'operand' in edit.predicate ? edit.predicate.operand.toString() : '';
+            @if (edit.original.field.type === 'date') {
+              <label>{{ labels().date }}
+                <input type="date" [value]="operand" [attr.min]="edit.original.field.constraints?.minimumDate"
+                  [attr.max]="edit.original.field.constraints?.maximumDate" [attr.aria-invalid]="!validReplacement() || null"
+                  #editDate (input)="setReplacementOperand(editDate.value)">
+              </label>
+              @if (operand && !validReplacement()) { <p>{{ labels().invalidDate }}</p> }
+            } @else {
+              <label>{{ labels().comparisonText }}
+                <textarea rows="2" [value]="operand" [attr.minlength]="edit.original.field.constraints?.minLength"
+                  [attr.maxlength]="edit.original.field.constraints?.maxLength ?? textLimit"
+                  [attr.aria-invalid]="!validReplacement() || null"
+                  #editText (input)="setReplacementOperand(editText.value)"></textarea>
+              </label>
+              @if (operand && !validReplacement()) { <p>{{ labels().invalidText }}</p> }
+            }
           } @else {
             <label>{{ edit.original.predicate.comparison === 'containsOption' ? labels().includes : labels().when }}
               <select #editChoice (change)="setReplacementOperand(editChoice.value)">
@@ -307,7 +347,7 @@ const copy = {
               }
             </select>
           </label>
-          <button type="button" [disabled]="!replacementChanged()"
+          <button type="button" [disabled]="!replacementChanged() || !validReplacement()"
             (click)="replaceSavedRule()">{{ labels().replace }}</button>
         </fieldset>
         @if (staleReplacement()) { <p role="status">{{ labels().staleEdit }}</p> }
@@ -357,25 +397,12 @@ export class AqWorkspaceBranchPreview {
   protected readonly stringOptions = stringComparisons;
   protected readonly stringComparison = linkedSignal({ source: this.ruleSource, computation: (): StringComparison => 'equal' });
   protected readonly comparisonDate = linkedSignal({ source: this.ruleSource, computation: () => '' });
-  private readonly dateOperand = computed(() => {
-    const value = this.comparisonDate();
-    const bounds = this.selectedSource()?.constraints;
-    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith('0000-') ||
-        (bounds?.minimumDate && value < bounds.minimumDate) || (bounds?.maximumDate && value > bounds.maximumDate)) {
-      return undefined;
-    }
-    const date = new Date(value + 'T00:00:00Z');
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined;
-  });
+  private readonly dateOperand = computed(() => stringOperand(this.selectedSource(), this.comparisonDate()));
   protected readonly invalidDate = computed(() => !!this.comparisonDate() && this.dateOperand() === undefined);
   protected readonly comparisonText = linkedSignal({ source: this.ruleSource, computation: () => '' });
-  protected readonly textComparisonLimit = computed(() => this.selectedSource()?.constraints?.maxLength ?? defaultTextComparisonLimit);
-  private readonly textOperand = computed(() => {
-    const text = this.comparisonText();
-    const minimum = this.selectedSource()?.constraints?.minLength ?? 0;
-    return /[^\p{White_Space}]/u.test(text) && text.length >= minimum && text.length <= this.textComparisonLimit()
-      ? text : undefined;
-  });
+  protected readonly textLimit = defaultTextComparisonLimit;
+  protected readonly textComparisonLimit = computed(() => this.selectedSource()?.constraints?.maxLength ?? this.textLimit);
+  private readonly textOperand = computed(() => stringOperand(this.selectedSource(), this.comparisonText()));
   protected readonly invalidText = computed(() => !!this.comparisonText() && this.textOperand() === undefined);
   protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
     const field = this.selectedSource();
@@ -446,6 +473,10 @@ export class AqWorkspaceBranchPreview {
     return !!edit && (!samePredicate(edit.predicate, edit.original.predicate) ||
       edit.destinationId !== edit.original.destinationId);
   });
+  protected readonly validReplacement = computed(() => {
+    const edit = this.replacement();
+    return !!edit && this.validReplacementPredicate(edit.original.field, edit.predicate);
+  });
   protected readonly confirmClear = linkedSignal({ source: this.context, computation: () => false });
   protected readonly answers = linkedSignal({ source: this.context, computation: () => new Map<string, AnswerValue>() });
   protected readonly loading = linkedSignal({ source: this.context, computation: () => false });
@@ -499,6 +530,14 @@ export class AqWorkspaceBranchPreview {
     }
   }
 
+  protected setReplacementStringComparison(value: string): void {
+    const comparison = stringComparisons.find(option => option === value);
+    if (!comparison) return;
+
+    this.replacement.update(edit => edit && 'operand' in edit.predicate
+      ? { ...edit, predicate: { ...edit.predicate, comparison }, submitted: false } : edit);
+  }
+
   protected setReplacementDestination(destinationId: string): void {
     this.replacement.update(edit => edit ? { ...edit, destinationId, submitted: false } : null);
   }
@@ -538,7 +577,7 @@ export class AqWorkspaceBranchPreview {
         !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
         !('operand' in condition) || Object.keys(condition).length !== 4) return undefined;
     const { comparison, operand } = condition;
-    if ((comparison !== 'equal' && comparison !== 'containsOption') ||
+    if ((comparison !== 'equal' && comparison !== 'notEqual' && comparison !== 'containsOption') ||
         (typeof operand !== 'boolean' && typeof operand !== 'string')) return undefined;
     const predicate: ScalarPredicate = { comparison, operand };
     return this.validReplacementPredicate(field, predicate) ? predicate : undefined;
@@ -547,6 +586,10 @@ export class AqWorkspaceBranchPreview {
   private validReplacementPredicate(field: SurveyField, predicate: ReplacementPredicate): boolean {
     if (!('operand' in predicate)) return predicate.comparison === 'isPresent' || !field.required;
     if (field.type === 'boolean') return predicate.comparison === 'equal' && typeof predicate.operand === 'boolean';
+    if (field.type === 'text' || field.type === 'date') {
+      return predicate.comparison !== 'containsOption' && typeof predicate.operand === 'string' &&
+        stringOperand(field, predicate.operand) !== undefined;
+    }
     return (field.type === 'singleChoice' || field.type === 'multipleChoice') &&
       predicate.comparison === (field.type === 'multipleChoice' ? 'containsOption' : 'equal') &&
       !!field.options?.some(option => option.optionKey === predicate.operand);

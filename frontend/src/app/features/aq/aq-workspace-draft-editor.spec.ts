@@ -894,6 +894,58 @@ describe('Workspace saved branch preview context', () => {
     ] }]);
   });
 
+  it.each([
+    { type: 'text' as const, constraints: { minLength: 3, maxLength: 5 }, initial: ' A ', invalid: ' ', next: ' B ' },
+    { type: 'date' as const, constraints: { minimumDate: '2026-02-01', maximumDate: '2026-02-28' },
+      initial: '2026-02-14', invalid: '2026-01-31', next: '2026-02-20' },
+  ])('replaces a saved $type comparison with an exact valid operand', ({ type, constraints, initial, invalid, next }) => {
+    const source: SurveyField = { fieldKey: 'source', label: 'Comparison field', type, constraints, required: false };
+    const original = { fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'notEqual', operand: initial },
+      destination: { kind: 'complete' } as const,
+    }] };
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [source]);
+    fixture.componentRef.setInput('rules', [original]);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === name);
+
+    button('Edit saved rule')!.click();
+    fixture.detectChanges();
+    const editor = root.querySelector<HTMLElement>('[data-testid=aq-saved-rule-editor]')!;
+    const operand = editor.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+    const comparison = editor.querySelector('select')!;
+    expect(operand.value).toBe(initial);
+    expect(comparison.value).toBe('notEqual');
+    expect(button('Save rule changes')?.disabled).toBe(true);
+
+    operand.value = invalid;
+    operand.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(operand.getAttribute('aria-invalid')).toBe('true');
+    expect(button('Save rule changes')?.disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+
+    operand.value = next;
+    operand.dispatchEvent(new Event('input'));
+    comparison.value = 'equal';
+    comparison.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Save rule changes')!.click();
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...original, transitions: [{
+      ...original.transitions[0], condition: { ...original.transitions[0].condition, comparison: 'equal', operand: next },
+    }] }]);
+  });
+
   it('replaces only a supported presence rule and emits neither an operand nor a fallback', () => {
     const source: SurveyField = { fieldKey: 'source', label: 'Optional text', type: 'text', required: false };
     const end: SurveyField = { fieldKey: 'end', label: 'Next question', type: 'text', required: false };
@@ -1216,7 +1268,7 @@ describe('Workspace saved branch preview context', () => {
     fixture.componentRef.setInput('revision', 5);
     fixture.componentRef.setInput('rules', saved);
     fixture.detectChanges();
-    expect(root.textContent).not.toContain('Edit saved rule');
+    expect(root.textContent).toContain('Edit saved rule');
     expect(root.textContent).toContain('Preview saved rule');
     expect(save).toHaveBeenCalledTimes(2);
   });
@@ -1290,7 +1342,7 @@ describe('Workspace saved branch preview context', () => {
     fixture.componentRef.setInput('revision', 5);
     fixture.componentRef.setInput('rules', saved);
     fixture.detectChanges();
-    expect(root.textContent).not.toContain('Edit saved rule');
+    expect(root.textContent).toContain('Edit saved rule');
     expect(root.textContent).toContain('Preview saved rules');
     expect(save).toHaveBeenCalledTimes(2);
   });
