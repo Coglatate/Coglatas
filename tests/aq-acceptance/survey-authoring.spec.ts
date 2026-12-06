@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
@@ -305,7 +306,7 @@ test('authors and publishes a generic survey and Event common survey through the
   ]);
 });
 
-test('renders pinned public sections and distributes the authorized target QR', async ({ page, browser, browserName }) => {
+test('renders pinned public sections and distributes the authorized target QR', async ({ page, browser, browserName, request }) => {
   test.setTimeout(120_000);
   const eventId = fixture('EVENT_ID');
   const eventPath = `${core}/events/${eventId}`;
@@ -402,22 +403,52 @@ test('renders pinned public sections and distributes the authorized target QR', 
   await expect(projection).toBeHidden();
   await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
 
-  await targetShare.getByLabel('イベントロゴ（PNG/JPEG・2MB以下）').setInputFiles({
-    name: 'synthetic-event.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=', 'base64'),
-  });
-  await expect(targetShare.getByRole('img', { name: '選択したイベントロゴ' })).toBeVisible();
-  const downloading = page.waitForEvent('download');
-  await targetShare.getByRole('button', { name: 'A4ポスター PDFを保存' }).click();
-  const poster = await downloading;
-  expect(poster.suggestedFilename()).toBe('presentation-qr-poster-a4.pdf');
-  const stream = await poster.createReadStream();
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  const pdf = Buffer.concat(chunks).toString('latin1');
-  expect(pdf.startsWith('%PDF-')).toBe(true);
-  expect(pdf).toContain('/MediaBox [0 0 595.276 841.89]');
+  const publicPath = `/api/v1/public/surveys/${surveyEntryRef}`;
+  const readPublicPublication = async () => {
+    const response = await request.get(publicPath);
+    expect(response.status()).toBe(200);
+    return (await response.json() as { data: { versionRef: string; schemaDigest: string } }).data;
+  };
+  const originalPublication = await readPublicPublication();
+  expect(originalPublication.versionRef).toBeTruthy();
+  expect(originalPublication.schemaDigest).toMatch(/^[a-f0-9]{64}$/i);
+
+  const expectPosterLogo = async (pngBase64: string, expectedRgb: number[]) => {
+    await targetShare.getByLabel('イベントロゴ（PNG/JPEG・2MB以下）').setInputFiles({
+      name: 'synthetic-event.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(pngBase64, 'base64'),
+    });
+    await expect(targetShare.getByRole('img', { name: '選択したイベントロゴ' })).toBeVisible();
+    const downloading = page.waitForEvent('download');
+    await targetShare.getByRole('button', { name: 'A4ポスター PDFを保存' }).click();
+    const poster = await downloading;
+    expect(poster.suggestedFilename()).toBe('presentation-qr-poster-a4.pdf');
+    const chunks: Buffer[] = [];
+    for await (const chunk of await poster.createReadStream()) chunks.push(Buffer.from(chunk));
+    const bytes = Buffer.concat(chunks);
+    const pdf = bytes.toString('latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    expect(pdf).toContain('/MediaBox [0 0 595.276 841.89]');
+
+    // Read the poster generator's single lossless RGB image and sample the logo center.
+    const image = /5 0 obj\n<< \/Type \/XObject \/Subtype \/Image \/Width 1654 \/Height 2339 \/ColorSpace \/DeviceRGB \/BitsPerComponent 8 \/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/.exec(pdf);
+    if (!image) throw new Error('The poster is missing its expected lossless image.');
+    const start = image.index + image[0].length;
+    const rgb = inflateSync(bytes.subarray(start, start + Number(image[1])), { maxOutputLength: 1654 * 2339 * 3 });
+    expect(rgb.length).toBe(1654 * 2339 * 3);
+    const logoCenter = (200 * 1654 + 827) * 3;
+    expect([...rgb.subarray(logoCenter, logoCenter + 3)]).toEqual(expectedRgb);
+  };
+  await expectPosterLogo(
+    'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=',
+    [0, 0, 128],
+  );
+  await expectPosterLogo(
+    'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP8z4AdMOEQH6QSAM1BAQ/oQeJvAAAAAElFTkSuQmCC',
+    [255, 0, 0],
+  );
+  expect(await readPublicPublication()).toEqual(originalPublication);
 
   if (browserName === 'chromium') {
     await page.route(page.url(), async route => {
