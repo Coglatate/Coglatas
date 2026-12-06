@@ -50,14 +50,15 @@ public sealed partial class AqSurveyManagementService
         return Success(ToTarget(target, composition, settings));
     }
 
-    private static bool TryCarryPublishedDesign(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next)
+    private static bool TryCarryPublishedDesign(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next,
+        FormDesignPreset? replacementPreset = null)
     {
         if (previous.BranchSnapshotJson is not null)
             return false;
 
         try
         {
-            PublishedSurveyAppearance.CarryForward(target, previous, next);
+            PublishedSurveyAppearance.CarryForward(target, previous, next, replacementPreset);
             return true;
         }
         catch (Exception exception) when (exception is ArgumentException or JsonException or InvalidOperationException)

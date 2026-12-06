@@ -109,7 +109,7 @@ interface Target {
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
-interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean }
+interface QuestionDraft { revision: number; questions: DraftQuestion[]; archiveEnabled?: boolean; publicThemePreset?: AqBuiltInTheme }
 interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
@@ -314,14 +314,24 @@ export class AqManagement {
     return '';
   });
   protected readonly targetThemeOptions = Object.keys(aqBuiltInThemes) as AqBuiltInTheme[];
+  protected readonly draftThemePreset = signal<AqBuiltInTheme | ''>('');
+  private savedDraftThemePreset: AqBuiltInTheme | '' = '';
+  protected readonly draftThemePreview = computed(() => {
+    const preset = this.draftThemePreset();
+    return preset ? aqBuiltInThemes[preset] : null;
+  });
   protected readonly targetThemePreview = computed(() => {
     const preset = this.targetTheme();
     return preset ? aqBuiltInThemes[preset] : null;
   });
   protected get targetThemeCopy() {
     return this.i18n.locale() === 'ja'
-      ? { theme: '公開テーマ', inherit: '標準表示のまま', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', sample: '送信' }
-      : { theme: 'Public theme', inherit: 'Keep current appearance', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', sample: 'Submit' };
+      ? { theme: '公開テーマ', inherit: '標準表示のまま', carry: '現在公開中のテーマを維持',
+          saved: '保存済みのテーマ', proposed: '編集中のテーマ', standard: '標準', school: '学校',
+          event: 'イベント', business: 'ビジネス', sample: '送信' }
+      : { theme: 'Public theme', inherit: 'Keep current appearance', carry: 'Keep the published theme',
+          saved: 'Saved theme', proposed: 'Proposed theme', standard: 'Standard', school: 'School',
+          event: 'Event', business: 'Business', sample: 'Submit' };
   }
   protected readonly targetDescription = linkedSignal({
     source: () => [this.campaignId(), this.targetPresentation(), this.commonVersion()],
@@ -1302,7 +1312,15 @@ export class AqManagement {
     const status = this.questionDraftStatus();
     if (status === 'conflict' || status === 'failed') return;
     this.questionDraftStatus.set('unsaved');
-    if (autosave && this.questionDraftRevision > 0) this.scheduleQuestionAutosave();
+    if (autosave && this.questionDraftRevision > 0 && this.draftThemePreset() === this.savedDraftThemePreset)
+      this.scheduleQuestionAutosave();
+  }
+
+  protected editDraftTheme(preset: AqBuiltInTheme | ''): void {
+    if (this.busy() || this.editingKind() !== 'target' || preset === this.draftThemePreset()) return;
+    this.cancelQuestionAutosave();
+    this.draftThemePreset.set(preset);
+    this.markDraftEdited(false);
   }
 
   private scheduleQuestionAutosave(): void {
@@ -1513,6 +1531,7 @@ export class AqManagement {
       this.incompatibleTargetPublication.set(false);
       this.questionDraftRevision = draft.revision;
       this.draftQuestions = draft.questions;
+      this.setSavedDraftTheme(draft.publicThemePreset);
       this.resetQuestionHistory(draft.questions.map(question => question.field));
       this.questionDraftStatus.set('loaded');
     } catch (error) {
@@ -1530,10 +1549,13 @@ export class AqManagement {
     if (!path || this.busy()) return;
     const fields = this.fields();
     const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
-    const singleChange = expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
+    const preset = this.draftThemePreset();
+    const themeChanged = this.editingKind() === 'target' && preset !== this.savedDraftThemePreset;
+    const singleChange = !themeChanged && expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
     const operation = singleChange
       ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
-      : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields });
+      : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields,
+          ...(themeChanged ? { appearance: { publicThemePreset: preset || null } } : {}) });
 
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
       const persisted = draft.questions.map(question => question.field);
@@ -1581,6 +1603,7 @@ export class AqManagement {
         this.questionDraftRevision = draft.revision;
         this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
         this.draftQuestions = draft.questions;
+        this.setSavedDraftTheme(draft.publicThemePreset);
         apply(draft);
       },
       error: failure => {
@@ -1599,6 +1622,11 @@ export class AqManagement {
     return id ? `${common ? 'forms' : 'survey-targets'}/${aqSegment(id)}/question-draft` : '';
   }
 
+  private setSavedDraftTheme(preset?: AqBuiltInTheme): void {
+    this.savedDraftThemePreset = preset ?? '';
+    this.draftThemePreset.set(this.savedDraftThemePreset);
+  }
+
   private clearQuestionDraft(): void {
     this.incompatibleTargetPublication.set(false);
     ++this.questionDraftGeneration;
@@ -1610,6 +1638,7 @@ export class AqManagement {
     this.questionDraftRevision = 0;
     this.questionDraftArchiveEnabled.set(false);
     this.draftQuestions = [];
+    this.setSavedDraftTheme();
     this.conflictReview.set(null);
     this.conflictReviewFailed.set(false);
     this.questionDraftStatus.set(null);
@@ -1618,6 +1647,7 @@ export class AqManagement {
   protected draftReviewPending(): boolean {
     const status = this.questionDraftStatus();
     return this.questionDraftRefreshing() || status === 'conflict' || status === 'restore-conflict' ||
+      (this.editingKind() === 'target' && this.draftThemePreset() !== this.savedDraftThemePreset) ||
       (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
   }
 

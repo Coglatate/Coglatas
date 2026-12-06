@@ -336,18 +336,11 @@ public sealed partial class AqSurveyManagementService
             if (duplicate is not null)
                 return Conflict<AqTargetSummary>("The campaign already has a target for this presentation.");
 
-            var selectedPreset = request.PublicThemePreset switch
-            {
-                "standard" => FormDesignPreset.Standard,
-                "school" => FormDesignPreset.School,
-                "event" => FormDesignPreset.Event,
-                "business" => FormDesignPreset.Business,
-                _ => (FormDesignPreset?)null
-            };
-            if (request.PublicThemePreset is not null && selectedPreset is null)
+            var hasPreset = TryWireEnum(request.PublicThemePreset, out FormDesignPreset preset);
+            if (request.PublicThemePreset is not null && !hasPreset)
                 return Failure<AqTargetSummary>(new("ValidationFailed",
                     "Select a supported survey theme.", Target: "publicThemePreset"));
-            var design = selectedPreset is { } preset ? FormDesignSnapshot.Preset(preset) : null;
+            var design = hasPreset ? FormDesignSnapshot.Preset(preset) : null;
             var description = request.PublicDescriptionMarkdown;
 
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
@@ -493,7 +486,8 @@ public sealed partial class AqSurveyManagementService
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
-            if (!TryCarryPublishedDesign(target, publication, composition))
+            var preset = draft?.ReadPublicThemePreset();
+            if (!TryCarryPublishedDesign(target, publication, composition, preset))
                 return Conflict<AqVersionSummary>("The current published design could not be preserved.");
             store.Add(addition);
             store.Add(composition);
@@ -502,7 +496,7 @@ public sealed partial class AqSurveyManagementService
             draft?.AdvancePublicationRevision();
             var action = changeReason is not null ? "aq.target.questions.publish-unlinked" : "aq.target.questions.publish";
             await AuditQuestionVersionAsync(scope.Actor, action, addition.Id, targetId,
-                nextNumber, request.ExpectedDraftRevision, token);
+                nextNumber, request.ExpectedDraftRevision, token, preset);
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);
 

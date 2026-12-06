@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Enums;
 
@@ -58,7 +59,8 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         return draft;
     }
 
-    private sealed record DraftContent(SurveyDraftQuestion[] Questions, SurveySection[] Sections);
+    private sealed record DraftContent(SurveyDraftQuestion[] Questions, SurveySection[] Sections,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignPreset? PublicThemePreset = null);
 
     private DraftContent ReadContent()
     {
@@ -74,14 +76,30 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     public IReadOnlyList<SurveySection> ReadSections() => ReadContent().Sections;
 
+    public FormDesignPreset? ReadPublicThemePreset() => ReadContent().PublicThemePreset;
+
     public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections = null)
+    {
+        var current = ReadContent();
+        ReplaceQuestions(fields, sections, current.PublicThemePreset, current);
+    }
+
+    public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
+        FormDesignPreset? publicThemePreset)
+    {
+        if (SurveyTargetId is null || publicThemePreset is { } preset && !Enum.IsDefined(preset))
+            throw new ArgumentException("Only survey target drafts can select a supported public theme preset.");
+        ReplaceQuestions(fields, sections, publicThemePreset, ReadContent());
+    }
+
+    private void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
+        FormDesignPreset? publicThemePreset, DraftContent current)
     {
         ArgumentNullException.ThrowIfNull(fields);
         if (fields.Count > MaximumQuestions)
             throw new ArgumentException("The draft exceeds the supported question count.");
 
         var keys = new HashSet<string>(StringComparer.Ordinal);
-        var current = ReadContent();
         var previous = current.Questions;
         var byKey = previous.Select((question, index) => (question, index))
             .ToDictionary(entry => entry.question.Field.FieldKey, StringComparer.Ordinal);
@@ -107,10 +125,11 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             throw new ArgumentException("Move the questions out of a section before removing it.");
         }
 
-        if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections))
+        if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections) &&
+            publicThemePreset == current.PublicThemePreset)
             return;
 
-        Store(updated, sections);
+        Store(current with { Questions = updated, Sections = sections.ToArray(), PublicThemePreset = publicThemePreset });
     }
 
     public bool TryUpdateQuestion(SurveyField field, long expectedVersionNo)
@@ -133,7 +152,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             return true;
 
         previous[index] = new SurveyDraftQuestion(field, checked(Revision + 1));
-        Store(previous, content.Sections);
+        Store(content);
         return true;
     }
 
@@ -156,19 +175,20 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
         var revision = checked(previousRevision + 1);
         var content = ReadContent();
-        WriteContent(content.Questions.Select(question => question with { VersionNo = revision }).ToArray(), content.Sections);
+        WriteContent(content with { Questions = content.Questions.Select(question => question with { VersionNo = revision }).ToArray() });
         Revision = revision;
     }
 
-    private void Store(SurveyDraftQuestion[] questions, IReadOnlyList<SurveySection> sections)
+    private void Store(DraftContent content)
     {
-        WriteContent(questions, sections);
+        WriteContent(content);
         Revision = checked(Revision + 1);
     }
 
-    private void WriteContent(SurveyDraftQuestion[] questions, IReadOnlyList<SurveySection> sections) =>
-        QuestionsJson = sections.Count == 0 ? JsonSerializer.Serialize(questions) :
-            JsonSerializer.Serialize(new DraftContent(questions, sections.ToArray()));
+    private void WriteContent(DraftContent content) =>
+        QuestionsJson = content.Sections.Length == 0 && content.PublicThemePreset is null
+            ? JsonSerializer.Serialize(content.Questions)
+            : JsonSerializer.Serialize(content);
 
     private static bool Equivalent(SurveyField previous, SurveyField field) =>
         previous.Label == field.Label && previous.Type == field.Type && previous.Required == field.Required

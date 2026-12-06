@@ -51,14 +51,26 @@ public sealed class PublishedSurveyAppearance
         return (schema, appearance);
     }
 
-    public static void CarryForward(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next)
+    public static void CarryForward(SurveyTarget target, PublishedSurveySchema previous, PublishedSurveySchema next,
+        FormDesignPreset? replacementPreset = null)
     {
-        if (previous.AppearanceSnapshotJson is not { } json)
+        var json = previous.AppearanceSnapshotJson;
+        if (json is null && replacementPreset is null)
             return;
         if (next.SurveyTargetId != target.Id || next.TenantId != target.TenantId)
             throw new ArgumentException("A survey appearance can only be carried to another publication of the same target.", nameof(next));
-        var appearance = ReadSnapshot(target, previous, json);
-        appearance.BindTo(next);
+        var appearance = json is null ? null : ReadSnapshot(target, previous, json);
+        if (replacementPreset is { } preset)
+        {
+            var design = FormDesignSnapshot.Publish(null, null, null, FormDesignSnapshot.Preset(preset));
+            next.SetNewAppearance(new PublishedSurveyAppearance(new Snapshot(
+                PublicThemeFormatVersion, next.TenantId, target.EventId, next.SurveyTargetId, next.Id, design.Theme,
+                appearance?.DescriptionMarkdown, RenderTheme: true)));
+        }
+        else
+        {
+            appearance?.BindTo(next);
+        }
     }
 
     internal void BindTo(PublishedSurveySchema next)
