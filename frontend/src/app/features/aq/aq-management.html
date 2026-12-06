@@ -401,6 +401,7 @@
           </p>
           @for (target of designImageTargets(); track target.key) {
             <app-aq-design-image-picker [targetId]="target.id" [projectId]="target.projectId" />
+            <app-aq-event-appearance [eventId]="id" [targetId]="target.id" [targetVersionNo]="target.versionNo" />
           }
           @if (pinnedAppearance(); as current) {
             @if (current === 'loading' || current === 'unavailable') {

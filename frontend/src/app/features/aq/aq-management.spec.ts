@@ -1193,6 +1193,62 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('edits Event overrides and reads matching target inheritance without publishing', async () => {
+    const eventPath = 'events/event/survey-appearance';
+    const targetPath = 'survey-targets/target/inherited-appearance';
+    const baseTheme = {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA',
+      mode: 'light', font: 'coglatas', radius: 'medium', spacing: 'comfortable',
+    };
+    let revision = 0;
+    let overrides: { font?: string } = {};
+    const sources = Object.fromEntries(Object.keys(baseTheme).map(key => [key, 'default']));
+    read.mockImplementation(request => {
+      if (request === eventPath) return of({ revision, overrides });
+      if (request === targetPath) return of({
+        targetVersionNo: 3, eventAppearanceRevision: revision, tokens: { ...baseTheme, ...overrides },
+        sources: { ...sources, font: overrides.font ? 'event' : 'default' }, contrastIssues: [],
+      });
+      return readDefault(request);
+    });
+    command.mockImplementationOnce(() => {
+      revision++;
+      overrides = { font: 'systemSerif' };
+      return of({ revision, overrides });
+    });
+
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+    const panel = root.querySelector('app-aq-event-appearance')!;
+    panel.querySelector<HTMLDetailsElement>('details')!.open = true;
+    const button = (label: string) => [...panel.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    button('Load Event theme').click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(targetPath, { expectedVersionNo: '3' });
+    expect(panel.textContent).toContain('coglatas · Default');
+
+    const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
+      ?.querySelector('select')!;
+    font.value = 'systemSerif';
+    font.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    button('Save Event theme').click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', eventPath, {
+      expectedRevision: 0, overrides: { font: 'systemSerif' },
+    });
+    expect(panel.textContent).toContain('systemSerif · Event');
+
+    select(harness, 'aq-target', '');
+    expect(root.querySelector('app-aq-event-appearance')).toBeNull();
+    TestBed.inject(I18nService).setLocale('ja');
+  });
+
   it('binds the published theme swatch to the selected target revision and drops late responses', async () => {
     const route = 'survey-targets/target/pinned-appearance';
     const appearance = new Subject<{ targetVersionNo: number; theme: null }>();

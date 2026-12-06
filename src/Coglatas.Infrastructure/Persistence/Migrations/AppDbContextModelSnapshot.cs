@@ -6440,6 +6440,44 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyEventAppearance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokensJson")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("EventId", "TenantId");
+
+                    b.HasIndex("TenantId", "EventId")
+                        .IsUnique();
+
+                    b.ToTable("survey_event_appearances", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_event_appearances_revision", "\"Revision\" > 0");
+
+                            t.HasCheckConstraint("CK_survey_event_appearances_tokens", "octet_length(\"TokensJson\") BETWEEN 2 AND 512");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyFeedbackExportGrant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10619,6 +10657,16 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SnapshotId", "TenantId", "FormDefinitionId")
                         .HasPrincipalKey("Id", "TenantId", "FormDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyEventAppearance", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.ActivityEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

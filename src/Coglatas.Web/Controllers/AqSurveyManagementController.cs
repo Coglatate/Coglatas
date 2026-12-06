@@ -59,6 +59,18 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> SetParticipants(Guid presentationId, AqParticipantUpdateRequest request, CancellationToken ct) =>
         Respond(await service.SetParticipantsAsync(presentationId, request, ct));
 
+    [HttpGet("events/{eventId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> EventAppearance(Guid eventId, CancellationToken ct) =>
+        Respond(await service.ReadEventAppearanceAsync(eventId, ct));
+
+    [HttpPut("events/{eventId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> ReplaceEventAppearance(Guid eventId, AqEventAppearanceWrite request, CancellationToken ct) =>
+        Respond(await service.WriteEventAppearanceAsync(eventId, request, ct));
+
     [HttpGet("events/{eventId:guid}/feedback-settings")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> EventSettings(Guid eventId, CancellationToken ct) =>
@@ -304,6 +316,13 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         return File(result.Value!.Content, result.Value.ContentType, "preview-image");
     }
+
+    [HttpGet("survey-targets/{targetId:guid}/inherited-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqInheritedTargetAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> InheritedTargetAppearance(Guid targetId, [FromQuery, BindRequired] long expectedVersionNo,
+        CancellationToken ct) =>
+        Respond(await service.ReadInheritedTargetAppearanceAsync(targetId, expectedVersionNo, ct));
 
     [HttpGet("survey-targets/{targetId:guid}/pinned-appearance")]
     [ProducesResponseType<ApiSuccessEnvelope<AqPinnedTargetAppearance>>(StatusCodes.Status200OK, "application/json")]

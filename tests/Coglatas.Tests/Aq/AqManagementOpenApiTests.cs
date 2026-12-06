@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(64, operations.Length);
+        Assert.Equal(67, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -101,6 +101,17 @@ public sealed class AqManagementOpenApiTests
         Assert.True(candidateMedia.TryGetProperty("image/png", out _));
         Assert.True(candidateMedia.TryGetProperty("image/jpeg", out _));
         Assert.True(JsonSchema(root, designCandidate.GetProperty("404")).TryGetProperty("error", out _));
+
+        var eventAppearance = paths.GetProperty("/api/v1/core/events/{eventId}/survey-appearance");
+        Assert.True(EnvelopeData(root, eventAppearance.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("revision", out _));
+        var appearanceWrite = eventAppearance.GetProperty("put");
+        Assert.True(JsonSchema(root, appearanceWrite.GetProperty("requestBody")).TryGetProperty("overrides", out _));
+        Assert.True(appearanceWrite.GetProperty("responses").TryGetProperty("409", out _));
+        var inheritedAppearance = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/inherited-appearance")
+            .GetProperty("get").GetProperty("responses");
+        Assert.True(EnvelopeData(root, inheritedAppearance, "200").TryGetProperty("sources", out _));
+        Assert.True(inheritedAppearance.TryGetProperty("409", out _));
 
         var pinnedAppearance = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/pinned-appearance").GetProperty("get");
         var appearanceParameter = pinnedAppearance.GetProperty("parameters").EnumerateArray()

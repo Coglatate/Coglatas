@@ -1351,6 +1351,41 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             using (var guestAppearance = await guest.GetAsync(pinnedAppearanceRoute))
                 Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
 
+            var eventAppearanceRoute = eventRoute + "/survey-appearance";
+            var inheritedAppearanceRoute = targetRoute + $"/inherited-appearance?expectedVersionNo={pinnedVersionNo}";
+            Assert.Equal(0, (await GetAsync(host.Client, eventAppearanceRoute)).GetProperty("revision").GetInt64());
+            var baselineInherited = await GetAsync(host.Client, inheritedAppearanceRoute);
+            Assert.Equal("default", baselineInherited.GetProperty("sources").GetProperty("font").GetString());
+            using (var guestAppearance = await guest.GetAsync(inheritedAppearanceRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
+
+            using (var invalidLayer = await SendAsync(host.Client, HttpMethod.Put, eventAppearanceRoute,
+                new { expectedRevision = 0, overrides = new { logo = "unsupported" } }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidLayer.StatusCode);
+            var eventOverride = new { expectedRevision = 0, overrides = new { font = "systemSerif", mode = "dark" } };
+            var eventAppearance = await WriteAsync(host.Client, HttpMethod.Put, eventAppearanceRoute, eventOverride);
+            Assert.Equal(1, eventAppearance.GetProperty("revision").GetInt64());
+            using (var staleLayer = await SendAsync(host.Client, HttpMethod.Put, eventAppearanceRoute, eventOverride))
+                Assert.Equal(HttpStatusCode.Conflict, staleLayer.StatusCode);
+            using var inheritedResponse = await host.Client.GetAsync(inheritedAppearanceRoute);
+            Assert.Equal(HttpStatusCode.OK, inheritedResponse.StatusCode);
+            Assert.True(inheritedResponse.Headers.CacheControl?.NoStore is true);
+            using var inheritedPayload = JsonDocument.Parse(await inheritedResponse.Content.ReadAsStringAsync());
+            var inherited = inheritedPayload.RootElement.GetProperty("data");
+            Assert.Equal(1, inherited.GetProperty("eventAppearanceRevision").GetInt64());
+            Assert.Equal("systemSerif", inherited.GetProperty("tokens").GetProperty("font").GetString());
+            Assert.Equal("event", inherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("default", inherited.GetProperty("sources").GetProperty("background").GetString());
+            Assert.False(inherited.GetProperty("tokens").TryGetProperty("logo", out _));
+            Assert.Equal(pinnedTheme.GetRawText(), (await GetAsync(guest, "/api/v1/public/surveys/" + newCode))
+                .GetProperty("theme").GetRawText());
+
+            var clearedLayer = await WriteAsync(host.Client, HttpMethod.Put, eventAppearanceRoute,
+                new { expectedRevision = 1, overrides = new Dictionary<string, string>() });
+            Assert.Equal(2, clearedLayer.GetProperty("revision").GetInt64());
+            var clearedInherited = await GetAsync(host.Client, inheritedAppearanceRoute);
+            Assert.Equal("default", clearedInherited.GetProperty("sources").GetProperty("font").GetString());
+
             var publishTheme = new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
                 "publish", null, "Change preset without changing the answer contract", [new("note", "note")], themeRevision);
             var targetVersionsRoute = targetRoute + "/question-set-versions";
@@ -1361,6 +1396,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     grant.CapabilityKey == "survey.manage");
                 manageGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await grantDb.SaveChangesAsync();
+                using (var deniedEventAppearance = await host.Client.GetAsync(eventAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedEventAppearance.StatusCode);
+                using (var deniedInheritedAppearance = await host.Client.GetAsync(inheritedAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedInheritedAppearance.StatusCode);
                 using (var revokedAppearance = await host.Client.GetAsync(pinnedAppearanceRoute))
                     Assert.Equal(HttpStatusCode.NotFound, revokedAppearance.StatusCode);
                 Assert.Equal(themeRevision, (await GetAsync(host.Client, themeDraftRoute)).GetProperty("revision").GetInt64());
