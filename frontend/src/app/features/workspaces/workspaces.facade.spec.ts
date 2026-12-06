@@ -213,6 +213,48 @@ describe('WorkspacesFacade live dashboard projection', () => {
     expect(navigate).toHaveBeenCalledWith('/workspaces');
   });
 
+  it('reconciles an AQ survey route to Workspace 101 by ID and leaves it after access is revoked', async () => {
+    const matchingName = 'Same-name survey Workspace';
+    const workspaces = Array.from({ length: 101 }, (_, index) => ({
+      ...workspaceDto,
+      id: `workspace-${index + 1}`,
+      name: index >= 99 ? matchingName : `Workspace ${index + 1}`,
+    }));
+    const targetId = workspaces[100].id;
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'url', 'get').mockReturnValue(`/workspaces/${targetId}/survey-forms`);
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    workspaceSelection.reconcileAuthorizedWorkspaces.mockReturnValue({
+      status: 'selected',
+      workspaceId: targetId,
+      source: 'route',
+    });
+
+    http.expectOne('/api/workspaces/capabilities').flush(workspaceCapabilities(false));
+    http.expectOne('/api/workspaces').flush(workspaces);
+
+    const identity = { tenantId: 'tenant-a', userId: 'user-a' };
+    const choices = workspaces.map(workspace => ({ id: workspace.id, label: workspace.name }));
+    expect(facade.dashboard().workspaces).toHaveLength(101);
+    expect(workspaceSelection.reconcileAuthorizedWorkspaces).toHaveBeenLastCalledWith(choices, identity, targetId);
+    expect(navigate).not.toHaveBeenCalled();
+
+    workspaceSelection.reconcileAuthorizedWorkspaces.mockReturnValue({
+      status: 'unavailable',
+      workspaceId: null,
+      source: null,
+    });
+    const reload = facade.loadWorkspaces();
+    http.expectOne('/api/workspaces/capabilities').flush(workspaceCapabilities(false));
+    http.expectOne('/api/workspaces').flush(workspaces.slice(0, 100));
+    await reload;
+
+    expect(facade.dashboard().workspaces.filter(workspace => workspace.displayName === matchingName)
+      .map(workspace => workspace.id)).toEqual([workspaces[99].id]);
+    expect(workspaceSelection.reconcileAuthorizedWorkspaces).toHaveBeenLastCalledWith(choices.slice(0, 100), identity, targetId);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/workspaces');
+  });
+
   it('shows the no-access state while retaining backend-authorized create capability', () => {
     http.expectOne('/api/workspaces').flush([]);
     http.expectOne('/api/workspaces/capabilities').flush({

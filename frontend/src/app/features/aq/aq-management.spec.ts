@@ -1193,6 +1193,53 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('localizes Event question creation without clearing the in-progress question', async () => {
+    const i18n = TestBed.inject(I18nService);
+    i18n.setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+
+    const add = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Add question')!;
+    const form = add.form!;
+    expect(form.lang).toMatch(/^en/);
+    expect(form.textContent).toContain('Question text');
+    expect(form.textContent).toContain('Response type');
+    expect(form.textContent).toContain('Required');
+    const type = form.querySelector('select')!;
+    expect([...type.options].map(option => option.text)).toEqual([
+      'Text', 'Number', 'Scale', 'Date', 'Yes or no', 'Single choice', 'Multiple choice',
+    ]);
+    type.value = 'singleChoice';
+    type.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    expect(form.textContent).toContain('Choices (one per line)');
+    const question = form.querySelector<HTMLInputElement>('input[type=text]')!;
+    const choices = form.querySelector('textarea')!;
+    const required = form.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    question.value = 'Synthetic question';
+    question.dispatchEvent(new Event('input'));
+    choices.value = 'First\nSecond';
+    choices.dispatchEvent(new Event('input'));
+    required.click();
+    harness.detectChanges();
+
+    i18n.setLocale('ja');
+    harness.detectChanges();
+    expect(form.lang).toMatch(/^ja/);
+    expect(form.textContent).toContain('選択肢（1行に1件）');
+    expect(add.textContent?.trim()).toBe('設問を追加');
+    expect(type.value).toBe('singleChoice');
+    expect(type.selectedOptions[0]?.text).toBe('単一選択');
+    expect(question.value).toBe('Synthetic question');
+    expect(choices.value).toBe('First\nSecond');
+    expect(required.checked).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('edits Event overrides and reads matching target inheritance without publishing', async () => {
     const eventPath = 'events/event/survey-appearance';
     const targetPath = 'survey-targets/target/inherited-appearance';
