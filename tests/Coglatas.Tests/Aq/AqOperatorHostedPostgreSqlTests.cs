@@ -1306,8 +1306,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.False(custom.TryGetProperty("publicThemePreset", out _));
             await using (var proposalDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
-                var stored = await proposalDb.Set<SurveyQuestionDraft>().SingleAsync(draft => draft.SurveyTargetId == targetId &&
-                    draft.ArchivedAtUtc == null);
+                var stored = await proposalDb.Set<SurveyQuestionDraft>().SingleAsync(candidate => candidate.SurveyTargetId == targetId &&
+                    candidate.ArchivedAtUtc == null);
                 using var envelope = JsonDocument.Parse(stored.QuestionsJson);
                 Assert.Equal(1, envelope.RootElement.GetProperty("ThemeDraftVersion").GetInt32());
                 Assert.Throws<JsonException>(() => envelope.RootElement.GetProperty("Questions").Deserialize<SurveyDraftQuestion[]>());
