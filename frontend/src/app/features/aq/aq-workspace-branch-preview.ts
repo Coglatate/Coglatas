@@ -9,9 +9,17 @@ import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 const numericComparisons = ['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast'] as const;
 type NumericComparison = typeof numericComparisons[number];
 
-type EditablePredicate = { comparison: 'equal'; operand: boolean } |
+type PresenceComparison = 'isPresent' | 'isAbsent';
+type RuleConditionMode = 'compare' | PresenceComparison;
+
+type EditablePredicate = { comparison: PresenceComparison } | { comparison: 'equal'; operand: boolean } |
   { comparison: 'equal' | 'containsOption'; operand: string } |
   { comparison: NumericComparison; operand: number };
+
+function canCompareValue(field: SurveyField): boolean {
+  return ['boolean', 'number', 'scale'].includes(field.type) ||
+    ((field.type === 'singleChoice' || field.type === 'multipleChoice') && !!field.options?.length);
+}
 
 function numericOperand(raw: string): number | undefined {
   const match = /^(-?)([0-9]*)(?:\.([0-9]+))?$/.exec(raw);
@@ -72,8 +80,9 @@ interface BranchPreview {
 
 const copy = {
   en: {
-    heading: 'Draft branching', noSource: 'Add a yes or no, number, or rating question, or a choice question with options, to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
+    heading: 'Draft branching', noSource: 'Add a question to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
     source: 'Rules after', question: 'Branch question', when: 'When the answer is',
+    condition: 'Branch condition', compare: 'Compare a value', isPresent: 'Answered', isAbsent: 'Unanswered',
     includes: 'When the answer includes', selectOption: 'Select an option', destination: 'Go to', finish: 'Finish',
     comparison: 'Compare the answer', threshold: 'Comparison value', invalidThreshold: 'Enter a decimal value using a period, within ±9,007,199,254,740,991 and without rounding.',
     numeric: { equal: 'Equals', notEqual: 'Does not equal', lessThan: 'Less than', atMost: 'At most', greaterThan: 'Greater than', atLeast: 'At least' },
@@ -89,8 +98,9 @@ const copy = {
     },
   },
   ja: {
-    heading: '下書きの分岐', noSource: 'ルールを作成するには、はい・いいえ、数値、評価、または選択肢のある選択式の設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
+    heading: '下書きの分岐', noSource: 'ルールを作成するには設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
     source: '分岐元', question: '分岐元の設問', when: '回答が次の場合',
+    condition: '分岐条件', compare: '値を比較する', isPresent: '回答あり', isAbsent: '未回答',
     includes: '回答に次の選択肢を含む場合', selectOption: '選択肢を選択', destination: '移動先', finish: '終了',
     comparison: '回答の比較方法', threshold: '比較する値', invalidThreshold: '小数点にはピリオドを使い、±9,007,199,254,740,991 の範囲で丸めずに扱える数値を入力してください。',
     numeric: { equal: '等しい', notEqual: '等しくない', lessThan: '未満', atMost: '以下', greaterThan: 'より大きい', atLeast: '以上' },
@@ -120,6 +130,7 @@ const copy = {
             <li>
               {{ labels().source }} {{ questionLabel(rule.fieldKey) }}
               @if (rule.transitions.length === 1 && !rule.fallback) {
+                @if (savedPresence(rule); as presence) { <span> · {{ labels()[presence] }}</span> }
                 <span> · {{ destinationLabel(rule.transitions[0].destination) }}</span>
               }
             </li>
@@ -159,48 +170,59 @@ const copy = {
             <p role="status">{{ labels().checked }}</p>
           }
         }
-      } @else if (eligibleQuestions().length && !replacement()) {
+      } @else if (fields().length && !replacement()) {
         <label>{{ labels().question }}
           <select [disabled]="disabled()" [value]="source()" (change)="source.set($any($event.target).value)">
             <option value="">{{ labels().select }}</option>
-            @for (field of eligibleQuestions(); track field.fieldKey) {
+            @for (field of fields(); track field.fieldKey) {
               <option [value]="field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
             }
           </select>
         </label>
         @let selected = selectedSource();
-        @if (!selected || selected.type === 'boolean') {
-          <label>{{ labels().when }}
-            <select [disabled]="disabled() || !selected" [value]="booleanAnswer() ? 'true' : 'false'"
-              (change)="booleanAnswer.set($any($event.target).value === 'true')">
-              <option value="true">{{ labels().yes }}</option>
-              <option value="false">{{ labels().no }}</option>
-            </select>
-          </label>
-        } @else if (selected.type === 'number' || selected.type === 'scale') {
-          <label>{{ labels().comparison }}
-            <select [disabled]="disabled()" [value]="numericComparison()"
-              #comparisonSelect (change)="setNumericComparison(comparisonSelect.value)">
-              @for (comparison of comparisons; track comparison) {
-                <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
-              }
-            </select>
-          </label>
-          <label>{{ labels().threshold }}
-            <input type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()" [value]="threshold()"
-              #thresholdInput (input)="threshold.set(thresholdInput.value)"
-              [attr.aria-invalid]="invalidThreshold() || null">
-          </label>
-          @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
-        } @else {
-          <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
-            <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
-              <option value="">{{ labels().selectOption }}</option>
-              @for (option of selected.options ?? []; track option.optionKey) {
-                <option [value]="option.optionKey">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
-              }
-            </select>
-          </label>
+        @if (selected) {
+          <fieldset [disabled]="disabled()">
+            <legend>{{ labels().condition }}</legend>
+            @for (mode of conditionModes(); track mode) {
+              <label><input type="radio" [name]="'aq-branch-condition-' + formId()" [value]="mode" [checked]="conditionMode() === mode"
+                (change)="setConditionMode(mode)"> {{ labels()[mode] }}</label>
+            }
+          </fieldset>
+        }
+        @if (!selected || conditionMode() === 'compare') {
+          @if (!selected || selected.type === 'boolean') {
+            <label>{{ labels().when }}
+              <select [disabled]="disabled() || !selected" [value]="booleanAnswer() ? 'true' : 'false'"
+                (change)="booleanAnswer.set($any($event.target).value === 'true')">
+                <option value="true">{{ labels().yes }}</option>
+                <option value="false">{{ labels().no }}</option>
+              </select>
+            </label>
+          } @else if (selected.type === 'number' || selected.type === 'scale') {
+            <label>{{ labels().comparison }}
+              <select [disabled]="disabled()" [value]="numericComparison()"
+                #comparisonSelect (change)="setNumericComparison(comparisonSelect.value)">
+                @for (comparison of comparisons; track comparison) {
+                  <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
+                }
+              </select>
+            </label>
+            <label>{{ labels().threshold }}
+              <input type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()" [value]="threshold()"
+                #thresholdInput (input)="threshold.set(thresholdInput.value)"
+                [attr.aria-invalid]="invalidThreshold() || null">
+            </label>
+            @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
+          } @else {
+            <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
+              <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
+                <option value="">{{ labels().selectOption }}</option>
+                @for (option of selected.options ?? []; track option.optionKey) {
+                  <option [value]="option.optionKey">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+                }
+              </select>
+            </label>
+          }
         }
         <label>{{ labels().destination }}
           <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
@@ -262,13 +284,20 @@ export class AqWorkspaceBranchPreview {
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
-  protected readonly eligibleQuestions = computed(() => this.fields().filter(field => field.type === 'boolean' ||
-    field.type === 'number' || field.type === 'scale' ||
-    ((field.type === 'singleChoice' || field.type === 'multipleChoice') && !!field.options?.length)));
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
   protected readonly source = linkedSignal({ source: this.context, computation: () => '' });
-  protected readonly selectedSource = computed(() => this.eligibleQuestions().find(field => field.fieldKey === this.source()));
+  protected readonly selectedSource = computed(() => this.fields().find(field => field.fieldKey === this.source()));
   private readonly ruleSource = computed(() => ({ context: this.context(), source: this.source() }));
+  protected readonly conditionModes = computed<RuleConditionMode[]>(() => {
+    const field = this.selectedSource();
+    if (!field) return [];
+    const modes: RuleConditionMode[] = canCompareValue(field) ? ['compare', 'isPresent'] : ['isPresent'];
+    if (!field.required) modes.push('isAbsent');
+    return modes;
+  });
+  protected readonly conditionMode = linkedSignal({
+    source: this.conditionModes, computation: modes => modes[0] ?? 'compare',
+  });
   protected readonly destinationId = linkedSignal({ source: this.ruleSource, computation: () => 'complete' });
   protected readonly destinations = computed(() => this.destinationOptions(this.selectedSource()));
   protected readonly selectedDestination = computed(() => this.destinations().find(option => option.id === this.destinationId()));
@@ -281,7 +310,9 @@ export class AqWorkspaceBranchPreview {
   protected readonly invalidThreshold = computed(() => !!this.threshold() && this.thresholdOperand() === undefined);
   protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
     const field = this.selectedSource();
-    if (!field) return undefined;
+    const mode = this.conditionMode();
+    if (!field || !this.conditionModes().includes(mode)) return undefined;
+    if (mode !== 'compare') return { comparison: mode };
     if (field.type === 'boolean') return { comparison: 'equal', operand: this.booleanAnswer() };
     if (field.type === 'number' || field.type === 'scale') {
       const operand = this.thresholdOperand();
@@ -295,7 +326,7 @@ export class AqWorkspaceBranchPreview {
     const [rule] = this.rules();
     if (this.rules().length !== 1 || !rule || rule.transitions.length !== 1 || rule.fallback != null ||
         !Object.keys(rule).every(key => key === 'fieldKey' || key === 'transitions' || key === 'fallback')) return null;
-    const field = this.eligibleQuestions().find(candidate => candidate.fieldKey === rule.fieldKey);
+    const field = this.fields().find(candidate => candidate.fieldKey === rule.fieldKey);
     if (!field || !['boolean', 'singleChoice', 'multipleChoice'].includes(field.type)) return null;
     const [transition] = rule.transitions;
     if (Object.keys(transition).length !== 2) return null;
@@ -397,6 +428,19 @@ export class AqWorkspaceBranchPreview {
       condition: { kind: 'comparison', fieldKey: field.fieldKey, comparison, operand: edit.operand },
       destination,
     }] }]);
+  }
+
+  protected setConditionMode(mode: RuleConditionMode): void {
+    if (this.conditionModes().includes(mode)) this.conditionMode.set(mode);
+  }
+
+  protected savedPresence(rule: AqDraftBranchRule): PresenceComparison | undefined {
+    const condition = rule.transitions[0]?.condition;
+    if (condition === null || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
+        !('fieldKey' in condition) || condition.fieldKey !== rule.fieldKey || !('comparison' in condition) ||
+        'operand' in condition || Object.keys(condition).length !== 3) return undefined;
+    const { comparison } = condition;
+    return comparison === 'isPresent' || comparison === 'isAbsent' ? comparison : undefined;
   }
 
   protected setNumericComparison(value: string): void {
