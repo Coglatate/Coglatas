@@ -8,6 +8,8 @@ import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
 const numericComparisons = ['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast'] as const;
 type NumericComparison = typeof numericComparisons[number];
+const dateComparisons = ['equal', 'notEqual'] as const;
+type DateComparison = typeof dateComparisons[number];
 
 type PresenceComparison = 'isPresent' | 'isAbsent';
 type RuleConditionMode = 'compare' | PresenceComparison;
@@ -15,7 +17,8 @@ type RuleConditionMode = 'compare' | PresenceComparison;
 type PresencePredicate = { comparison: PresenceComparison };
 type ScalarPredicate = { comparison: 'equal' | 'containsOption'; operand: boolean | string };
 type ReplacementPredicate = PresencePredicate | ScalarPredicate;
-type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number };
+type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number }
+  | { comparison: DateComparison; operand: string };
 
 function samePredicate(left: ReplacementPredicate, right: ReplacementPredicate): boolean {
   return left.comparison === right.comparison &&
@@ -90,6 +93,7 @@ const copy = {
     condition: 'Branch condition', compare: 'Compare a value', isPresent: 'Answered', isAbsent: 'Unanswered',
     includes: 'When the answer includes', selectOption: 'Select an option', destination: 'Go to', finish: 'Finish',
     comparison: 'Compare the answer', threshold: 'Comparison value', invalidThreshold: 'Enter a decimal value using a period, within ±9,007,199,254,740,991 and without rounding.',
+    date: 'Comparison date', invalidDate: 'Enter a date within the question’s allowed range.',
     numeric: { equal: 'Equals', notEqual: 'Does not equal', lessThan: 'Less than', atMost: 'At most', greaterThan: 'Greater than', atLeast: 'At least' },
     laterQuestion: 'Question', laterSection: 'Section', yes: 'Yes', no: 'No',
     select: 'Select a question', save: 'Save rule', edit: 'Edit saved rule', replace: 'Save rule changes',
@@ -108,6 +112,7 @@ const copy = {
     condition: '分岐条件', compare: '値を比較する', isPresent: '回答あり', isAbsent: '未回答',
     includes: '回答に次の選択肢を含む場合', selectOption: '選択肢を選択', destination: '移動先', finish: '終了',
     comparison: '回答の比較方法', threshold: '比較する値', invalidThreshold: '小数点にはピリオドを使い、±9,007,199,254,740,991 の範囲で丸めずに扱える数値を入力してください。',
+    date: '比較する日付', invalidDate: '設問で指定された範囲内の日付を入力してください。',
     numeric: { equal: '等しい', notEqual: '等しくない', lessThan: '未満', atMost: '以下', greaterThan: 'より大きい', atLeast: '以上' },
     laterQuestion: '設問', laterSection: 'セクション', yes: 'はい', no: 'いいえ',
     select: '設問を選択', save: 'ルールを保存', edit: '保存済みのルールを編集', replace: 'ルールの変更を保存',
@@ -218,6 +223,21 @@ const copy = {
                 [attr.aria-invalid]="invalidThreshold() || null">
             </label>
             @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
+          } @else if (selected.type === 'date') {
+            <label>{{ labels().comparison }}
+              <select [disabled]="disabled()" [value]="dateComparison()"
+                #dateSelect (change)="setDateComparison(dateSelect.value)">
+                @for (comparison of dateOptions; track comparison) {
+                  <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
+                }
+              </select>
+            </label>
+            <label>{{ labels().date }}
+              <input type="date" [disabled]="disabled()" [value]="comparisonDate()"
+                [attr.min]="selected.constraints?.minimumDate" [attr.max]="selected.constraints?.maximumDate"
+                #dateInput (input)="comparisonDate.set(dateInput.value)" [attr.aria-invalid]="invalidDate() || null">
+            </label>
+            @if (invalidDate()) { <p role="status">{{ labels().invalidDate }}</p> }
           } @else {
             <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
               <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
@@ -304,7 +324,8 @@ export class AqWorkspaceBranchPreview {
   protected readonly conditionModes = computed<RuleConditionMode[]>(() => {
     const field = this.selectedSource();
     if (!field) return [];
-    const modes: RuleConditionMode[] = canCompareValue(field) ? ['compare', 'isPresent'] : ['isPresent'];
+    const modes: RuleConditionMode[] = field.type === 'date' ? ['isPresent', 'compare']
+      : canCompareValue(field) ? ['compare', 'isPresent'] : ['isPresent'];
     if (!field.required) modes.push('isAbsent');
     return modes;
   });
@@ -321,6 +342,20 @@ export class AqWorkspaceBranchPreview {
   protected readonly threshold = linkedSignal({ source: this.ruleSource, computation: () => '' });
   private readonly thresholdOperand = computed(() => numericOperand(this.threshold()));
   protected readonly invalidThreshold = computed(() => !!this.threshold() && this.thresholdOperand() === undefined);
+  protected readonly dateOptions = dateComparisons;
+  protected readonly dateComparison = linkedSignal({ source: this.ruleSource, computation: (): DateComparison => 'equal' });
+  protected readonly comparisonDate = linkedSignal({ source: this.ruleSource, computation: () => '' });
+  private readonly dateOperand = computed(() => {
+    const value = this.comparisonDate();
+    const bounds = this.selectedSource()?.constraints;
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith('0000-') ||
+        (bounds?.minimumDate && value < bounds.minimumDate) || (bounds?.maximumDate && value > bounds.maximumDate)) {
+      return undefined;
+    }
+    const date = new Date(value + 'T00:00:00Z');
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined;
+  });
+  protected readonly invalidDate = computed(() => !!this.comparisonDate() && this.dateOperand() === undefined);
   protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
     const field = this.selectedSource();
     const mode = this.conditionMode();
@@ -330,6 +365,10 @@ export class AqWorkspaceBranchPreview {
     if (field.type === 'number' || field.type === 'scale') {
       const operand = this.thresholdOperand();
       return operand === undefined ? undefined : { comparison: this.numericComparison(), operand };
+    }
+    if (field.type === 'date') {
+      const operand = this.dateOperand();
+      return operand === undefined ? undefined : { comparison: this.dateComparison(), operand };
     }
     const key = this.choiceOption();
     if (!field.options?.some(option => option.optionKey === key)) return undefined;
@@ -491,6 +530,11 @@ export class AqWorkspaceBranchPreview {
   protected setNumericComparison(value: string): void {
     const comparison = numericComparisons.find(option => option === value);
     if (comparison) this.numericComparison.set(comparison);
+  }
+
+  protected setDateComparison(value: string): void {
+    const comparison = dateComparisons.find(option => option === value);
+    if (comparison) this.dateComparison.set(comparison);
   }
 
   protected questionLabel(key: string): string {
