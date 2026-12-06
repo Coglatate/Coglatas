@@ -100,6 +100,31 @@ def resolve_descriptor(item: dict, descriptors: list[dict],
     return rule, descriptors[matches[0]] if matches else {}
 
 
+def descriptor_suppression_state(props: dict) -> tuple[bool, list[str]]:
+    """Normalize the pinned compiler's documented string-valued flag.
+
+    Roslyn's SarifV2ErrorLogger writes the literal string "true" when a
+    descriptor has any suppression. Accept exact boolean equivalents for
+    the supported profile, but never use truthiness for arbitrary strings.
+    """
+    flag = props.get("isEverSuppressed", False)
+    if type(flag) is bool:
+        suppressed = flag
+    elif isinstance(flag, str) and flag in ("true", "false"):
+        suppressed = flag == "true"
+    else:
+        raise ValueError("Invalid descriptor suppression flag")
+    kinds = props.get("suppressionKinds", [])
+    if (not isinstance(kinds, list)
+            or any(not isinstance(kind, str) or kind not in ("external", "inSource")
+                   for kind in kinds)
+            or len(set(kinds)) != len(kinds)):
+        raise ValueError("Invalid descriptor suppression kinds")
+    if suppressed != bool(kinds):
+        raise ValueError("Conflicting descriptor suppression metadata")
+    return suppressed, kinds
+
+
 def aggregate_sarif(document: dict) -> dict:
     if document.get("version") != "2.1.0":
         raise ValueError("Expected compiler SARIF 2.1")
@@ -125,13 +150,8 @@ def aggregate_sarif(document: dict) -> dict:
         props = descriptor.get("properties", {})
         if not isinstance(props, dict) or not isinstance(props.get("category", ""), str):
             raise ValueError("Invalid descriptor properties")
-        suppressed = props.get("isEverSuppressed", False)
-        kinds = props.get("suppressionKinds", [])
-        if type(suppressed) is not bool or not isinstance(kinds, list) or any(
-            not isinstance(kind, str) for kind in kinds
-        ):
-            raise ValueError("Invalid descriptor suppression metadata")
-        descriptor_suppression["everSuppressed"] += bool(suppressed or kinds)
+        suppressed, kinds = descriptor_suppression_state(props)
+        descriptor_suppression["everSuppressed"] += suppressed
         descriptor_suppression["external"] += "external" in kinds
         descriptor_suppression["inSource"] += "inSource" in kinds
     results = run.get("results", [])

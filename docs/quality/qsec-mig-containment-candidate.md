@@ -237,3 +237,33 @@ ceilings still fail). Publication diagnostics, workflow static analysis and
 LegacyNameGuard passed. The next hosted execution must produce a valid
 five-project aggregate receipt before the product inventory is considered
 complete. No release or quality threshold is qualified by this repair.
+
+## Compiler suppression metadata and live-format qualification
+
+At 0887f2c5, all 19 inventory tests and the SDK synthetic controls passed.
+The actual product build reached the SARIF reader, but the reader rejected
+descriptor suppression metadata. Roslyn's documented SarifV2ErrorLogger
+writes isEverSuppressed as the string "true", not a JSON boolean. The
+reader now normalizes only the documented string and exact boolean forms;
+invalid flags, unknown or duplicate kinds and contradictory metadata fail.
+It preserves aggregate suppression counts and does not approve or modify
+any actual product suppression. Five additional parser tests cover the
+native shape and refusal cases (24 total inventory tests).
+
+The synthetic SDK qualification now requests genuine SARIF 2.1 logs for
+the existing positive and negative fixtures and a synthetic source-
+suppression fixture. It verifies all three with the product inventory
+parser before the product build, including the suppressed finding and
+descriptor metadata. Synthetic-only SARIF, counts and hashes are retained.
+No raw product findings are uploaded, no product source or analyzer
+configuration is changed, and no retired scanner is invoked.
+
+Upstream reference: https://sourceroslyn.io/microsoft.codeanalysis/CommandLine/SarifV2ErrorLogger.cs.html
+The same compiler format is documented in the Roslyn error log documentation.
+
+The matched lint comparison remained unchanged at 195 rows, 82,740 vs
+82,744 ESLint findings, 3,445 Stylelint findings each, zero increases
+and 159 inherited failing ceilings. The publication diagnostic,
+Actions static analysis and LegacyNameGuard passed. This patch still
+requires hosted qualification, and the product inventory is not yet a
+quality or release gate.

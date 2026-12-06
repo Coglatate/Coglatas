@@ -16,6 +16,8 @@ import shutil
 import subprocess
 import tempfile
 
+from inventory_sdk_security import aggregate_sarif, load_json
+
 ROOT = Path(__file__).resolve().parents[2]
 RULE = "CA5394"
 EXPECTED_ANALYZERS = (
@@ -37,12 +39,16 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
     <RunAnalyzersDuringBuild>true</RunAnalyzersDuringBuild>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NuGetAudit>false</NuGetAudit>
+    <ErrorLog>$(MSBuildProjectDirectory)/control.sarif,version=2.1</ErrorLog>
   </PropertyGroup>
 </Project>
 """
 CONTROLS = {
     "positive": "using System; public static class Fixture { public static int Sample(Random random) => random.Next(10); }\n",
     "negative": "using System.Security.Cryptography; public static class Fixture { public static int Sample() => RandomNumberGenerator.GetInt32(10); }\n",
+    # Only a synthetic fixture: verify that a suppressed diagnostic is still
+    # visible to our inventory, never change a product suppression.
+    "suppressed": "#pragma warning disable CA5394\nusing System; public static class Fixture { public static int Sample(Random random) => random.Next(10); }\n",
 }
 
 
@@ -158,9 +164,30 @@ def qualify(output: Path) -> dict:
             found = bool(re.search(r"\bwarning\s+" + RULE + r"\s*:", text))
             if found != (name == "positive"):
                 raise ValueError(f"Unexpected {RULE} detection in {name} control")
+            # Exercise the product inventory parser against genuine compiler
+            # output from this SDK, not only hand-authored JSON fixtures.
+            sarif = work / "control.sarif"
+            document = load_json(sarif)
+            aggregate = aggregate_sarif(document)
+            matching = [item for item in document["runs"][0].get("results", [])
+                        if item.get("ruleId") == RULE]
+            active = [item for item in matching if not item.get("suppressions")]
+            suppressed = [item for item in matching
+                          if any(entry.get("kind") == "inSource"
+                                 for entry in item.get("suppressions", []))]
+            if bool(active) != (name == "positive") or bool(suppressed) != (name == "suppressed"):
+                raise ValueError("Native compiler SARIF did not match the synthetic control")
+            if name == "negative" and matching:
+                raise ValueError("Unexpected synthetic negative-control result")
+            if name == "suppressed" and not aggregate["descriptorSuppression"].get("inSource"):
+                raise ValueError("Synthetic source-suppression metadata missing")
+            retained = output / f"{name}-synthetic.sarif"
+            shutil.copyfile(sarif, retained)
             results.append({"control": name, "expectedDiagnostic": name == "positive",
                             "diagnosticObserved": found, "buildLogSha256": digest(log),
-                            "evaluatedAnalyzerItemsSha256": digest(output / f"{name}-analyzer-items.json")})
+                            "evaluatedAnalyzerItemsSha256": digest(output / f"{name}-analyzer-items.json"),
+                            "syntheticSarifSha256": digest(retained),
+                            "nativeSarifAggregate": aggregate})
     return {"schemaVersion": 1, "sourceSha": sha, "runId": run, "attempt": attempt,
             "sdkVersion": sdk_version, "rule": RULE, "controls": results,
             "distributionNotices": notices, "evaluatedSdkAnalyzers": analyzer_files,

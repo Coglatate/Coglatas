@@ -155,3 +155,10 @@ rule IDs can identify multiple descriptors (SARIF 2.1 sections 3.27.6 and
 ambiguous references fail closed. Aggregate suppression metadata is
 inventory evidence only, not proof of effective rule coverage or approval
 of existing suppressions. Product inventory qualification remains pending.
+
+Roslyn's descriptor suppression flag is normalized from its documented
+string representation; contradictory or unknown metadata is refused.
+The SDK controls now produce genuine compiler SARIF, including a
+synthetic source-suppression fixture, and validate the same reader
+used for the product inventory before building the product. Product
+suppression policy, source, and thresholds remain unchanged.

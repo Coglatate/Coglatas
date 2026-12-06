@@ -7,7 +7,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from inventory_sdk_security import aggregate_sarif, require_sdk_analyzers, load_json
+from inventory_sdk_security import (aggregate_sarif, descriptor_suppression_state,
+                                    require_sdk_analyzers, load_json)
 
 GOOD = {
     "version": "2.1.0",
@@ -112,6 +113,43 @@ class InventoryTests(unittest.TestCase):
         result = aggregate_sarif(document)
         self.assertEqual(result["descriptorSuppression"], {"everSuppressed": 1, "external": 1, "inSource": 1})
         self.assertNotIn("CA5394", json.dumps(result))
+
+    def test_roslyn_documented_string_true_is_counted(self):
+        document = copy.deepcopy(GOOD)
+        props = document["runs"][0]["tool"]["driver"]["rules"][0]["properties"]
+        props.update({"isEverSuppressed": "true", "suppressionKinds": ["external"]})
+        result = aggregate_sarif(document)
+        self.assertEqual(result["descriptorSuppression"],
+                         {"everSuppressed": 1, "external": 1, "inSource": 0})
+
+    def test_false_string_and_absent_flag_are_not_truthy(self):
+        for props in ({}, {"isEverSuppressed": False}, {"isEverSuppressed": "false"}):
+            with self.subTest(props=props):
+                self.assertEqual(descriptor_suppression_state(props), (False, []))
+
+    def test_malformed_flag_refused(self):
+        for flag in (1, 0, None, "TRUE", "1", "yes", "", [], {}):
+            with self.subTest(flag=flag):
+                with self.assertRaisesRegex(ValueError, "suppression flag"):
+                    descriptor_suppression_state({"isEverSuppressed": flag})
+
+    def test_conflicting_suppression_metadata_refused(self):
+        for props in (
+            {"isEverSuppressed": "false", "suppressionKinds": ["inSource"]},
+            {"isEverSuppressed": "true"},
+            {"suppressionKinds": ["external"]},
+        ):
+            with self.subTest(props=props):
+                with self.assertRaisesRegex(ValueError, "Conflicting"):
+                    descriptor_suppression_state(props)
+
+    def test_invalid_or_duplicate_suppression_kind_refused(self):
+        for kinds in ("external", ["unknown"], [1], ["inSource", "inSource"], [{}]):
+            with self.subTest(kinds=kinds):
+                with self.assertRaisesRegex(ValueError, "suppression kinds"):
+                    descriptor_suppression_state(
+                        {"isEverSuppressed": "true", "suppressionKinds": kinds}
+                    )
 
     def test_analyzer_failure_refused(self):
         document = copy.deepcopy(GOOD)
