@@ -1,130 +1,24 @@
-name: SonarQube Cloud CI-based analysis
+name: Independent Coverage Evidence (manual qualification)
 
-# The repository policy forbids secrets in pull_request workflows. Scan only
-# pushes in the base repository, resolving same-repository PR metadata via the
-# read-only GitHub API. External fork heads are never executed with SONAR_TOKEN.
+# Migration candidate: manual evidence only. No external scanner or quality
+# service credentials. Do not treat this as an enforced quality gate until
+# QSEC-MIG-03/07/08 qualify the native evidence and required-check contracts.
+# The legacy internal artifact/validator names remain temporarily stable.
 on:
-  push:
-    branches: ["**"]
+  workflow_dispatch:
 
 concurrency:
-  group: sonarcloud-ci-${{ github.ref }}
+  group: independent-coverage-${{ github.ref }}
   cancel-in-progress: true
 
-# Explicitly deny workflow-wide grants; each job grants its own minimum scope.
 permissions: {}
 
 jobs:
-  target:
-    name: Resolve trusted analysis target
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      should_scan: ${{ steps.resolve.outputs.should_scan }}
-      analysis_kind: ${{ steps.resolve.outputs.analysis_kind }}
-      pr_number: ${{ steps.resolve.outputs.pr_number }}
-      pr_branch: ${{ steps.resolve.outputs.pr_branch }}
-      pr_base: ${{ steps.resolve.outputs.pr_base }}
-    steps:
-      - name: Resolve main or exact same-repository PR
-        id: resolve
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_REPOSITORY: ${{ github.repository }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-          TARGET_SHA: ${{ github.sha }}
-          PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-          ORGANIZATION_KEY: ${{ vars.SONAR_ORGANIZATION }}
-        run: |
-          set -euo pipefail
-
-          if [[ "$GITHUB_REPOSITORY_ID" != "1261244608" || "$GITHUB_REPOSITORY_OWNER_ID" != "362703801" ]]; then
-            echo "::error::Unexpected repository identity."
-            exit 1
-          fi
-
-          if [[ "$TARGET_BRANCH" == "main" ]]; then
-            if [[ -z "${PROJECT_KEY:-}" || -z "${ORGANIZATION_KEY:-}" ]]; then
-              echo "::error::Configure SONAR_PROJECT_KEY and SONAR_ORGANIZATION repository variables."
-              exit 1
-            fi
-            {
-              echo "should_scan=true"
-              echo "analysis_kind=main"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # GitHub Apps (including dependency-update bots) can push to branches
-          # in the upstream repository. Such push access does not mean the
-          # branch's dependencies or build code are safe to execute with a
-          # SonarCloud token. Only the designated maintainer (GitHub user ID
-          # 285141121) may trigger PR analysis.
-          if [[ "$GITHUB_ACTOR_ID" != "285141121" ]]; then
-            echo "Untrusted actor on branch push: skipping token-backed Sonar analysis."
-            echo "should_scan=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # A push to the upstream repository is not a pull_request event.
-          # Confirm the PR head repository, branch, exact SHA and target base
-          # against the authoritative API; never accept caller-supplied PR IDs.
-          pulls="$(gh api --method GET "/repos/$TARGET_REPOSITORY/pulls" \
-            -f state=open -f base=main \
-            -f "head=$GITHUB_REPOSITORY_OWNER:$TARGET_BRANCH" -f per_page=100)"
-
-          eligible="$(jq -c \
-            --arg repo "$TARGET_REPOSITORY" \
-            --argjson repo_id "$GITHUB_REPOSITORY_ID" \
-            --arg branch "$TARGET_BRANCH" \
-            --arg sha "$TARGET_SHA" \
-            '[.[] | select(
-                .state == "open" and
-                .base.ref == "main" and
-                .base.repo.full_name == $repo and
-                .head.repo.full_name == $repo and
-                .base.repo.id == $repo_id and
-                .head.repo.id == $repo_id and
-                .head.ref == $branch and
-                .head.sha == $sha
-              )]' <<< "$pulls")"
-
-          count="$(jq 'length' <<< "$eligible")"
-          if [[ "$count" -gt 1 ]]; then
-            echo "::error::Ambiguous pull request identity; refusing token-backed analysis."
-            exit 1
-          fi
-          if [[ "$count" -eq 0 ]]; then
-            echo "No matching open same-repository PR at the pushed SHA; skipping Sonar analysis."
-            echo "should_scan=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ -z "${PROJECT_KEY:-}" || -z "${ORGANIZATION_KEY:-}" ]]; then
-            echo "::error::Configure SONAR_PROJECT_KEY and SONAR_ORGANIZATION repository variables."
-            exit 1
-          fi
-
-          pr_number="$(jq -r '.[0].number' <<< "$eligible")"
-          pr_branch="$(jq -r '.[0].head.ref' <<< "$eligible")"
-          {
-            echo "should_scan=true"
-            echo "analysis_kind=pull_request"
-            echo "pr_number=$pr_number"
-            echo "pr_branch=$pr_branch"
-            echo "pr_base=main"
-          } >> "$GITHUB_OUTPUT"
-
   windows-dotnet:
     name: Native Windows .NET coverage without analysis credentials
     permissions:
       contents: read
-    needs: target
-    if: needs.target.outputs.should_scan == 'true' && github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -197,13 +91,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  sonarcloud:
-    name: SonarQube Cloud / .NET and multi-language analysis
+  linux-and-multilanguage:
+    name: Native Linux .NET and multi-language coverage
     permissions:
       contents: read
-    needs: [target, windows-dotnet]
-    if: needs.target.outputs.should_scan == 'true' && github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
-    environment: sonarcloud-analysis
+    needs: windows-dotnet
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     services:
@@ -232,12 +125,6 @@ jobs:
       POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
-      SONAR_ANALYSIS_KIND: ${{ needs.target.outputs.analysis_kind }}
-      SONAR_PR_NUMBER: ${{ needs.target.outputs.pr_number }}
-      SONAR_PR_BRANCH: ${{ needs.target.outputs.pr_branch }}
-      SONAR_PR_BASE: ${{ needs.target.outputs.pr_base }}
-      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-      SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
 
     steps:
       - name: Checkout exact trusted repository revision
@@ -263,14 +150,6 @@ jobs:
           python3 -B scripts/ci/verify-sonar-windows-coverage.py consume
           --folder artifacts/sonar-windows --git /usr/bin/git
           --sha "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
-
-      - name: Install pinned SonarScanner for .NET
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet tool install dotnet-sonarscanner \
-            --tool-path "$RUNNER_TEMP/sonar-tools" \
-            --version 12.0.0
 
       - name: Restore the solution without analysis credentials
         run: dotnet restore Coglatas.slnx --verbosity minimal
@@ -795,68 +674,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Begin pinned SonarCloud analysis
-        shell: bash
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$SONAR_TOKEN" ]]; then
-            echo "::error::SONAR_TOKEN is missing. Configure it before enabling CI-based analysis."
-            exit 1
-          fi
-
-          # The .NET scanner does not automatically read .sonarcloud.properties.
-          # Import only the four reviewed scope keys, including the narrow
-          # CI-test-only coverage exclusion. Never load credentials, arbitrary
-          # scanner settings, a different host or executable shell code.
-          scope_args=()
-          while IFS='=' read -r key value || [[ -n "$key" ]]; do
-            case "$key" in
-              sonar.sourceEncoding|sonar.exclusions|sonar.cpd.exclusions|sonar.coverage.exclusions)
-                [[ -n "$value" ]] || { echo "::error::Empty Sonar scope setting: $key"; exit 1; }
-                scope_args+=("/d:$key=$value")
-                ;;
-            esac
-          done < .sonarcloud.properties
-
-          if [[ -z "$SONAR_PROJECT_KEY" || -z "$SONAR_ORGANIZATION" ]]; then
-            echo "::error::SONAR_PROJECT_KEY and SONAR_ORGANIZATION repository variables are required."
-            exit 1
-          fi
-
-          scanner_args=(
-            begin
-            "/k:$SONAR_PROJECT_KEY"
-            "/o:$SONAR_ORGANIZATION"
-            /d:sonar.host.url=https://sonarcloud.io
-            /d:sonar.scanner.scanAll=true
-            "/d:sonar.javascript.lcov.reportPaths=frontend/coverage/frontend/lcov.info,artifacts/sonar-node/lcov.info,artifacts/sonar-pilot-helper/lcov.info,artifacts/sonar-operational/c8/lcov.info"
-            /d:sonar.cs.opencover.reportsPaths=artifacts/sonar-dotnet/verified.opencover.xml
-            /d:sonar.cs.cobertura.reportsPaths=artifacts/sonar-windows/verified.cobertura.xml
-            "/d:sonar.python.coverage.reportPaths=artifacts/sonar-python/coverage.xml,artifacts/sonar-gcp/coverage.xml"
-            "${scope_args[@]}"
-          )
-
-          if [[ "$SONAR_ANALYSIS_KIND" == "pull_request" ]]; then
-            [[ "$SONAR_PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
-              echo "::error::Missing or invalid verified PR number."
-              exit 1
-            }
-            scanner_args+=(
-              "/d:sonar.pullrequest.key=$SONAR_PR_NUMBER"
-              "/d:sonar.pullrequest.branch=$SONAR_PR_BRANCH"
-              "/d:sonar.pullrequest.base=$SONAR_PR_BASE"
-            )
-          elif [[ "$SONAR_ANALYSIS_KIND" != "main" ]]; then
-            echo "::error::Unsupported analysis kind."
-            exit 1
-          fi
-
-          "$RUNNER_TEMP/sonar-tools/dotnet-sonarscanner" \
-            "${scanner_args[@]}" "/d:sonar.token=$SONAR_TOKEN"
-
-      - name: Build inside the SonarScanner begin/end interval
+      - name: Build deterministic production binaries without an external scanner
         run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m -p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true
 
       - name: Retain original deterministic production source mapping
@@ -926,7 +744,7 @@ jobs:
           cmp artifacts/sonar-dotnet/deterministic-source-roots.original \
             tests/Coglatas.Tests/bin/Release/net11.0/CoverletSourceRootsMapping_Coglatas.Tests
           bash scripts/ci/verify-trx-results.sh artifacts/sonar-dotnet/backend-tests.trx \
-            --minimum-total 1 --label "Sonar .NET coverage suite"
+            --minimum-total 1 --label "Native .NET coverage suite"
           python3 scripts/ci/verify-sonar-dotnet-coverage.py
           python3 - <<'PY'
           import importlib.util, json, os, sys
@@ -974,11 +792,3 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Publish SonarCloud report
-        shell: bash
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ -n "$SONAR_TOKEN" ]] || { echo "::error::SONAR_TOKEN is missing."; exit 1; }
-          "$RUNNER_TEMP/sonar-tools/dotnet-sonarscanner" end "/d:sonar.token=$SONAR_TOKEN"

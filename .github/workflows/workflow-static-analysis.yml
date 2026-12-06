@@ -6,7 +6,8 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
-      - "scripts/ci/test-sonarcloud-routing.py"
+      - "scripts/ci/test-coverage-scope.py"
+      - "governance/quality-analysis-scope.properties"
       - "scripts/ci/test-workflow-tool-https.py"
       - "scripts/ci/*sonar-dotnet-coverage.py"
       - "scripts/ci/sonar-coverage-requirements.txt"
@@ -15,7 +16,8 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
-      - "scripts/ci/test-sonarcloud-routing.py"
+      - "scripts/ci/test-coverage-scope.py"
+      - "governance/quality-analysis-scope.properties"
       - "scripts/ci/test-workflow-tool-https.py"
       - "scripts/ci/*sonar-dotnet-coverage.py"
       - "scripts/ci/sonar-coverage-requirements.txt"
@@ -92,8 +94,8 @@ jobs:
       - name: Test NuGet dependency snapshot conversion
         run: python3 scripts/ci/test_nuget_dependency_snapshot.py
 
-      - name: Test SonarCloud credentialed PR routing
-        run: python3 scripts/ci/test-sonarcloud-routing.py
+      - name: Test independent coverage scope and retirement boundary
+        run: python3 scripts/ci/test-coverage-scope.py
 
       - name: Test Sonar .NET coverage evidence validation
         run: python3 scripts/ci/test-sonar-dotnet-coverage.py
