@@ -1596,6 +1596,43 @@ describe('AqManagement workspace navigation', () => {
       .not.toContain('発表全体の結果閲覧を再開');
   });
 
+  it('clears presentation result controls when a new search or clearing it replaces the directory', async () => {
+    const delayed = new Subject<unknown>();
+    const poster = { presentation: { id: 'poster', title: 'Poster' }, versionNo: 1 };
+    read.mockImplementation((path, params) => {
+      if (path === 'events/event/presentations' && params?.['search'] === 'Poster') {
+        return of({ items: [poster] });
+      }
+      if (path === 'presentations/presentation/feedback-settings') {
+        return of({ resultsStopped: false, effectiveResultsStopped: false, versionNo: 7 });
+      }
+      if (path === 'presentations/poster/feedback-settings') return delayed;
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const resultPanel = () => root.querySelector('[data-testid="aq-presentation-results"]')!;
+    const resultSelection = () => root.querySelector<HTMLSelectElement>('[data-testid="aq-presentation-results-selection"]')!;
+    select(harness, 'aq-presentation-results-selection', 'presentation');
+    expect(resultPanel().querySelector('button')).not.toBeNull();
+
+    const search = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
+    search.value = 'Poster';
+    search.dispatchEvent(new Event('input'));
+    search.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(resultSelection().value).toBe('');
+    expect(resultPanel().querySelector('button')).toBeNull();
+
+    select(harness, 'aq-presentation-results-selection', 'poster');
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-search-clear"]')!.click();
+    delayed.next({ resultsStopped: true, effectiveResultsStopped: true, versionNo: 8 });
+    harness.detectChanges();
+    expect(resultSelection().value).toBe('');
+    expect(resultPanel().querySelector('button')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('displays only the authorized report count for the selected target and clears protected state', async () => {
     const firstTarget = { id: 'first-target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3,
       settings: { enabled: true, resultsStopped: false } };
