@@ -65,6 +65,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                     }));
                     await AssertRestoreStateAsync(restored, scope, restricted: false);
 
+                    await Assert.ThrowsAsync<IOException>(() => TryReconcileFixtureAsync(restored, scope, receipt,
+                        beforeCommit: () => throw new IOException("Synthetic interruption before reconciliation commit.")));
+                    await AssertRestoreProjectionAsync(restored, scope, restricted: false);
+                    await AssertRestoreStateAsync(restored, scope, restricted: false);
+
                     Assert.True(await TryReconcileFixtureAsync(restored, scope, receipt));
                     Assert.True(await TryReconcileFixtureAsync(restored, scope, receipt));
                     await AssertRestoreProjectionAsync(restored, scope, restricted: true);
@@ -138,7 +143,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     }
 
     private static async Task<bool> TryReconcileFixtureAsync(string database, RestoreScope scope,
-        RestoreReceipt? receipt)
+        RestoreReceipt? receipt, Action? beforeCommit = null)
     {
         if (receipt is null || receipt.Scope != scope)
         {
@@ -191,6 +196,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         submission.Void(scope.OriginalVoidVersion);
         db.Add(hide);
         await db.SaveChangesAsync();
+        beforeCommit?.Invoke();
         await transaction.CommitAsync();
         return true;
     }
@@ -204,6 +210,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         Assert.Equal(new[] { scope.SubmissionId, scope.VoidedSubmissionId }, await RestorableSubmissionIdsAsync(db, scope));
+        var target = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == scope.TargetId);
+        var campaign = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(row => row.Id == target.CampaignId);
+        Assert.Equal(2, target.AcceptedResponseCount);
+        Assert.Equal(2, campaign.AcceptedResponseCount);
         var saved = await db.Set<FormSubmission>().AsNoTracking().SingleAsync(row => row.Id == scope.SubmissionId);
         Assert.Equal(FormSubmissionStatus.Submitted, saved.Status);
         var value = await db.Set<FormSubmissionValue>().AsNoTracking().SingleAsync(row => row.Id == scope.AnswerId);
