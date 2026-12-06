@@ -8,7 +8,6 @@ internal sealed class StartupHook
     private static readonly object Gate = new();
     private static readonly Dictionary<string, MetricBucket> Window = new();
     private static readonly double[] Limits = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 30];
-    private static Timer? _timer;
     private static EfPhaseMetrics? _efPhases;
     private static IDisposable? _efSubscription;
     private static TextWriter? _output;
@@ -55,11 +54,10 @@ internal sealed class StartupHook
             _efPhases = new EfPhaseMetrics((name, value) => RecordValue(name, value, duration: true));
             _efSubscription = DiagnosticListener.AllListeners.Subscribe(_efPhases);
         }
-        _timer = new Timer(_ => Flush(false), null, 2_000, 2_000);
+        var timer = new Timer(_ => Flush(false), null, 2_000, 2_000);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            var timer = Interlocked.Exchange(ref _timer, null);
-            timer?.Dispose();
+            timer.Dispose();
             var spin = new SpinWait();
             while (Volatile.Read(ref _flushing) != 0)
                 spin.SpinOnce();
