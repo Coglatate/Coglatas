@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
@@ -67,6 +68,62 @@ public sealed class AqPublicSurveyReplayTests
         Assert.Equal("ValidationFailed", invalid.ErrorCode);
         Assert.Equal("request-reached", valid.Receipt?.RequestId);
         Assert.Equal(0, store.Commits);
+    }
+
+    [Fact]
+    public async Task AdmissionMetricRecordsOnlyTheBoundedOutcomeForEachRequest()
+    {
+        // Ignore measurements from any other tests sharing the same static meter.
+        var isMeasured = new AsyncLocal<bool>();
+        var measurements = new List<(double Seconds, KeyValuePair<string, object?>[] Tags)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument.Meter.Name == "Coglatas.Aq" && instrument.Name == "coglatas.aq.admission.duration")
+            {
+                Assert.Equal("s", instrument.Unit);
+                subscriber.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((_, seconds, tags, _) =>
+        {
+            if (isMeasured.Value)
+                measurements.Add((seconds, tags.ToArray()));
+        });
+        listener.Start();
+
+        var (service, store) = Create();
+        const string answers = """[{"fieldKey":"text","value":"synthetic answer body"}]""";
+        const string key = "synthetic-key";
+        var parsed = JsonSerializer.Deserialize<AqPublicAnswerInput[]>(answers, JsonSerializerOptions.Web)!;
+        var input = new AqPublicSubmissionInput(store.Survey.Schema.VersionRef, store.Survey.Schema.SchemaDigest,
+            parsed, null, false);
+
+        isMeasured.Value = true;
+        try
+        {
+            await SubmitAsync(service, store, key, "synthetic-request", answers);
+            await SubmitAsync(service, store, key, "synthetic-replay", answers);
+            await SubmitAsync(service, store, "short", "synthetic-rejected", answers);
+            store.AdmissionFailure = new IOException("Synthetic database failure.");
+            await Assert.ThrowsAsync<IOException>(() => SubmitAsync(service, store, key, "synthetic-failed", answers));
+            store.AdmissionFailure = null;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SubmitAsync(
+                "synthetic-public-code", key, input, "synthetic-canceled", new CancellationToken(canceled: true)));
+        }
+        finally
+        {
+            isMeasured.Value = false;
+        }
+
+        Assert.Equal(1, store.Commits);
+        Assert.Equal(new[] { "success", "success", "rejected", "error", "canceled" }, measurements.Select(sample =>
+        {
+            Assert.True(sample.Seconds >= 0);
+            var tag = Assert.Single(sample.Tags);
+            Assert.Equal("outcome", tag.Key);
+            return Assert.IsType<string>(tag.Value);
+        }));
     }
 
     private static Task<AqPublicCommandResult> SubmitAsync(
@@ -140,6 +197,7 @@ public sealed class AqPublicSurveyReplayTests
 
         public AqPublicSurveyTarget Survey => survey;
         public int Commits { get; private set; }
+        public Exception? AdmissionFailure { get; set; }
 
         public Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,
             AqProgramFilters? filters = null) =>
@@ -153,6 +211,9 @@ public sealed class AqPublicSurveyReplayTests
             Func<AqPublicSurveyTarget, SubmissionIdempotency?, AqPublicWriteDecision> decide,
             CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (AdmissionFailure is { } error)
+                throw error;
             var decision = decide(survey, _receipt);
             if (!decisionOnly && decision.Plan is { } plan)
             {
