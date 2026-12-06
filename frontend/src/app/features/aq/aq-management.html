@@ -401,8 +401,20 @@
           @for (target of designImageTargets(); track target.key) {
             <app-aq-design-image-picker [targetId]="target.id" [projectId]="target.projectId" />
           }
+          @if (pinnedAppearance(); as current) {
+            @if (current === 'loading' || current === 'unavailable') {
+              <p role="status">{{ current === 'loading' ? targetThemeCopy.appearanceLoading : targetThemeCopy.appearanceUnavailable }}</p>
+            } @else {
+              <div class="aq-panel" [aqSurveyTheme]="current.theme" data-testid="aq-pinned-target-appearance">
+                <p>{{ targetThemeCopy.pinned }}</p>
+                @if (!current.theme) { <p>{{ targetThemeCopy.defaultAppearance }}</p> }
+                <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+              </div>
+            }
+          }
           @if (draftThemePreview(); as theme) {
             <div class="aq-panel" [aqSurveyTheme]="theme">
+              <p>{{ targetThemeCopy.draft }}</p>
               <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
             </div>
           }

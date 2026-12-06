@@ -1304,6 +1304,22 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var beforeThemePublication = await GetAsync(guest, "/api/v1/public/surveys/" + newCode);
             Assert.Equal(pinnedTheme.GetRawText(), beforeThemePublication.GetProperty("theme").GetRawText());
 
+            var appearanceRoute = targetRoute + "/pinned-appearance";
+            var pinnedVersionNo = republishedTarget.GetProperty("versionNo").GetInt64();
+            var pinnedAppearanceRoute = appearanceRoute + $"?expectedVersionNo={pinnedVersionNo}";
+            using (var appearance = await host.Client.GetAsync(pinnedAppearanceRoute))
+            {
+                Assert.Equal(HttpStatusCode.OK, appearance.StatusCode);
+                Assert.True(appearance.Headers.CacheControl?.NoStore is true);
+                using var payload = JsonDocument.Parse(await appearance.Content.ReadAsStringAsync());
+                var data = payload.RootElement.GetProperty("data");
+                Assert.Equal(pinnedVersionNo, data.GetProperty("targetVersionNo").GetInt64());
+                Assert.Equal("#087B65", data.GetProperty("theme").GetProperty("actionBackground").GetString());
+                Assert.False(data.TryGetProperty("descriptionMarkdown", out _));
+            }
+            using (var guestAppearance = await guest.GetAsync(pinnedAppearanceRoute))
+                Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
+
             var publishTheme = new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
                 "publish", null, "Change preset without changing the answer contract", [new("note", "note")], themeRevision);
             var targetVersionsRoute = targetRoute + "/question-set-versions";
@@ -1314,6 +1330,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     grant.CapabilityKey == "survey.manage");
                 manageGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await grantDb.SaveChangesAsync();
+                using (var revokedAppearance = await host.Client.GetAsync(pinnedAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, revokedAppearance.StatusCode);
                 Assert.Equal(themeRevision, (await GetAsync(host.Client, themeDraftRoute)).GetProperty("revision").GetInt64());
                 using (var editOnly = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
                     new AqReplaceQuestionDraftRequest(themeRevision, themeDraftFields, Appearance: new("business"))))
@@ -1333,6 +1351,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(publishedDescription, themedForm.GetProperty("descriptionMarkdown").GetString());
             Assert.Equal("#6753BD", themedForm.GetProperty("theme").GetProperty("actionBackground").GetString());
             republishedTarget = await GetAsync(host.Client, targetRoute);
+            using (var staleAppearance = await host.Client.GetAsync(pinnedAppearanceRoute))
+                Assert.Equal(HttpStatusCode.Conflict, staleAppearance.StatusCode);
+            var newPinnedAppearance = await GetAsync(host.Client, appearanceRoute +
+                $"?expectedVersionNo={republishedTarget.GetProperty("versionNo").GetInt64()}");
+            Assert.Equal("#6753BD", newPinnedAppearance.GetProperty("theme").GetProperty("actionBackground").GetString());
             await WriteAsync(host.Client, HttpMethod.Post, targetRoute + "/public-code/revoke", new
             {
                 expectedVersionNo = republishedTarget.GetProperty("versionNo").GetInt64()

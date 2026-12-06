@@ -1,7 +1,7 @@
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
@@ -23,7 +23,7 @@ import { AqDesignImagePicker } from './aq-design-image-picker';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
-import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme } from './aq-survey-theme';
+import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -335,6 +335,14 @@ export class AqManagement {
     const preset = this.draftThemePreset();
     return preset ? aqBuiltInThemes[preset] : null;
   });
+  private readonly pinnedAppearanceBinding = computed(() => {
+    const target = this.selectedTarget();
+    return target && this.editingKind() === 'target' ? target.id + ':' + target.versionNo : '';
+  });
+  protected readonly pinnedAppearance = linkedSignal({
+    source: this.pinnedAppearanceBinding,
+    computation: (): 'loading' | 'unavailable' | { theme: AqSurveyTheme | null } => 'loading',
+  });
   protected draftThemeStatus(): 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' {
     const preset = this.draftThemePreset();
     if (preset !== this.savedDraftThemePreset) return 'unsavedDraftTheme';
@@ -348,14 +356,16 @@ export class AqManagement {
   protected get targetThemeCopy() {
     return this.i18n.locale() === 'ja'
       ? { theme: '公開テーマ', inherit: '標準表示のまま', carry: '現在公開中のテーマを維持',
-          draft: '次の公開版のテーマ',
+          draft: '次の公開版のテーマ', pinned: '現在公開中のテーマ', defaultAppearance: '標準表示',
+          appearanceLoading: '公開中のテーマを読み込んでいます。', appearanceUnavailable: '公開中のテーマを確認できません。',
           unsavedDraftTheme: '選択内容を下書きに保存してください。保存後、公開すると反映されます。',
           savedDraftTheme: '下書きに保存済みです。公開すると反映されます。',
           carryDraftTheme: '次の公開版でも現在公開中の外観を引き継ぎます。',
           saved: '保存済みのテーマ', proposed: '編集中のテーマ', standard: '標準', school: '学校',
           event: 'イベント', business: 'ビジネス', sample: '送信' }
       : { theme: 'Public theme', inherit: 'Keep current appearance', carry: 'Keep the published theme',
-          draft: 'Theme for the next publication',
+          draft: 'Theme for the next publication', pinned: 'Currently published theme', defaultAppearance: 'Default appearance',
+          appearanceLoading: 'Loading the published theme.', appearanceUnavailable: 'Could not verify the published theme.',
           unsavedDraftTheme: 'Save this selection to the draft before publishing it.',
           savedDraftTheme: 'Saved in the draft. The theme takes effect when you publish.',
           carryDraftTheme: 'The next publication will keep the current published appearance.',
@@ -480,6 +490,23 @@ export class AqManagement {
   private previewKey = '';
 
   constructor() {
+    effect(onCleanup => {
+      const binding = this.pinnedAppearanceBinding();
+      if (!binding) return;
+      const [id, version] = binding.split(':');
+      const request = this.api.read<{ targetVersionNo: number; theme?: AqSurveyTheme | null }>(
+        'survey-targets/' + aqSegment(id) + '/pinned-appearance', { expectedVersionNo: version },
+      ).subscribe({
+        next: result => {
+          if (this.pinnedAppearanceBinding() === binding) this.pinnedAppearance.set(
+            String(result.targetVersionNo) === version ? { theme: result.theme ?? null } : 'unavailable');
+        },
+        error: () => {
+          if (this.pinnedAppearanceBinding() === binding) this.pinnedAppearance.set('unavailable');
+        },
+      });
+      onCleanup(() => request.unsubscribe());
+    });
     this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
     const realtime = inject(RealtimeFacade);
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));

@@ -316,6 +316,44 @@ public sealed partial class AqSurveyManagementService
         return Success(ToTarget(item, publication, settings));
     }
 
+    public async Task<Result<AqPinnedTargetAppearance>> ReadPinnedTargetAppearanceAsync(
+        Guid targetId, long expectedVersionNo, CancellationToken cancellationToken)
+    {
+        var scoped = await RequireTargetAsync(targetId, Manage, cancellationToken);
+        if (!scoped.IsSuccess)
+            return Failure<AqPinnedTargetAppearance>(scoped.ErrorDetail!);
+
+        var target = scoped.Value.Target;
+        var versionError = CheckVersion<AqPinnedTargetAppearance>(target.VersionNo, expectedVersionNo);
+        if (versionError is not null)
+            return versionError;
+
+        var publication = await CurrentPublicationAsync(target, cancellationToken);
+        if (publication is null)
+            return NotFound<AqPinnedTargetAppearance>();
+
+        AqPinnedTargetTheme? theme = null;
+        if (publication.AppearanceSnapshotJson is { } json)
+        {
+            try
+            {
+                var appearance = PublishedSurveyAppearance.ReadSnapshot(target, publication, json);
+                if (appearance.RenderTheme)
+                {
+                    var pinned = appearance.Theme;
+                    theme = new(pinned.Background.ToString(), pinned.Text.ToString(), pinned.ActionBackground.ToString(),
+                        pinned.ActionText.ToString(), Wire(pinned.Font), Wire(pinned.Radius), Wire(pinned.Spacing));
+                }
+            }
+            catch (Exception exception) when (exception is ArgumentException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                return Conflict<AqPinnedTargetAppearance>("The pinned appearance could not be read.");
+            }
+        }
+
+        return Success(new AqPinnedTargetAppearance(target.VersionNo, theme));
+    }
+
     public Task<Result<AqTargetSummary>> CreateTargetAsync(
         Guid campaignId, AqCreateTargetRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
