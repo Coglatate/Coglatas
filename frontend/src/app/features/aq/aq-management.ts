@@ -19,6 +19,7 @@ import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
+import { AqDesignImagePicker } from './aq-design-image-picker';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
@@ -241,7 +242,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignPreview, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignImagePicker, AqDesignPreview, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrl: './aq-page.css',
   templateUrl: './aq-management.html',
 })
@@ -320,6 +321,12 @@ export class AqManagement {
     this.targetPresentation();
     this.commonVersion();
     return '';
+  });
+  protected readonly designImageTargets = computed(() => {
+    const target = this.selectedTarget();
+    const projectId = this.projectId();
+    return target && projectId && this.editingKind() === 'target'
+      ? [{ id: target.id, projectId, key: projectId + ':' + target.id + ':' + target.versionNo }] : [];
   });
   protected readonly targetThemeOptions = Object.keys(aqBuiltInThemes) as AqBuiltInTheme[];
   protected readonly draftThemePreset = signal<AqBuiltInTheme | ''>('');

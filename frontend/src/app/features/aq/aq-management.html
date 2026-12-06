@@ -398,6 +398,9 @@
           <p id="aq-target-draft-theme-status" role="status" [attr.lang]="i18n.localeTag()">
             {{ targetThemeCopy[draftThemeStatus()] }}
           </p>
+          @for (target of designImageTargets(); track target.key) {
+            <app-aq-design-image-picker [targetId]="target.id" [projectId]="target.projectId" />
+          }
           @if (draftThemePreview(); as theme) {
             <div class="aq-panel" [aqSurveyTheme]="theme">
               <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
