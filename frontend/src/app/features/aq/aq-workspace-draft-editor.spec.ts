@@ -42,6 +42,81 @@ describe('Workspace survey draft editor', () => {
     vi.useRealTimers();
   });
 
+  it('saves one question against its version and adopts another editor’s independent change', () => {
+    vi.useFakeTimers();
+    const other = { ...field, fieldKey: 'other-question', label: 'Other question' };
+    const local = { ...field, label: 'Local edit' };
+    const remote = { ...other, label: 'Remote edit' };
+    const read = vi.fn().mockReturnValue(of({
+      revision: 4, questions: [{ field, versionNo: 2 }, { field: other, versionNo: 4 }],
+    }));
+    const command = vi.fn().mockReturnValue(of({
+      revision: 6, questions: [{ field: local, versionNo: 6 }, { field: remote, versionNo: 5 }],
+    }));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      'PATCH', path + '/questions', { expectedVersionNo: 2, field: local });
+    const inputs = root.querySelectorAll<HTMLInputElement>('app-aq-common-question-row input[type=text]');
+    expect(Array.from(inputs, input => input.value)).toEqual([local.label, remote.label]);
+    const undo = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Undo question edit');
+    expect(undo?.disabled).toBe(true);
+  });
+
+  it('keeps the proposed edit after a stale question write is rejected', () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Proposed label' };
+    const read = vi.fn().mockReturnValue(of({ revision: 5, questions: [{ field, versionNo: 3 }] }));
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      'PATCH', path + '/questions', { expectedVersionNo: 3, field: local });
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value).toBe(local.label);
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft');
+  });
+
+  it('retains edits typed during a question save when that save also returns remote work', () => {
+    vi.useFakeTimers();
+    const other = { ...field, fieldKey: 'other-question', label: 'Other question' };
+    const local = { ...field, label: 'Local edit' };
+    const remote = { ...other, label: 'Remote edit' };
+    const read = vi.fn().mockReturnValue(of({
+      revision: 4, questions: [{ field, versionNo: 2 }, { field: other, versionNo: 4 }],
+    }));
+    const saving = new Subject<{
+      revision: number; questions: { field: SurveyField; versionNo: number }[];
+    }>();
+    const command = vi.fn().mockReturnValue(saving);
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+    vi.advanceTimersByTime(650);
+    rename(root, 'Newer local edit');
+    saving.next({
+      revision: 6, questions: [{ field: local, versionNo: 6 }, { field: remote, versionNo: 5 }],
+    });
+    saving.complete();
+
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      'PATCH', path + '/questions', { expectedVersionNo: 2, field: local });
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value).toBe('Newer local edit');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft');
+  });
+
   it('debounces rapid edits and saves the final draft without publishing', () => {
     vi.useFakeTimers();
     const latest = { ...field, label: 'Latest label' };
@@ -231,6 +306,51 @@ describe('Workspace survey draft editor', () => {
     fixture.detectChanges();
     expect(firstLabel()).toBe(field.label);
     expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it('duplicates a question next to the original with new field and option keys and keeps undo and redo', () => {
+    vi.useFakeTimers();
+    const choice: SurveyField = {
+      ...field,
+      type: 'multipleChoice',
+      required: true,
+      constraints: { minChoices: 1, labelTranslations: { ja: '設問' } },
+      options: [
+        { optionKey: 'first', label: 'First', labelTranslations: { ja: '最初' } },
+        { optionKey: 'second', label: 'Second' },
+      ],
+    };
+    const last = { ...field, fieldKey: 'last', label: 'Last question' };
+    const command = vi.fn().mockImplementation(
+      (_method: string, _path: string, body: { expectedVersionNo: number; fields: SurveyField[] }) => of(draft(4, ...body.fields)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(3, choice, last))), command);
+    const root: HTMLElement = fixture.nativeElement;
+    const clickButton = (name: string) => Array.from(root.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === name)!.click();
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Duplicate question 1"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(3);
+    clickButton('Undo question edit');
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(2);
+    clickButton('Redo question edit');
+
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenCalledOnce();
+    const [, , body] = command.mock.calls[0];
+    const [original, duplicate, tail] = body.fields;
+    expect(body).toMatchObject({ expectedVersionNo: 3, fields: [choice, expect.anything(), last] });
+    expect(original).toEqual(choice);
+    expect(tail).toEqual(last);
+    expect(duplicate.fieldKey).not.toBe(choice.fieldKey);
+    const optionKeys = duplicate.options!.map(option => option.optionKey);
+    expect(new Set([...choice.options!.map(option => option.optionKey), ...optionKeys]).size).toBe(4);
+    expect(duplicate).toEqual({
+      ...choice,
+      fieldKey: duplicate.fieldKey,
+      options: choice.options!.map((option, index) => ({ ...option, optionKey: optionKeys[index] })),
+    });
   });
 
   it('keeps choice keys and translations while undo and redo save against the latest revision', () => {
