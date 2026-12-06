@@ -165,7 +165,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         var branchRules = proposed.BranchRulesV1Json;
         if (branchRules is not null && (replaceBranchRules || previous.Length != updated.Length ||
             previous.Zip(updated).Any(pair => !HasSameBranchFieldContract(pair.First.Field, pair.Second.Field))))
-            branchRules = ValidateDraftRules(branchRules, updated, allowIncompleteCaptions: !replaceBranchRules);
+            branchRules = ValidateDraftRules(branchRules, updated);
         if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections) &&
             proposed.PublicThemePreset == current.PublicThemePreset && branchRules == current.BranchRulesV1Json)
             return;
@@ -195,7 +195,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         var validateBranchRules = content.BranchRulesV1Json is not null && !HasSameBranchFieldContract(previous[index].Field, field);
         previous[index] = new SurveyDraftQuestion(field, checked(Revision + 1));
         if (validateBranchRules)
-            _ = ValidateDraftRules(content.BranchRulesV1Json, previous, allowIncompleteCaptions: true);
+            _ = ValidateDraftRules(content.BranchRulesV1Json, previous);
         Store(content);
         return true;
     }
@@ -243,13 +243,13 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             : JsonSerializer.Serialize(content);
     }
 
-    private static string? ValidateDraftRules(string? json, IReadOnlyList<SurveyDraftQuestion> questions, bool allowIncompleteCaptions)
+    private static string? ValidateDraftRules(string? json, IReadOnlyList<SurveyDraftQuestion> questions)
     {
         if (json is null)
             return null;
         try
         {
-            var fields = questions.Select(question => allowIncompleteCaptions ? ProjectBranchValidationCaptions(question.Field) : question.Field).ToArray();
+            var fields = questions.Select(question => ProjectBranchValidationCaptions(question.Field)).ToArray();
             _ = SurveyBranchSnapshot.ReadDraftRules(json, fields, out var canonical);
             return canonical;
         }
