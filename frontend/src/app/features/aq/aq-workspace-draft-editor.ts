@@ -9,16 +9,19 @@ import { AqCommonQuestionRow } from './aq-common-question-row';
 import { AqDesignPreview } from './aq-design-preview';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqApi, Page, SurveyField, SurveySection, aqSegment } from './aq-api';
+import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 import { surveyPages } from './aq-survey-pages';
 
-interface QuestionDraft { revision: number; questions: { field: SurveyField }[]; sections?: SurveySection[] }
+interface DraftQuestion { field: SurveyField; versionNo: number }
+interface QuestionDraft { revision: number; questions: DraftQuestion[]; sections?: SurveySection[] }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
 const QUESTION_HISTORY_LIMIT = 50;
+const QUESTION_LIMIT = 200;
 type ChoiceOptions = NonNullable<SurveyField['options']>;
 
 const labels = {
@@ -27,7 +30,7 @@ const labels = {
     sectionEmpty: 'Move its questions before removing this section.',
     sectionIncomplete: 'Name each section and assign at least one question before publishing.',
     moveUp: 'Move up', moveDown: 'Move down', undo: 'Undo question edit', redo: 'Redo question edit',
-    question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
+    duplicateQuestion: 'Duplicate question', question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
     questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
     translations: 'Optional translations', languages: { ja: 'Japanese', en: 'English' },
     types: { text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
@@ -48,7 +51,7 @@ const labels = {
     sectionEmpty: 'セクションを削除する前に、設問を移動してください。',
     sectionIncomplete: '公開前に各セクションに名前を付け、設問を割り当ててください。',
     moveUp: '上へ移動', moveDown: '下へ移動', undo: '設問の編集を元に戻す', redo: '設問の編集をやり直す',
-    question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
+    duplicateQuestion: '設問を複製', question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
     questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
     translations: '翻訳（任意）', languages: { ja: '日本語', en: '英語' },
     types: { text: '自由記述', number: '数値', scale: '評価', date: '日付', boolean: 'はい・いいえ',
@@ -156,6 +159,9 @@ const labels = {
                     <button #down type="button" [disabled]="!canMoveQuestion(index, index + 1)"
                       [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveDown"
                       (click)="moveQuestion(field.fieldKey, 1, down, up)">{{ copy().moveDown }}</button>
+                    <button type="button" [disabled]="questionLimitReached()"
+                      [attr.aria-label]="copy().duplicateQuestion + ' ' + (index + 1)"
+                      (click)="duplicateQuestion(field.fieldKey)">{{ copy().duplicateQuestion }}</button>
                   </div>
                   <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
                     [field]="field" [busy]="editingBlocked()" [settingsLanguage]="i18n.locale()"
@@ -228,7 +234,7 @@ const labels = {
                   @for (type of questionTypes; track type) { <option [value]="type">{{ copy().types[type] }}</option> }
                 </select>
               </label>
-              <button type="button" [disabled]="fields().length >= 200" (click)="addQuestion()">
+              <button type="button" [disabled]="questionLimitReached()" (click)="addQuestion()">
                 {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
               </button>
               <button type="submit" [disabled]="busy() || !changed() || invalid()">{{ copy().save }}</button>
@@ -288,8 +294,11 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly undoStack = signal<DraftContent[]>([]);
   protected readonly redoStack = signal<DraftContent[]>([]);
   private hasSavedSections = false;
+  private savedContent: DraftContent = { fields: [], sections: [] };
+  private savedQuestions: DraftQuestion[] = [];
   protected readonly incompleteSections = computed(() => this.sections().some(section =>
     !section.label.trim() || !this.sectionUsed(section.sectionKey)));
+  protected readonly questionLimitReached = computed(() => this.fields().length >= QUESTION_LIMIT);
   protected readonly questionType = signal<SurveyField['type']>('text');
   protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
   protected readonly translationLanguages = ['ja', 'en'] as const;
@@ -352,7 +361,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected addQuestion(): void {
-    if (this.fields().length >= 200) return;
+    if (this.questionLimitReached()) return;
     const type = this.questionType();
     const field: SurveyField = { fieldKey: createLocalOpaqueId('question'), label: '', type, required: false };
     if (type === 'scale') field.constraints = { minimum: 1, maximum: 5, step: 1 };
@@ -360,6 +369,11 @@ export class AqWorkspaceDraftEditor implements OnInit {
       field.options = [{ optionKey: createLocalOpaqueId('option'), label: '' }];
     }
     this.update(fields => this.orderBySection([...fields, field], this.sections()));
+  }
+
+  protected duplicateQuestion(fieldKey: string): void {
+    if (this.questionLimitReached()) return;
+    this.update(fields => duplicateSurveyQuestion(fields, fieldKey));
   }
 
   protected addOption(fieldKey: string): void {
@@ -433,7 +447,40 @@ export class AqWorkspaceDraftEditor implements OnInit {
     const expectedVersionNo = this.revision();
     if (expectedVersionNo === null || !this.readyToEdit() || !this.changed() || this.invalid()) return;
     const { fields, sections } = this.draftContent();
+    const singleQuestion = this.singleQuestionChange(fields, sections);
+    if (singleQuestion) {
+      this.write({ field: singleQuestion.field, expectedVersionNo: singleQuestion.versionNo }, singleQuestion.field.fieldKey);
+      return;
+    }
+
     this.write({ expectedVersionNo, fields, ...(sections.length || this.hasSavedSections ? { sections } : {}) });
+  }
+
+  private singleQuestionChange(fields: SurveyField[], sections: SurveySection[]): DraftQuestion | undefined {
+    const savedFields = this.savedContent.fields;
+    if (JSON.stringify(sections) !== JSON.stringify(this.savedContent.sections) || fields.length !== savedFields.length ||
+        fields.some((field, index) => field.fieldKey !== savedFields[index].fieldKey)) return undefined;
+
+    const changed = fields.filter((field, index) => field !== savedFields[index] &&
+      JSON.stringify(field) !== JSON.stringify(savedFields[index]));
+    if (changed.length !== 1) return undefined;
+    const [field] = changed;
+    const index = fields.indexOf(field);
+    const versionNo = this.savedQuestions[index]?.versionNo;
+    if (!(versionNo > 0) ||
+        JSON.stringify(field.constraints?.section) !== JSON.stringify(savedFields[index].constraints?.section)) return undefined;
+
+    return { field, versionNo };
+  }
+
+  private hasOtherDraftChanges(draft: QuestionDraft, editedFieldKey: string): boolean {
+    return draft.questions.length !== this.savedQuestions.length ||
+      draft.questions.some(({ field, versionNo }, index) => {
+        const previous = this.savedQuestions[index];
+        return field.fieldKey !== previous.field.fieldKey ||
+          (field.fieldKey !== editedFieldKey && versionNo !== previous.versionNo);
+      }) ||
+      JSON.stringify(draft.sections ?? []) !== JSON.stringify(this.savedContent.sections);
   }
 
   protected publish(): void {
@@ -596,17 +643,30 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.autosaveTimer = undefined;
   }
 
-  private write(body: unknown): void {
+  private write(body: unknown, editedFieldKey?: string): void {
     if (this.busy() || this.status() === 'conflict') return;
     this.cancelAutosave();
     const submitted = this.draftContent();
     this.status.set('saving');
     this.saved.set(false);
-    this.api.command<QuestionDraft>('PUT', this.path() + '/question-draft', body)
+    const path = this.path() + '/question-draft';
+    const operation = editedFieldKey
+      ? this.api.command<QuestionDraft>('PATCH', path + '/questions', body)
+      : this.api.command<QuestionDraft>('PUT', path, body);
+    operation
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: draft => {
-          this.hasSavedSections = !!draft.sections?.length;
+          const otherChanges = editedFieldKey !== undefined && this.hasOtherDraftChanges(draft, editedFieldKey);
+          if (otherChanges) this.resetEditHistory();
           if (this.draftContent() !== submitted) {
+            if (otherChanges) {
+              this.cancelAutosave();
+              this.status.set('conflict');
+              return;
+            }
+            this.savedContent = submitted;
+            this.savedQuestions = draft.questions;
+            this.hasSavedSections = !!draft.sections?.length;
             this.revision.set(draft.revision);
             this.status.set('ready');
             this.scheduleAutosave();
@@ -625,7 +685,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private receive(draft: QuestionDraft): void {
     this.revision.set(draft.revision);
     this.hasSavedSections = !!draft.sections?.length;
-    this.draftContent.set({ fields: draft.questions.map(question => question.field), sections: draft.sections ?? [] });
+    this.savedContent = { fields: draft.questions.map(question => question.field), sections: draft.sections ?? [] };
+    this.savedQuestions = draft.questions;
+    this.draftContent.set(this.savedContent);
     this.changed.set(false);
     this.status.set('ready');
   }
@@ -635,7 +697,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
       if ([401, 403, 404].includes(error.status)) {
         this.resetEditHistory();
         this.revision.set(null);
-        this.draftContent.set({ fields: [], sections: [] });
+        this.savedContent = { fields: [], sections: [] };
+        this.savedQuestions = [];
+        this.draftContent.set(this.savedContent);
         this.versions.set({ items: [] });
         this.changed.set(false);
         this.status.set('unavailable');

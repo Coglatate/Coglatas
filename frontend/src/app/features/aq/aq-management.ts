@@ -16,6 +16,7 @@ import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqCommonQuestionRow } from './aq-common-question-row';
+import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
@@ -1176,20 +1177,7 @@ export class AqManagement {
 
   protected duplicateField(key: string): void {
     if (this.busy()) return;
-    this.updateQuestions(fields => {
-      const index = fields.findIndex(field => field.fieldKey === key);
-      if (index < 0) return fields;
-      const field = fields[index];
-      const duplicate: SurveyField = {
-        ...field,
-        fieldKey: createCryptographicUuid(),
-        ...(field.options ? {
-          options: field.options.map(option => ({ ...option, optionKey: createCryptographicUuid() })),
-        } : {}),
-        ...(field.constraints ? { constraints: { ...field.constraints } } : {}),
-      };
-      return [...fields.slice(0, index + 1), duplicate, ...fields.slice(index + 1)];
-    });
+    this.updateQuestions(fields => duplicateSurveyQuestion(fields, key));
   }
 
   protected renameOption(fieldKey: string, optionKey: string, label: string): void {
