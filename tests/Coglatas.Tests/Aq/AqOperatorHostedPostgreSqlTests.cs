@@ -725,6 +725,80 @@ public sealed class AqOperatorHostedPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task RejectedRetentionChangesDoNotApplyOtherCampaignSettings() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            const string forms = "/api/v1/core/forms";
+            await host.LoginAsync();
+            await GrantOperatorAsync(database, host, project);
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            await WriteAsync(host.Client, HttpMethod.Patch, eventRoute + "/feedback-settings", new
+            {
+                expectedVersionNo = 1, startAt = activity.StartsAt, endAt = activity.EndsAt, timeZone = "UTC"
+            });
+            var form = await WriteAsync(host.Client, HttpMethod.Post, forms,
+                new AqCreateFormRequest(new("project", project.Id), "survey", "Synthetic retention guard", null),
+                HttpStatusCode.Created);
+            var campaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns",
+                new AqCreateCampaignRequest(form.GetProperty("id").GetGuid(), null), HttpStatusCode.Created);
+            var campaignId = campaign.GetProperty("id").GetGuid();
+            var route = $"/api/v1/core/survey-campaigns/{campaignId:D}";
+            var revision = campaign.GetProperty("versionNo").GetInt64();
+            var mixed = new AqUpdateCampaignRequest(revision, Enabled: true, Published: true,
+                Retention: new(Guid.NewGuid(), "Synthetic unapproved policy"), ResponseCapacity: new(2));
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.TenantId == project.TenantId &&
+                row.ScopeId == project.WorkspaceId && row.SubjectUserId == host.Actor.Id &&
+                row.CapabilityKey == "survey.retention.manage");
+            var initialAudit = await db.AuditLogs.AsNoTracking().SingleAsync(row =>
+                row.TenantId == project.TenantId && row.EntityId == campaignId && row.Action == "aq.campaign.create");
+
+            grant.RevokedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            using (var forbidden = await SendAsync(host.Client, HttpMethod.Patch, route, mixed))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+                using var error = JsonDocument.Parse(await forbidden.Content.ReadAsStringAsync());
+                Assert.Equal("CapabilityDenied", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+            await AssertCampaignUnchangedAsync();
+
+            grant.RevokedAt = null;
+            await db.SaveChangesAsync();
+            using (var unapproved = await SendAsync(host.Client, HttpMethod.Patch, route, mixed))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, unapproved.StatusCode);
+                using var error = JsonDocument.Parse(await unapproved.Content.ReadAsStringAsync());
+                Assert.Equal("InvalidStateTransition", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+            await AssertCampaignUnchangedAsync();
+
+            var updated = await WriteAsync(host.Client, HttpMethod.Patch, route, mixed with { Retention = null });
+            Assert.Equal(revision + 1, updated.GetProperty("versionNo").GetInt64());
+            Assert.True(updated.GetProperty("enabled").GetBoolean());
+            Assert.True(updated.GetProperty("published").GetBoolean());
+            Assert.Equal(2L, updated.GetProperty("responseCapacity").GetProperty("limit").GetInt64());
+            Assert.Single(await db.AuditLogs.AsNoTracking().Where(row => row.TenantId == project.TenantId &&
+                row.EntityId == campaignId && row.Action == "aq.campaign.settings.update").ToListAsync());
+
+            async Task AssertCampaignUnchangedAsync()
+            {
+                var stored = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(row =>
+                    row.TenantId == project.TenantId && row.Id == campaignId);
+                Assert.Equal(revision, stored.VersionNo);
+                Assert.False(stored.IsEnabled);
+                Assert.False(stored.IsPublished);
+                Assert.Null(stored.RetentionPolicyId);
+                Assert.Null(stored.ResponseLimit);
+                Assert.Equal(0L, stored.AcceptedResponseCount);
+                var auditIds = await db.AuditLogs.AsNoTracking().Where(row =>
+                    row.TenantId == project.TenantId && row.EntityId == campaignId).Select(row => row.Id).ToListAsync();
+                Assert.Equal(initialAudit.Id, Assert.Single(auditIds));
+            }
+        });
+
+    [PostgreSqlFact]
     public Task OperatorBuildsSurveyAndRotatesTheSameTargetThroughHostedRoutes() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
