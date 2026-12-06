@@ -1437,7 +1437,11 @@ A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/pinn
 
 A current AQ manager can GET or PUT `/api/v1/core/events/{eventId}/survey-appearance`. The initial revision is zero. PUT replaces the overrides at the exact `expectedRevision` and audits the change. An empty `overrides` object restores inheritance for all settings. Supported keys are `background`, `text`, `actionBackground`, `actionText` (opaque hex colors), `mode`, `font`, `radius`, and `spacing` (supported AQ tokens). Read and write responses identify the Event override revision. A conflict requires reloading before saving.
 
-A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/inherited-appearance?expectedVersionNo={targetVersionNo}` to check the inherited theme for the current target revision. This protected preview-only response contains resolved scalar tokens, their per-setting source, possible text-contrast issues and the Event override revision. This increment resolves Event overrides over defaults. It exposes no file references and does not affect new or existing publications.
+A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/inherited-appearance?expectedVersionNo={targetVersionNo}` to check the inherited theme for the current target revision. This protected preview-only response contains resolved scalar tokens, their per-setting source, possible text-contrast issues and the Event override revision. The inherited preview resolves Workspace overrides over defaults, then Event overrides over Workspace values. It exposes no file references and does not affect new or existing publications.
+
+## Protected AQ Workspace appearance overrides
+
+A current Workspace manager with an active `survey.manage` grant for that exact Workspace can GET or PUT `/api/v1/core/workspaces/{workspaceId}/survey-appearance`. The no-store response supplies the independently versioned Workspace overrides, effective preview tokens, per-token sources and contrast feedback. Use the current `expectedRevision` to replace the allowed scalar overrides. An empty `overrides` object restores Workspace inheritance. Saves are audited and affect protected preview only.
 
 ## Protected AQ design image candidates
 

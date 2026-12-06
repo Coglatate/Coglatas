@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
@@ -26,6 +26,47 @@ describe('AQ workspace survey forms', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('offers Workspace theme settings only after the protected read and clears inherited overrides by revision', () => {
+    const path = 'workspaces/workspace/survey-appearance';
+    const tokens = {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA',
+      mode: 'light', font: 'systemSerif', radius: 'medium', spacing: 'comfortable',
+    };
+    const sources = Object.fromEntries(Object.keys(tokens).map(key => [key, key === 'font' ? 'workspace' : 'default']));
+    const read = vi.fn().mockImplementation((request: string) => request === path
+      ? of({ revision: 7, overrides: { font: 'systemSerif' }, tokens, sources, contrastIssues: [] })
+      : of({ items: [] }));
+    const command = vi.fn().mockReturnValue(of({
+      revision: 8, overrides: {}, tokens: { ...tokens, font: 'coglatas' },
+      sources: { ...sources, font: 'default' }, contrastIssues: [],
+    }));
+
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const panel = root.querySelector('app-aq-appearance-settings')!;
+    const button = (label: string) => [...panel.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    expect(panel.querySelector('select')).toBeNull();
+    button('Load Workspace theme').click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(path);
+    expect(panel.textContent).toContain('systemSerif · Workspace');
+    const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
+      ?.querySelector('select')!;
+    font.value = '';
+    font.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button('Save Workspace theme').click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedRevision: 7, overrides: {} });
+    expect(panel.textContent).toContain('coglatas · Default');
+
+    read.mockReturnValueOnce(throwError(() => ({ status: 404 })));
+    button('Reload Workspace theme').click();
+    fixture.detectChanges();
+    expect(panel.querySelector('select')).toBeNull();
+    expect(panel.textContent).not.toContain('coglatas · Default');
+  });
 
   it.each(['', AQ_PRESENTATION_FEEDBACK_TEMPLATE])(
     'creates a Workspace survey draft without an Event for template version "%s"', template => {

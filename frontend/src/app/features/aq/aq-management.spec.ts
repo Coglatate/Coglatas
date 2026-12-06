@@ -1224,7 +1224,7 @@ describe('AqManagement workspace navigation', () => {
     const root = harness.routeNativeElement!;
     root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
     harness.detectChanges();
-    const panel = root.querySelector('app-aq-event-appearance')!;
+    const panel = root.querySelector('app-aq-appearance-settings')!;
     panel.querySelector<HTMLDetailsElement>('details')!.open = true;
     const button = (label: string) => [...panel.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
     button('Load Event theme').click();
@@ -1245,7 +1245,7 @@ describe('AqManagement workspace navigation', () => {
     expect(panel.textContent).toContain('systemSerif · Event');
 
     select(harness, 'aq-target', '');
-    expect(root.querySelector('app-aq-event-appearance')).toBeNull();
+    expect(root.querySelector('app-aq-appearance-settings')).toBeNull();
     TestBed.inject(I18nService).setLocale('ja');
   });
 

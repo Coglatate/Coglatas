@@ -6850,10 +6850,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
-                    b.HasIndex("SurveyTargetId", "TenantId", "EventId");
-
                     b.HasIndex("TenantId", "Id")
                         .HasFilter(" \"CompletedAt\" IS NULL ");
+
+                    b.HasIndex("SurveyTargetId", "TenantId", "EventId");
 
                     b.HasIndex("TenantId", "SurveyTargetId", "StopRevision")
                         .IsUnique();
@@ -7131,6 +7131,44 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.ToTable("survey_template_versions", null, t =>
                         {
                             t.HasCheckConstraint("CK_survey_template_versions_number", " \"Number\" > 0 ");
+                        });
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyWorkspaceAppearance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokensJson")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "WorkspaceId")
+                        .IsUnique();
+
+                    b.HasIndex("WorkspaceId", "TenantId");
+
+                    b.ToTable("survey_workspace_appearances", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_workspace_appearances_revision", "\"Revision\" > 0");
+
+                            t.HasCheckConstraint("CK_survey_workspace_appearances_tokens", "octet_length(\"TokensJson\") BETWEEN 2 AND 512");
                         });
                 });
 
@@ -10987,6 +11025,16 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.HasOne("Coglatas.Domain.Entities.SurveyTemplate", null)
                         .WithMany()
                         .HasForeignKey("TemplateId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyWorkspaceAppearance", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "TenantId")
                         .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();

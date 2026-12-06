@@ -6,6 +6,7 @@ using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.Tenancy;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -29,7 +30,8 @@ public sealed partial class AqSurveyManagementService(
     FeedbackEventInvitationPolicyManagement invitationPolicies,
     AqDraftArchivalPolicy archivalPolicy,
     AqReceptionStopNoticePolicy receptionStopNotices,
-    IFileActivityService fileActivity)
+    IFileActivityService fileActivity,
+    IWorkspaceAuthorizationService workspaces)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";

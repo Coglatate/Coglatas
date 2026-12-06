@@ -1351,11 +1351,32 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             using (var guestAppearance = await guest.GetAsync(pinnedAppearanceRoute))
                 Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
 
+            var workspaceAppearanceRoute = $"{core}/workspaces/{project.WorkspaceId:D}/survey-appearance";
+            using (var missingWorkspaceAuthority = await host.Client.GetAsync(workspaceAppearanceRoute))
+                Assert.Equal(HttpStatusCode.NotFound, missingWorkspaceAuthority.StatusCode);
+            await using var workspaceDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var workspaceMember = await workspaceDb.WorkspaceMembers.SingleAsync(member =>
+                member.WorkspaceId == project.WorkspaceId && member.UserId == host.Actor.Id);
+            var initialWorkspaceRole = workspaceMember.Role;
+            workspaceMember.Role = WorkspaceRole.Admin;
+            await workspaceDb.SaveChangesAsync();
+
+            var workspaceAppearance = await WriteAsync(host.Client, HttpMethod.Put, workspaceAppearanceRoute,
+                new { expectedRevision = 0, overrides = new { font = "systemSans", radius = "large" } });
+            Assert.Equal(1, workspaceAppearance.GetProperty("revision").GetInt64());
+            Assert.Equal("workspace", workspaceAppearance.GetProperty("sources").GetProperty("font").GetString());
+            using (var staleWorkspace = await SendAsync(host.Client, HttpMethod.Put, workspaceAppearanceRoute,
+                new { expectedRevision = 0, overrides = new Dictionary<string, string>() }))
+                Assert.Equal(HttpStatusCode.Conflict, staleWorkspace.StatusCode);
+            workspaceMember.Role = initialWorkspaceRole;
+            await workspaceDb.SaveChangesAsync();
+
             var eventAppearanceRoute = eventRoute + "/survey-appearance";
             var inheritedAppearanceRoute = targetRoute + $"/inherited-appearance?expectedVersionNo={pinnedVersionNo}";
             Assert.Equal(0, (await GetAsync(host.Client, eventAppearanceRoute)).GetProperty("revision").GetInt64());
             var baselineInherited = await GetAsync(host.Client, inheritedAppearanceRoute);
-            Assert.Equal("default", baselineInherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("workspace", baselineInherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("default", baselineInherited.GetProperty("sources").GetProperty("mode").GetString());
             using (var guestAppearance = await guest.GetAsync(inheritedAppearanceRoute))
                 Assert.Equal(HttpStatusCode.Unauthorized, guestAppearance.StatusCode);
 
@@ -1375,6 +1396,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(1, inherited.GetProperty("eventAppearanceRevision").GetInt64());
             Assert.Equal("systemSerif", inherited.GetProperty("tokens").GetProperty("font").GetString());
             Assert.Equal("event", inherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal(1, inherited.GetProperty("workspaceAppearanceRevision").GetInt64());
+            Assert.Equal("workspace", inherited.GetProperty("sources").GetProperty("radius").GetString());
             Assert.Equal("default", inherited.GetProperty("sources").GetProperty("background").GetString());
             Assert.False(inherited.GetProperty("tokens").TryGetProperty("logo", out _));
             Assert.Equal(pinnedTheme.GetRawText(), (await GetAsync(guest, "/api/v1/public/surveys/" + newCode))
@@ -1384,7 +1407,14 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 new { expectedRevision = 1, overrides = new Dictionary<string, string>() });
             Assert.Equal(2, clearedLayer.GetProperty("revision").GetInt64());
             var clearedInherited = await GetAsync(host.Client, inheritedAppearanceRoute);
-            Assert.Equal("default", clearedInherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("workspace", clearedInherited.GetProperty("sources").GetProperty("font").GetString());
+            Assert.Equal("systemSans", clearedInherited.GetProperty("tokens").GetProperty("font").GetString());
+            workspaceMember.Role = WorkspaceRole.Admin;
+            await workspaceDb.SaveChangesAsync();
+            await WriteAsync(host.Client, HttpMethod.Put, workspaceAppearanceRoute,
+                new { expectedRevision = 1, overrides = new Dictionary<string, string>() });
+            var clearedWorkspace = await GetAsync(host.Client, inheritedAppearanceRoute);
+            Assert.Equal("default", clearedWorkspace.GetProperty("sources").GetProperty("font").GetString());
 
             var publishTheme = new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
                 "publish", null, "Change preset without changing the answer contract", [new("note", "note")], themeRevision);
@@ -1396,6 +1426,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     grant.CapabilityKey == "survey.manage");
                 manageGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await grantDb.SaveChangesAsync();
+                using (var deniedWorkspaceAppearance = await host.Client.GetAsync(workspaceAppearanceRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedWorkspaceAppearance.StatusCode);
                 using (var deniedEventAppearance = await host.Client.GetAsync(eventAppearanceRoute))
                     Assert.Equal(HttpStatusCode.NotFound, deniedEventAppearance.StatusCode);
                 using (var deniedInheritedAppearance = await host.Client.GetAsync(inheritedAppearanceRoute))
@@ -1411,6 +1443,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 manageGrant.RevokedAt = null;
                 await grantDb.SaveChangesAsync();
             }
+            workspaceMember.Role = initialWorkspaceRole;
+            await workspaceDb.SaveChangesAsync();
             using (var staleThemePublication = await SendAsync(host.Client, HttpMethod.Post, targetVersionsRoute,
                 publishTheme with { ExpectedDraftRevision = previousThemeRevision }))
                 Assert.Equal(HttpStatusCode.Conflict, staleThemePublication.StatusCode);
