@@ -53,6 +53,28 @@ const TARGET_DESCRIPTION_COPY = {
   },
 } as const;
 
+const QUESTION_CREATION_COPY = {
+  ja: {
+    label: '質問文',
+    type: '回答の種類',
+    options: '選択肢（1行に1件）',
+    required: AQ_WORKSPACE_COPY.required,
+    add: '設問を追加',
+    types: AQ_WORKSPACE_COPY.fieldTypes,
+  },
+  en: {
+    label: 'Question text',
+    type: 'Response type',
+    options: 'Choices (one per line)',
+    required: 'Required',
+    add: 'Add question',
+    types: {
+      text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
+      singleChoice: 'Single choice', multipleChoice: 'Multiple choice',
+    },
+  },
+} as const;
+
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_AUTOSAVE_DELAY_MS = 650;
 
@@ -502,6 +524,8 @@ export class AqManagement {
   protected readonly invalidCorrection = computed(() =>
     this.compatibleCorrection() && (!this.versionReason().trim() || !this.correctionAvailable()));
   protected readonly questionLabel = signal('');
+  protected readonly questionKinds = Object.keys(AQ_WORKSPACE_COPY.fieldTypes) as SurveyField['type'][];
+  protected readonly questionCreationCopy = computed(() => QUESTION_CREATION_COPY[this.i18n.locale()]);
   protected readonly questionKind = signal<SurveyField['type']>('text');
   protected readonly options = signal('');
   protected readonly questionRequired = signal(false);

@@ -43,6 +43,68 @@ describe('Workspace survey draft editor', () => {
     vi.useRealTimers();
   });
 
+  it('requires explicit revisioned archival before restoring an immutable version', () => {
+    const archived = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ ...draft(4, field), archiveEnabled: true }))
+      .mockReturnValueOnce(of({ items: [{ id: 'published', versionNo: 2 }] }));
+    const restored = { ...field, label: 'Historical question' };
+    const command = vi.fn()
+      .mockReturnValueOnce(archived)
+      .mockReturnValueOnce(of({ ...draft(5, restored), archiveEnabled: true }));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const click = (label: string) => { button(label)!.click(); fixture.detectChanges(); };
+
+    expect(button('Create draft from version 2')).toBeUndefined();
+    click('Archive current draft');
+    expect(root.textContent).toContain('Draft revision to archive 4');
+    expect(command).not.toHaveBeenCalled();
+    click('Cancel archival');
+    expect(button('Confirm draft archival')).toBeUndefined();
+    click('Archive current draft');
+    click('Confirm draft archival');
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 4, archive: true });
+    expect(root.querySelector('fieldset')?.disabled).toBe(true);
+    expect(button('Create draft from version 2')).toBeUndefined();
+
+    archived.next(draft(0));
+    archived.complete();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('forms/survey/versions', {});
+    expect(root.querySelector('app-aq-common-question-row')).toBeNull();
+    click('Create draft from version 2');
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 0, restoreFromVersionId: 'published' });
+    expect(root.querySelector('app-aq-common-question-row input[type=text]')).toHaveProperty('value', restored.label);
+  });
+
+  it('preserves the draft after a stale archival confirmation', () => {
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field), archiveEnabled: true }));
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('Archive current draft')!.click();
+    fixture.detectChanges();
+    button('Confirm draft archival')!.click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 4, archive: true });
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Another editor changed this draft');
+    expect(root.querySelector('app-aq-common-question-row input[type=text]')).toHaveProperty('value', field.label);
+    expect(button('Archive current draft')).toBeUndefined();
+    expect(button('Confirm draft archival')).toBeUndefined();
+    expect(read).toHaveBeenCalledExactlyOnceWith(path);
+  });
+
+  it.each([false, undefined])('withholds archival unless the server advertises it: %s', archiveEnabled => {
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field), archiveEnabled }));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    expect(fixture.nativeElement.textContent).not.toContain('Archive current draft');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('explicitly saves a boolean rule and previews the saved revision with a typed false answer', () => {
     const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
     const rules = [{ fieldKey: source.fieldKey, transitions: [{

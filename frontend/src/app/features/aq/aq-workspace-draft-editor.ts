@@ -20,13 +20,14 @@ interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft {
   revision: number;
   questions: DraftQuestion[];
+  archiveEnabled?: boolean;
   sections?: SurveySection[];
   branch?: { rules: AqDraftBranchRule[] };
 }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
-type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'failed' | 'conflict' | 'unavailable';
+type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_LIMIT = 200;
@@ -53,6 +54,10 @@ const labels = {
     manualReapply: 'Review the differences, then reload the saved draft to make any structural edits again.',
     failed: 'The draft could not be loaded or saved.', unavailable: 'This survey draft is unavailable.',
     history: 'Published versions', restore: 'Create draft from version', more: 'Load more versions',
+    archive: 'Archive current draft', confirmArchive: 'Confirm draft archival',
+    archiveRevision: 'Draft revision to archive',
+    archiveNotice: 'Archiving frees the editable draft slot and preserves published versions and responses.',
+    archiving: 'Archiving draft…', cancelArchive: 'Cancel archival',
     invalid: 'Check the question limits before saving.', empty: 'Add a question to start the draft.',
     publish: 'Review first publication', confirmPublish: 'Publish saved questions',
     publishNotice: 'This creates a fixed first version of these questions.',
@@ -78,6 +83,10 @@ const labels = {
     manualReapply: '差分を確認し、保存済みの下書きを再読み込みしてから構成を編集し直してください。',
     failed: '下書きを読み込めないか、保存できませんでした。', unavailable: 'この下書きは利用できません。',
     history: '公開版', restore: 'この公開版から下書きを作成', more: '公開版をさらに表示',
+    archive: '現在の下書きをアーカイブ', confirmArchive: '下書きのアーカイブを確認',
+    archiveRevision: 'アーカイブする下書きの版',
+    archiveNotice: '下書きを編集対象から外して保管します。公開済みの版や回答は保持されます。',
+    archiving: '下書きをアーカイブしています…', cancelArchive: 'アーカイブをキャンセル',
     invalid: '保存する前に設問の制約を確認してください。', empty: '設問を追加して下書きを作成してください。',
     publish: '初回公開を確認', confirmPublish: '保存した設問を公開',
     publishNotice: '保存した設問から変更できない初回公開版を作成します。',
@@ -164,7 +173,18 @@ const labels = {
       @if (status() === 'unavailable') { <p role="alert">{{ copy().unavailable }}</p> }
       @if (status() === 'saving') { <p role="status">{{ copy().saving }}</p> }
       @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
+      @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
       @if (saved()) { <p role="status">{{ copy().saved }}</p> }
+      @if (canArchive()) {
+        @if (archiveRevision(); as reviewedRevision) {
+          <p>{{ copy().archiveRevision }} {{ reviewedRevision }}</p>
+          <p>{{ copy().archiveNotice }}</p>
+          <button type="button" (click)="archive()">{{ copy().confirmArchive }}</button>
+          <button type="button" (click)="archiveRevision.set(null)">{{ copy().cancelArchive }}</button>
+        } @else {
+          <button type="button" (click)="reviewArchive()">{{ copy().archive }}</button>
+        }
+      }
       @if (revision() === 0 && versions().items.length) {
         <h3>{{ copy().history }}</h3>
         <ul class="aq-list">
@@ -366,8 +386,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private readonly injector = inject(Injector);
   private readonly path = computed(() => 'forms/' + aqSegment(this.formId()));
   protected readonly status = signal<DraftStatus>('loading');
-  protected readonly busy = computed(() => ['loading', 'saving', 'publishing'].includes(this.status()));
-  protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'conflict', 'unavailable'].includes(this.status()));
+  protected readonly busy = computed(() => ['loading', 'saving', 'publishing', 'archiving'].includes(this.status()));
+  protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'archiving', 'conflict', 'unavailable'].includes(this.status()));
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly fields = computed(() => this.draftContent().fields);
@@ -385,6 +405,10 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
   protected readonly translationLanguages = ['ja', 'en'] as const;
   protected readonly revision = signal<number | null>(null);
+  private readonly archiveEnabled = signal(false);
+  protected readonly archiveRevision = signal<number | null>(null);
+  protected readonly canArchive = computed(() =>
+    this.archiveEnabled() && (this.revision() ?? 0) > 0 && this.status() === 'ready' && !this.changed());
   protected readonly branchRules = signal<readonly AqDraftBranchRule[]>([]);
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
   private readonly historyLoaded = signal(false);
@@ -431,7 +455,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   });
   protected readonly branchReviewForms = computed(() => this.status() === 'unavailable' ? [] : [{ id: this.formId() }]);
   protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
-    (this.revision() ?? 0) > 0 && !this.changed() && !this.branchRules().length && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
+    (this.revision() ?? 0) > 0 && !this.changed() && this.archiveRevision() === null &&
+    !this.branchRules().length && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
       !field.options?.some(option => !option.label.trim())));
 
@@ -447,6 +472,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.resetEditHistory();
     this.status.set('loading');
     this.revision.set(null);
+    this.archiveEnabled.set(false);
+    this.archiveRevision.set(null);
     this.branchRules.set([]);
     this.versions.set({ items: [] });
     this.historyLoaded.set(false);
@@ -513,6 +540,35 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected restore(versionId: string): void {
     if (this.revision() !== 0 || !this.versions().items.some(version => version.id === versionId)) return;
     this.write({ expectedVersionNo: 0, restoreFromVersionId: versionId });
+  }
+
+  protected reviewArchive(): void {
+    if (!this.canArchive()) return;
+    this.confirmingPublish.set(false);
+    this.archiveRevision.set(this.revision());
+  }
+
+  protected archive(): void {
+    const expectedVersionNo = this.archiveRevision();
+    if (!this.canArchive() || expectedVersionNo === null || expectedVersionNo !== this.revision()) return;
+
+    this.cancelAutosave();
+    this.archiveRevision.set(null);
+    this.status.set('archiving');
+    this.saved.set(false);
+    this.api.command<QuestionDraft>('PUT', this.path() + '/question-draft', { expectedVersionNo, archive: true })
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: draft => {
+          if (draft.revision !== 0 || draft.questions.length) {
+            this.fail(null);
+            return;
+          }
+          this.resetEditHistory();
+          this.receive(draft);
+          this.loadVersions();
+        },
+        error: error => this.fail(error),
+      });
   }
 
   protected addQuestion(): void {
@@ -787,6 +843,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private applyEdit(content: DraftContent): void {
     this.draftContent.set(content);
     this.confirmingPublish.set(false);
+    this.archiveRevision.set(null);
     this.changed.set(true);
     this.saved.set(false);
     this.scheduleAutosave();
@@ -808,6 +865,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private write(body: unknown, editedFieldKey?: string): void {
     if (this.busy() || this.status() === 'conflict') return;
     this.cancelAutosave();
+    this.archiveRevision.set(null);
     const submitted = this.draftContent();
     this.status.set('saving');
     this.saved.set(false);
@@ -830,6 +888,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
             this.savedContent = submitted;
             this.savedQuestions = draft.questions;
             this.hasSavedSections = !!draft.sections?.length;
+            this.archiveEnabled.set(draft.archiveEnabled === true);
             this.revision.set(draft.revision);
             this.status.set('ready');
             this.scheduleAutosave();
@@ -846,6 +905,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   private receive(draft: QuestionDraft): void {
+    this.archiveEnabled.set(draft.archiveEnabled === true);
+    this.archiveRevision.set(null);
     this.branchRules.set(draft.branch?.rules ?? []);
     this.revision.set(draft.revision);
     this.hasSavedSections = !!draft.sections?.length;
