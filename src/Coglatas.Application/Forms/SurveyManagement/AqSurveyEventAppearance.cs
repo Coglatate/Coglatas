@@ -6,14 +6,14 @@ using Coglatas.Domain.Entities;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AqEventAppearanceWrite(
+public sealed record AqAppearanceOverridesWrite(
     [property: JsonRequired] long ExpectedRevision,
     [property: JsonRequired] IReadOnlyDictionary<string, string>? Overrides);
 
 public sealed record AqEventAppearance(long Revision, IReadOnlyDictionary<string, string> Overrides);
 
 public sealed record AqInheritedTargetAppearance(
-    long TargetVersionNo, long EventAppearanceRevision, IReadOnlyDictionary<string, string> Tokens,
+    long TargetVersionNo, long EventAppearanceRevision, long WorkspaceAppearanceRevision, IReadOnlyDictionary<string, string> Tokens,
     IReadOnlyDictionary<string, string> Sources, IReadOnlyList<string> ContrastIssues);
 
 public sealed partial class AqSurveyManagementService
@@ -25,12 +25,12 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqEventAppearance>(scope.ErrorDetail!);
 
         var saved = await FindEventAppearanceAsync(eventId, token);
-        return TryReadEventOverrides(saved, out var overrides)
+        return TryReadAppearanceOverrides(saved?.TokensJson, out var overrides)
             ? Success(new AqEventAppearance(saved?.Revision ?? 0, overrides))
             : Conflict<AqEventAppearance>("The Event appearance could not be read.");
     }
 
-    public Task<Result<AqEventAppearance>> WriteEventAppearanceAsync(Guid eventId, AqEventAppearanceWrite request, CancellationToken token) =>
+    public Task<Result<AqEventAppearance>> WriteEventAppearanceAsync(Guid eventId, AqAppearanceOverridesWrite request, CancellationToken token) =>
         store.WriteAsync(async cancellationToken =>
         {
             var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
@@ -72,36 +72,47 @@ public sealed partial class AqSurveyManagementService
             return versionError;
 
         var saved = await FindEventAppearanceAsync(target.EventId, token);
-        if (!TryReadEventOverrides(saved, out var overrides) || !TryReadAppearanceLayer(overrides, out var layer, out _))
-            return Conflict<AqInheritedTargetAppearance>("The Event appearance could not be read.");
+        var workspace = await FindWorkspaceAppearanceAsync(scope.Value.Event.Project.WorkspaceId, token);
+        if (!TryReadAppearanceOverrides(saved?.TokensJson, out var overrides) ||
+            !TryReadAppearanceLayer(overrides, out var layer, out _) ||
+            !TryReadAppearanceOverrides(workspace?.TokensJson, out var workspaceOverrides) ||
+            !TryReadAppearanceLayer(workspaceOverrides, out var workspaceLayer, out _))
+            return Conflict<AqInheritedTargetAppearance>("The inherited appearance could not be read.");
 
-        var preview = FormDesignSnapshot.Preview(null, null, layer, null);
-        var theme = preview.Theme;
-        return Success(new AqInheritedTargetAppearance(target.VersionNo, saved?.Revision ?? 0,
-            new Dictionary<string, string>
-            {
-                ["background"] = theme.Background.ToString(), ["text"] = theme.Text.ToString(),
-                ["actionBackground"] = theme.ActionBackground.ToString(), ["actionText"] = theme.ActionText.ToString(),
-                ["mode"] = Wire(theme.Mode), ["font"] = Wire(theme.Font),
-                ["radius"] = Wire(theme.Radius), ["spacing"] = Wire(theme.Spacing)
-            },
-            preview.Sources.Where(item => item.Key is not (FormDesignSetting.Logo or FormDesignSetting.Header))
-                .ToDictionary(item => Wire(item.Key), item => Wire(item.Value)),
-            preview.ContrastIssues.Select(item => Wire(item.Foreground)).ToArray()));
+        var preview = FormDesignSnapshot.Preview(null, workspaceLayer, layer, null);
+        return Success(new AqInheritedTargetAppearance(target.VersionNo, saved?.Revision ?? 0, workspace?.Revision ?? 0,
+            ToAppearanceTokens(preview.Theme),
+            ToAppearanceSources(preview), ToAppearanceContrastIssues(preview)));
     }
 
     private Task<SurveyEventAppearance?> FindEventAppearanceAsync(Guid eventId, CancellationToken token) =>
         store.FindAsync<SurveyEventAppearance>(settings => settings.EventId == eventId, token);
 
-    private static bool TryReadEventOverrides(SurveyEventAppearance? saved, out IReadOnlyDictionary<string, string> overrides)
+    private static IReadOnlyDictionary<string, string> ToAppearanceTokens(FormDesignTheme theme) =>
+        new Dictionary<string, string>
+        {
+            ["background"] = theme.Background.ToString(), ["text"] = theme.Text.ToString(),
+            ["actionBackground"] = theme.ActionBackground.ToString(), ["actionText"] = theme.ActionText.ToString(),
+            ["mode"] = Wire(theme.Mode), ["font"] = Wire(theme.Font),
+            ["radius"] = Wire(theme.Radius), ["spacing"] = Wire(theme.Spacing)
+        };
+
+    private static IReadOnlyDictionary<string, string> ToAppearanceSources(FormDesignPreview preview) =>
+        preview.Sources.Where(item => item.Key is not (FormDesignSetting.Logo or FormDesignSetting.Header))
+            .ToDictionary(item => Wire(item.Key), item => Wire(item.Value));
+
+    private static string[] ToAppearanceContrastIssues(FormDesignPreview preview) =>
+        preview.ContrastIssues.Select(item => Wire(item.Foreground)).ToArray();
+
+    private static bool TryReadAppearanceOverrides(string? tokensJson, out IReadOnlyDictionary<string, string> overrides)
     {
         overrides = new Dictionary<string, string>();
         try
         {
-            if (saved is null)
+            if (tokensJson is null)
                 return true;
 
-            var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(saved.TokensJson);
+            var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(tokensJson);
             if (stored is null || !TryReadAppearanceLayer(stored, out _, out var normalized))
                 return false;
 

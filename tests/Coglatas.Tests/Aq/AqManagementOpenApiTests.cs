@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(69, operations.Length);
+        Assert.Equal(71, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -111,6 +111,12 @@ public sealed class AqManagementOpenApiTests
         Assert.True(candidateMedia.TryGetProperty("image/png", out _));
         Assert.True(candidateMedia.TryGetProperty("image/jpeg", out _));
         Assert.True(JsonSchema(root, designCandidate.GetProperty("404")).TryGetProperty("error", out _));
+
+        var workspaceAppearance = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-appearance");
+        var workspaceAppearanceData = EnvelopeData(root, workspaceAppearance.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(workspaceAppearanceData.TryGetProperty("revision", out _));
+        Assert.True(workspaceAppearanceData.TryGetProperty("sources", out _));
+        Assert.True(workspaceAppearance.GetProperty("put").GetProperty("responses").TryGetProperty("409", out _));
 
         var eventAppearance = paths.GetProperty("/api/v1/core/events/{eventId}/survey-appearance");
         Assert.True(EnvelopeData(root, eventAppearance.GetProperty("get").GetProperty("responses"), "200")

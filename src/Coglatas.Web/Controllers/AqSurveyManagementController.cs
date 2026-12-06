@@ -59,6 +59,18 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> SetParticipants(Guid presentationId, AqParticipantUpdateRequest request, CancellationToken ct) =>
         Respond(await service.SetParticipantsAsync(presentationId, request, ct));
 
+    [HttpGet("workspaces/{workspaceId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> WorkspaceAppearance(Guid workspaceId, CancellationToken ct) =>
+        Respond(await service.ReadWorkspaceAppearanceAsync(workspaceId, ct));
+
+    [HttpPut("workspaces/{workspaceId:guid}/survey-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> ReplaceWorkspaceAppearance(Guid workspaceId, AqAppearanceOverridesWrite request, CancellationToken ct) =>
+        Respond(await service.WriteWorkspaceAppearanceAsync(workspaceId, request, ct));
+
     [HttpGet("events/{eventId:guid}/survey-appearance")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventAppearance>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -68,7 +80,7 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpPut("events/{eventId:guid}/survey-appearance")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventAppearance>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
-    public async Task<IActionResult> ReplaceEventAppearance(Guid eventId, AqEventAppearanceWrite request, CancellationToken ct) =>
+    public async Task<IActionResult> ReplaceEventAppearance(Guid eventId, AqAppearanceOverridesWrite request, CancellationToken ct) =>
         Respond(await service.WriteEventAppearanceAsync(eventId, request, ct));
 
     [HttpGet("events/{eventId:guid}/reception-notice-subscription")]

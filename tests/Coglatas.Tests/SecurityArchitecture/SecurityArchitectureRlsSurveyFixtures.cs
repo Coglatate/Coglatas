@@ -42,6 +42,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyQuestionDraft),
         typeof(SurveyReceptionNoticeSubscription),
         typeof(SurveyReceptionStopNoticeIntent),
+        typeof(SurveyWorkspaceAppearance),
         typeof(SurveyRespondentIdentity),
         typeof(SurveyTarget),
         typeof(SurveyTemplate),
