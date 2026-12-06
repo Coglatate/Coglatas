@@ -634,14 +634,14 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             .Select(row => new
             {
                 row.Id, row.SurveyTargetId, row.PublishedSurveySchemaId, row.SubmittedAtUtc,
-                row.ResponseCapacityAccounted, row.Status, row.VersionNo,
+                row.ResponseCapacityAccounted, row.Status, row.VersionNo, row.FieldLockSnapshotJson,
             }).ToArrayAsync();
         Assert.Equal(acceptedCount, submissions.Length);
         Assert.All(submissions, row => Assert.True(row.ResponseCapacityAccounted));
         var submissionIds = submissions.Select(row => row.Id).ToArray();
         var values = await db.Set<FormSubmissionValue>()
             .Where(row => submissionIds.Contains(row.FormSubmissionId)).OrderBy(row => row.Id)
-            .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.ValueJson })
+            .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.FormFieldDefinitionId, row.ValueJson })
             .ToArrayAsync();
 
         Assert.Equal(
