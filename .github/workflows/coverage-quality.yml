@@ -7,6 +7,11 @@ name: Independent Coverage Evidence (qualification)
 # The legacy internal artifact/validator names remain temporarily stable.
 on:
   workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Full reviewed ancestor SHA for changed C# inventory
+        required: true
+        type: string
 
 concurrency:
   group: independent-coverage-${{ github.ref }}
@@ -778,11 +783,21 @@ jobs:
       - name: Bind all native coverage reports to this run
         run: python3 -B scripts/ci/verify_native_coverage_evidence.py --output artifacts/native-coverage-evidence/receipt.json
 
+      - name: Test changed C# coverage inventory controls
+        run: python3 -B scripts/ci/test-native-changed-coverage.py
+
+      - name: Inventory native changed C# start-line coverage
+        env:
+          QSEC_BASE_SHA: ${{ inputs.base_sha }}
+        run: python3 -B scripts/ci/inventory_changed_csharp_coverage.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-csharp.json
+
       - name: Retain unified coverage evidence receipt
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: native-coverage-evidence
-          path: artifacts/native-coverage-evidence/receipt.json
+          path: |
+            artifacts/native-coverage-evidence/receipt.json
+            artifacts/native-coverage-evidence/changed-csharp.json
           if-no-files-found: error
           retention-days: 7
 

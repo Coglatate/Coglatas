@@ -9,6 +9,8 @@ on:
       - "scripts/ci/test-coverage-scope.py"
       - "governance/quality-analysis-scope.properties"
       - "governance/native-coverage-evidence.json"
+      - "scripts/ci/inventory_changed_csharp_coverage.py"
+      - "scripts/ci/test-native-changed-coverage.py"
       - "governance/sdk-security-inventory.json"
       - "scripts/ci/inventory_sdk_security.py"
       - "scripts/ci/test-inventory-sdk-security.py"
@@ -26,6 +28,8 @@ on:
       - "scripts/ci/test-coverage-scope.py"
       - "governance/quality-analysis-scope.properties"
       - "governance/native-coverage-evidence.json"
+      - "scripts/ci/inventory_changed_csharp_coverage.py"
+      - "scripts/ci/test-native-changed-coverage.py"
       - "governance/sdk-security-inventory.json"
       - "scripts/ci/inventory_sdk_security.py"
       - "scripts/ci/test-inventory-sdk-security.py"
@@ -112,6 +116,9 @@ jobs:
 
       - name: Test SDK product inventory parser
         run: python3 -B scripts/ci/test-inventory-sdk-security.py
+
+      - name: Test changed C# coverage inventory controls
+        run: python3 -B scripts/ci/test-native-changed-coverage.py
 
       - name: Test native coverage evidence refusal controls
         run: python3 -B scripts/ci/test-native-coverage-evidence.py

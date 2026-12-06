@@ -49,14 +49,15 @@
       "version": "11.0.100",
       "source": "https://learn.microsoft.com/dotnet/fundamentals/code-analysis/overview",
       "ruleSource": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings",
-      "pending": "Product inventory verification, rule applicability, effective suppressions, full notice/dependency review, compensating controls and owner acceptance. No CodeQL equivalence.",
+      "pending": "Review effective suppressions, rule applicability, product diagnostic disposition, full notice/dependency review, compensating controls and owner acceptance. No CodeQL equivalence.",
       "engineSource": "https://github.com/dotnet/sdk/blob/main/LICENSE.TXT",
       "licenseEvidence": "Artifact 15985717481 archive digest and internal notices/build-log/analyzer-item digests independently checked; installed LICENSE.txt is MIT. ThirdPartyNotices.txt was retrieved; full component-by-component licensing review remains pending. Use only the existing SDK for isolated repository CI analysis.",
-      "qualification": "CA5394 synthetic compile-only positive/negative controls and eight identity tests passed on baefa0d0. Exact SDK analyzer binary hashes pinned for a product inventory candidate, not equivalence or merge/release approval.",
+      "qualification": "CA5394 native SARIF controls, eight identity tests, 24 inventory parser tests and five source-project product inventory passed on b2a14ba2. Receipt archive independently verified. Product diagnostics remain untriaged; no SAST equivalence or admission.",
       "evidenceUrls": [
         "https://github.com/Coglatate/Coglatas/actions/runs/47643590172/artifacts/15984958223",
         "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets",
-        "https://github.com/Coglatate/Coglatas/actions/runs/47644919402/artifacts/15985717481"
+        "https://github.com/Coglatate/Coglatas/actions/runs/47644919402/artifacts/15985717481",
+        "https://github.com/Coglatate/Coglatas/actions/runs/47656772548/artifacts/15990188744"
       ]
     },
     {

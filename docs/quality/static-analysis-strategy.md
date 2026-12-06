@@ -162,3 +162,15 @@ The SDK controls now produce genuine compiler SARIF, including a
 synthetic source-suppression fixture, and validate the same reader
 used for the product inventory before building the product. Product
 suppression policy, source, and thresholds remain unchanged.
+
+## Changed C# coverage inventory (candidate)
+
+Manual independent coverage now accepts an explicit reviewed ancestor SHA.
+A scanner-independent metric maps post-image Git changed C# lines to
+distinct Linux OpenCover native sequence-point start lines. It reports
+visited, fully and partially visited, unvisited and unclassified counts
+separately, with no invented 100% for a zero denominator. The receipt is
+bound to the current run and native manifest. This is a limited inventory,
+not equivalent to the old scanner's executable-line/branch new-code
+coverage metric. Full multi-language mapping, denominator policy, approved
+thresholds and admission are still NOT_EVALUATED.

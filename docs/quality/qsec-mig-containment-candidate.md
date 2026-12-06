@@ -267,3 +267,30 @@ and 159 inherited failing ceilings. The publication diagnostic,
 Actions static analysis and LegacyNameGuard passed. This patch still
 requires hosted qualification, and the product inventory is not yet a
 quality or release gate.
+
+## Successful product inventory and changed C# metric candidate
+
+At b2a14ba2 the SDK native-format controls and all 24 parser tests passed,
+along with the five-project product inventory. The downloaded aggregate
+artifact 15990188744 matched its GitHub SHA-256. Its receipt reports 788
+tracked compiled C# source files of 788 and 594 diagnostics; these are not
+594 vulnerabilities. This is inventory only and existing suppressions and
+rule applicability remain unreviewed. The historical aggregate is retained
+in `docs/quality/qsec-mig-product-inventory-20261207.json`. The matched
+195-rule frontend comparison again showed zero increases; 159 inherited
+ceilings still fail (#2670). Publication, actionlint/zizmor and LegacyNameGuard
+passed. No final admission is established.
+
+The historical Linux coverage archive 15985464180 was also downloaded
+and matched its GitHub digest; verified OpenCover bytes matched the native
+receipt. Native start-line fields were inspected for the new metric. The
+candidate inventories distinct changed C# sequence-point start lines on
+an explicitly reviewed ancestor/head diff, using only Linux OpenCover
+bound to the same-run native manifest and producer receipt. Unmapped
+changed lines, missing file evidence, partial hits and zero denominators
+are explicit. No automatic credit for unclassified lines; no combined
+Windows/Linux denominator. Ten synthetic tests include a real Git hunk
+control and identity/refusal controls. Manual coverage now requires a
+full reviewed base SHA. Actual next-run metric qualification is pending;
+the prior archive is historical, not current-head evidence. The proposed
+80% multi-language threshold is not enforced by this metric.

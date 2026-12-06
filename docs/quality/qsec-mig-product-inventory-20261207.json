@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "scope": "Historical sanitized product inventory; no admission",
+  "sourceSha": "b2a14ba29bab978bfdecd68b5138be6a15a981d2",
+  "treeSha": "c5ffd19f13ad8579b302d8910a7bd07280b0af33",
+  "runId": "47656772548",
+  "attempt": "1",
+  "jobId": 146104918276,
+  "artifactId": 15990188744,
+  "archiveSha256": "6f6426efc77d9f5453f373eedaf12cd62281ca1bf5f5a41c8dbd91fc5e04f2a0",
+  "archiveDigestVerified": true,
+  "trackedSourceCsFiles": 788,
+  "trackedCompiledCsFiles": 788,
+  "trackedCsFilesNotInCompileInputs": 0,
+  "diagnostics": 594,
+  "caDiagnostics": 567,
+  "levels": {
+    "note": 588,
+    "warning": 6
+  },
+  "categories": {
+    "otherDescribed": 589,
+    "security": 5
+  },
+  "reportedSuppressed": 1,
+  "projects": [
+    {
+      "project": "Application",
+      "trackedCompiledFiles": 321,
+      "diagnostics": 46
+    },
+    {
+      "project": "Domain",
+      "trackedCompiledFiles": 53,
+      "diagnostics": 6
+    },
+    {
+      "project": "Infrastructure",
+      "trackedCompiledFiles": 274,
+      "diagnostics": 481
+    },
+    {
+      "project": "Web",
+      "trackedCompiledFiles": 138,
+      "diagnostics": 60
+    },
+    {
+      "project": "UI.Core",
+      "trackedCompiledFiles": 2,
+      "diagnostics": 1
+    }
+  ],
+  "tests": {
+    "identity": 8,
+    "inventory": 24,
+    "syntheticControls": 3
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED",
+  "limitation": "Counts from the downloaded aggregate receipt. Diagnostic categories and compiler severity are not security risk ratings; 788 compiled files does not establish complete semantic or rule coverage.",
+  "nativeCoverageArchive": {
+    "sourceSha": "e2a3c5eecc2d37950b7755e78f5e0b0d4d781d4b",
+    "runId": 47641839263,
+    "artifactId": 15985464180,
+    "archiveSha256": "d97a385da85beb58ce86b278e8ebb844e8a6b300c8dd00b6aac59550b0a2fbcb",
+    "archiveDigestVerified": true,
+    "verifiedOpenCoverSha256": "c19eeac06e94554d1e6ae64d72b128a2c46d77b8db05e1cc389f780205059578",
+    "productionFiles": 698,
+    "sequencePoints": 381204,
+    "visitedSequencePoints": 373454,
+    "scope": "Historical Linux native report receipt; not changed-code coverage or final-head evidence"
+  }
+}
