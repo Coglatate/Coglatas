@@ -243,7 +243,7 @@ class ManagementList<T> {
 
 @Component({
   imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignImagePicker, AqDesignPreview, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
-  styleUrl: './aq-page.css',
+  styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
   templateUrl: './aq-management.html',
 })
 export class AqManagement {
