@@ -255,8 +255,9 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 new AqFormField("score", "Score", "number", true, null, null),
                 new AqFormField("details", "Details", "text", true, null, new(Section: new("details", "Details")))
             };
-            var draft = await WriteAsync(host.Client, HttpMethod.Put, draftRoute, new AqReplaceQuestionDraftRequest(0, fields));
-            var revision = draft.GetProperty("revision").GetInt64();
+            var draftWithoutSections = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(0, [fields[0], fields[1], fields[2] with { Constraints = null }]));
+            var revisionWithoutSections = draftWithoutSections.GetProperty("revision").GetInt64();
             using var layout = JsonDocument.Parse("""
                 {"version":1,"questions":[
                   {"fieldKey":"continue","transitions":[
@@ -271,6 +272,15 @@ public sealed class AqOperatorHostedPostgreSqlTests
                 ]}
                 """);
             var previewRoute = draftRoute + "/branch-preview";
+            using (var inventedSection = await SendAsync(host.Client, HttpMethod.Post, previewRoute,
+                new AqBranchPreviewRequest(revisionWithoutSections, layout.RootElement)))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, inventedSection.StatusCode);
+                Assert.Contains("must match its field section", await inventedSection.Content.ReadAsStringAsync());
+            }
+            var draft = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(revisionWithoutSections, fields));
+            var revision = draft.GetProperty("revision").GetInt64();
             var request = new AqBranchPreviewRequest(revision, layout.RootElement, [Answer("continue", false)]);
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);

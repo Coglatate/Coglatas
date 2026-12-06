@@ -66,7 +66,7 @@ public sealed partial class AqSurveyManagementService
             try
             {
                 SurveySections.Validate(draft.ReadSections(), questions, publishing: true);
-                branch = SurveyBranchSnapshot.Read(request.Layout.GetRawText(), fields);
+                branch = SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), fields);
             }
             catch (JsonException)
             {
