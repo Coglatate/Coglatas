@@ -714,6 +714,8 @@ The common branch review snapshot migration adds an append-only survey table wit
 
 The common branch graph version migration adds an append-only binding between the tenant/form-scoped common version and frozen review. A binary rollback can retain the additive migration. The down migration refuses to remove recorded bindings.
 
+The Event reception notice subscription migration stores a protected self-service preference keyed by tenant, Event and member. Missing rows mean disabled. Keep the additive migration applied when rolling back the application binary to preserve preferences and their current revisions. The down migration refuses to remove stored preferences.
+
 Before merging a migration:
 
 1. Review generated SQL.

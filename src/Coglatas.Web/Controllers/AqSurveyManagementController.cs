@@ -71,6 +71,24 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> ReplaceEventAppearance(Guid eventId, AqEventAppearanceWrite request, CancellationToken ct) =>
         Respond(await service.WriteEventAppearanceAsync(eventId, request, ct));
 
+    [HttpGet("events/{eventId:guid}/reception-notice-subscription")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqReceptionNoticeSubscription>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ReceptionNoticeSubscription(Guid eventId, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.ReadReceptionNoticeSubscriptionAsync(eventId, ct));
+    }
+
+    [HttpPut("events/{eventId:guid}/reception-notice-subscription")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqReceptionNoticeSubscription>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> SetReceptionNoticeSubscription(
+        Guid eventId, AqSetReceptionNoticeSubscriptionRequest request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.SetReceptionNoticeSubscriptionAsync(eventId, request, ct));
+    }
+
     [HttpGet("events/{eventId:guid}/feedback-settings")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> EventSettings(Guid eventId, CancellationToken ct) =>

@@ -331,8 +331,10 @@ public sealed class DbNotificationService(
 
     public async Task<int> MarkAllAsReadAsync(Guid userId, CancellationToken cancellationToken = default)
     {
+        var canResolveProtected = targets is not null;
         var unread = await dbContext.Notifications
-            .Where(notification => notification.UserId == userId && !notification.IsRead && notification.DeletedAt == null)
+            .Where(notification => notification.UserId == userId && !notification.IsRead && notification.DeletedAt == null &&
+                (canResolveProtected || notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType))
             .ToListAsync(cancellationToken);
 
         if (unread.Count == 0)
@@ -380,7 +382,8 @@ public sealed class DbNotificationService(
             .ThenByDescending(notification => notification.Id);
         if (targets is null)
         {
-            return await query.CountAsync(cancellationToken);
+            return await query.CountAsync(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType,
+                cancellationToken);
         }
 
         var availableQuery = await CurrentlyVisibleQueryAsync(query, userId, cancellationToken);
@@ -397,7 +400,9 @@ public sealed class DbNotificationService(
             .OrderByDescending(notification => notification.CreatedAt)
             .ThenByDescending(notification => notification.Id);
 
-        var availableQuery = targets is null ? query : await CurrentlyVisibleQueryAsync(query, userId, cancellationToken);
+        var availableQuery = targets is null
+            ? query.Where(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType)
+            : await CurrentlyVisibleQueryAsync(query, userId, cancellationToken);
         if (availableQuery is not null)
         {
             var total = await availableQuery.CountAsync(cancellationToken);
@@ -577,11 +582,16 @@ public sealed class DbNotificationService(
     private async Task<IQueryable<Notification>?> CurrentlyVisibleQueryAsync(
         IQueryable<Notification> source, Guid userId, CancellationToken cancellationToken)
     {
-        if (targets is null) return source;
+        if (targets is null) return source.Where(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType);
         if (!currentTenant.IsAvailable)
             return source.Where(notification => notification.RelatedEntityType != "TaskItem" && notification.RelatedEntityType != "Task" &&
                 notification.RelatedEntityType != "Artifact" && notification.RelatedEntityType != "Message" &&
-                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType);
+                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType &&
+                notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType);
+        // AQ notices use the shared asynchronous Event/capability checks for all projections.
+        if (await source.AnyAsync(notification => notification.RelatedEntityType == AqReceptionNotice.RelatedEntityType, cancellationToken))
+            return null;
+
         if (!await source.AnyAsync(notification =>
                 notification.RelatedEntityType == "TaskItem" || notification.RelatedEntityType == "Task" ||
                 notification.RelatedEntityType == "Artifact" || notification.RelatedEntityType == "Message" ||
@@ -592,7 +602,8 @@ public sealed class DbNotificationService(
             // the probe result to bypass current target authorization.
             return source.Where(notification => notification.RelatedEntityType != "TaskItem" && notification.RelatedEntityType != "Task" &&
                 notification.RelatedEntityType != "Artifact" && notification.RelatedEntityType != "Message" &&
-                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType);
+                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType &&
+                notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType);
         }
         var availableIds = targets.QueryAvailableNotificationIds(currentTenant.TenantId, userId);
         if (availableIds is null) return null;
@@ -601,7 +612,8 @@ public sealed class DbNotificationService(
         return source.Where(notification =>
             (notification.RelatedEntityType != "TaskItem" && notification.RelatedEntityType != "Task" &&
              notification.RelatedEntityType != "Artifact" && notification.RelatedEntityType != "Message" &&
-             notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType) || availableIds.Contains(notification.Id));
+             notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType &&
+             notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType) || availableIds.Contains(notification.Id));
     }
 
     private async Task<int> CountCurrentlyVisibleAsync(
@@ -646,7 +658,7 @@ public sealed class DbNotificationService(
 
         if (targets is null || !currentTenant.IsAvailable)
         {
-            return targets is null;
+            return targets is null && notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType;
         }
 
         var resolution = await targets.ResolveAsync(currentTenant.TenantId, userId, notification.Id, cancellationToken);
@@ -677,7 +689,8 @@ public sealed class DbNotificationService(
         {
             if (targets is null)
             {
-                visible.UnionWith(protectedIds);
+                visible.UnionWith(notifications.Where(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType)
+                    .Select(notification => notification.Id));
             }
 
             return visible;

@@ -1470,6 +1470,16 @@ preset or carry the published theme to remove the proposal before publishing. Th
 a separate draft envelope that earlier writers cannot deserialize. Earlier servers also reject the custom preset marker. Clear or archive active
 custom proposals with the current server before rolling back those writers.
 
+## AQ reception notice self-subscription
+
+Current Event survey managers can read or replace their own reception notice
+preference at `/api/v1/core/events/{eventId}/reception-notice-subscription`.
+Without a stored preference, GET returns `enabled: false` and `versionNo: 0`.
+PUT accepts `expectedVersionNo` and `enabled` only. A changed state advances
+the preference version and records an audit entry. Revoked managers receive
+the concealed resource response. The preference does not grant access to
+the Event, affect reception, or authorize delivery on its own.
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.
