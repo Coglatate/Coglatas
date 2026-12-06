@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -32,6 +33,8 @@ public sealed record FileActivityResponse(
     Guid FileObjectId,
     IReadOnlyList<FileActivityEntryResponse> Items);
 
+public sealed record FileImageCandidate(byte[] Content, string ContentType);
+
 public interface IFileActivityService
 {
     Task<Result<FileActivityResponse>> GetAsync(
@@ -39,6 +42,12 @@ public interface IFileActivityService
         CancellationToken cancellationToken = default);
 
     Task<Result<FileDownloadResponse>> ViewVersionAsync(
+        Guid fileObjectId,
+        Guid versionId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<FileImageCandidate>> ReadWorkspaceImageCandidateAsync(
+        Guid workspaceId,
         Guid fileObjectId,
         Guid versionId,
         CancellationToken cancellationToken = default);
@@ -59,6 +68,7 @@ public sealed class FileActivityService(
     ICurrentTenant currentTenant) : IFileActivityService
 {
     private const int MaxActivityEntries = 100;
+    private const int MaximumImageCandidateBytes = 2 * 1024 * 1024;
 
     public async Task<Result<FileActivityResponse>> GetAsync(
         Guid fileObjectId,
@@ -165,10 +175,57 @@ public sealed class FileActivityService(
             version.SizeBytes));
     }
 
+    public async Task<Result<FileImageCandidate>> ReadWorkspaceImageCandidateAsync(
+        Guid workspaceId,
+        Guid fileObjectId,
+        Guid versionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty || versionId == Guid.Empty ||
+            await AuthorizedWorkspaceAttachmentAsync(fileObjectId, requireDownload: true, cancellationToken, workspaceId) is null)
+        {
+            return NotFound<FileImageCandidate>();
+        }
+
+        var version = await files.GetFileVersionAsync(currentTenant.TenantId, fileObjectId, versionId, cancellationToken);
+        if (version is not { SizeBytes: >= 8 and <= MaximumImageCandidateBytes, ContentType: "image/png" or "image/jpeg" })
+        {
+            return NotFound<FileImageCandidate>();
+        }
+
+        try
+        {
+            await using var stream = await storage.OpenReadAsync(version.StorageKey, cancellationToken);
+            var bytes = new byte[checked((int)version.SizeBytes)];
+            await stream.ReadExactlyAsync(bytes, cancellationToken);
+            var overflow = new byte[1];
+            if (await stream.ReadAsync(overflow, cancellationToken) != 0 ||
+                !HasImageSignature(bytes, version.ContentType) ||
+                (version.HashSha256 is { } hash &&
+                 !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), hash, StringComparison.OrdinalIgnoreCase)))
+            {
+                return NotFound<FileImageCandidate>();
+            }
+
+            return Result<FileImageCandidate>.Success(new FileImageCandidate(bytes, version.ContentType));
+        }
+        catch (IOException)
+        {
+            return NotFound<FileImageCandidate>();
+        }
+    }
+
+    // Check the transport signature. The authoring client still decodes and normalizes before rendering.
+    private static bool HasImageSignature(ReadOnlySpan<byte> content, string contentType) =>
+        contentType == "image/png"
+            ? content.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+            : content.StartsWith(new byte[] { 255, 216, 255 });
+
     private async Task<Domain.Entities.Attachment?> AuthorizedWorkspaceAttachmentAsync(
         Guid fileObjectId,
         bool requireDownload,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? expectedWorkspaceId = null)
     {
         if (fileObjectId == Guid.Empty ||
             !currentTenant.IsAvailable ||
@@ -186,7 +243,8 @@ public sealed class FileActivityService(
         if (attachment?.FileObject is null ||
             attachment.TenantId != currentTenant.TenantId ||
             attachment.FileObject.TenantId != currentTenant.TenantId ||
-            attachment.FileObject.WorkspaceId != attachment.WorkspaceId)
+            attachment.FileObject.WorkspaceId != attachment.WorkspaceId ||
+            (expectedWorkspaceId.HasValue && attachment.WorkspaceId != expectedWorkspaceId.Value))
         {
             return null;
         }

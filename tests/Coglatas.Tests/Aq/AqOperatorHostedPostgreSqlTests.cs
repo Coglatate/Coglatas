@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Auth;
+using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
@@ -13,6 +14,7 @@ using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -918,6 +920,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             }, HttpStatusCode.Created);
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
+            await AssertProtectedDesignCandidateAsync(database, host, project, targetId);
 
             // A presentation can have one target in each of several campaigns.
             var otherCampaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns", new
@@ -1792,6 +1795,69 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         {
             schedule = new AqPresentationSchedule(title, activity.StartsAt, activity.EndsAt, Venue: null)
         }, HttpStatusCode.Created);
+
+    private static async Task AssertProtectedDesignCandidateAsync(
+        string database, AdmissionHost host, Project project, Guid targetId)
+    {
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=");
+        var file = new FileObject
+        {
+            TenantId = project.TenantId,
+            WorkspaceId = project.WorkspaceId,
+            UploadedByUserId = host.Actor.Id,
+            OriginalFileName = "synthetic-logo.png",
+            StorageKey = $"synthetic/{Guid.NewGuid():N}/logo.png",
+            ContentType = "image/png",
+            SizeBytes = png.Length,
+            Classification = DataClassification.Private,
+        };
+        await using var scope = host.Services.CreateAsyncScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IFileStorageService>();
+        await using var content = new MemoryStream(png, writable: false);
+        Assert.True((await storage.SaveAsync(file.StorageKey, content, file.ContentType)).IsSuccess);
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var attachment = new Attachment
+        {
+            TenantId = project.TenantId,
+            WorkspaceId = project.WorkspaceId,
+            FileObject = file,
+            FileObjectId = file.Id,
+            OwnerType = AttachmentOwnerType.Workspace,
+            OwnerId = project.WorkspaceId,
+            OwnerUserId = host.Actor.Id,
+            UploadedByUserId = host.Actor.Id,
+            FileName = file.OriginalFileName,
+            StoredFileName = file.Id.ToString("N"),
+            FilePath = file.StorageKey,
+            StorageKey = file.StorageKey,
+            StorageProvider = "Configured",
+            ContentType = file.ContentType,
+            Extension = ".png",
+            SizeBytes = file.SizeBytes,
+            ScanStatus = FileScanStatus.Clean,
+        };
+        db.Attachments.Add(attachment);
+        await db.SaveChangesAsync();
+
+        var path = $"/api/v1/core/survey-targets/{targetId:D}/design-image-candidates/{file.Id:D}/versions/";
+        using var preview = await host.Client.GetAsync(path + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.True(preview.Headers.CacheControl?.NoStore is true);
+        Assert.Equal("image/png", preview.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", preview.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal(png, await preview.Content.ReadAsByteArrayAsync());
+
+        using var missing = await host.Client.GetAsync(path + Guid.NewGuid().ToString("D"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+        using var guestDenied = await guest.GetAsync(path + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.Unauthorized, guestDenied.StatusCode);
+
+        file.Status = FileObjectStatus.Quarantined;
+        await db.SaveChangesAsync();
+        using var quarantined = await host.Client.GetAsync(path + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.NotFound, quarantined.StatusCode);
+    }
 
     private static async Task<byte[]> AssertTargetQrAsync(HttpClient client, string path, string mediaType, string fileName)
     {

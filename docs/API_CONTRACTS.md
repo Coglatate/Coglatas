@@ -1425,6 +1425,20 @@ Authorized form editors can list snapshot metadata using the standard cursor par
 
 Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
 
+## Protected AQ design image candidates
+
+`GET /api/v1/core/survey-targets/{targetId}/design-image-candidates/{fileObjectId}/versions/{versionId}`
+reads a single immutable Files version for a transient authoring preview. The
+caller needs current survey management authority for the target and current
+Files download authority for a direct attachment in the target's Workspace.
+Unavailable files, versions and resources use the standard concealed response.
+
+The private, non-cacheable attachment accepts PNG or JPEG metadata and
+checks the signature, stored length and existing content hash against at
+most 2 MiB of bytes. Clients must decode, bound the dimensions and normalize
+the image before displaying it. This read creates no design, storage or
+publication state and applies no guest or print permissions.
+
 ## Public AQ survey appearance
 
 The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` accepts optional `publicDescriptionMarkdown` for the new target publication. The guest form shows the pinned value as `descriptionMarkdown` when present and renders it with the bounded safe Markdown subset. The protected form catalogue description is a separate field. Target question publication and common-version replacement retain the pinned description. The existing 4,000-character and 8,192-byte serialized snapshot limits apply.
