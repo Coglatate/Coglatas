@@ -10,13 +10,8 @@ import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
 describe('AQ workspace survey forms', () => {
   const auth = { currentUser: () => ({ userId: 'person' }), currentTenant: () => ({ tenantId: 'tenant' }) };
-  it.each(['', AQ_PRESENTATION_FEEDBACK_TEMPLATE])(
-    'creates a Workspace survey draft without an Event for template version "%s"', template => {
-    const read = vi.fn()
-      .mockReturnValueOnce(of({ items: [] }))
-      .mockReturnValueOnce(of({ items: [{ id: 'survey', title: 'A workspace survey' }] }));
-    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
-    const selection = signal({ workspaceId: 'workspace' });
+  function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
+    selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' })) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -29,6 +24,16 @@ describe('AQ workspace survey forms', () => {
     });
     const fixture = TestBed.createComponent(AqWorkspaceSurveys);
     fixture.detectChanges();
+    return fixture;
+  }
+
+  it.each(['', AQ_PRESENTATION_FEEDBACK_TEMPLATE])(
+    'creates a Workspace survey draft without an Event for template version "%s"', template => {
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ items: [] }))
+      .mockReturnValueOnce(of({ items: [{ id: 'survey', title: 'A workspace survey' }] }));
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const fixture = render(read, command);
     expect(read).toHaveBeenCalledWith('workspaces/workspace/survey-forms', {});
     const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
     input.value = '  A workspace survey  ';
@@ -52,18 +57,7 @@ describe('AQ workspace survey forms', () => {
     const reply = new Subject<{ items: { id: string; title: string }[] }>();
     const read = vi.fn().mockReturnValue(reply);
     const selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' });
-    TestBed.configureTestingModule({
-      providers: [
-        provideRouter([]),
-        { provide: AuthSessionFacade, useValue: auth },
-        { provide: WorkspaceSelectionFacade, useValue: { selection } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
-        { provide: AqApi, useValue: { read } },
-        { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
-      ],
-    });
-    const fixture = TestBed.createComponent(AqWorkspaceSurveys);
-    fixture.detectChanges();
+    const fixture = render(read, undefined, selection);
     selection.set({ workspaceId: null });
     reply.next({ items: [{ id: 'hidden', title: 'Protected survey' }] });
     fixture.detectChanges();
@@ -77,19 +71,8 @@ describe('AQ workspace survey forms', () => {
     const read = vi.fn().mockImplementation((path: string, query: { scopeType?: string }) =>
       of({ items: path === 'survey-templates' && query.scopeType === 'personal'
         ? [{ id: 'library-template', versionId: 'pinned-version', title: 'Personal template' }] : [] }));
-    TestBed.configureTestingModule({
-      providers: [
-        provideRouter([]),
-        { provide: AuthSessionFacade, useValue: auth },
-        { provide: WorkspaceSelectionFacade, useValue: { selection: signal({ workspaceId: 'workspace' }) } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
-        { provide: AqApi, useValue: { read, command } },
-        { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
-      ],
-    });
-    const fixture = TestBed.createComponent(AqWorkspaceSurveys);
+    const fixture = render(read, command);
     const root = fixture.nativeElement as HTMLElement;
-    fixture.detectChanges();
     const click = (label: string) => {
       Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click();
       fixture.detectChanges();

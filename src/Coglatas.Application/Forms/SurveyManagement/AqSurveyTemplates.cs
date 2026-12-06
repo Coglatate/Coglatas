@@ -5,7 +5,7 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqTemplatePublishRequest(
-    long ExpectedRevision, AqFormCopySource Source, string Title, AqFormOwnerRequest? Owner = null);
+    long ExpectedRevision, AqFormCopySource? Source, string Title, AqFormOwnerRequest? Owner = null);
 public sealed record AqTemplateRetireRequest(long ExpectedRevision);
 public sealed record AqTemplateUseRequest(Guid TemplateId, Guid TemplateVersionId, Guid IntentId);
 public sealed record AqTemplateSummary(Guid Id, string Scope, string Title, long Revision, Guid VersionId);

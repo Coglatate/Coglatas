@@ -114,26 +114,19 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListTemplatesAsync(new(scopeType, scopeId), cursor, pageSize, ct));
 
-    [HttpPost("survey-templates")]
-    [ProducesResponseType<ApiSuccessEnvelope<AqTemplateSummary>>(StatusCodes.Status201Created, "application/json")]
-    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
-    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
-    public async Task<IActionResult> CreateSurveyTemplate(AqTemplatePublishRequest request, CancellationToken ct) =>
-        Respond(await service.PublishTemplateAsync(null, request, ct), StatusCodes.Status201Created);
-
     [HttpGet("survey-templates/{templateId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqTemplateVersionSummary>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> SurveyTemplateVersions(Guid templateId, CancellationToken ct,
         string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListTemplateVersionsAsync(templateId, cursor, pageSize, ct));
 
+    [HttpPost("survey-templates")]
     [HttpPost("survey-templates/{templateId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTemplateSummary>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
-    public async Task<IActionResult> PublishSurveyTemplateVersion(Guid templateId, AqTemplatePublishRequest request, CancellationToken ct) =>
+    public async Task<IActionResult> PublishSurveyTemplateVersion([FromRoute] Guid? templateId, AqTemplatePublishRequest request, CancellationToken ct) =>
         Respond(await service.PublishTemplateAsync(templateId, request, ct), StatusCodes.Status201Created);
 
     [HttpPost("survey-templates/{templateId:guid}/retire")]

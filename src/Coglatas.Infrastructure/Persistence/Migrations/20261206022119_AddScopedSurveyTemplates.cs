@@ -92,58 +92,25 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_instantiations_FormId_TenantId",
-                table: "survey_template_instantiations",
-                columns: new[] { "FormId", "TenantId" });
+            CreateTemplateIndex(migrationBuilder, "survey_template_instantiations", false, "FormId", "TenantId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_instantiations_TemplateVersionId_TenantId",
-                table: "survey_template_instantiations",
-                columns: new[] { "TemplateVersionId", "TenantId" });
+            CreateTemplateIndex(migrationBuilder, "survey_template_instantiations", false, "TemplateVersionId", "TenantId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_instantiations_TenantId",
-                table: "survey_template_instantiations",
-                column: "TenantId");
+            CreateTemplateIndex(migrationBuilder, "survey_template_instantiations", false, "TenantId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_instantiations_TenantId_ActorId_IntentId",
-                table: "survey_template_instantiations",
-                columns: new[] { "TenantId", "ActorId", "IntentId" },
-                unique: true);
+            CreateTemplateIndex(migrationBuilder, "survey_template_instantiations", true, "TenantId", "ActorId", "IntentId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_instantiations_TenantId_FormId",
-                table: "survey_template_instantiations",
-                columns: new[] { "TenantId", "FormId" },
-                unique: true);
+            CreateTemplateIndex(migrationBuilder, "survey_template_instantiations", true, "TenantId", "FormId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_versions_SourceFormVersionId_TenantId",
-                table: "survey_template_versions",
-                columns: new[] { "SourceFormVersionId", "TenantId" });
+            CreateTemplateIndex(migrationBuilder, "survey_template_versions", false, "SourceFormVersionId", "TenantId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_versions_TemplateId_TenantId",
-                table: "survey_template_versions",
-                columns: new[] { "TemplateId", "TenantId" });
+            CreateTemplateIndex(migrationBuilder, "survey_template_versions", false, "TemplateId", "TenantId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_versions_TenantId",
-                table: "survey_template_versions",
-                column: "TenantId");
+            CreateTemplateIndex(migrationBuilder, "survey_template_versions", false, "TenantId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_template_versions_TenantId_TemplateId_Number",
-                table: "survey_template_versions",
-                columns: new[] { "TenantId", "TemplateId", "Number" },
-                unique: true);
+            CreateTemplateIndex(migrationBuilder, "survey_template_versions", true, "TenantId", "TemplateId", "Number");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_survey_templates_TenantId",
-                table: "survey_templates",
-                column: "TenantId");
+            CreateTemplateIndex(migrationBuilder, "survey_templates", false, "TenantId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_survey_templates_TenantId_Scope_ScopeId_Id",
@@ -151,6 +118,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                 columns: new[] { "TenantId", "Scope", "ScopeId", "Id" },
                 filter: " \"RetiredAtUtc\" IS NULL ");
         }
+
+        private static void CreateTemplateIndex(MigrationBuilder migrationBuilder, string table, bool unique, params string[] columns) =>
+            migrationBuilder.CreateIndex($"IX_{table}_{string.Join("_", columns)}", table, columns, unique: unique);
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
