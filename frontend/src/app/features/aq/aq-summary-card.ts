@@ -131,24 +131,32 @@ export interface QuestionSummary {
     }
     @if (question().distribution; as distribution) {
       @if (distribution.length) {
+        @let denominator = question().denominator;
         <table class="aq-choice-distribution">
           <caption>{{ questionLabel }} · {{ copy.choiceDistribution }}</caption>
-          <thead><tr><th scope="col">{{ copy.choiceDistributionOption }}</th><th scope="col">{{ copy.choiceDistributionCount }}</th></tr></thead>
+          <thead><tr>
+            <th scope="col">{{ copy.choiceDistributionOption }}</th>
+            <th scope="col">{{ copy.choiceDistributionCount }}</th>
+            <th scope="col">{{ copy.choiceDistributionShare }}</th>
+          </tr></thead>
           <tbody>
             @for (option of distribution; track option.optionKey) {
+              @let validShare = canShowBar(option.responses, denominator);
               <tr>
                 <th scope="row">{{ option.labels?.join(' / ') || copy.unavailableChoiceLabel }}</th>
                 <td>
                   {{ copy.responseCount(option.responses) }}
-                  @if (canShowBar(option.responses, question().denominator)) {
-                    <meter aria-hidden="true" min="0" [attr.max]="question().denominator"
+                  @if (validShare) {
+                    <meter aria-hidden="true" min="0" [attr.max]="denominator"
                       [attr.value]="option.responses"></meter>
                   }
                 </td>
+                <td>{{ validShare ? percentFormat().format(option.responses / denominator) : copy.unavailableShare }}</td>
               </tr>
             }
           </tbody>
         </table>
+        <p>{{ denominator === 0 ? copy.emptyChoiceShare : copy.choiceDistributionHint }}</p>
       }
     }
   `,
@@ -174,7 +182,7 @@ export interface QuestionSummary {
     .aq-frequency-axis { display: flex; justify-content: space-between; gap: .5rem; font-weight: normal; }
     .aq-frequency-count meter, .aq-histogram meter { min-inline-size: 4rem; }
     .aq-choice-distribution { inline-size: 100%; }
-    .aq-choice-distribution td { inline-size: 40%; }
+    .aq-choice-distribution td:nth-child(2) { inline-size: 40%; }
     meter { display: block; inline-size: 100%; block-size: 1rem;
       accent-color: var(--coglatas-color-action-primary); }
   `,
@@ -183,6 +191,8 @@ export class AqQuestionSummaryCard {
   readonly question = input.required<QuestionSummary>();
   protected readonly i18n = inject(I18nService);
   protected get copy() { return AQ_SUMMARY_COPY[this.i18n.locale()]; }
+  protected readonly percentFormat = computed(() =>
+    new Intl.NumberFormat(this.i18n.localeTag(), { style: 'percent', maximumFractionDigits: 2 }));
   protected readonly showFrequencyScale = computed(() => {
     const { denominator, statistics } = this.question();
     return statistics?.frequencies.some(item => this.canShowBar(item.responses, denominator)) ?? false;
