@@ -219,25 +219,24 @@ const copy = {
         <fieldset data-testid="aq-saved-rule-editor" [disabled]="disabled() || staleReplacement() || loading()">
           @if (edit.original.field.type === 'boolean') {
             <label>{{ labels().when }}
-              <select [value]="edit.operand ? 'true' : 'false'" #editBoolean
-                (change)="setReplacementOperand(editBoolean.value === 'true')">
-                <option value="true">{{ labels().yes }}</option>
-                <option value="false">{{ labels().no }}</option>
+              <select #editBoolean (change)="setReplacementOperand(editBoolean.value === 'true')">
+                <option value="true" [selected]="edit.operand === true">{{ labels().yes }}</option>
+                <option value="false" [selected]="edit.operand === false">{{ labels().no }}</option>
               </select>
             </label>
           } @else {
             <label>{{ edit.original.comparison === 'containsOption' ? labels().includes : labels().when }}
-              <select [value]="edit.operand.toString()" #editChoice (change)="setReplacementOperand(editChoice.value)">
+              <select #editChoice (change)="setReplacementOperand(editChoice.value)">
                 @for (option of edit.original.field.options ?? []; track option.optionKey) {
-                  <option [value]="option.optionKey">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+                  <option [value]="option.optionKey" [selected]="option.optionKey === edit.operand">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
                 }
               </select>
             </label>
           }
           <label>{{ labels().destination }}
-            <select [value]="edit.destinationId" #editDestination (change)="setReplacementDestination(editDestination.value)">
+            <select #editDestination (change)="setReplacementDestination(editDestination.value)">
               @for (option of edit.destinations; track option.id) {
-                <option [value]="option.id">{{ destinationLabel(option.destination) }}</option>
+                <option [value]="option.id" [selected]="option.id === edit.destinationId">{{ destinationLabel(option.destination) }}</option>
               }
             </select>
           </label>

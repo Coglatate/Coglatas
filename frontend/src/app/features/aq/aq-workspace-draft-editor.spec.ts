@@ -93,11 +93,11 @@ describe('Workspace survey draft editor', () => {
     const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
     const rules: AqDraftBranchRule[] = [{ fieldKey: source.fieldKey, transitions: [{
       condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: false },
-      destination: { kind: 'complete' },
+      destination: { kind: 'question', key: field.fieldKey },
     }] }];
     const replacement: AqDraftBranchRule[] = [{ ...rules[0], transitions: [{
       condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: true },
-      destination: { kind: 'question', key: field.fieldKey },
+      destination: { kind: 'complete' },
     }] }];
     const saved = { ...draft(4, source, field), branch: { rules } };
     const command = vi.fn().mockReturnValue(of({ ...saved, revision: 5, branch: { rules: replacement } }));
@@ -108,6 +108,8 @@ describe('Workspace survey draft editor', () => {
     const click = (name: string) => { button(name).click(); fixture.detectChanges(); };
     click('Edit saved rule');
     expect(panel.querySelector<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')?.value).toBe('false');
+    expect(panel.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select')[1].value)
+      .toBe('question:' + field.fieldKey);
     expect(button('Save rule changes').disabled).toBe(true);
     click('Cancel');
     expect(command).not.toHaveBeenCalled();
@@ -116,7 +118,7 @@ describe('Workspace survey draft editor', () => {
     const [operand, destination] = panel.querySelectorAll<HTMLSelectElement>('[data-testid=aq-saved-rule-editor] select');
     operand.value = 'true';
     operand.dispatchEvent(new Event('change'));
-    destination.value = 'question:' + field.fieldKey;
+    destination.value = 'complete';
     destination.dispatchEvent(new Event('change'));
     fixture.detectChanges();
     click('Save rule changes');
