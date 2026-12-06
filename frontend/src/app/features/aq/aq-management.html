@@ -568,6 +568,11 @@
         @if (editingKind() === 'common' && formId()) {
           <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
         }
+        @for (form of branchReviewForms(); track form.id) {
+          <app-aq-branch-review-history [formId]="form.id"
+            [freezeRevision]="canEditCommonBranchDraft() && commonBranchDraft()?.rules?.length
+              ? (commonBranchDraft()?.revision ?? null) : null" />
+        }
         @if (commonBranchDraft(); as draft) {
           <app-aq-workspace-branch-preview [formId]="draft.formId" [revision]="draft.revision" [fields]="fields()"
             [rules]="draft.rules" [disabled]="!canEditCommonBranchDraft()"

@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideGripVertical } from '@lucide/angular';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { createLocalOpaqueId } from '../../core/security/client-id';
+import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
 import { AqDesignPreview } from './aq-design-preview';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
@@ -86,7 +87,7 @@ const labels = {
 
 @Component({
   selector: 'app-aq-workspace-draft-editor',
-  imports: [AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
+  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -344,6 +345,10 @@ const labels = {
           }
         }
       }
+      @for (form of branchReviewForms(); track form.id) {
+        <app-aq-branch-review-history [formId]="form.id"
+          [freezeRevision]="status() === 'ready' && !changed() && branchRules().length ? revision() : null" />
+      }
     </section>
   `,
 })
@@ -424,6 +429,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     }
     return { field, expectedVersionNo: latest.versionNo };
   });
+  protected readonly branchReviewForms = computed(() => this.status() === 'unavailable' ? [] : [{ id: this.formId() }]);
   protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
     (this.revision() ?? 0) > 0 && !this.changed() && !this.branchRules().length && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&

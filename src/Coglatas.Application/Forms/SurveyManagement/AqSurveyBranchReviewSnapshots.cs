@@ -13,6 +13,9 @@ public sealed record AqFreezeBranchReviewSnapshotRequest(long? ExpectedDraftRevi
 public sealed record AqPreviewBranchReviewSnapshotRequest(IReadOnlyList<AqPublicAnswerInput?>? Answers);
 
 public sealed record AqBranchReviewSnapshotSummary(Guid Id, long SourceDraftRevision, string Digest, DateTimeOffset CreatedAtUtc);
+public sealed record AqBranchReviewSnapshotPage(
+    IReadOnlyList<AqBranchReviewSnapshotSummary> Items, string? NextCursor, bool CanFreeze);
+
 public sealed record AqBranchReviewSnapshotDetail(
     AqBranchReviewSnapshotSummary Snapshot, IReadOnlyList<AqFormField> Fields, IReadOnlyList<SurveySection> Sections);
 public sealed record AqBranchReviewSnapshotPreview(
@@ -28,9 +31,8 @@ public sealed partial class AqSurveyManagementService
             if (!owner.IsSuccess)
                 return Failure<AqBranchReviewSnapshotSummary>(owner.ErrorDetail!);
             var form = owner.Value!;
-            var workspaceId = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
             var actor = currentUser.UserId!.Value;
-            if (workspaceId is null || !await HasAsync(actor, workspaceId.Value, Manage, token))
+            if (!await CanFreezeBranchReviewAsync(form, token))
                 return NotFound<AqBranchReviewSnapshotSummary>();
             if (request.ExpectedDraftRevision is not > 0)
                 return Invalid<AqBranchReviewSnapshotSummary>("Supply the reviewed positive draft revision.");
@@ -72,18 +74,19 @@ public sealed partial class AqSurveyManagementService
             return Success(ToBranchReviewSummary(proposed));
         }, cancellationToken);
 
-    public async Task<Result<AqManagementPage<AqBranchReviewSnapshotSummary>>> ListBranchReviewSnapshotsAsync(
+    public async Task<Result<AqBranchReviewSnapshotPage>> ListBranchReviewSnapshotsAsync(
         Guid formId, string? cursor, int pageSize, CancellationToken token)
     {
         var owner = await RequireFormAsync(formId, token);
         if (!owner.IsSuccess)
-            return Failure<AqManagementPage<AqBranchReviewSnapshotSummary>>(owner.ErrorDetail!);
+            return Failure<AqBranchReviewSnapshotPage>(owner.ErrorDetail!);
         if (pageSize is < 1 or > 100 || !TryReadCursor<SurveyBranchReviewSnapshot>(cursor, formId, out var after))
-            return Invalid<AqManagementPage<AqBranchReviewSnapshotSummary>>("The cursor or page size is invalid.");
+            return Invalid<AqBranchReviewSnapshotPage>("The cursor or page size is invalid.");
 
         var rows = await store.PageBranchReviewSnapshotsAsync(formId, after, pageSize + 1, token);
         var next = rows.Count > pageSize ? MakeCursor<SurveyBranchReviewSnapshot>(rows[pageSize - 1].Id, formId) : null;
-        return Success(new AqManagementPage<AqBranchReviewSnapshotSummary>(rows.Take(pageSize).ToArray(), next));
+        return Success(new AqBranchReviewSnapshotPage(rows.Take(pageSize).ToArray(), next,
+            await CanFreezeBranchReviewAsync(owner.Value!, token)));
     }
 
     public Task<Result<AqBranchReviewSnapshotDetail>> GetBranchReviewSnapshotAsync(
@@ -130,6 +133,12 @@ public sealed partial class AqSurveyManagementService
         {
             return Conflict<T>("The branch review snapshot could not be verified.");
         }
+    }
+
+    private async Task<bool> CanFreezeBranchReviewAsync(FormDefinition form, CancellationToken token)
+    {
+        var workspaceId = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
+        return workspaceId is { } id && await HasAsync(currentUser.UserId!.Value, id, Manage, token);
     }
 
     private static AqBranchReviewSnapshotSummary ToBranchReviewSummary(SurveyBranchReviewSnapshot snapshot) =>

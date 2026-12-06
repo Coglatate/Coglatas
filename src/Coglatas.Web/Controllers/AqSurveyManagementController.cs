@@ -160,7 +160,7 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Respond(await service.FreezeBranchReviewSnapshotAsync(formId, request, ct));
 
     [HttpGet("forms/{formId:guid}/branch-review-snapshots")]
-    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqBranchReviewSnapshotSummary>>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotPage>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> BranchReviewSnapshots(Guid formId, CancellationToken ct,
         string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListBranchReviewSnapshotsAsync(formId, cursor, pageSize, ct));
