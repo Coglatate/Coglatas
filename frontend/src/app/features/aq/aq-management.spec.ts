@@ -930,6 +930,53 @@ describe('AqManagement workspace navigation', () => {
     ), { timeout: 2500 });
   });
 
+  it('preserves undo across sectioned translation saves and compares sections by value', async () => {
+    const path = 'forms/form/question-draft';
+    const section = { sectionKey: 'overview', label: 'Overview', labelTranslations: { ja: '概要' } };
+    const original: SurveyField = { ...fields[0], constraints: { section } };
+    const edited: SurveyField = {
+      ...original, constraints: { section, labelTranslations: { en: 'Translated question' } },
+    };
+    read.mockImplementation(request => {
+      if (request === path) return of({ revision: 4, questions: [{ field: original, versionNo: 4 }] });
+      if (request === 'forms/form/versions') return of({ items: [
+        { id: 'version', versionNo: 1, state: 'published' },
+        { id: 'changed', versionNo: 2, state: 'published' },
+      ] });
+      if (request === 'forms/form/versions/version') return of({ fields: [structuredClone(original)] });
+      if (request === 'forms/form/versions/changed') return of({ fields: [{
+        ...original, constraints: { section: { ...section, labelTranslations: { ja: '変更後の概要' } } },
+      }] });
+      return readDefault(request);
+    });
+    command.mockReturnValue(of({ revision: 5, questions: [{ field: structuredClone(edited), versionNo: 5 }] }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    const differences = () => root.querySelector('[data-testid="aq-question-differences"]');
+    select(harness, 'aq-common-form', 'form');
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    select(harness, 'aq-compare-version', 'version');
+    expect(differences()?.textContent).toContain('設問に変更はありません。');
+    select(harness, 'aq-compare-version', 'changed');
+    expect(differences()?.textContent).toContain('変更 First');
+
+    const label = root.querySelector<HTMLInputElement>('input[lang=en]')!;
+    label.value = 'Translated question';
+    label.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
+      'PATCH', path + '/questions', { expectedVersionNo: 4, field: edited },
+    ), { timeout: 2500 });
+    harness.detectChanges();
+
+    const undo = button('aq-undo-question-edit');
+    expect(undo.disabled).toBe(false);
+    undo.click();
+    harness.detectChanges();
+    expect(label.value).toBe('');
+  });
+
   it('publishes authored translations as an explicit correction with the original keys', async () => {
     command.mockReturnValue(of({ id: 'new-version' }));
     const harness = await RouterTestingHarness.create('/manage/event');
