@@ -364,7 +364,7 @@ public sealed class AqOperatorHostedPostgreSqlTests
 
     [PostgreSqlFact]
     public Task CommonBranchRulesStayProtectedAndBlockLinearPublicationUntilExplicitlyCleared() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             const string forms = "/api/v1/core/forms";
             await host.LoginAsync();
