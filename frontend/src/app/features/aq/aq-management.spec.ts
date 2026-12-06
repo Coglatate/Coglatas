@@ -259,6 +259,48 @@ describe('AqManagement workspace navigation', () => {
     expect(history.textContent).not.toContain('PNG');
   });
 
+  it('switches QR history language without changing the selected page or request', async () => {
+    const path = 'survey-campaigns/campaign/qr-history';
+    const generatedAtUtc = '2026-11-29T00:00:00Z';
+    read.mockImplementation((route, params) => route === path
+      ? params?.['cursor']
+        ? of({ items: [{ generatedAtUtc, format: 'url', outcome: 'browser-reported-copy', actorRef: 'operator-ref' }] })
+        : of({ items: [], nextCursor: 'second-page' })
+      : readDefault(route));
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('ja');
+      const harness = await RouterTestingHarness.create('/manage/event');
+      select(harness, 'aq-campaign', 'campaign');
+      select(harness, 'aq-target', 'target');
+      const history = harness.routeNativeElement!.querySelector('app-aq-qr-history[kind="target"]')!;
+      history.querySelector('button')!.click();
+      harness.detectChanges();
+      history.querySelectorAll('button')[1].click();
+      harness.detectChanges();
+      expect(history.textContent).toContain('ブラウザーがコピーを報告');
+      const historyRequests = read.mock.calls.filter(([route]) => route === path).length;
+
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(history.getAttribute('lang')).toBe('en');
+      expect(history.textContent).toContain('Presentation QR and link history');
+      expect(history.textContent).toContain('Copy reported by browser');
+      expect(history.textContent).toContain('Operator operator-ref');
+      expect(history.textContent).toContain('First page');
+      const timestamp = history.querySelector('time')!;
+      expect(timestamp.dateTime).toBe(generatedAtUtc);
+      expect(timestamp.textContent).toBe(i18n.formatDateTime(generatedAtUtc, {
+        dateStyle: 'medium', timeStyle: 'medium',
+      }));
+      expect(read.mock.calls.filter(([route]) => route === path)).toHaveLength(historyRequests);
+      expect(read).toHaveBeenCalledWith(path, { targetId: 'target', cursor: 'second-page' });
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
   it('starts at the first page on a target change and ignores the previous target response', () => {
     const path = 'survey-campaigns/campaign/qr-history';
     const stale = new Subject();
@@ -271,14 +313,13 @@ describe('AqManagement workspace navigation', () => {
     TestBed.overrideProvider(AqApi, { useValue: { read: readHistory } });
     const fixture = TestBed.createComponent(AqQrHistory);
     fixture.componentRef.setInput('path', path);
-    fixture.componentRef.setInput('label', 'History');
+    fixture.componentRef.setInput('kind', 'target');
     fixture.componentRef.setInput('targetId', 'target');
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    const button = (text: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === text);
-    button('History')!.click();
+    root.querySelector('button')!.click();
     fixture.detectChanges();
-    button('次のページ')!.click();
+    root.querySelectorAll('button')[1].click();
     fixture.detectChanges();
     expect(readHistory).toHaveBeenLastCalledWith(path, { targetId: 'target', cursor: 'target-page' });
 
@@ -293,7 +334,7 @@ describe('AqManagement workspace navigation', () => {
     fixture.detectChanges();
     expect(root.textContent).toContain('PDF');
     expect(root.textContent).toContain('operator-ref');
-    expect(button('最初のページ')).toBeUndefined();
+    expect(root.querySelectorAll('button')).toHaveLength(1);
   });
 
   it('provides five keyboard-operable section shortcuts without hiding reception controls', async () => {

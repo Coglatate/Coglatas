@@ -84,7 +84,7 @@
           </button>
         }
         @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
-        <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" label="発表一覧のQR作成履歴" />
+        <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" kind="program" />
       </fieldset>
       <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"
         (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
@@ -799,7 +799,7 @@
         }
         @if (selectedTarget()) {
           <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
-          <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" label="この発表のQR作成履歴" />
+          <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" kind="target" />
         }
         <div class="aq-actions">
           <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('png')">QR画像 PNG</button>
@@ -814,7 +814,7 @@
           </label>
           <button type="button" [disabled]="busy()" (click)="download('pdf', batchPrintLayout.value)">一括印刷用PDF</button>
         </div>
-        <app-aq-qr-history [path]="campaignQrHistoryPath()" label="一括QR資料の作成履歴" />
+        <app-aq-qr-history [path]="campaignQrHistoryPath()" kind="batch" />
       }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-invitations">
