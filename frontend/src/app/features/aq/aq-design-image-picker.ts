@@ -97,10 +97,12 @@ const copy = {
           @for (edge of cropEdges; track edge) {
             <label>{{ labels().edges[edge] }}
               <input type="number" min="0" max="99" step="1" [value]="crop()[edge]" #amount
-                [attr.aria-invalid]="cropClip() === null || null" (input)="setCrop(edge, amount.valueAsNumber)">
+                [attr.aria-invalid]="invalidCropEdges()[edge] || null"
+                [attr.aria-describedby]="invalidCropEdges()[edge] ? cropErrorId() : null"
+                (input)="setCrop(edge, amount.valueAsNumber)">
             </label>
           }
-          @if (cropClip() === null) { <p role="status">{{ labels().cropError }}</p> }
+          <span role="status" [id]="cropErrorId()">{{ cropClip() === null ? labels().cropError : '' }}</span>
         </fieldset>
         <label>{{ labels().placement }}
           <select [value]="placement()" #position (change)="setPlacement(position.value)">
@@ -114,9 +116,10 @@ const copy = {
         @if (!decorative()) {
           <label>{{ labels().alt }}
             <input type="text" maxlength="500" required [value]="alternativeText()" #description
+              [attr.aria-describedby]="alternativeText().trim() ? null : altHintId()"
               (input)="alternativeText.set(description.value)">
           </label>
-          @if (!alternativeText().trim()) { <p>{{ labels().altRequired }}</p> }
+          @if (!alternativeText().trim()) { <p [id]="altHintId()">{{ labels().altRequired }}</p> }
         }
         @if (cropClip(); as clip) {
           <div style="display:flex" [style.justify-content]="placement()">
@@ -152,10 +155,23 @@ export class AqDesignImagePicker {
   protected readonly placement = signal<Placement>('center');
   protected readonly decorative = signal(false);
   protected readonly alternativeText = signal('');
+  protected readonly cropErrorId = computed(() => 'aq-image-crop-error-' + this.targetId());
+  protected readonly altHintId = computed(() => 'aq-image-alt-hint-' + this.targetId());
+  protected readonly invalidCropEdges = computed(() => {
+    const { top, right, bottom, left } = this.crop();
+    const outOfRange = (value: number) => !Number.isInteger(value) || value < 0 || value > 99;
+    const invalidVerticalCrop = top + bottom >= 100;
+    const invalidHorizontalCrop = left + right >= 100;
+    return {
+      top: outOfRange(top) || invalidVerticalCrop,
+      right: outOfRange(right) || invalidHorizontalCrop,
+      bottom: outOfRange(bottom) || invalidVerticalCrop,
+      left: outOfRange(left) || invalidHorizontalCrop,
+    };
+  });
   protected readonly cropClip = computed(() => {
     const crop = this.crop();
-    return cropEdges.every(edge => Number.isInteger(crop[edge]) && crop[edge] >= 0 && crop[edge] <= 99) &&
-      crop.left + crop.right < 100 && crop.top + crop.bottom < 100
+    return cropEdges.every(edge => !this.invalidCropEdges()[edge])
       ? `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)` : null;
   });
   private readonly picker = viewChild<ElementRef<HTMLDetailsElement>>('picker');

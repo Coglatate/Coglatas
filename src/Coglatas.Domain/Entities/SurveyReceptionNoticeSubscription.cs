@@ -20,6 +20,9 @@ public sealed class SurveyReceptionNoticeSubscription : Entity, ITenantEntity
     public Guid EventId { get; private init; }
     public Guid UserId { get; private init; }
     public bool Enabled { get; private set; }
+
+    // EF Core assigns the ordinal returned by PostgreSQL after enrollment.
+    // ReSharper disable once UnusedAutoPropertyAccessor.Local
     public long EnrollmentOrdinal { get; private set; }
     public long VersionNo { get; private set; } = 1;
 
