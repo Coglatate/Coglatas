@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
@@ -161,17 +162,26 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     }
 
     [PostgreSqlFact]
-    public Task CompatibleCommonRolloutPreviewReadsOnlyTheSelectedTargetRevisions() =>
+    public Task CompatibleCommonRolloutPreviewsAndConfirmsOnlyTheReviewedTargets() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var survey = await SeedAsync(database, host, project, activity);
             var campaignRoute = $"{Core}/survey-campaigns/{survey.Target.CampaignId:D}";
             var previewRoute = campaignRoute + "/common-version-rollout/preview";
+            var confirmRoute = campaignRoute + "/common-version-rollout/confirm";
             var formRoute = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            var publicRoute = "/api/v1/public/surveys/" + survey.EntryCode;
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var originalForm = await GetDataAsync(guest, publicRoute);
+            var accepted = await SubmitAsync(guest, publicRoute, originalForm, "before-rollout", 2, HttpStatusCode.Created);
             await host.LoginAsync();
             await GrantAuthoringAsync(database, host, project, editOnly: true);
             var originalVersion = new { commonVersionId = survey.Common.Id, targetIds = new[] { survey.Target.Id } };
             using (var denied = await SendAsync(host.Client, HttpMethod.Post, previewRoute, originalVersion))
+                await ReadAsync(denied, HttpStatusCode.NotFound);
+            var initialConfirmation = new AqCommonVersionRolloutConfirmRequest(survey.Common.Id,
+                [new(survey.Target.Id, survey.Target.VersionNo, survey.Common.Id)]);
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, initialConfirmation))
                 await ReadAsync(denied, HttpStatusCode.NotFound);
             await GrantCapabilityAsync(database, host, project, "survey.manage");
             using var published = await SendAsync(host.Client, HttpMethod.Post, formRoute, Correction(survey.Definition.VersionNo));
@@ -200,10 +210,19 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var omitted = await AddTargetAsync("Unselected presentation");
             var selected = new { commonVersionId = nextId, targetIds = new[] { other.Id, survey.Target.Id } };
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-            var beforeBindings = await db.Set<SurveyTarget>().Where(row => row.CampaignId == survey.Target.CampaignId)
-                .OrderBy(row => row.Id).Select(row => new { row.Id, row.VersionNo, row.PublishedSchemaId }).ToListAsync();
+            var bindings = db.Set<SurveyTarget>().Where(row => row.CampaignId == survey.Target.CampaignId)
+                .OrderBy(row => row.Id).Select(row => new { row.Id, row.VersionNo, row.PublishedSchemaId });
+            var beforeBindings = await bindings.ToListAsync();
             var beforeSchemas = await db.Set<PublishedSurveySchema>().CountAsync();
             var beforeAudit = await db.AuditLogs.CountAsync();
+            var beforeCodes = await db.Set<SurveyPublicCode>().CountAsync();
+            async Task AssertNoRolloutChangesAsync()
+            {
+                Assert.Equal(beforeBindings, await bindings.ToListAsync());
+                Assert.Equal(beforeSchemas, await db.Set<PublishedSurveySchema>().CountAsync());
+                Assert.Equal(beforeAudit, await db.AuditLogs.CountAsync());
+                Assert.Equal(beforeCodes, await db.Set<SurveyPublicCode>().CountAsync());
+            }
 
             using var successful = await SendAsync(host.Client, HttpMethod.Post, previewRoute, selected);
             var preview = (await ReadAsync(successful, HttpStatusCode.OK)).GetProperty("data");
@@ -230,12 +249,11 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 await ReadAsync(unknown, HttpStatusCode.NotFound);
             using (var noChange = await SendAsync(host.Client, HttpMethod.Post, previewRoute, originalVersion))
                 await ReadAsync(noChange, HttpStatusCode.Conflict);
-            var afterBindings = await db.Set<SurveyTarget>().Where(row => row.CampaignId == survey.Target.CampaignId)
-                .OrderBy(row => row.Id).Select(row => new { row.Id, row.VersionNo, row.PublishedSchemaId }).ToListAsync();
-            Assert.Contains(afterBindings, row => row.Id == omitted.Id);
-            Assert.Equal(beforeBindings, afterBindings);
-            Assert.Equal(beforeSchemas, await db.Set<PublishedSurveySchema>().CountAsync());
-            Assert.Equal(beforeAudit, await db.AuditLogs.CountAsync());
+            await AssertNoRolloutChangesAsync();
+            var reviewed = rows.Select(row => new AqCommonVersionRolloutSelection(
+                row.GetProperty("targetId").GetGuid(), row.GetProperty("targetVersionNo").GetInt64(),
+                row.GetProperty("currentCommonVersionId").GetGuid())).ToArray();
+            var confirmation = new AqCommonVersionRolloutConfirmRequest(nextId, reviewed);
 
             var formEditGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
                 grant.TenantId == project.TenantId && grant.SubjectUserId == host.Actor.Id &&
@@ -247,7 +265,76 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 (await GetDataAsync(host.Client, campaignRoute)).GetProperty("id").GetGuid());
             using (var deniedFormRead = await SendAsync(host.Client, HttpMethod.Post, previewRoute, selected))
                 await ReadAsync(deniedFormRead, HttpStatusCode.NotFound);
-            Assert.Equal(beforeAudit, await db.AuditLogs.CountAsync());
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation))
+                await ReadAsync(denied, HttpStatusCode.NotFound);
+            await AssertNoRolloutChangesAsync();
+            formEditGrant.RevokedAt = null;
+            await db.SaveChangesAsync();
+
+            foreach (var invalidSecond in new[]
+            {
+                reviewed[1] with { TargetVersionNo = reviewed[1].TargetVersionNo + 1 },
+                reviewed[1] with { CurrentCommonVersionId = nextId },
+            })
+            {
+                using var stale = await SendAsync(host.Client, HttpMethod.Post, confirmRoute,
+                    confirmation with { Targets = [reviewed[0], invalidSecond] });
+                await ReadAsync(stale, HttpStatusCode.Conflict);
+                await AssertNoRolloutChangesAsync();
+            }
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                CREATE FUNCTION test_aq_rollout_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'Synthetic required rollout audit failure' USING ERRCODE = '23514';
+                END;
+                $$;
+                CREATE CONSTRAINT TRIGGER test_aq_rollout_audit_failure
+                AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                WHEN (NEW."Action" = 'aq.target.common-version.publish')
+                EXECUTE FUNCTION test_aq_rollout_audit_failure();
+                """);
+            try
+            {
+                using var unavailable = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
+                await ReadAsync(unavailable, HttpStatusCode.InternalServerError);
+                await AssertNoRolloutChangesAsync();
+            }
+            finally
+            {
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    DROP TRIGGER test_aq_rollout_audit_failure ON audit_logs;
+                    DROP FUNCTION test_aq_rollout_audit_failure();
+                    """);
+            }
+
+            using var committed = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
+            var result = (await ReadAsync(committed, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(nextId, result.GetProperty("commonVersionId").GetGuid());
+            var changed = result.GetProperty("targets").EnumerateArray().ToArray();
+            Assert.Equal(selected.targetIds, changed.Select(row => row.GetProperty("targetId").GetGuid()));
+            Assert.Equal(reviewed.Select(row => row.TargetVersionNo + 1), changed.Select(row => row.GetProperty("targetVersionNo").GetInt64()));
+            var after = await bindings.ToListAsync();
+            Assert.Equal(beforeBindings.Single(row => row.Id == omitted.Id), after.Single(row => row.Id == omitted.Id));
+            foreach (var selection in reviewed)
+            {
+                var binding = after.Single(row => row.Id == selection.TargetId);
+                Assert.Equal(selection.TargetVersionNo + 1, binding.VersionNo);
+                var schema = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == binding.PublishedSchemaId);
+                Assert.Equal(nextId, schema.FormVersionId);
+            }
+            Assert.Equal(beforeSchemas + 2, await db.Set<PublishedSurveySchema>().CountAsync());
+            Assert.Equal(beforeAudit + 2, await db.AuditLogs.CountAsync());
+            var audited = await db.AuditLogs.Where(row => row.Action == "aq.target.common-version.publish" &&
+                    row.ActorUserId == host.Actor.Id).Select(row => row.EntityId).ToListAsync();
+            Assert.Equal(selected.targetIds.Order(), audited.OfType<Guid>().Order());
+            Assert.Equal(beforeCodes, await db.Set<SurveyPublicCode>().CountAsync());
+            var replay = await SubmitAsync(guest, publicRoute, originalForm, "before-rollout", 2, HttpStatusCode.Created);
+            Assert.Equal(accepted.GetProperty("requestId").GetString(), replay.GetProperty("requestId").GetString());
+            await SubmitAsync(guest, publicRoute, originalForm, "uncommitted-old-rollout", 5, HttpStatusCode.Conflict);
+            using (var repeated = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation))
+                await ReadAsync(repeated, HttpStatusCode.Conflict);
+            Assert.Equal(beforeAudit + 2, await db.AuditLogs.CountAsync());
         });
 
     [PostgreSqlFact]
