@@ -3,15 +3,16 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AnswerValue, AqApi, PublicSurvey, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
+import { AnswerValue, AqApi, PublicSurvey, PublicSurveyAttempt, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqPublicLanguage } from './aq-public-language';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { AqSurveyThemeStyle } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
-import { orderSurveyShuffleGroup } from './aq-attempt-order';
+import { currentSurveyOrderAlgorithmVersion, orderSurveyShuffleGroup } from './aq-attempt-order';
 import { hasSurveyAnswer, surveyPages, validSurveyAnswer } from './aq-survey-pages';
+import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
 
 type SubmissionState = 'ready' | 'review' | 'checking' | 'closed' | 'sending' | 'pending' | 'expired' | 'accepted' | 'rejected' | 'replacementMismatch' | 'publicationChanged';
@@ -23,6 +24,7 @@ interface Attempt {
   code: string;
   outcomeUnknown: boolean;
 }
+const SYNTHETIC_ATTEMPT_STORAGE_KEY = 'coglatas.aq.synthetic-attempt.v1';
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
@@ -94,15 +96,76 @@ export class AqPublicSurvey {
     });
   }
 
+  private readonly flags = inject(FrontendFeatureFlagsService);
+
+  private readCurrentForm() {
+    return this.flags.aqSyntheticAttemptReferencesEnabled()
+      ? this.api.form(this.code, true) : this.api.form(this.code);
+  }
+
+  private withAttempt(survey: PublicSurvey, code: string, generation: number, ready: (bound: PublicSurvey) => void): void {
+    if (generation !== this.generation) return;
+    if (!this.flags.aqSyntheticAttemptReferencesEnabled()) {
+      if (!survey.attempt) return ready(survey);
+      const { attempt: _, ...legacy } = survey;
+      return ready(legacy);
+    }
+    void this.bindAttempt(survey, code, generation).then(ready);
+  }
+
+  private async bindAttempt(survey: PublicSurvey, code: string, generation: number): Promise<PublicSurvey> {
+    const valid = (value: unknown): value is PublicSurveyAttempt => {
+      if (!value || typeof value !== 'object') return false;
+      const attempt = value as PublicSurveyAttempt;
+      return typeof attempt.reference === 'string' && /^[A-Za-z0-9_-]{1,2048}$/u.test(attempt.reference) &&
+        attempt.orderAlgorithmVersion === currentSurveyOrderAlgorithmVersion &&
+        typeof attempt.orderSeed === 'string' && /^[0-9a-f]{32}$/u.test(attempt.orderSeed) &&
+        typeof attempt.expiresAtUtc === 'string' && Date.parse(attempt.expiresAtUtc) > Date.now();
+    };
+    if (!valid(survey.attempt)) {
+      const { attempt: _, ...legacy } = survey;
+      return legacy;
+    }
+    const current = survey.attempt;
+    try {
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+      if (generation !== this.generation) return survey;
+      const binding = JSON.stringify([
+        Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(''), survey.versionRef, survey.schemaDigest,
+      ]);
+      const saved = JSON.parse(sessionStorage.getItem(SYNTHETIC_ATTEMPT_STORAGE_KEY) ?? 'null') as
+        { binding?: unknown; attempt?: unknown } | null;
+      if (saved?.binding === binding && valid(saved.attempt)) return { ...survey, attempt: saved.attempt };
+      sessionStorage.setItem(SYNTHETIC_ATTEMPT_STORAGE_KEY, JSON.stringify({ binding, attempt: current }));
+    } catch {
+      // Without tab storage the current response can still be rendered and submitted.
+    }
+    return survey;
+  }
+
+  private forgetRejectedReference(attempt: Attempt): void {
+    const reference = attempt.body.attemptReference;
+    if (!reference || attempt.code !== this.code || this.survey()?.attempt?.reference !== reference) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SYNTHETIC_ATTEMPT_STORAGE_KEY) ?? 'null') as
+        { attempt?: { reference?: unknown } } | null;
+      // Only this exact opaque reference can identify the rejected entry and schema.
+      if (saved?.attempt?.reference === reference) sessionStorage.removeItem(SYNTHETIC_ATTEMPT_STORAGE_KEY);
+    } catch {
+      // Unusable tab storage does not prevent refreshing the publication.
+    }
+  }
+
   protected load(): void {
     const generation = ++this.generation;
     this.loading.set(true);
     this.loadFailed.set(false);
     this.survey.set(null);
     this.pageIndex.set(0);
-    this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: survey => this.applyChoiceOrder(survey, generation,
-        ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation)),
+    const code = this.code;
+    this.readCurrentForm().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: survey => this.withAttempt(survey, code, generation, bound => this.applyChoiceOrder(bound, generation,
+        ordered => this.finishLoad(ordered, generation), () => this.failLoad(generation))),
       error: () => this.failLoad(generation),
     });
   }
@@ -144,7 +207,7 @@ export class AqPublicSurvey {
   }
 
   private async orderChoices(survey: PublicSurvey): Promise<PublicSurvey> {
-    const seed = this.seedForChoices(survey);
+    const seed = survey.attempt?.orderSeed ?? this.seedForChoices(survey);
     const fields = await Promise.all(survey.fields.map(async field => {
       const version = field.constraints?.choiceOrderVersion;
       if (version == null) return field;
@@ -152,6 +215,8 @@ export class AqPublicSurvey {
         throw new Error('A choice order version requires a published choice question.');
       }
 
+      if (survey.attempt && version !== survey.attempt.orderAlgorithmVersion)
+        throw new Error('The issued attempt does not match the published order algorithm.');
       const slots = field.options.map(option => ({ key: option.optionKey, option }));
       const ordered = await orderSurveyShuffleGroup(version, seed, 'choices', field.fieldKey, slots);
       return { ...field, options: ordered.map(slot => slot.option) };
@@ -234,6 +299,7 @@ export class AqPublicSurvey {
     const body: Submission = {
       versionRef: survey.versionRef,
       schemaDigest: survey.schemaDigest,
+      ...(survey.attempt ? { attemptReference: survey.attempt.reference } : {}),
       answers: survey.fields.flatMap(field => {
         const value = values.get(field.fieldKey);
         return hasSurveyAnswer(value) ? [{ fieldKey: field.fieldKey, value }] : [];
@@ -270,8 +336,9 @@ export class AqPublicSurvey {
       this.confirmationUnavailable.set(true);
       this.showOutcome('review');
     };
-    this.api.form(this.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: current => {
+    const code = this.code;
+    this.readCurrentForm().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: incoming => this.withAttempt(incoming, code, generation, current => {
         if (generation !== this.generation) return;
         const sameSchema = current.versionRef === body.versionRef && current.schemaDigest === body.schemaDigest;
         const applyCurrent = (offered: PublicSurvey) => {
@@ -292,15 +359,20 @@ export class AqPublicSurvey {
             this.showOutcome('ready');
             return;
           }
+          if (sameSchema && offered.attempt?.reference !== body.attemptReference) {
+            this.showOutcome('ready');
+            return;
+          }
           if (this.marked()) {
             this.state.set('ready');
             return;
           }
           this.startAttempt(body);
         };
-        if (sameSchema) applyCurrent({ ...current, fields: previous.fields });
+        if (sameSchema && current.attempt?.reference === body.attemptReference)
+          applyCurrent({ ...current, fields: previous.fields });
         else this.applyChoiceOrder(current, generation, applyCurrent, failed);
-      },
+      }),
       error: failed,
     });
   }
@@ -412,7 +484,8 @@ export class AqPublicSurvey {
         }
         this.attempt = undefined;
         const reason: unknown = error.error?.error?.target;
-        if (error.error?.error?.code === 'InvalidStateTransition' && reason === 'publicationChanged') {
+        if (error.error?.error?.code === 'InvalidStateTransition' && (reason === 'publicationChanged' || reason === 'attemptUnavailable')) {
+          if (reason === 'attemptUnavailable') this.forgetRejectedReference(attempt);
           this.showOutcome('publicationChanged');
         } else if (error.error?.error?.code === 'InvalidStateTransition' && typeof reason === 'string' &&
             Object.hasOwn(RECEPTION_REASONS, reason)) {

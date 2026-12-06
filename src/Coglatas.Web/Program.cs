@@ -312,6 +312,7 @@ if (browserSmokeResponseGateEnabled)
 // bootstrap remains compatible with the production CSP (script-src 'self').
 app.MapGet("/api/ui/runtime-config.js", async (
     IFeatureFlagService featureFlags,
+    Coglatas.Application.Forms.PublicSurveys.AqPublicAttemptPolicy attemptPolicy,
     CancellationToken cancellationToken) =>
 {
     var flags = new Dictionary<string, bool>(StringComparer.Ordinal)
@@ -320,6 +321,8 @@ app.MapGet("/api/ui/runtime-config.js", async (
         ["tasks.kanbanV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.KanbanV1, cancellationToken),
         ["tasks.ganttV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.GanttV1, cancellationToken)
     };
+    if (attemptPolicy.Enabled)
+        flags["aq.syntheticAttemptReferences"] = true;
     return Results.Text(
         $"window.__COGLATAS_FEATURE_FLAGS__ = {JsonSerializer.Serialize(flags)};",
         "text/javascript; charset=utf-8");

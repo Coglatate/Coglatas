@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, ParamMap, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
+import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { PublicSurvey } from './aq-api';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
@@ -39,8 +40,10 @@ describe('AqPublicSurvey', () => {
 
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify();
+    vi.unstubAllGlobals();
     localStorage.removeItem('coglatas.aq.submitted.fixture-marker');
     sessionStorage.removeItem(choiceOrderStorageKey);
+    sessionStorage.removeItem('coglatas.aq.synthetic-attempt.v1');
     TestBed.resetTestingModule();
   });
 
@@ -69,6 +72,92 @@ describe('AqPublicSurvey', () => {
     expect(fixture.nativeElement.textContent).toContain('視聴者向けフォームの回答を受け付けました');
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
+  });
+
+  it('reuses a valid synthetic tab reference until expiry while preserving the accepted marker', async () => {
+    const crypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      randomUUID: crypto.randomUUID.bind(crypto),
+      subtle: { digest: async () => new Uint8Array(32).buffer },
+    });
+    TestBed.inject(FrontendFeatureFlagsService).setForTesting({ 'aq.syntheticAttemptReferences': true });
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/survey-code';
+    const storage = 'coglatas.aq.synthetic-attempt.v1';
+    const attempt = (reference: string, offset: number) => ({ reference, orderAlgorithmVersion: 1,
+      orderSeed: 'a'.repeat(32), expiresAtUtc: new Date(Date.now() + offset).toISOString() });
+    const render = async (reference: string, accepted = false) => {
+      const fixture = TestBed.createComponent(AqPublicSurvey);
+      http.expectOne(endpoint + '?attemptProtocol=1').flush({ data: { ...survey, attempt: attempt(reference, 60000) } });
+      const root = fixture.nativeElement as HTMLElement;
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        if (accepted) expect(root.textContent).toContain(AQ_PUBLIC_COPY.ja.alreadyAccepted);
+        else expect(root.querySelector('form textarea')).not.toBeNull();
+      });
+      return fixture;
+    };
+    (await render('issued-original')).destroy();
+    const reloaded = await render('issued-after-load');
+    const parsed = JSON.parse(sessionStorage.getItem(storage)!);
+    expect(parsed.attempt.reference).toBe('issued-original');
+    expect(parsed.binding).not.toContain('survey-code');
+    const form = reloaded.nativeElement.querySelector('form') as HTMLFormElement;
+    const answer = form.querySelector('textarea')!;
+    answer.value = 'Synthetic answer';
+    answer.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    const submission = http.expectOne(endpoint + '/submissions');
+    expect(submission.request.body.attemptReference).toBe('issued-original');
+    submission.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    reloaded.destroy();
+
+    expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+    sessionStorage.setItem(storage, JSON.stringify({ ...parsed, attempt: attempt('expired', -1) }));
+    const marked = await render('issued-after-expiry', true);
+    expect(marked.nativeElement.querySelector('form textarea')).toBeNull();
+    expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+    expect(JSON.parse(sessionStorage.getItem(storage)!).attempt.reference).toBe('issued-after-expiry');
+  });
+
+  it('refreshes a rejected reference and does not store an older navigated response', async () => {
+    const crypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      randomUUID: crypto.randomUUID.bind(crypto),
+      subtle: { digest: async (_: string, bytes: Uint8Array) => new Uint8Array([bytes[0]]).buffer },
+    });
+    TestBed.inject(FrontendFeatureFlagsService).setForTesting({ 'aq.syntheticAttemptReferences': true });
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/';
+    const storage = 'coglatas.aq.synthetic-attempt.v1';
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const payload = (reference: string) => ({ data: { ...survey, attempt: { reference, orderAlgorithmVersion: 1,
+      orderSeed: 'a'.repeat(32), expiresAtUtc: new Date(Date.now() + 60000).toISOString() } } });
+    const old = http.expectOne(endpoint + 'survey-code?attemptProtocol=1');
+    route.next(convertToParamMap({ code: 'new-code' }));
+    http.expectOne(endpoint + 'new-code?attemptProtocol=1').flush(payload('rejected-reference'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('form textarea')).not.toBeNull();
+    });
+    old.flush(payload('stale-navigation'));
+    await Promise.resolve();
+    expect(JSON.parse(sessionStorage.getItem(storage)!).attempt.reference).toBe('rejected-reference');
+    const answer = root.querySelector('form textarea') as HTMLTextAreaElement;
+    answer.value = 'Synthetic answer';
+    answer.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    http.expectOne(endpoint + 'new-code/submissions').flush(
+      { error: { code: 'InvalidStateTransition', target: 'attemptUnavailable' } },
+      { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(sessionStorage.getItem(storage)).toBeNull();
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === AQ_PUBLIC_COPY.ja.retryLoad)!.click();
+    http.expectOne(endpoint + 'new-code?attemptProtocol=1').flush(payload('fresh-reference'));
+    await vi.waitFor(() => expect(JSON.parse(sessionStorage.getItem(storage)!).attempt.reference).toBe('fresh-reference'));
   });
 
   it('renders the published description through the same safe elements as the preview', () => {
