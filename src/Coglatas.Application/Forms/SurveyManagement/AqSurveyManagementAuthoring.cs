@@ -443,10 +443,13 @@ public sealed partial class AqSurveyManagementService
             var desiredResultsStop = request.ResultsStopped ?? target.ResultsStopped;
             var affected = desiredResultsStop != target.ResultsStopped ? new[] { target.PresentationId } : [];
             var readers = await CaptureFeedbackAccessAsync(affected, token);
+            var recordStop = receptionStopNotices.Enabled && !target.ReceptionStopped && request.ReceptionStopped == true;
             target.Configure(request.ExpectedVersionNo, settings, start, end,
                 request.Enabled ?? target.IsEnabled, desiredResultsStop,
                 request.ResponseCapacity is { } capacity ? new SurveyResponseLimitChange(capacity.Limit) : null,
                 request.ReceptionStopped, request.RequiresConfirmation);
+            if (recordStop)
+                await RecordReceptionStopNoticeAsync(target, token);
             await AuditAsync(scope.Actor, "aq.target.settings.update", target.Id, token);
             await PublishFeedbackAccessChangesAsync(affected, readers, token);
             return Success(ToTarget(target, publication, settings));

@@ -41,6 +41,36 @@ public sealed class DbNotificationService(
             throw new ArgumentException("A digest job reference is required.", nameof(digestJobId));
         }
 
+        return await StageReferenceNotificationAsync(userId, NotificationType.TaskDueSoon,
+            TaskDeadlineDigestPolicy.NotificationTitle, TaskDeadlineDigestPolicy.RelatedEntityType,
+            digestJobId, logicalKey, cancellationToken);
+    }
+
+    public Task<Guid> StageAqReceptionStopAsync(
+        Guid recipientId,
+        Guid targetId,
+        long stopRevision,
+        Guid subscriptionId,
+        long subscriptionVersion,
+        CancellationToken cancellationToken = default)
+    {
+        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false } ||
+            dbContext.Database.CurrentTransaction is null || outbox is null)
+            throw new InvalidOperationException("An owned tenant transaction with an outbox is required to stage an AQ notice.");
+        if (recipientId == Guid.Empty || targetId == Guid.Empty || subscriptionId == Guid.Empty ||
+            stopRevision < 1 || subscriptionVersion < 1)
+            throw new ArgumentException("An AQ notice requires the recipient and exact target and preference revisions.");
+
+        return StageReferenceNotificationAsync(recipientId, NotificationType.System, AqReceptionNotice.Title,
+            AqReceptionNotice.RelatedEntityType, targetId,
+            AqReceptionNotice.LogicalKey(targetId, stopRevision, subscriptionId, subscriptionVersion),
+            cancellationToken);
+    }
+
+    private async Task<Guid> StageReferenceNotificationAsync(
+        Guid userId, NotificationType type, string title, string relatedEntityType,
+        Guid relatedEntityId, string logicalKey, CancellationToken cancellationToken)
+    {
         var normalizedLogicalKey = NormalizeLogicalKey(logicalKey);
         var existing = await FindExistingLogicalNotificationIdAsync(
             userId,
@@ -59,17 +89,17 @@ public sealed class DbNotificationService(
             TenantId = currentTenant.TenantId,
             UserId = userId,
             LogicalKey = normalizedLogicalKey,
-            NotificationType = NotificationType.TaskDueSoon,
-            Title = TaskDeadlineDigestPolicy.NotificationTitle,
+            NotificationType = type,
+            Title = title,
             Body = null,
-            RelatedEntityType = TaskDeadlineDigestPolicy.RelatedEntityType,
-            RelatedEntityId = digestJobId,
+            RelatedEntityType = relatedEntityType,
+            RelatedEntityId = relatedEntityId,
             CreatedAt = now,
             StateVersion = stateVersion
         };
 
         await dbContext.Notifications.AddAsync(notification, cancellationToken);
-        await EnqueueTaskCreatedAsync(notification, stateVersion, cancellationToken);
+        await EnqueueReferenceOnlyCreatedAsync(notification, stateVersion, cancellationToken);
         return notification.Id;
     }
 
@@ -132,7 +162,7 @@ public sealed class DbNotificationService(
         };
 
         await dbContext.Notifications.AddAsync(notification, cancellationToken);
-        await EnqueueTaskCreatedAsync(notification, stateVersion, cancellationToken);
+        await EnqueueReferenceOnlyCreatedAsync(notification, stateVersion, cancellationToken);
         return notification.Id;
     }
 
@@ -856,17 +886,15 @@ public sealed class DbNotificationService(
         return state.Version;
     }
 
-    private async Task EnqueueTaskCreatedAsync(Notification notification, long stateVersion, CancellationToken cancellationToken)
+    private async Task EnqueueReferenceOnlyCreatedAsync(Notification notification, long stateVersion, CancellationToken cancellationToken)
     {
         if (outbox is null || !currentTenant.IsAvailable)
         {
             return;
         }
 
-        // Task notification signals are intentionally reference-only. The
-        // recipient must re-authorize and refetch the current projection; no
-        // task title, comment/review content, route, or relationship state is
-        // durable in this event.
+        // The recipient re-authorizes and refetches the current projection.
+        // No title, body, route or relationship state is durable in this event.
         var payload = System.Text.Json.JsonSerializer.SerializeToElement(new
         {
             notificationId = notification.Id,

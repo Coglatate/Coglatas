@@ -9,6 +9,11 @@ public sealed record AqSetReceptionNoticeSubscriptionRequest(long? ExpectedVersi
 
 public sealed record AqReceptionNoticeSubscription(long VersionNo, bool Enabled);
 
+public sealed record AqReceptionStopNoticePolicy(bool Enabled)
+{
+    public const string ConfigurationKey = "AQ:EnableReceptionStopNotices";
+}
+
 public sealed partial class AqSurveyManagementService
 {
     public async Task<Result<AqReceptionNoticeSubscription>> ReadReceptionNoticeSubscriptionAsync(
@@ -50,6 +55,13 @@ public sealed partial class AqSurveyManagementService
                 new Dictionary<string, object?> { ["enabled"] = enabled, ["versionNo"] = current.VersionNo });
             return Success(ToReceptionNoticeSubscription(current));
         }, cancellationToken);
+
+    private async Task RecordReceptionStopNoticeAsync(SurveyTarget target, CancellationToken cancellationToken)
+    {
+        var sequence = await store.FindAsync<SurveyEventReceptionNoticeSequence>(
+            row => row.EventId == target.EventId, cancellationToken);
+        store.Add(SurveyReceptionStopNoticeIntent.Record(target, sequence?.LastEnrollmentOrdinal ?? 0, clock.UtcNow));
+    }
 
     private Task<SurveyReceptionNoticeSubscription?> FindOwnReceptionNoticeSubscriptionAsync(
         EventScope scope, CancellationToken cancellationToken) =>

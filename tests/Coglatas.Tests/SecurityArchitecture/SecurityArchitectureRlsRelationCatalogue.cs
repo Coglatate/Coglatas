@@ -13,7 +13,8 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string DraftsVersion = "aq-question-drafts-v4";
     private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
-    internal const string ReceptionNoticeVersion = "aq-reception-notices-v9";
+    internal const string ReceptionStopIntentVersion = "aq-reception-stop-intents-v10";
+    private const string ReceptionNoticeVersion = "aq-reception-notices-v9";
     private const string EventAppearanceVersion = "aq-event-appearance-v8";
     private const string CommonBranchGraphsVersion = "aq-common-branch-graph-versions-v7";
     private const string FoundationMigration = "20261124084252_AddSurveyPresentationFoundation";
@@ -37,6 +38,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string ReceptionNoticeMigration = "20261206105611_AddSurveyReceptionNoticeSubscriptions";
     private static readonly AqTable ReceptionNoticeTable =
         new("survey_reception_notice_subscriptions", ReceptionNoticeMigration, ["activity_events", "tenant_users"], []);
+    private const string ReceptionStopIntentMigration = "20261206110957_AddSurveyReceptionStopNoticeIntents";
+    private static readonly AqTable[] ReceptionStopIntentTables =
+    [
+        new("survey_reception_notice_sequences", ReceptionStopIntentMigration, ["activity_events"], []),
+        new("survey_reception_stop_notice_intents", ReceptionStopIntentMigration, ["survey_targets"], [])
+    ];
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -301,6 +308,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Append(new Relation(ReceptionNoticeTable.Name, "r", "uuid"));
         }
 
+        if (migrations.Contains(ReceptionStopIntentMigration))
+        {
+            Assert.Equal(ReceptionNoticeVersion, version);
+            version = ReceptionStopIntentVersion;
+            expected = expected.Concat(PhysicalTables(ReceptionStopIntentTables.Select(table => table.Name), "uuid"));
+        }
+
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT c.relname, c.relkind::text, format_type(a.atttypid, a.atttypmod)
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -330,9 +344,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
         var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion or
-            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion;
+            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion;
         AqTable[] tables = catalogue.Version switch
         {
+            ReceptionStopIntentVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+                .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
+                ReceptionNoticeTable, .. ReceptionStopIntentTables],
             ReceptionNoticeVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
                 .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
                 ReceptionNoticeTable],

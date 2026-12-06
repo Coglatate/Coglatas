@@ -81,6 +81,7 @@ builder.Services.AddScoped<IHubSubscriptionAuthorizer, HubSubscriptionAuthorizer
 builder.Services.AddScoped<IRealtimeDispatchAuthorizer, RealtimeDispatchAuthorizer>();
 builder.Services.AddHostedService<OutboxDispatcher>();
 builder.Services.AddHostedService<TaskDeadlineDigestWorker>();
+builder.Services.AddHostedService<AqReceptionStopNoticeWorker>();
 builder.Services.AddHostedService<AnnouncementPublisherWorker>();
 builder.Services.AddRateLimiter(HttpSecurityPolicy.ConfigureRateLimiting);
 
