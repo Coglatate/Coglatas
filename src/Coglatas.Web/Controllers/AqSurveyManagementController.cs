@@ -260,6 +260,20 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> Target(Guid targetId, CancellationToken ct) =>
         Respond(await service.GetTargetAsync(targetId, ct));
 
+    [HttpGet("survey-targets/{targetId:guid}/design-image-candidates/{fileObjectId:guid}/versions/{versionId:guid}")]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/jpeg")]
+    public async Task<IActionResult> TargetDesignImageCandidate(Guid targetId, Guid fileObjectId, Guid versionId,
+        CancellationToken ct)
+    {
+        var result = await service.ReadTargetDesignImageCandidateAsync(targetId, fileObjectId, versionId, ct);
+        if (!result.IsSuccess)
+            return Respond(result);
+
+        Response.Headers.CacheControl = "no-store, private";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(result.Value!.Content, result.Value.ContentType, "preview-image");
+    }
+
     [HttpPatch("survey-targets/{targetId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTargetSummary>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

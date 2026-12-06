@@ -10,6 +10,7 @@ using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Application.Files;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
@@ -27,7 +28,8 @@ public sealed partial class AqSurveyManagementService(
     AqPublicSurveyService publicSurveys,
     ISurveyFeedbackInvalidation feedbackInvalidation,
     FeedbackEventInvitationPolicyManagement invitationPolicies,
-    AqDraftArchivalPolicy archivalPolicy)
+    AqDraftArchivalPolicy archivalPolicy,
+    IFileActivityService fileActivity)
 {
     private const string Manage = "survey.manage";
     private const string Assign = "presentation.assign";

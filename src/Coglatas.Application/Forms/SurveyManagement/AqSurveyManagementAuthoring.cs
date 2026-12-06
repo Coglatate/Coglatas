@@ -3,6 +3,7 @@ using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Application.Files;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
@@ -533,6 +534,17 @@ public sealed partial class AqSurveyManagementService
             return NotFound<(EventScope, SurveyCampaign)>();
         var scope = await RequireEventAsync(item.EventId, capability, token);
         return scope.IsSuccess ? Success((scope.Value!, item)) : Failure<(EventScope, SurveyCampaign)>(scope.ErrorDetail!);
+    }
+
+    public async Task<Result<FileImageCandidate>> ReadTargetDesignImageCandidateAsync(
+        Guid targetId, Guid fileObjectId, Guid versionId, CancellationToken cancellationToken)
+    {
+        var target = await RequireTargetAsync(targetId, Manage, cancellationToken);
+        if (!target.IsSuccess)
+            return Failure<FileImageCandidate>(target.ErrorDetail!);
+        var candidate = await fileActivity.ReadWorkspaceImageCandidateAsync(target.Value.Event.Project.WorkspaceId,
+            fileObjectId, versionId, cancellationToken);
+        return candidate.IsSuccess ? candidate : NotFound<FileImageCandidate>();
     }
 
     private async Task<Result<(EventScope Event, SurveyTarget Target)>> RequireTargetAsync(Guid id, string capability, CancellationToken token)
