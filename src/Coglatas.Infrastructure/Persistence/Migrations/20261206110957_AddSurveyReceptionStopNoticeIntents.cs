@@ -98,9 +98,14 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                 CREATE FUNCTION public.assign_survey_reception_notice_enrollment() RETURNS trigger
                 LANGUAGE plpgsql
+                SECURITY INVOKER
                 SET search_path = pg_catalog, public
                 AS $$
                 BEGIN
+                    IF TG_RELID <> 'public.survey_reception_notice_subscriptions'::regclass THEN
+                        RAISE EXCEPTION 'Unexpected relation for Event reception notice enrollment' USING ERRCODE = '23514';
+                    END IF;
+
                     IF TG_OP = 'UPDATE' THEN
                         IF NEW."TenantId" <> OLD."TenantId" OR NEW."EventId" <> OLD."EventId" OR NEW."UserId" <> OLD."UserId" THEN
                             RAISE EXCEPTION 'An Event reception notice subscription identity cannot change' USING ERRCODE = '23514';
@@ -119,8 +124,6 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     RETURN NEW;
                 END;
                 $$;
-
-                REVOKE EXECUTE ON FUNCTION public.assign_survey_reception_notice_enrollment() FROM PUBLIC;
 
                 CREATE TRIGGER survey_reception_notice_subscription_enrollment
                 BEFORE INSERT OR UPDATE ON public.survey_reception_notice_subscriptions
