@@ -231,10 +231,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
         {
             throw new ArgumentException("Published field records must match the snapshot with unique composed keys.");
         }
-        var commonSectionKeys = SurveySections.FromFields(snapshotFields.Take(common.Fields.Count)).Select(section => section.SectionKey);
-        var additionalSectionKeys = SurveySections.FromFields(snapshotFields.Skip(common.Fields.Count)).Select(section => section.SectionKey);
-        if (commonSectionKeys.Intersect(additionalSectionKeys, StringComparer.Ordinal).Any())
-            throw new ArgumentException("A section key cannot be shared by the common and presentation-specific versions.");
+        SurveySections.ValidateDistinctComposition(snapshotFields.Take(common.Fields.Count), snapshotFields.Skip(common.Fields.Count));
 
         var schema = new PublishedSurveySchema
         {

@@ -31,7 +31,7 @@ public sealed partial class AqSurveyManagementService
                 return Failure<AqBranchPreview>(new("RowVersionConflict", "Reload the draft before previewing branches."));
 
             var questions = draft.ReadQuestions().Select(question => question.Field).ToArray();
-            SurveyField[] fields = questions;
+            SurveyField[] commonFields = [];
             Guid? commonVersionId = null;
             if (forTarget)
             {
@@ -45,7 +45,7 @@ public sealed partial class AqSurveyManagementService
                     return Conflict<AqBranchPreview>("The pinned common version could not be read.");
 
                 commonVersionId = common.Id;
-                fields = [.. common.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()), .. questions];
+                commonFields = common.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()).ToArray();
             }
 
             var answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -66,7 +66,8 @@ public sealed partial class AqSurveyManagementService
             try
             {
                 SurveySections.Validate(draft.ReadSections(), questions, publishing: true);
-                branch = SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), fields);
+                SurveySections.ValidateDistinctComposition(commonFields, questions);
+                branch = SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), [.. commonFields, .. questions]);
             }
             catch (JsonException)
             {

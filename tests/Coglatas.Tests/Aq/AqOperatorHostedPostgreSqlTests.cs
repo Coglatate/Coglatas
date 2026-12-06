@@ -319,21 +319,34 @@ public sealed class AqOperatorHostedPostgreSqlTests
                     settings = new { enabled = true, resultsStopped = false }
                 }, HttpStatusCode.Created);
             var targetDraft = $"{core}/survey-targets/{target.GetProperty("id").GetGuid():D}/question-draft";
+            var reflection = new AqFormField("reflection", "Reflection", "text", true, null,
+                new(Section: new("reflection-section", "Reflection")));
             var supplemental = await WriteAsync(host.Client, HttpMethod.Put, targetDraft,
-                new AqReplaceQuestionDraftRequest(0, [new("reflection", "Reflection", "text", true, null, null)]));
-            var reflection = JsonSerializer.SerializeToElement(new { fieldKey = "reflection", transitions = Array.Empty<object>() });
-            var targetLayout = JsonSerializer.SerializeToElement(new
+                new AqReplaceQuestionDraftRequest(0, [reflection]));
+            JsonElement TargetLayout(string sectionKey) => JsonSerializer.SerializeToElement(new
             {
                 version = 1,
-                questions = layout.RootElement.GetProperty("questions").EnumerateArray().Append(reflection).ToArray()
+                questions = layout.RootElement.GetProperty("questions").EnumerateArray().Append(JsonSerializer.SerializeToElement(
+                    new { fieldKey = "reflection", sectionKey, transitions = Array.Empty<object>() })).ToArray()
             });
-            var targetRequest = new AqBranchPreviewRequest(supplemental.GetProperty("revision").GetInt64(), targetLayout,
+            var targetRequest = new AqBranchPreviewRequest(supplemental.GetProperty("revision").GetInt64(), TargetLayout("reflection-section"),
                 [Answer("score", 2), Answer("details", "Reached")], commonId);
             var targetPreview = targetDraft + "/branch-preview";
             using (var wrongCommon = await SendAsync(host.Client, HttpMethod.Post, targetPreview,
                 targetRequest with { ExpectedCommonVersionId = Guid.NewGuid() }))
                 Assert.Equal(HttpStatusCode.Conflict, wrongCommon.StatusCode);
             await AssertPathAsync(targetPreview, targetRequest, ["continue", "score", "details", "reflection"], "required");
+            var colliding = await WriteAsync(host.Client, HttpMethod.Put, targetDraft,
+                new AqReplaceQuestionDraftRequest(targetRequest.ExpectedDraftRevision, [reflection with
+                {
+                    Constraints = new(Section: new("details", "Separate presentation section"))
+                }], Sections: [new("details", "Separate presentation section")]));
+            using (var ambiguousSection = await SendAsync(host.Client, HttpMethod.Post, targetPreview,
+                targetRequest with { ExpectedDraftRevision = colliding.GetProperty("revision").GetInt64(), Layout = TargetLayout("details") }))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, ambiguousSection.StatusCode);
+                Assert.Contains("A section key cannot be shared", await ambiguousSection.Content.ReadAsStringAsync());
+            }
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Empty(await db.Set<FormSubmission>().ToListAsync());
             Assert.Empty(await db.Set<SubmissionIdempotency>().ToListAsync());
