@@ -161,6 +161,96 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     }
 
     [PostgreSqlFact]
+    public Task CompatibleCommonRolloutPreviewReadsOnlyTheSelectedTargetRevisions() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            var campaignRoute = $"{Core}/survey-campaigns/{survey.Target.CampaignId:D}";
+            var previewRoute = campaignRoute + "/common-version-rollout/preview";
+            var formRoute = $"{Core}/forms/{survey.Definition.Id:D}/versions";
+            await host.LoginAsync();
+            await GrantAuthoringAsync(database, host, project, editOnly: true);
+            var originalVersion = new { commonVersionId = survey.Common.Id, targetIds = new[] { survey.Target.Id } };
+            using (var denied = await SendAsync(host.Client, HttpMethod.Post, previewRoute, originalVersion))
+                await ReadAsync(denied, HttpStatusCode.NotFound);
+            await GrantCapabilityAsync(database, host, project, "survey.manage");
+            using var published = await SendAsync(host.Client, HttpMethod.Post, formRoute, Correction(survey.Definition.VersionNo));
+            var proposed = (await ReadAsync(published, HttpStatusCode.Created)).GetProperty("data");
+            var nextId = proposed.GetProperty("id").GetGuid();
+
+            async Task<(Guid Id, long Revision, Guid PresentationId)> AddTargetAsync(string title)
+            {
+                using var presentation = await SendAsync(host.Client, HttpMethod.Post,
+                    $"{Core}/events/{activity.Id:D}/presentations", new
+                    {
+                        schedule = new { title, startAt = activity.StartsAt, endAt = activity.EndsAt }
+                    });
+                var id = (await ReadAsync(presentation, HttpStatusCode.Created)).GetProperty("data")
+                    .GetProperty("presentation").GetProperty("id").GetGuid();
+                using var target = await SendAsync(host.Client, HttpMethod.Post, campaignRoute + "/targets", new
+                {
+                    presentationId = id,
+                    commonVersionId = survey.Common.Id,
+                    settings = new { enabled = true, resultsStopped = false }
+                });
+                var result = (await ReadAsync(target, HttpStatusCode.Created)).GetProperty("data");
+                return (result.GetProperty("id").GetGuid(), result.GetProperty("versionNo").GetInt64(), id);
+            }
+            var other = await AddTargetAsync("Other selected presentation");
+            var omitted = await AddTargetAsync("Unselected presentation");
+            var selected = new { commonVersionId = nextId, targetIds = new[] { other.Id, survey.Target.Id } };
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var beforeBindings = await db.Set<SurveyTarget>().Where(row => row.CampaignId == survey.Target.CampaignId)
+                .OrderBy(row => row.Id).Select(row => new { row.Id, row.VersionNo, row.PublishedSchemaId }).ToListAsync();
+            var beforeSchemas = await db.Set<PublishedSurveySchema>().CountAsync();
+            var beforeAudit = await db.AuditLogs.CountAsync();
+
+            using var successful = await SendAsync(host.Client, HttpMethod.Post, previewRoute, selected);
+            var preview = (await ReadAsync(successful, HttpStatusCode.OK)).GetProperty("data");
+            Assert.Equal(nextId, preview.GetProperty("commonVersionId").GetGuid());
+            Assert.Equal(2, preview.GetProperty("commonVersionNo").GetInt32());
+            var rows = preview.GetProperty("targets").EnumerateArray().ToArray();
+            Assert.Equal(selected.targetIds, rows.Select(row => row.GetProperty("targetId").GetGuid()));
+            Assert.Equal(other.PresentationId, rows[0].GetProperty("presentationId").GetGuid());
+            Assert.Equal("Other selected presentation", rows[0].GetProperty("presentationTitle").GetString());
+            Assert.Equal(other.Revision, rows[0].GetProperty("targetVersionNo").GetInt64());
+            Assert.Equal(survey.Target.VersionNo, rows[1].GetProperty("targetVersionNo").GetInt64());
+            Assert.All(rows, row =>
+            {
+                Assert.Equal(survey.Common.Id, row.GetProperty("currentCommonVersionId").GetGuid());
+                Assert.Equal(1, row.GetProperty("currentCommonVersionNo").GetInt32());
+                Assert.False(row.TryGetProperty("surveyEntryRef", out _));
+            });
+
+            using (var duplicate = await SendAsync(host.Client, HttpMethod.Post, previewRoute,
+                       new { commonVersionId = nextId, targetIds = new[] { other.Id, other.Id } }))
+                await ReadAsync(duplicate, HttpStatusCode.BadRequest);
+            using (var unknown = await SendAsync(host.Client, HttpMethod.Post, previewRoute,
+                       new { commonVersionId = nextId, targetIds = new[] { other.Id, Guid.NewGuid() } }))
+                await ReadAsync(unknown, HttpStatusCode.NotFound);
+            using (var noChange = await SendAsync(host.Client, HttpMethod.Post, previewRoute, originalVersion))
+                await ReadAsync(noChange, HttpStatusCode.Conflict);
+            var afterBindings = await db.Set<SurveyTarget>().Where(row => row.CampaignId == survey.Target.CampaignId)
+                .OrderBy(row => row.Id).Select(row => new { row.Id, row.VersionNo, row.PublishedSchemaId }).ToListAsync();
+            Assert.Contains(afterBindings, row => row.Id == omitted.Id);
+            Assert.Equal(beforeBindings, afterBindings);
+            Assert.Equal(beforeSchemas, await db.Set<PublishedSurveySchema>().CountAsync());
+            Assert.Equal(beforeAudit, await db.AuditLogs.CountAsync());
+
+            var formEditGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
+                grant.TenantId == project.TenantId && grant.SubjectUserId == host.Actor.Id &&
+                grant.ScopeType == CapabilityScopeType.Workspace && grant.ScopeId == project.WorkspaceId &&
+                grant.CapabilityKey == "survey.questions.edit" && grant.RevokedAt == null);
+            formEditGrant.RevokedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            Assert.Equal(survey.Target.CampaignId,
+                (await GetDataAsync(host.Client, campaignRoute)).GetProperty("id").GetGuid());
+            using (var deniedFormRead = await SendAsync(host.Client, HttpMethod.Post, previewRoute, selected))
+                await ReadAsync(deniedFormRead, HttpStatusCode.NotFound);
+            Assert.Equal(beforeAudit, await db.AuditLogs.CountAsync());
+        });
+
+    [PostgreSqlFact]
     public Task ReviewedIncompatibleCommonPublicationRequiresExplicitTargetReplacement() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
