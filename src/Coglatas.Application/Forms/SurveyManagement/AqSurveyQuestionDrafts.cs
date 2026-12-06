@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
@@ -8,12 +9,14 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 public sealed record AqDraftQuestion(AqFormField Field, long VersionNo);
 public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions, bool ArchiveEnabled,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublicThemePreset = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublicThemePreset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqDraftBranchChange? Branch = null);
 public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
     long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false,
-    IReadOnlyList<SurveySection>? Sections = null, AqDraftAppearanceChange? Appearance = null);
+    IReadOnlyList<SurveySection>? Sections = null, AqDraftAppearanceChange? Appearance = null, AqDraftBranchChange? Branch = null);
 public sealed record AqDraftAppearanceChange([property: JsonRequired] string? PublicThemePreset);
+public sealed record AqDraftBranchChange([property: JsonRequired] JsonElement? Rules);
 public sealed record AqUpdateDraftQuestionRequest(long? ExpectedVersionNo, AqFormField? Field);
 
 public sealed partial class AqSurveyManagementService
@@ -47,6 +50,8 @@ public sealed partial class AqSurveyManagementService
                 return Failure<AqQuestionDraft>(owner.ErrorDetail!);
             if (request.ExpectedVersionNo is not >= 0 || request.Fields is not { } inputs)
                 return Invalid<AqQuestionDraft>("Supply the expected draft revision and the ordered questions.");
+            if (forTarget && request.Branch is not null)
+                return Invalid<AqQuestionDraft>("Save branching rules on the common survey draft.");
 
             FormDesignPreset? selectedPreset = null;
             if (request.Appearance is { } appearance)
@@ -93,10 +98,12 @@ public sealed partial class AqSurveyManagementService
                         fields[index] = field with { Constraints = (field.Constraints ?? new SurveyFieldConstraints()) with { Section = section } };
                 }
             }
-            if (request.Appearance is null)
-                draft.ReplaceQuestions(fields, sections);
-            else
+            if (request.Branch is { } branch)
+                draft.ReplaceQuestionsAndBranchRules(fields, sections, branch.Rules);
+            else if (request.Appearance is not null)
                 draft.ReplaceQuestions(fields, sections, selectedPreset);
+            else
+                draft.ReplaceQuestions(fields, sections);
             if (existing is null)
                 await AddNewQuestionDraftAsync(ownerId, forTarget, draft, token);
             if (draft.Revision != previousRevision)
@@ -111,7 +118,7 @@ public sealed partial class AqSurveyManagementService
         store.WriteAsync(async token =>
         {
             if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || request.Sections is not null ||
-                request.Appearance is not null || versionId == Guid.Empty)
+                request.Appearance is not null || request.Branch is not null || versionId == Guid.Empty)
                 return Invalid<AqQuestionDraft>("Supply a publication and the expected draft revision without editable fields.");
 
             SurveyQuestionDraft draft;
@@ -163,7 +170,7 @@ public sealed partial class AqSurveyManagementService
             if (!archivalPolicy.Enabled)
                 return Conflict<AqQuestionDraft>("Draft archival is disabled.");
             if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.Sections is not null ||
-                request.Appearance is not null || request.RestoreFromVersionId is not null)
+                request.Appearance is not null || request.Branch is not null || request.RestoreFromVersionId is not null)
                 return Invalid<AqQuestionDraft>("Supply the expected revision of the draft to archive.");
 
             var draft = await FindDraftAsync(ownerId, forTarget, token);
@@ -271,12 +278,19 @@ public sealed partial class AqSurveyManagementService
                     new AqFormField(field.FieldKey, field.Label, Wire(field.Type), field.Required, field.Options, field.Constraints),
                     question.VersionNo);
             }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null,
-            draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null);
+            draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null,
+            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(rules) : null);
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
         Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)
     {
         var draft = await FindDraftAsync(ownerId, forTarget, cancellationToken);
+        if (draft?.HasBranchRules() == true &&
+            (request.ExpectedDraftRevision is null || draft.Revision == request.ExpectedDraftRevision))
+        {
+            return Conflict<(IReadOnlyList<SurveyField>, SurveyQuestionDraft?)>(
+                "Clear the saved branch rules before publishing this draft as a linear survey.");
+        }
         if (request.ExpectedDraftRevision is null && draft is null)
         {
             return TryFields(request, out var fields)

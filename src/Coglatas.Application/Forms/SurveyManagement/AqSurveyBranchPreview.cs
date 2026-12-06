@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
@@ -6,7 +7,8 @@ using Coglatas.Domain.Entities;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqBranchPreviewRequest(
-    long? ExpectedDraftRevision, JsonElement Layout, IReadOnlyList<AqPublicAnswerInput?>? Answers = null,
+    long? ExpectedDraftRevision, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Layout,
+    IReadOnlyList<AqPublicAnswerInput?>? Answers = null,
     Guid? ExpectedCommonVersionId = null);
 
 public sealed record AqBranchPreview(
@@ -22,7 +24,8 @@ public sealed partial class AqSurveyManagementService
             if (!owner.IsSuccess)
                 return Failure<AqBranchPreview>(owner.ErrorDetail!);
 
-            if (request.ExpectedDraftRevision is not > 0 || request.Layout.ValueKind != JsonValueKind.Object ||
+            var useSavedRules = !forTarget && request.Layout.ValueKind == JsonValueKind.Undefined;
+            if (request.ExpectedDraftRevision is not > 0 || (!useSavedRules && request.Layout.ValueKind != JsonValueKind.Object) ||
                 (forTarget ? request.ExpectedCommonVersionId is null : request.ExpectedCommonVersionId is not null))
                 return Invalid<AqBranchPreview>("Supply the reviewed draft revision, branch layout and applicable common version.");
 
@@ -62,12 +65,13 @@ public sealed partial class AqSurveyManagementService
                 }
             }
 
-            SurveyBranchSnapshot branch;
+            SurveyBranchSnapshot? branch;
             try
             {
                 SurveySections.Validate(draft.ReadSections(), questions, publishing: true);
                 SurveySections.ValidateDistinctComposition(commonFields, questions);
-                branch = SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), [.. commonFields, .. questions]);
+                branch = useSavedRules ? draft.CompileSavedBranchRules() :
+                    SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), [.. commonFields, .. questions]);
             }
             catch (JsonException)
             {
@@ -77,6 +81,9 @@ public sealed partial class AqSurveyManagementService
             {
                 return Invalid<AqBranchPreview>(exception.Message);
             }
+
+            if (branch is null)
+                return Invalid<AqBranchPreview>("Save branch rules or supply a hypothetical layout before previewing.");
 
             if (request.Answers is null)
                 return Success(new AqBranchPreview(draft.Revision, commonVersionId, [], null, null));

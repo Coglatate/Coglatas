@@ -272,7 +272,7 @@ public sealed class FormFieldDefinition : AuditableEntity, ITenantEntity
         }
     }
 
-    private static bool HasSameAnswerContract(SurveyField previous, SurveyField next) =>
+    internal static bool HasSameAnswerContract(SurveyField previous, SurveyField next) =>
         string.Equals(previous.FieldKey, next.FieldKey, StringComparison.Ordinal) &&
         previous.Type == next.Type && previous.Required == next.Required &&
         HasSameAnswerConstraints(previous.Constraints, next.Constraints) &&

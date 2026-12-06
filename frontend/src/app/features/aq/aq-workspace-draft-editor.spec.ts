@@ -7,6 +7,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 
 describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
@@ -40,6 +41,68 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('explicitly saves a boolean rule and previews the saved revision with a typed false answer', () => {
+    const source: SurveyField = { fieldKey: 'continue', label: 'Continue?', type: 'boolean', required: true };
+    const rules = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'comparison', fieldKey: source.fieldKey, comparison: 'equal', operand: false },
+      destination: { kind: 'complete' },
+    }] }];
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ ...draft(5, source, field), branch: { rules } }))
+      .mockReturnValueOnce(of({ draftRevision: 5, reachedFields: [source.fieldKey] }))
+      .mockReturnValueOnce(of(draft(6, source, field)));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, source, field))), command, true);
+    const panel = () => fixture.nativeElement.querySelector('app-aq-workspace-branch-preview') as HTMLElement;
+    const click = (name: string) => {
+      Array.from(panel().querySelectorAll('button')).find(button => button.textContent?.trim() === name)!.click();
+      fixture.detectChanges();
+    };
+
+    const [question, when] = panel().querySelectorAll('select');
+    question.value = source.fieldKey;
+    question.dispatchEvent(new Event('change'));
+    when.value = 'false';
+    when.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    click('Save rule');
+    expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 4, fields: [source, field], branch: { rules } });
+    expect(panel().textContent).toContain('Rules after Continue?');
+    expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
+
+    panel().querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    fixture.detectChanges();
+    click('Preview saved rules');
+    expect(command).toHaveBeenLastCalledWith('POST', path + '/branch-preview', {
+      expectedDraftRevision: 5, answers: [{ fieldKey: source.fieldKey, value: false }],
+    });
+    expect(panel().querySelector('ol')?.textContent).toContain('Continue?');
+
+    click('Clear saved rules');
+    expect(command).toHaveBeenCalledTimes(2);
+    click('Confirm clearing rules');
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 5, fields: [source, field], branch: { rules: null },
+    });
+    expect(fixture.nativeElement.textContent).toContain('Review first publication');
+  });
+
+  it.each([
+    [409, 'Another editor changed this draft'],
+    [403, 'This survey draft is unavailable'],
+  ])('handles a rejected saved-rule preview (%i) through the draft editor state', (status, message) => {
+    const saved = { ...draft(4, field), branch: { rules: [{ fieldKey: field.fieldKey, transitions: [] }] } };
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+    const fixture = render(vi.fn().mockReturnValue(of(saved)), command);
+    const root: HTMLElement = fixture.nativeElement;
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Preview saved rules')!.click();
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', path + '/branch-preview', { expectedDraftRevision: 4 });
+    expect(root.querySelector('[role=alert]')?.textContent ?? root.textContent).toContain(message);
+    if (status === 403) expect(root.querySelector('app-aq-workspace-branch-preview')).toBeNull();
   });
 
   it('saves one question against its version and adopts another editor’s independent change', () => {
@@ -713,5 +776,55 @@ describe('Workspace survey draft editor', () => {
     fixture.detectChanges();
     expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 0, restoreFromVersionId: 'immutable' });
     expect(root.querySelector<HTMLInputElement>('input[type=text]')?.value).toBe(field.label);
+  });
+});
+
+describe('Workspace saved branch preview context', () => {
+  it('discards samples, late results and clear confirmations when form or revision changes', () => {
+    const pending = new Subject<{ draftRevision: number; reachedFields: string[] }>();
+    const command = vi.fn().mockReturnValueOnce(pending).mockReturnValue(of({ draftRevision: 4, reachedFields: [] }));
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: { command } },
+      { provide: I18nService, useValue: { locale: signal('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'first');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [{ fieldKey: 'choice', label: 'Continue?', type: 'boolean', required: true }]);
+    fixture.componentRef.setInput('rules', [{ fieldKey: 'choice', transitions: [] }]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (name: string) => Array.from(root.querySelectorAll('button')).find(item => item.textContent?.trim() === name);
+
+    root.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    fixture.detectChanges();
+    button('Preview saved rules')!.click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/first/question-draft/branch-preview', {
+      expectedDraftRevision: 4, answers: [{ fieldKey: 'choice', value: false }],
+    });
+    button('Clear saved rules')!.click();
+    fixture.detectChanges();
+    expect(button('Confirm clearing rules')).toBeDefined();
+
+    fixture.componentRef.setInput('formId', 'second');
+    fixture.detectChanges();
+    pending.next({ draftRevision: 4, reachedFields: ['choice'] });
+    fixture.detectChanges();
+    expect(root.querySelector('ol')).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input:checked')).toBeNull();
+    expect(button('Confirm clearing rules')).toBeUndefined();
+    button('Preview saved rules')!.click();
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/second/question-draft/branch-preview', {
+      expectedDraftRevision: 4,
+    });
+
+    button('Clear saved rules')!.click();
+    fixture.detectChanges();
+    expect(button('Confirm clearing rules')).toBeDefined();
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(button('Confirm clearing rules')).toBeUndefined();
+    expect(root.textContent).not.toContain('The saved rules are valid.');
   });
 });

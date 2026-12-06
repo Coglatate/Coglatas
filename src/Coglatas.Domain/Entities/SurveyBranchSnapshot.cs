@@ -53,6 +53,40 @@ public sealed class SurveyBranchSnapshot
 
     private static SurveyBranchSnapshot Read(string json, IReadOnlyList<SurveyField> fields, bool requireMatchingSections)
     {
+        RequireInputBounds(json, fields);
+        return CompileLayout(JsonSerializer.Deserialize<Definition>(json, Options), fields, requireMatchingSections, nameof(json));
+    }
+
+    internal static SurveyBranchSnapshot ReadDraftRules(string rulesJson, IReadOnlyList<SurveyField> fields, out string canonicalRules)
+    {
+        RequireInputBounds(rulesJson, fields);
+        var rules = JsonSerializer.Deserialize<DraftRule?[]>(rulesJson, Options);
+        if (rules is not { Length: > 0 } || rules.Length > fields.Count)
+            throw new ArgumentException("Supply at least one branch rule source, or clear the saved rules.", nameof(rulesJson));
+
+        var fieldKeys = fields.Select(field => field.FieldKey).ToHashSet(StringComparer.Ordinal);
+        var bySource = new Dictionary<string, DraftRule>(StringComparer.Ordinal);
+        foreach (var rule in rules)
+        {
+            if (rule?.FieldKey is not { } key || !fieldKeys.Contains(key) ||
+                rule.Transitions is null || (rule.Transitions.Length == 0 && rule.Fallback is null) ||
+                !bySource.TryAdd(key, rule))
+                throw new ArgumentException("Each branch rule source must name a distinct existing question with a transition or fallback.",
+                    nameof(rulesJson));
+        }
+
+        var questions = fields.Select(field =>
+        {
+            var rule = bySource.GetValueOrDefault(field.FieldKey);
+            return new Question(field.FieldKey, field.Constraints?.Section?.SectionKey, rule?.Transitions ?? [], rule?.Fallback);
+        }).ToArray();
+        var snapshot = CompileLayout(new Definition(CurrentVersion, questions), fields, requireMatchingSections: true, nameof(rulesJson));
+        canonicalRules = JsonSerializer.Serialize(bySource.Values.OrderBy(rule => rule.FieldKey, StringComparer.Ordinal), Options);
+        return snapshot;
+    }
+
+    private static void RequireInputBounds(string json, IReadOnlyList<SurveyField> fields)
+    {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentNullException.ThrowIfNull(fields);
         if (Encoding.UTF8.GetByteCount(json) > MaximumBytes || fields.Count is 0 or > MaximumQuestions)
@@ -60,11 +94,15 @@ public sealed class SurveyBranchSnapshot
             throw new ArgumentException("The branch snapshot exceeds its publication limits.");
         }
 
-        var definition = JsonSerializer.Deserialize<Definition>(json, Options);
+    }
+
+    private static SurveyBranchSnapshot CompileLayout(Definition? definition, IReadOnlyList<SurveyField> fields,
+        bool requireMatchingSections, string parameterName)
+    {
         if (definition is not { Version: CurrentVersion } || definition.Questions is not { } questions ||
             questions.Length != fields.Count)
         {
-            throw new ArgumentException("The branch snapshot version and question list must match the publication.", nameof(json));
+            throw new ArgumentException("The branch snapshot version and question list must match the publication.", parameterName);
         }
 
         var fieldSnapshot = SurveySchemaSnapshot.Write(fields);
@@ -79,15 +117,15 @@ public sealed class SurveyBranchSnapshot
             if (question is null || question.FieldKey != pinnedFields[index].FieldKey ||
                 question.Transitions is not { Length: <= MaximumRulesPerQuestion } rules)
             {
-                throw new ArgumentException("A branch question or rule list does not match its published field.", nameof(json));
+                throw new ArgumentException("A branch question or rule list does not match its published field.", parameterName);
             }
             if (matchSections && question.SectionKey != pinnedFields[index].Constraints?.Section?.SectionKey)
-                throw new ArgumentException($"The branch section for '{question.FieldKey}' must match its field section.", nameof(json));
+                throw new ArgumentException($"The branch section for '{question.FieldKey}' must match its field section.", parameterName);
 
             var transitions = new SurveyBranchTransition[rules.Length];
             for (var ruleIndex = 0; ruleIndex < rules.Length; ruleIndex++)
             {
-                var rule = rules[ruleIndex] ?? throw new ArgumentException("A branch transition is missing.", nameof(json));
+                var rule = rules[ruleIndex] ?? throw new ArgumentException("A branch transition is missing.", parameterName);
                 transitions[ruleIndex] = new SurveyBranchTransition(
                     Compile(rule.Condition, byKey, ref remainingConditions), Resolve(rule.Destination));
             }
@@ -101,7 +139,7 @@ public sealed class SurveyBranchSnapshot
         var canonical = JsonSerializer.Serialize(definition, Options);
         if (Encoding.UTF8.GetByteCount(canonical) > MaximumBytes)
         {
-            throw new ArgumentException("The canonical branch snapshot exceeds its publication limit.", nameof(json));
+            throw new ArgumentException("The canonical branch snapshot exceeds its publication limit.", parameterName);
         }
 
         return new SurveyBranchSnapshot(canonical, fieldSnapshot, pinnedFields, layout);
@@ -183,6 +221,8 @@ public sealed class SurveyBranchSnapshot
     private enum ConditionKind { Comparison, All, Any }
 
     private sealed record Definition([property: JsonRequired] int Version, [property: JsonRequired] Question?[]? Questions);
+    private sealed record DraftRule([property: JsonRequired] string FieldKey,
+        [property: JsonRequired] Transition?[]? Transitions, Destination? Fallback);
     private sealed record Question([property: JsonRequired] string FieldKey, string? SectionKey,
         [property: JsonRequired] Transition?[]? Transitions, Destination? Fallback);
     private sealed record Transition([property: JsonRequired] Condition? Condition,
