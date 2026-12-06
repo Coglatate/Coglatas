@@ -11,6 +11,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 {
     private const int MaximumQuestions = 200;
     private const int MaximumOptions = 100;
+    private const int CurrentBranchDraftVersion = 1;
 
     private SurveyQuestionDraft() { }
 
@@ -60,16 +61,32 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     }
 
     private sealed record DraftContent(SurveyDraftQuestion[] Questions, SurveySection[] Sections,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignPreset? PublicThemePreset = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignPreset? PublicThemePreset = null,
+        [property: JsonIgnore] string? BranchRulesV1Json = null);
+    private sealed record BranchDraftEnvelope([property: JsonRequired] int BranchDraftVersion,
+        [property: JsonRequired] BranchDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
+    private sealed record BranchDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
+        [property: JsonRequired] string RulesJson);
 
     private DraftContent ReadContent()
     {
         // Existing drafts persist a bare question array.
-        return QuestionsJson.TrimStart().StartsWith('[')
-            ? new DraftContent(JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
-                ?? throw new InvalidOperationException("The saved survey draft has no question payload."), [])
-            : JsonSerializer.Deserialize<DraftContent>(QuestionsJson)
-                ?? throw new InvalidOperationException("The saved survey draft has no question payload.");
+        if (QuestionsJson.TrimStart().StartsWith('['))
+            return new DraftContent(JsonSerializer.Deserialize<SurveyDraftQuestion[]>(QuestionsJson)
+                ?? throw new InvalidOperationException("The saved survey draft has no question payload."), []);
+
+        using var document = JsonDocument.Parse(QuestionsJson);
+        var payload = document.RootElement;
+        if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(BranchDraftEnvelope.BranchDraftVersion), out _))
+        {
+            var branch = payload.Deserialize<BranchDraftEnvelope>();
+            if (branch is not { BranchDraftVersion: CurrentBranchDraftVersion, Sections: { } sections,
+                Questions: { Items: { } questions, RulesJson: { Length: > 0 } rules } })
+                throw new InvalidOperationException("The saved survey draft has an unsupported branch payload.");
+            return new DraftContent(questions, sections, BranchRulesV1Json: rules);
+        }
+        return payload.Deserialize<DraftContent>()
+            ?? throw new InvalidOperationException("The saved survey draft has no question payload.");
     }
 
     public IReadOnlyList<SurveyDraftQuestion> ReadQuestions() => ReadContent().Questions;
@@ -78,10 +95,20 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     public FormDesignPreset? ReadPublicThemePreset() => ReadContent().PublicThemePreset;
 
+    public JsonElement? ReadBranchRules() => ReadContent().BranchRulesV1Json is { } json
+        ? JsonSerializer.Deserialize<JsonElement>(json)
+        : null;
+
+    public SurveyBranchSnapshot? CompileSavedBranchRules() => ReadContent() is { BranchRulesV1Json: { } json } content
+        ? SurveyBranchSnapshot.ReadDraftRules(json, content.Questions.Select(question => question.Field).ToArray(), out _)
+        : null;
+
+    public bool HasBranchRules() => ReadContent().BranchRulesV1Json is not null;
+
     public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections = null)
     {
         var current = ReadContent();
-        ReplaceQuestions(fields, sections, current.PublicThemePreset, current);
+        ReplaceQuestions(fields, sections, current, current);
     }
 
     public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
@@ -89,11 +116,21 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     {
         if (SurveyTargetId is null || publicThemePreset is { } preset && !Enum.IsDefined(preset))
             throw new ArgumentException("Only survey target drafts can select a supported public theme preset.");
-        ReplaceQuestions(fields, sections, publicThemePreset, ReadContent());
+        var current = ReadContent();
+        ReplaceQuestions(fields, sections, current with { PublicThemePreset = publicThemePreset }, current);
+    }
+
+    public void ReplaceQuestionsAndBranchRules(IReadOnlyList<SurveyField?> fields,
+        IReadOnlyList<SurveySection>? sections, JsonElement? rules)
+    {
+        if (FormDefinitionId is null || rules is { ValueKind: not JsonValueKind.Array })
+            throw new ArgumentException("Only common survey drafts support a branch rule list.");
+        var current = ReadContent();
+        ReplaceQuestions(fields, sections, current with { BranchRulesV1Json = rules?.GetRawText() }, current, replaceBranchRules: true);
     }
 
     private void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
-        FormDesignPreset? publicThemePreset, DraftContent current)
+        DraftContent proposed, DraftContent current, bool replaceBranchRules = false)
     {
         ArgumentNullException.ThrowIfNull(fields);
         if (fields.Count > MaximumQuestions)
@@ -125,11 +162,15 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             throw new ArgumentException("Move the questions out of a section before removing it.");
         }
 
+        var branchRules = proposed.BranchRulesV1Json;
+        if (branchRules is not null && (replaceBranchRules || previous.Length != updated.Length ||
+            previous.Zip(updated).Any(pair => !HasSameBranchFieldContract(pair.First.Field, pair.Second.Field))))
+            branchRules = ValidateDraftRules(branchRules, updated, allowIncompleteCaptions: !replaceBranchRules);
         if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections) &&
-            publicThemePreset == current.PublicThemePreset)
+            proposed.PublicThemePreset == current.PublicThemePreset && branchRules == current.BranchRulesV1Json)
             return;
 
-        Store(new DraftContent(updated, sections.ToArray(), publicThemePreset));
+        Store(new DraftContent(updated, sections.ToArray(), proposed.PublicThemePreset, branchRules));
     }
 
     public bool TryUpdateQuestion(SurveyField field, long expectedVersionNo)
@@ -151,7 +192,10 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         if (Equivalent(previous[index].Field, field))
             return true;
 
+        var validateBranchRules = content.BranchRulesV1Json is not null && !HasSameBranchFieldContract(previous[index].Field, field);
         previous[index] = new SurveyDraftQuestion(field, checked(Revision + 1));
+        if (validateBranchRules)
+            _ = ValidateDraftRules(content.BranchRulesV1Json, previous, allowIncompleteCaptions: true);
         Store(content);
         return true;
     }
@@ -185,10 +229,49 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         Revision = checked(Revision + 1);
     }
 
-    private void WriteContent(DraftContent content) =>
+    private void WriteContent(DraftContent content)
+    {
+        // The object-valued Questions member makes earlier readers fail closed on branch drafts.
+        if (content.BranchRulesV1Json is { } rules)
+        {
+            QuestionsJson = JsonSerializer.Serialize(new BranchDraftEnvelope(CurrentBranchDraftVersion,
+                new BranchDraftQuestions(content.Questions, rules), content.Sections));
+            return;
+        }
         QuestionsJson = content.Sections.Length == 0 && content.PublicThemePreset is null
             ? JsonSerializer.Serialize(content.Questions)
             : JsonSerializer.Serialize(content);
+    }
+
+    private static string? ValidateDraftRules(string? json, IReadOnlyList<SurveyDraftQuestion> questions, bool allowIncompleteCaptions)
+    {
+        if (json is null)
+            return null;
+        try
+        {
+            var fields = questions.Select(question => allowIncompleteCaptions ? ProjectBranchValidationCaptions(question.Field) : question.Field).ToArray();
+            _ = SurveyBranchSnapshot.ReadDraftRules(json, fields, out var canonical);
+            return canonical;
+        }
+        catch (JsonException exception)
+        {
+            throw new ArgumentException("The branch rule list is malformed or uses an unsupported rule.", nameof(json), exception);
+        }
+    }
+
+    private static SurveyField ProjectBranchValidationCaptions(SurveyField field) =>
+        field with
+        {
+            Label = string.IsNullOrWhiteSpace(field.Label) ? field.FieldKey : field.Label,
+            Options = field.Options.Select(option => string.IsNullOrWhiteSpace(option.Label)
+                ? option with { Label = option.OptionKey }
+                : option).ToArray()
+        };
+
+    private static bool HasSameBranchFieldContract(SurveyField previous, SurveyField next) =>
+        previous.Constraints?.Section?.SectionKey == next.Constraints?.Section?.SectionKey &&
+        previous.Constraints?.ChoiceOrderVersion == next.Constraints?.ChoiceOrderVersion &&
+        FormFieldDefinition.HasSameAnswerContract(previous, next);
 
     private static bool Equivalent(SurveyField previous, SurveyField field) =>
         previous.Label == field.Label && previous.Type == field.Type && previous.Required == field.Required

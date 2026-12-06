@@ -13,9 +13,15 @@ import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 import { surveyPages } from './aq-survey-pages';
+import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 
 interface DraftQuestion { field: SurveyField; versionNo: number }
-interface QuestionDraft { revision: number; questions: DraftQuestion[]; sections?: SurveySection[] }
+interface QuestionDraft {
+  revision: number;
+  questions: DraftQuestion[];
+  sections?: SurveySection[];
+  branch?: { rules: AqDraftBranchRule[] };
+}
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
@@ -80,7 +86,7 @@ const labels = {
 
 @Component({
   selector: 'app-aq-workspace-draft-editor',
-  imports: [AqCommonQuestionRow, AqDesignPreview, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
+  imports: [AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -311,6 +317,11 @@ const labels = {
         @if (fields().length) {
           <app-aq-design-preview [formId]="formId()" [title]="title()" [fields]="fields()" [interactive]="true" />
         }
+        @if (revision(); as savedRevision) {
+          <app-aq-workspace-branch-preview [formId]="formId()" [revision]="savedRevision" [fields]="fields()"
+            [rules]="branchRules()" [disabled]="status() !== 'ready' || changed()"
+            (save)="saveBranchRules($event)" (accessLost)="fail($event)" />
+        }
         @if (canPublish()) {
           @if (confirmingPublish()) {
             <p>{{ copy().publishNotice }}</p>
@@ -369,6 +380,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly questionTypes = Object.keys(labels.en.types) as SurveyField['type'][];
   protected readonly translationLanguages = ['ja', 'en'] as const;
   protected readonly revision = signal<number | null>(null);
+  protected readonly branchRules = signal<readonly AqDraftBranchRule[]>([]);
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
   private readonly historyLoaded = signal(false);
   protected readonly readyToEdit = computed(() =>
@@ -413,7 +425,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     return { field, expectedVersionNo: latest.versionNo };
   });
   protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
-    (this.revision() ?? 0) > 0 && !this.changed() && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
+    (this.revision() ?? 0) > 0 && !this.changed() && !this.branchRules().length && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
       !field.options?.some(option => !option.label.trim())));
 
@@ -429,6 +441,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.resetEditHistory();
     this.status.set('loading');
     this.revision.set(null);
+    this.branchRules.set([]);
     this.versions.set({ items: [] });
     this.historyLoaded.set(false);
     this.draftContent.set({ fields: [], sections: [] });
@@ -577,6 +590,13 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected save(event: Event): void {
     event.preventDefault();
     this.persistDraft();
+  }
+
+  protected saveBranchRules(rules: readonly AqDraftBranchRule[] | null): void {
+    const expectedVersionNo = this.revision();
+    if (!expectedVersionNo || this.status() !== 'ready' || this.changed()) return;
+    const { fields, sections } = this.draftContent();
+    this.write({ expectedVersionNo, fields, ...(sections.length ? { sections } : {}), branch: { rules } });
   }
 
   private persistDraft(): void {
@@ -800,6 +820,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
               this.status.set('conflict');
               return;
             }
+            this.branchRules.set(draft.branch?.rules ?? []);
             this.savedContent = submitted;
             this.savedQuestions = draft.questions;
             this.hasSavedSections = !!draft.sections?.length;
@@ -819,6 +840,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   private receive(draft: QuestionDraft): void {
+    this.branchRules.set(draft.branch?.rules ?? []);
     this.revision.set(draft.revision);
     this.hasSavedSections = !!draft.sections?.length;
     this.savedContent = { fields: draft.questions.map(question => question.field), sections: draft.sections ?? [] };
@@ -828,12 +850,13 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.status.set('ready');
   }
 
-  private fail(error: unknown): void {
+  protected fail(error: unknown): void {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
         this.resetEditHistory();
         this.conflictDraft.set(null);
         this.revision.set(null);
+        this.branchRules.set([]);
         this.savedContent = { fields: [], sections: [] };
         this.savedQuestions = [];
         this.draftContent.set(this.savedContent);
