@@ -478,6 +478,11 @@ export class AqManagement {
     const id = this.formId();
     return this.editingKind() === 'common' && id ? [{ id }] : [];
   });
+  protected readonly selectedCommonGraphVersion = computed(() => {
+    const selected = this.versions.items().find(item => item.id === this.loadedCommonVersionId() && item.state === 'published');
+    const form = this.forms.items().find(item => item.id === this.formId());
+    return selected && form ? { id: selected.id, number: selected.versionNo, formVersionNo: form.versionNo } : null;
+  });
   protected readonly branchReviewTargets = computed(() => {
     const target = this.selectedTarget();
     if (this.editingKind() !== 'target' || !target || target.campaignId !== this.campaignId()) return [];
