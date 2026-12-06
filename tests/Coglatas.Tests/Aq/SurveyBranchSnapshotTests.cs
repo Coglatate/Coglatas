@@ -74,6 +74,16 @@ public sealed class SurveyBranchSnapshotTests
     }
 
     [Fact]
+    public void ReviewedDraftWithoutSectionsRejectsLegacyLayoutOnlySections()
+    {
+        var fields = PublishedSurveySchema.ReadFields(Common, Additional);
+        Assert.Throws<ArgumentException>(() => SurveyBranchSnapshot.ReadForReviewedDraft(Metadata, fields));
+        var sectionless = Metadata.Replace("\"sectionKey\":\"more\",", "", StringComparison.Ordinal);
+        Assert.NotNull(SurveyBranchSnapshot.ReadForReviewedDraft(sectionless, fields));
+        Assert.NotNull(SurveyBranchSnapshot.Read(Metadata, fields));
+    }
+
+    [Fact]
     public void VerifiesStoredRoundTripsBeforeReturningTheCompiledRules()
     {
         var fields = PublishedSurveySchema.ReadFields(Common, Additional);

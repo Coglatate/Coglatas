@@ -44,7 +44,14 @@ public sealed class SurveyBranchSnapshot
 
     public string Json { get; }
 
-    public static SurveyBranchSnapshot Read(string json, IReadOnlyList<SurveyField> fields)
+    // Legacy snapshots can carry section metadata independently when none of the fields have section constraints.
+    public static SurveyBranchSnapshot Read(string json, IReadOnlyList<SurveyField> fields) =>
+        Read(json, fields, requireMatchingSections: false);
+
+    public static SurveyBranchSnapshot ReadForReviewedDraft(string json, IReadOnlyList<SurveyField> fields) =>
+        Read(json, fields, requireMatchingSections: true);
+
+    private static SurveyBranchSnapshot Read(string json, IReadOnlyList<SurveyField> fields, bool requireMatchingSections)
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentNullException.ThrowIfNull(fields);
@@ -62,7 +69,7 @@ public sealed class SurveyBranchSnapshot
 
         var fieldSnapshot = SurveySchemaSnapshot.Write(fields);
         var pinnedFields = SurveySchemaSnapshot.ReadPart<SurveyField[]>(fieldSnapshot);
-        var hasPublishedSections = pinnedFields.Any(field => field.Constraints?.Section is not null);
+        var matchSections = requireMatchingSections || pinnedFields.Any(field => field.Constraints?.Section is not null);
         var byKey = pinnedFields.ToDictionary(field => field.FieldKey, StringComparer.Ordinal);
         var remainingConditions = MaximumConditions;
         var layout = new SurveyBranchLayoutQuestion[questions.Length];
@@ -74,8 +81,8 @@ public sealed class SurveyBranchSnapshot
             {
                 throw new ArgumentException("A branch question or rule list does not match its published field.", nameof(json));
             }
-            if (hasPublishedSections && question.SectionKey != pinnedFields[index].Constraints?.Section?.SectionKey)
-                throw new ArgumentException($"The branch section for '{question.FieldKey}' must match its published section.", nameof(json));
+            if (matchSections && question.SectionKey != pinnedFields[index].Constraints?.Section?.SectionKey)
+                throw new ArgumentException($"The branch section for '{question.FieldKey}' must match its field section.", nameof(json));
 
             var transitions = new SurveyBranchTransition[rules.Length];
             for (var ruleIndex = 0; ruleIndex < rules.Length; ruleIndex++)
