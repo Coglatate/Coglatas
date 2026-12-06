@@ -1221,6 +1221,80 @@ describe('Workspace saved branch preview context', () => {
     expect(save).toHaveBeenCalledTimes(2);
   });
 
+  it('authors bounded text comparisons without changing case, whitespace or line breaks', () => {
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale: signal<'en' | 'ja'>('en') } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      { fieldKey: 'text', label: 'Text', type: 'text', required: false, constraints: { minLength: 3, maxLength: 8 } },
+      { fieldKey: 'otherText', label: 'Other text', type: 'text', required: false },
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (control: HTMLSelectElement, value: string) => {
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const compare = () => {
+      root.querySelector<HTMLInputElement>('input[value=compare]')!.click();
+      fixture.detectChanges();
+    };
+    const operand = () => root.querySelector('textarea')!;
+    const saveButton = () => root.querySelector<HTMLButtonElement>('button')!;
+    const enter = (value: string) => {
+      const input = operand();
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const rule = (comparison: string, value: string) => [{ fieldKey: 'text', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'text', comparison, operand: value },
+      destination: { kind: 'complete' },
+    }] }];
+
+    choose(root.querySelector('select')!, 'text');
+    compare();
+    expect(operand().minLength).toBe(3);
+    expect(operand().maxLength).toBe(8);
+    const comparison = root.querySelectorAll('select')[1];
+    expect([...comparison.options].map(option => option.value)).toEqual(['equal', 'notEqual']);
+    for (const rejected of ['  \u0085', 'Ab', '123456789']) {
+      enter(rejected);
+      expect(saveButton().disabled).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+    const exact = ' AbC\nD ';
+    enter(exact);
+    saveButton().click();
+    expect(save).toHaveBeenLastCalledWith(rule('equal', exact));
+    choose(comparison, 'notEqual');
+    saveButton().click();
+    const saved = rule('notEqual', exact);
+    expect(save).toHaveBeenLastCalledWith(saved);
+
+    choose(root.querySelector('select')!, 'otherText');
+    compare();
+    expect(operand().maxLength).toBe(1_000);
+    expect(operand().value).toBe('');
+    enter('a'.repeat(1_001));
+    expect(saveButton().disabled).toBe(true);
+
+    fixture.componentRef.setInput('revision', 5);
+    fixture.componentRef.setInput('rules', saved);
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Edit saved rule');
+    expect(root.textContent).toContain('Preview saved rules');
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it('authors self-source presence rules without an operand across question types and retains the saved rule', () => {
     const locale = signal<'en' | 'ja'>('en');
     const fields: SurveyField[] = [
