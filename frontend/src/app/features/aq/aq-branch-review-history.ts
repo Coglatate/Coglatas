@@ -24,7 +24,22 @@ interface TargetBinding {
   supplementalVersionId: string;
 }
 
+interface GraphVersion {
+  id: string;
+  commonVersionId: string;
+  snapshotId: string;
+  snapshotDigest: string;
+  createdAtUtc: string;
+}
+
+interface CommonGraphBinding {
+  id: string;
+  number: number;
+  formVersionNo: number;
+}
+
 interface SnapshotPreview {
+  graphVersionId?: string;
   snapshotId: string;
   digest?: string;
   snapshotDigest?: string;
@@ -39,6 +54,10 @@ const copy = {
   en: {
     heading: 'Branch review history', targetHeading: 'Preview branches with this presentation',
     targetNote: 'Use sample answers to test a frozen review with the published presentation questions.',
+    bindGraph: 'Bind graph to common version', graphBound: 'The graph version was recorded.',
+    graphUnavailable: 'Graph versions are unavailable.', graphEmpty: 'No graph versions are bound to this common version.',
+    loadGraphs: 'Load bound graph versions', moreGraphs: 'Load more graph versions', chooseGraph: 'Preview graph version',
+    graphSelected: 'Bound graph version',
     targetPreview: 'Preview this composition', targetValid: 'The frozen review matches this target’s pinned questions.',
     targetStale: 'The target publication changed. Reload the review history to check the current version.',
     targetConflict: 'This frozen review could not be verified against the target’s pinned questions.',
@@ -57,6 +76,10 @@ const copy = {
   ja: {
     heading: '分岐レビュー履歴', targetHeading: 'この発表の設問を含む分岐プレビュー',
     targetNote: '回答例を使って、固定したレビューと発表の公開済み設問の組み合わせを確認できます。',
+    bindGraph: '共通版に分岐グラフを関連付ける', graphBound: '分岐グラフの版を記録しました。',
+    graphUnavailable: '分岐グラフの版を取得できません。', graphEmpty: 'この共通版に関連付けられた分岐グラフはありません。',
+    loadGraphs: '関連付け済みの分岐グラフを読み込む', moreGraphs: 'さらに分岐グラフを読み込む', chooseGraph: '分岐グラフをプレビュー',
+    graphSelected: '関連付け済みの分岐グラフ',
     targetPreview: 'この構成をプレビュー', targetValid: '固定したレビューは、この発表の公開済み設問と一致しています。',
     targetStale: '公開版が変更されました。レビュー履歴を再読み込みして現在の版を確認してください。',
     targetConflict: '固定したレビューと、この発表の公開済み設問の組み合わせを確認できませんでした。',
@@ -108,8 +131,39 @@ const copy = {
       } @else {
         <button type="button" [disabled]="pending()" (click)="load()">{{ attempted() ? labels().retry : labels().load }}</button>
       }
+      @if (targetId() && binding()) {
+        <button type="button" [disabled]="pending()" (click)="loadGraphs()">{{ labels().loadGraphs }}</button>
+        @if (graphs(); as graphPage) {
+          @if (!graphPage.items.length) { <p>{{ labels().graphEmpty }}</p> }
+          @if (graphPage.items.length) {
+            <ul>
+              @for (graph of graphPage.items; track graph.id) {
+                <li>
+                  <button type="button" [disabled]="pending()" (click)="openGraph(graph)">
+                    {{ labels().chooseGraph }} · <time [attr.datetime]="graph.createdAtUtc">{{ displayTime(graph.createdAtUtc) }}</time>
+                    · {{ graph.snapshotDigest.slice(0, 8) }}
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+          @if (graphPage.nextCursor) {
+            <button type="button" [disabled]="pending()" (click)="loadGraphs(graphPage.nextCursor)">
+              {{ labels().moreGraphs }}
+            </button>
+          }
+        }
+      }
       @if (detail(); as current) {
         <p>{{ labels().revision }} {{ current.snapshot.sourceDraftRevision }}</p>
+        @if (selectedGraph(); as graph) {
+          <p>{{ labels().graphSelected }} · {{ graph.snapshotDigest.slice(0, 8) }}</p>
+        }
+        @if (bindableCommonVersion(current); as version) {
+          <button type="button" [disabled]="pending()" (click)="bindGraph(current, version)">
+            {{ labels().bindGraph }} {{ version.number }}
+          </button>
+        }
         <button type="button" [disabled]="pending()" (click)="closeSnapshot()">{{ labels().close }}</button>
         <p>{{ labels().answers }}</p>
         @for (group of questionPages(); track group.start) {
@@ -146,6 +200,7 @@ export class AqBranchReviewHistory {
   readonly formId = input.required<string>();
   readonly targetId = input<string>();
   readonly freezeRevision = input<number | null>(null);
+  readonly selectedCommonVersion = input<CommonGraphBinding | null>(null);
 
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
@@ -155,7 +210,9 @@ export class AqBranchReviewHistory {
     const target = this.targetId();
     return target ? 'survey-targets/' + aqSegment(target) : null;
   });
-  private readonly binding = signal<TargetBinding | null>(null);
+  protected readonly binding = signal<TargetBinding | null>(null);
+  protected readonly graphs = signal<Page<GraphVersion> | null>(null);
+  protected readonly selectedGraph = signal<GraphVersion | null>(null);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly attempted = signal(false);
   protected readonly pending = signal(false);
@@ -173,7 +230,7 @@ export class AqBranchReviewHistory {
     const skipped = this.detail()?.fields.filter(field => answers.has(field.fieldKey) && !reached.has(field.fieldKey)) ?? [];
     return skipped.find(field => field.fieldKey === outcome.fieldKey)?.fieldKey ?? skipped[0]?.fieldKey ?? null;
   });
-  protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | null>(null);
+  protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | 'graphBound' | 'graphUnavailable' | null>(null);
 
   protected loadWhenOpened(event: Event): void {
     if (event.target instanceof HTMLDetailsElement && event.target.open && !this.attempted()) this.load();
@@ -188,6 +245,7 @@ export class AqBranchReviewHistory {
     if (targetPath && !cursor) {
       this.closeSnapshot();
       this.binding.set(null);
+      this.graphs.set(null);
     }
     const history = this.api.read<SnapshotPage>(this.path(), cursor ? { cursor } : {});
     const load = targetPath && !cursor
@@ -230,7 +288,71 @@ export class AqBranchReviewHistory {
       });
   }
 
+  protected bindableCommonVersion(detail: SnapshotDetail): CommonGraphBinding | null {
+    return !this.targetId() && this.page()?.canFreeze === true && this.freezeRevision() === detail.snapshot.sourceDraftRevision
+      ? this.selectedCommonVersion() : null;
+  }
+
+  protected bindGraph(detail: SnapshotDetail, version: CommonGraphBinding): void {
+    if (this.pending() || this.detail() !== detail || this.bindableCommonVersion(detail) !== version) return;
+    this.pending.set(true);
+    this.message.set(null);
+    const { id, digest, sourceDraftRevision } = detail.snapshot;
+    this.api.command<GraphVersion>('POST', this.graphPath(version.id), {
+      expectedFormVersionNo: version.formVersionNo, expectedDraftRevision: sourceDraftRevision,
+      snapshotId: id, snapshotDigest: digest,
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: graph => {
+        this.pending.set(false);
+        this.message.set(graph.commonVersionId === version.id && graph.snapshotId === id && graph.snapshotDigest === digest
+          ? 'graphBound' : 'failed');
+      },
+      error: error => {
+        if (error instanceof HttpErrorResponse && error.status === 409) {
+          this.pending.set(false);
+          this.message.set(normalizeApiError(error).code === 'RowVersionConflict' ? 'stale' : 'targetConflict');
+        } else this.fail(error);
+      },
+    });
+  }
+
+  protected loadGraphs(cursor?: string): void {
+    const binding = this.binding();
+    if (this.pending() || !this.targetId() || !binding) return;
+    this.pending.set(true);
+    this.message.set(null);
+    this.api.read<Page<GraphVersion>>(this.graphPath(binding.commonVersionId), cursor ? { cursor } : {})
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: page => {
+          this.pending.set(false);
+          const items = new Map((cursor ? this.graphs()?.items ?? [] : []).map(graph => [graph.id, graph]));
+          for (const graph of page.items) if (graph.commonVersionId === binding.commonVersionId) items.set(graph.id, graph);
+          this.graphs.set({ ...page, items: [...items.values()] });
+        },
+        error: error => {
+          this.graphs.set(null);
+          const status = error instanceof HttpErrorResponse ? error.status : 0;
+          if ([401, 403, 404].includes(status)) this.fail(error);
+          else {
+            this.pending.set(false);
+            this.message.set('graphUnavailable');
+          }
+        },
+      });
+  }
+
+  protected openGraph(graph: GraphVersion): void {
+    if (this.binding()?.commonVersionId !== graph.commonVersionId ||
+        !this.graphs()?.items.some(item => item.id === graph.id)) return;
+    this.openReview({ id: graph.snapshotId, digest: graph.snapshotDigest }, graph);
+  }
+
   protected open(summary: SnapshotSummary): void {
+    this.openReview(summary);
+  }
+
+  private openReview(summary: Pick<SnapshotSummary, 'id' | 'digest'> & Partial<Pick<SnapshotSummary, 'sourceDraftRevision'>>,
+    graph?: GraphVersion): void {
     if (this.pending()) return;
     this.closeSnapshot();
     this.pending.set(true);
@@ -251,11 +373,14 @@ export class AqBranchReviewHistory {
     details.pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: ({ detail, supplemental }) => {
         if (detail.snapshot.id === summary.id && detail.snapshot.digest === summary.digest &&
-            detail.snapshot.sourceDraftRevision === summary.sourceDraftRevision &&
+            (summary.sourceDraftRevision === undefined || detail.snapshot.sourceDraftRevision === summary.sourceDraftRevision) &&
             (!supplemental || supplemental.id === binding?.supplementalVersionId)) {
           const fields = supplemental ? [...detail.fields, ...supplemental.fields] : detail.fields;
           if (new Set(fields.map(field => field.fieldKey)).size !== fields.length) this.message.set('targetConflict');
-          else this.detail.set({ ...detail, fields });
+          else {
+            this.selectedGraph.set(graph ?? null);
+            this.detail.set({ ...detail, fields });
+          }
         } else this.message.set('failed');
         this.pending.set(false);
       },
@@ -265,6 +390,7 @@ export class AqBranchReviewHistory {
 
   protected closeSnapshot(): void {
     this.detail.set(null);
+    this.selectedGraph.set(null);
     this.answers.set(new Map());
     this.result.set(null);
     this.message.set(null);
@@ -302,11 +428,14 @@ export class AqBranchReviewHistory {
     }
     const path = targetPath ? targetPath + '/branch-review-composition' : this.snapshotPath(detail.snapshot) + '/preview';
     const sample = answers.length ? { answers } : {};
-    const request = targetPath ? { ...sample, binding, snapshotId: detail.snapshot.id, snapshotDigest: detail.snapshot.digest } : sample;
+    const graph = this.selectedGraph();
+    const selectedReview = graph ? { graphVersionId: graph.id } : { snapshotId: detail.snapshot.id };
+    const request = targetPath ? { ...sample, ...selectedReview, binding, snapshotDigest: detail.snapshot.digest } : sample;
     this.api.command<SnapshotPreview>('POST', path, request)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
-          if (result.snapshotId === detail.snapshot.id && this.matchesPreview(result, detail.snapshot, binding)) this.result.set(result);
+          if (result.snapshotId === detail.snapshot.id && result.graphVersionId === graph?.id &&
+              this.matchesPreview(result, detail.snapshot, binding)) this.result.set(result);
           else {
             this.closeSnapshot();
             this.message.set('failed');
@@ -338,8 +467,12 @@ export class AqBranchReviewHistory {
       result.binding.commonVersionId === binding.commonVersionId && result.binding.supplementalVersionId === binding.supplementalVersionId;
   }
 
-  private snapshotPath(snapshot: SnapshotSummary): string {
+  private snapshotPath(snapshot: Pick<SnapshotSummary, 'id'>): string {
     return this.path() + '/' + aqSegment(snapshot.id);
+  }
+
+  private graphPath(commonVersionId: string): string {
+    return 'forms/' + aqSegment(this.formId()) + '/versions/' + aqSegment(commonVersionId) + '/branch-graphs';
   }
 
   private fail(error: unknown): void {
@@ -347,12 +480,15 @@ export class AqBranchReviewHistory {
     const status = error instanceof HttpErrorResponse ? error.status : 0;
     if ([401, 403, 404, 405].includes(status)) {
       this.page.set(null);
+      this.graphs.set(null);
+      this.binding.set(null);
       this.closeSnapshot();
       this.message.set('unavailable');
     } else if (this.targetId() && status === 409) {
       this.closeSnapshot();
       if (normalizeApiError(error).code === 'RowVersionConflict') {
         this.binding.set(null);
+        this.graphs.set(null);
         this.page.set(null);
         this.message.set('targetStale');
       } else this.message.set('targetConflict');

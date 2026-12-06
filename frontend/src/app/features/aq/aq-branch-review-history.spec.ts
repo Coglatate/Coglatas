@@ -258,3 +258,78 @@ it('clears sampled answers and requires a new binding when a target publication 
   click('Preview this composition');
   expect(command).toHaveBeenLastCalledWith('POST', route, { binding, snapshotId: frozen.id, snapshotDigest: frozen.digest });
 });
+
+it('binds the open current frozen review only to the explicitly loaded common version', () => {
+  const version = { id: 'published', number: 2, formVersionNo: 3 };
+  const graphPath = 'forms/form-a/versions/published/branch-graphs';
+  const read = vi.fn().mockReturnValueOnce(of({ items: [frozen], canFreeze: true }))
+    .mockReturnValueOnce(of({ snapshot: frozen, fields }));
+  const command = vi.fn().mockReturnValueOnce(of({
+    id: 'graph', commonVersionId: version.id, snapshotId: frozen.id, snapshotDigest: frozen.digest,
+  }));
+  const { root, fixture, button, click, openHistory } = setup(read, command, 5);
+  openHistory();
+  click('Open snapshot');
+  expect(button('Bind graph to common version')).toBeUndefined();
+  fixture.componentRef.setInput('selectedCommonVersion', version);
+  fixture.detectChanges();
+  expect(command).not.toHaveBeenCalled();
+  click('Bind graph to common version 2');
+  expect(command).toHaveBeenCalledExactlyOnceWith('POST', graphPath, {
+    expectedFormVersionNo: 3, expectedDraftRevision: 5, snapshotId: frozen.id, snapshotDigest: frozen.digest,
+  });
+  expect(root.textContent).toContain('The graph version was recorded.');
+  fixture.componentRef.setInput('freezeRevision', 6);
+  fixture.detectChanges();
+  expect(button('Bind graph to common version')).toBeUndefined();
+});
+
+it('does not offer binding when the server reports editor-only access', () => {
+  const read = vi.fn().mockReturnValueOnce(of({ items: [frozen], canFreeze: false }))
+    .mockReturnValueOnce(of({ snapshot: frozen, fields }));
+  const command = vi.fn();
+  const { fixture, button, click, openHistory } = setup(read, command, 5);
+  fixture.componentRef.setInput('selectedCommonVersion', { id: 'published', number: 2, formVersionNo: 3 });
+  openHistory();
+  click('Open snapshot');
+  expect(button('Bind graph to common version')).toBeUndefined();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('lists exact pinned bound graphs without auto-selecting and sends only the explicitly selected graph identity', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
+  const firstGraph = { id: 'g1', commonVersionId: 'common', snapshotId: frozen.id, snapshotDigest: frozen.digest,
+    createdAtUtc: frozen.createdAtUtc };
+  const secondGraph = { ...firstGraph, id: 'g2', snapshotId: other.id, snapshotDigest: other.digest };
+  const graphPath = 'forms/form-a/versions/common/branch-graphs';
+  const read = vi.fn((request: string) => {
+    if (request === path) return of({ items: [frozen], canFreeze: true });
+    if (request === route) return of(binding);
+    if (request === graphPath) return of({ items: [firstGraph, secondGraph] });
+    if (request === path + '/other') return of({ snapshot: other, fields });
+    return of({ id: 'pinned', fields: [] });
+  });
+  const command = vi.fn().mockReturnValue(of({
+    binding, snapshotId: other.id, snapshotDigest: other.digest, graphVersionId: secondGraph.id,
+    candidateSchemaDigest: 'candidate', reachedFields: ['route'],
+  }));
+  const { root, fixture, button, click, openHistory } = setup(read, command, null, 'target');
+  openHistory();
+  click('Load bound graph versions');
+  expect(read).toHaveBeenLastCalledWith(graphPath, {});
+  expect(button('Preview this composition')).toBeUndefined();
+  expect(command).not.toHaveBeenCalled();
+  const choices = [...root.querySelectorAll('button')].filter(control =>
+    control.textContent?.trim().startsWith('Preview graph version'));
+  expect(choices).toHaveLength(2);
+  choices[1].click();
+  fixture.detectChanges();
+  expect(root.textContent).toContain('Bound graph version');
+  click('Preview this composition');
+  expect(command).toHaveBeenCalledExactlyOnceWith('POST', route, {
+    binding, graphVersionId: secondGraph.id, snapshotDigest: other.digest,
+  });
+  expect(root.querySelector('ol')?.textContent).toContain('Frozen yes or no');
+});
