@@ -101,6 +101,16 @@ const QUESTION_CREATION_COPY = {
   },
 } as const;
 
+const COMMON_ROLLOUT_COPY = {
+  ja: { title: '共通フォーム公開版の一括更新', version: '更新先の公開版', choose: '選択してください',
+    preview: '更新内容を確認', review: '更新する発表', confirm: '選択した発表を更新', cancel: '取り消す',
+    success: '選択した発表の共通フォーム公開版を更新しました。' },
+  en: { title: 'Update the published common form version', version: 'Destination version', choose: 'Select a version',
+    preview: 'Review update', review: 'Presentations to update', confirm: 'Update selected presentations', cancel: 'Cancel',
+    success: 'Updated the published common form version for the selected presentations.' },
+} as const;
+
+const COMMON_ROLLOUT_TARGET_LIMIT = 100;
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_AUTOSAVE_DELAY_MS = 650;
 
@@ -164,6 +174,12 @@ interface SelectedQrReview {
   campaignId: string;
   layout: 'compact' | 'poster';
   entries: readonly SelectedQrTarget[];
+}
+interface CommonRolloutReview {
+  commonVersionId: string;
+  commonVersionNo: number;
+  targets: { targetId: string; presentationTitle: string; targetVersionNo: number;
+    currentCommonVersionId: string; currentCommonVersionNo: number }[];
 }
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
@@ -339,8 +355,10 @@ export class AqManagement {
   protected readonly presentationList = computed(() => this.presentationSearch() ? this.presentationSearchResults : this.presentations);
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
   protected readonly targets = new ManagementList<Target>(item => item.id, () => {
+    ++this.targetGeneration;
     this.resetSelectedQr();
     this.selectTarget('');
+    this.resetRollout();
   });
   protected readonly approvals = new ManagementList<Approval>(item => item.invitation.id);
   protected readonly preview = signal<Preview | null>(null);
@@ -390,6 +408,7 @@ export class AqManagement {
         presentation.versionNo === review.entries[index].presentation.versionNo);
   });
   private selectedQrGeneration = 0;
+  private rolloutGeneration = 0;
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly outcome = signal('');
@@ -496,6 +515,26 @@ export class AqManagement {
   protected readonly targetDescriptionLimit = maximumAqDescriptionLength;
   protected get targetDescriptionCopy() { return TARGET_DESCRIPTION_COPY[this.i18n.locale()]; }
   protected readonly versions = new ManagementList<QuestionVersion>(item => item.id, () => this.selectForm(''));
+  protected readonly rolloutCopy = computed(() => COMMON_ROLLOUT_COPY[this.i18n.locale()]);
+  protected readonly rolloutVersion = signal('');
+  protected readonly rolloutTargetLimit = COMMON_ROLLOUT_TARGET_LIMIT;
+  protected readonly rolloutTargetIds = signal<string[]>([]);
+  protected readonly rolloutReview = signal<CommonRolloutReview | null>(null);
+  protected readonly rolloutVersions = computed(() => {
+    const campaign = this.campaigns.items().find(item => item.id === this.campaignId());
+    return campaign && campaign.formDefinitionId === this.formId()
+      ? this.versions.items().filter(version => version.state === 'published') : [];
+  });
+  protected readonly rolloutTargets = computed(() => {
+    const titles = new Map(this.presentations.items().map(row => [row.presentation.id, row.presentation.title]));
+    return this.targets.items().filter(target => target.campaignId === this.campaignId() && titles.has(target.presentationId))
+      .map(target => ({ id: target.id, title: titles.get(target.presentationId)! }));
+  });
+  protected readonly canReviewRollout = computed(() => {
+    const targets = this.rolloutTargetIds();
+    return targets.length > 0 && targets.every(id => this.rolloutTargets().some(target => target.id === id))
+      && this.rolloutVersions().some(version => version.id === this.rolloutVersion());
+  });
   protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
   protected readonly restorationVersionId = signal('');
   protected readonly draftArchiveRevision = signal<number | null>(null);
@@ -631,7 +670,10 @@ export class AqManagement {
     const realtime = inject(RealtimeFacade);
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));
     this.destroyRef.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('aq-selected-qr'),
-      () => this.resetSelectedQr()));
+      () => {
+        this.resetSelectedQr();
+        this.resetRollout();
+      }));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
@@ -1160,6 +1202,7 @@ export class AqManagement {
 
   private reloadTargets(id: string): void {
     this.resetSelectedQr();
+    this.resetRollout();
     this.incompatibleTargetPublication.set(false);
     const generation = ++this.targetGeneration;
     const selected = this.targetId();
@@ -1180,6 +1223,64 @@ export class AqManagement {
           this.failed.set(true);
         },
       });
+  }
+
+  private resetRollout(): void {
+    ++this.rolloutGeneration;
+    this.rolloutVersion.set('');
+    this.rolloutTargetIds.set([]);
+    this.rolloutReview.set(null);
+  }
+
+  protected selectRolloutVersion(id: string): void {
+    this.rolloutVersion.set(id);
+    this.rolloutReview.set(null);
+  }
+
+  protected toggleRolloutTarget(id: string, selected: boolean): void {
+    this.rolloutReview.set(null);
+    this.rolloutTargetIds.update(ids => selected
+      ? ids.includes(id) || ids.length >= COMMON_ROLLOUT_TARGET_LIMIT ? ids : [...ids, id]
+      : ids.filter(candidate => candidate !== id));
+  }
+
+  protected reviewRollout(): void {
+    if (this.busy() || !this.canReviewRollout()) return;
+    const campaign = this.campaignId();
+    const generation = this.rolloutGeneration;
+    const commonVersionId = this.rolloutVersion();
+    const targetIds = this.rolloutTargetIds();
+    this.rolloutReview.set(null);
+    this.act(this.api.command<CommonRolloutReview>('POST', this.rolloutPath(campaign) + '/preview',
+      { commonVersionId, targetIds }), '', review => {
+      if (!this.canReviewRollout() || this.rolloutVersion() !== commonVersionId || this.rolloutTargetIds() !== targetIds) return;
+      if (review.commonVersionId !== commonVersionId || review.targets.length !== targetIds.length ||
+          !review.targets.every((target, index) => target.targetId === targetIds[index])) {
+        this.failed.set(true);
+        return;
+      }
+      this.rolloutReview.set(review);
+    }, false, error => this.handleProgramError(error), () => generation === this.rolloutGeneration);
+  }
+
+  protected confirmRollout(): void {
+    const review = this.rolloutReview();
+    if (this.busy() || !review || !this.canReviewRollout()) return;
+    const campaign = this.campaignId();
+    const generation = this.rolloutGeneration;
+    this.rolloutReview.set(null);
+    this.act(this.api.command('POST', this.rolloutPath(campaign) + '/confirm', {
+      commonVersionId: review.commonVersionId,
+      targets: review.targets.map(({ targetId, targetVersionNo, currentCommonVersionId }) =>
+        ({ targetId, targetVersionNo, currentCommonVersionId })),
+    }), this.rolloutCopy().success, () => this.reloadTargets(campaign), false, error => {
+      this.handleProgramError(error);
+      if (normalizeApiError(error).httpStatus === 409) this.reloadTargets(campaign);
+    }, () => generation === this.rolloutGeneration);
+  }
+
+  private rolloutPath(campaign: string): string {
+    return 'survey-campaigns/' + aqSegment(campaign) + '/common-version-rollout';
   }
 
   protected targetsPath(id: string): string {
@@ -1317,6 +1418,7 @@ export class AqManagement {
   }
 
   protected selectForm(id: string): void {
+    this.resetRollout();
     const generation = ++this.formGeneration;
     this.copyFormTitle.set(null);
     this.loadedCommonVersionId.set('');
@@ -2092,7 +2194,7 @@ export class AqManagement {
   }
 
   private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true,
-                 onError?: (error: unknown) => void): void {
+                 onError?: (error: unknown) => void, isCurrent?: () => boolean): void {
     if (this.busy()) return;
     const generation = this.generation;
     this.busy.set(true);
@@ -2103,6 +2205,7 @@ export class AqManagement {
       next: result => {
         if (generation !== this.generation) return;
         this.busy.set(false);
+        if (isCurrent && !isCurrent()) return;
         this.outcome.set(message);
         done?.(result);
         if (reload) this.load();
@@ -2110,6 +2213,7 @@ export class AqManagement {
       error: error => {
         if (generation !== this.generation) return;
         this.busy.set(false);
+        if (isCurrent && !isCurrent()) return;
         this.failed.set(true);
         onError?.(error);
       },
