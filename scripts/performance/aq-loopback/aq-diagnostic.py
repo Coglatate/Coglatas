@@ -197,7 +197,7 @@ class PgObserver:
             environment.pop(option, None)
         environment["PGCONNECT_TIMEOUT"] = "2"
         self.process = subprocess.Popen(
-            [str(executable.resolve()), "-AtXw", "-v", "ON_ERROR_STOP=1",
+            [str(executable.resolve()), "-AtXw", "-q", "-v", "ON_ERROR_STOP=1",
              "-h", "127.0.0.1", "-p", str(port), "-d", database],
             env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
@@ -212,12 +212,7 @@ class PgObserver:
         self.process.stdin.flush()
         if not self.selector.select(1.0):
             raise TimeoutError("PostgreSQL observer did not return in the sampling budget")
-        line = self.process.stdout.readline()
-        while line.startswith(b"SET"):
-            if not self.selector.select(1.0):
-                raise TimeoutError("PostgreSQL observer did not return after session setup")
-            line = self.process.stdout.readline()
-        data = json.loads(line)
+        data = json.loads(self.process.stdout.readline())
         return {"at": now(), "elapsedMs": (time.monotonic() - began) * 1000, "postgres": data}
 
     def close(self):

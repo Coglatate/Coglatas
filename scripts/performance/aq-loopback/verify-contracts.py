@@ -3,6 +3,7 @@
 from collections import Counter
 import importlib.util
 from pathlib import Path
+import subprocess
 import sys
 from unittest.mock import patch
 from uuid import UUID
@@ -88,6 +89,36 @@ with patch.object(diagnostic, "activated", side_effect=AssertionError("Diagnosti
 with patch.object(diagnostic.subprocess, "Popen", side_effect=AssertionError("Invalid observer opened a session")):
     reject(diagnostic.PgObserver, Path("psql"), "unrelated-database", 5432)
     reject(diagnostic.PgObserver, Path("psql"), "coglatas_aq_diagnostic_" + "a" * 32, 80)
+
+# A coalesced write reproduces psql command tags and the result sharing one
+# buffered read. Quiet mode suppresses those tags before they reach the pipe.
+observer_fixture = r"""
+import os
+import sys
+
+quiet = "-q" in sys.argv[1:]
+setup = sys.stdin.readline()
+assert "statement_timeout" in setup and "default_transaction_read_only" in setup
+for line in sys.stdin:
+    if line.rstrip().endswith("client backend';"):
+        tags = b"" if quiet else b"SET\nSET\n"
+        os.write(1, tags + b'{"backends":1}\n')
+        quiet = True
+"""
+open_process = subprocess.Popen
+
+
+def open_observer_fixture(args, **kwargs):
+    return open_process([sys.executable, "-c", observer_fixture, *args[1:]], **kwargs)
+
+
+with patch.object(diagnostic.subprocess, "Popen", open_observer_fixture):
+    observer = diagnostic.PgObserver(Path("psql"), "coglatas_aq_diagnostic_" + "a" * 32, 5432)
+    try:
+        assert observer.sample()["postgres"] == {"backends": 1}
+        assert observer.sample()["postgres"] == {"backends": 1}
+    finally:
+        observer.close()
 
 window = diagnostic.Window()
 window.add_timing(0, "submission.dispatch", .002)
