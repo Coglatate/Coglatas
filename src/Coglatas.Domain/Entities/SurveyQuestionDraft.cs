@@ -129,7 +129,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             publicThemePreset == current.PublicThemePreset)
             return;
 
-        Store(current with { Questions = updated, Sections = sections.ToArray(), PublicThemePreset = publicThemePreset });
+        Store(new DraftContent(updated, sections.ToArray(), publicThemePreset));
     }
 
     public bool TryUpdateQuestion(SurveyField field, long expectedVersionNo)
