@@ -895,6 +895,82 @@ describe('Workspace saved branch preview context', () => {
     }] }]);
   });
 
+  it('saves exact numeric and rating predicates and resets thresholds when the source or revision changes', () => {
+    const locale = signal<'en' | 'ja'>('ja');
+    TestBed.configureTestingModule({ providers: [
+      { provide: AqApi, useValue: {} },
+      { provide: I18nService, useValue: { locale } },
+    ] });
+    const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('revision', 4);
+    fixture.componentRef.setInput('fields', [
+      { fieldKey: 'number', label: 'Number', type: 'number', required: false },
+      { fieldKey: 'rating', label: 'Rating', type: 'scale', required: false, constraints: { minimum: 1, maximum: 5, step: 1 } },
+    ]);
+    fixture.componentRef.setInput('rules', []);
+    const save = vi.fn();
+    fixture.componentInstance.save.subscribe(save);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (index: number, value: string) => {
+      const control = root.querySelectorAll('select')[index];
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const enter = (value: string) => {
+      const control = root.querySelector('input')!;
+      control.value = value;
+      control.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      return control;
+    };
+    const button = root.querySelector('button')!;
+    const expectCondition = (fieldKey: string, comparison: string, operand: number) => {
+      expect(save).toHaveBeenLastCalledWith([{ fieldKey, transitions: [{
+        condition: { kind: 'comparison', fieldKey, comparison, operand },
+        destination: { kind: 'complete' },
+      }] }]);
+    };
+
+    choose(0, 'number');
+    expect(button.disabled).toBe(true);
+    const comparisons = [...root.querySelectorAll('select')[1].options].map(option => option.value);
+    expect(comparisons).toEqual(['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast']);
+    expect(root.querySelectorAll('select')[1].options[5].textContent).toBe('以上');
+    choose(1, 'atLeast');
+    for (const invalid of ['Infinity', '1,5', '9007199254740992', '0.10000000000000001', '0.' + '0'.repeat(28) + '1']) {
+      expect(enter(invalid).getAttribute('aria-invalid')).toBe('true');
+      expect(button.disabled).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+    enter('-12.125');
+    button.click();
+    expectCondition('number', 'atLeast', -12.125);
+    enter('0.' + '0'.repeat(27) + '1');
+    button.click();
+    expectCondition('number', 'atLeast', 1e-28);
+
+    choose(0, 'rating');
+    expect(root.querySelectorAll('select')[1].value).toBe('equal');
+    expect(root.querySelector('input')!.value).toBe('');
+    for (const comparison of comparisons) {
+      choose(1, comparison);
+      enter('3');
+      button.click();
+      expectCondition('rating', comparison, 3);
+    }
+    choose(1, 'greaterThan');
+    enter('2.5');
+    button.click();
+    expectCondition('rating', 'greaterThan', 2.5);
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(root.querySelector('select')!.value).toBe('');
+    expect(button.disabled).toBe(true);
+  });
+
   it('discards samples, late results and clear confirmations when form or revision changes', () => {
     const pending = new Subject<{ draftRevision: number; reachedFields: string[] }>();
     const command = vi.fn().mockReturnValueOnce(pending).mockReturnValue(of({ draftRevision: 4, reachedFields: [] }));

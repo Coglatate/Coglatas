@@ -6,8 +6,32 @@ import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
-type EditablePredicate = { comparison: 'equal'; operand: boolean | string } |
-  { comparison: 'containsOption'; operand: string };
+const numericComparisons = ['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast'] as const;
+type NumericComparison = typeof numericComparisons[number];
+
+type EditablePredicate = { comparison: 'equal'; operand: boolean } |
+  { comparison: 'equal' | 'containsOption'; operand: string } |
+  { comparison: NumericComparison; operand: number };
+
+function numericOperand(raw: string): number | undefined {
+  const match = /^(-?)([0-9]*)(?:\.([0-9]+))?$/.exec(raw);
+  if (!match) return undefined;
+  const [, sign, integer, fraction = ''] = match;
+  if (!integer && !fraction) return undefined;
+  const significantInteger = integer.replace(/^0+/, '');
+  const significantFraction = fraction.replace(/0+$/, '');
+  const value = Number(raw);
+  if (Math.abs(value) > Number.MAX_SAFE_INTEGER || significantFraction.length > 28) return undefined;
+  if (!significantInteger && !significantFraction) return 0;
+  const canonical = sign + (significantInteger || '0') + (significantFraction ? '.' + significantFraction : '');
+  // JSON writes the shortest decimal representation of a double, sometimes with an exponent.
+  const encoded = value.toString();
+  const exponent = /^(-?)([1-9])(?:\.([0-9]+))?e-([0-9]+)$/.exec(encoded);
+  if (!exponent) return encoded === canonical ? value : undefined;
+  const [, encodedSign, first, rest = '', places] = exponent;
+  const expanded = encodedSign + '0.' + '0'.repeat(Number(places) - 1) + first + rest;
+  return expanded === canonical ? value : undefined;
+}
 
 type BranchDestination = { kind: 'complete' } | { kind: 'question' | 'section'; key: string };
 
@@ -32,9 +56,11 @@ interface BranchPreview {
 
 const copy = {
   en: {
-    heading: 'Draft branching', noSource: 'Add a yes or no question or a choice question with options to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
+    heading: 'Draft branching', noSource: 'Add a yes or no, number, or rating question, or a choice question with options, to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
     source: 'Rules after', question: 'Branch question', when: 'When the answer is',
     includes: 'When the answer includes', selectOption: 'Select an option', destination: 'Go to', finish: 'Finish',
+    comparison: 'Compare the answer', threshold: 'Comparison value', invalidThreshold: 'Enter a decimal value using a period, within ±9,007,199,254,740,991 and without rounding.',
+    numeric: { equal: 'Equals', notEqual: 'Does not equal', lessThan: 'Less than', atMost: 'At most', greaterThan: 'Greater than', atLeast: 'At least' },
     laterQuestion: 'Question', laterSection: 'Section', yes: 'Yes', no: 'No',
     select: 'Select a question', save: 'Save rule', clear: 'Clear saved rules', confirm: 'Confirm clearing rules',
     cancel: 'Cancel', preview: 'Preview saved rules', answers: 'Enter sample answers to preview a response path.',
@@ -46,9 +72,11 @@ const copy = {
     },
   },
   ja: {
-    heading: '下書きの分岐', noSource: 'ルールを作成するには、はい・いいえの設問または選択肢のある設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
+    heading: '下書きの分岐', noSource: 'ルールを作成するには、はい・いいえ、数値、評価、または選択肢のある選択式の設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
     source: '分岐元', question: '分岐元の設問', when: '回答が次の場合',
     includes: '回答に次の選択肢を含む場合', selectOption: '選択肢を選択', destination: '移動先', finish: '終了',
+    comparison: '回答の比較方法', threshold: '比較する値', invalidThreshold: '小数点にはピリオドを使い、±9,007,199,254,740,991 の範囲で丸めずに扱える数値を入力してください。',
+    numeric: { equal: '等しい', notEqual: '等しくない', lessThan: '未満', atMost: '以下', greaterThan: 'より大きい', atLeast: '以上' },
     laterQuestion: '設問', laterSection: 'セクション', yes: 'はい', no: 'いいえ',
     select: '設問を選択', save: 'ルールを保存', clear: '保存済みのルールを消去', confirm: 'ルールの消去を確定',
     cancel: 'キャンセル', preview: '保存済みのルールをプレビュー', answers: '回答経路を確認するには、回答例を入力してください。',
@@ -128,6 +156,21 @@ const copy = {
               <option value="false">{{ labels().no }}</option>
             </select>
           </label>
+        } @else if (selected.type === 'number' || selected.type === 'scale') {
+          <label>{{ labels().comparison }}
+            <select [disabled]="disabled()" [value]="numericComparison()"
+              #comparisonSelect (change)="setNumericComparison(comparisonSelect.value)">
+              @for (comparison of comparisons; track comparison) {
+                <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
+              }
+            </select>
+          </label>
+          <label>{{ labels().threshold }}
+            <input type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()" [value]="threshold()"
+              #thresholdInput (input)="threshold.set(thresholdInput.value)"
+              [attr.aria-invalid]="invalidThreshold() || null">
+          </label>
+          @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
         } @else {
           <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
             <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
@@ -167,6 +210,7 @@ export class AqWorkspaceBranchPreview {
   private readonly destroy = inject(DestroyRef);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly eligibleQuestions = computed(() => this.fields().filter(field => field.type === 'boolean' ||
+    field.type === 'number' || field.type === 'scale' ||
     ((field.type === 'singleChoice' || field.type === 'multipleChoice') && !!field.options?.length)));
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
   protected readonly source = linkedSignal({ source: this.context, computation: () => '' });
@@ -196,10 +240,19 @@ export class AqWorkspaceBranchPreview {
   protected readonly selectedDestination = computed(() => this.destinations().find(option => option.id === this.destinationId()));
   protected readonly booleanAnswer = linkedSignal({ source: this.context, computation: () => true });
   protected readonly choiceOption = linkedSignal({ source: this.ruleSource, computation: () => '' });
+  protected readonly comparisons = numericComparisons;
+  protected readonly numericComparison = linkedSignal({ source: this.ruleSource, computation: (): NumericComparison => 'equal' });
+  protected readonly threshold = linkedSignal({ source: this.ruleSource, computation: () => '' });
+  private readonly thresholdOperand = computed(() => numericOperand(this.threshold()));
+  protected readonly invalidThreshold = computed(() => !!this.threshold() && this.thresholdOperand() === undefined);
   protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
     const field = this.selectedSource();
     if (!field) return undefined;
     if (field.type === 'boolean') return { comparison: 'equal', operand: this.booleanAnswer() };
+    if (field.type === 'number' || field.type === 'scale') {
+      const operand = this.thresholdOperand();
+      return operand === undefined ? undefined : { comparison: this.numericComparison(), operand };
+    }
     const key = this.choiceOption();
     if (!field.options?.some(option => option.optionKey === key)) return undefined;
     return { comparison: field.type === 'multipleChoice' ? 'containsOption' : 'equal', operand: key };
@@ -215,6 +268,11 @@ export class AqWorkspaceBranchPreview {
     const result = this.result();
     return !this.disabled() && result?.draftRevision === this.revision() ? result : null;
   });
+
+  protected setNumericComparison(value: string): void {
+    const comparison = numericComparisons.find(option => option === value);
+    if (comparison) this.numericComparison.set(comparison);
+  }
 
   protected questionLabel(key: string): string {
     const field = this.fields().find(item => item.fieldKey === key);
