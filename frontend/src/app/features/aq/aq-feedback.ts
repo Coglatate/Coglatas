@@ -10,11 +10,13 @@ import { createCryptographicUuid, createLocalOpaqueId } from '../../core/securit
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AQ_FEEDBACK_MODERATION_COPY, type AqFeedbackModerationStatus } from './aq-feedback-moderation-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
-type ActionMessage = string | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true };
+type ActionMessage = string | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true }
+  | { moderationStatus: AqFeedbackModerationStatus };
 interface ActionCapabilities {
   report: boolean;
   invite: boolean;
@@ -349,12 +351,14 @@ export class AqFeedbackHome {
                     <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">この回答を通報</button>
                   }
                 } @else if (answer.visibilityVersionNo) {
-                  <p>{{ answer.label || copy.unavailableQuestionLabel }} · 非表示</p>
-                  <button type="button" [disabled]="actionBusy()" (click)="readHidden(answer)">監査記録付きで原文を確認</button>
+                  <p>{{ answer.label || copy.unavailableQuestionLabel }} · <span [attr.lang]="i18n.localeTag()">{{ moderationCopy.hidden }}</span></p>
+                  <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="readHidden(answer)">
+                    {{ moderationCopy.readHidden }}
+                  </button>
                 }
                 @if (answer.visibilityVersionNo) {
-                  <button type="button" [disabled]="actionBusy()" (click)="beginModeration(answer)">
-                    {{ answer.visibility === 'visible' ? '非表示にする' : '表示を再開する' }}
+                  <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="beginModeration(answer)">
+                    {{ answer.visibility === 'visible' ? moderationCopy.hide : moderationCopy.restore }}
                   </button>
                 }
               }
@@ -375,14 +379,14 @@ export class AqFeedbackHome {
         }
         @if (hiddenAnswer(); as original) {
           <p class="aq-panel">{{ original.body }}</p>
-          <button type="button" (click)="hiddenAnswer.set(null)">原文を閉じる</button>
+          <button type="button" [attr.lang]="i18n.localeTag()" (click)="hiddenAnswer.set(null)">{{ moderationCopy.closeHidden }}</button>
         }
         @if (moderating(); as answer) {
-          <form class="aq-panel" (submit)="moderate($event, answer)">
-            <label>表示設定の変更理由 <textarea required [value]="moderationReason()" (input)="moderationReason.set($any($event.target).value)"></textarea></label>
+          <form class="aq-panel" [attr.lang]="i18n.localeTag()" (submit)="moderate($event, answer)">
+            <label>{{ moderationCopy.reason }} <textarea required [value]="moderationReason()" (input)="moderationReason.set($any($event.target).value)"></textarea></label>
             <div class="aq-actions">
-              <button type="submit" [disabled]="actionBusy()">変更を確定する</button>
-              <button type="button" (click)="moderating.set(null)">キャンセル</button>
+              <button type="submit" [disabled]="actionBusy()">{{ moderationCopy.confirm }}</button>
+              <button type="button" (click)="moderating.set(null)">{{ moderationCopy.cancel }}</button>
             </div>
           </form>
         }
@@ -495,6 +499,7 @@ export class AqFeedbackDetail {
   protected readonly copy = AQ_WORKSPACE_COPY;
   protected get followUpCopy() { return FOLLOW_UP_COPY[this.i18n.locale()]; }
   protected get exportCopy() { return AQ_FEEDBACK_EXPORT_COPY[this.i18n.locale()]; }
+  protected get moderationCopy() { return AQ_FEEDBACK_MODERATION_COPY[this.i18n.locale()]; }
   protected readonly display = displayFeedbackAnswer;
   protected readonly summary = signal<Summary | null>(null);
   protected readonly selectedQuestion = signal('');
@@ -533,8 +538,10 @@ export class AqFeedbackDetail {
   protected readonly actionMessage = computed(() => {
     const result = this.actionResult();
     if (typeof result === 'string') return result ? { text: result, language: 'ja' } : null;
+    const language = this.i18n.localeTag();
+    if ('moderationStatus' in result) return { text: this.moderationCopy.status[result.moderationStatus], language };
     const text = 'exportStatus' in result ? this.exportCopy.status[result.exportStatus] : this.followUpCopy.created;
-    return { text, language: this.i18n.localeTag() };
+    return { text, language };
   });
   protected readonly exportId = signal('');
   private generation = 0;
@@ -678,14 +685,14 @@ export class AqFeedbackDetail {
       expectedVersionNo: answer.visibilityVersionNo,
       action: answer.visibility === 'visible' ? 'hide' : 'restore',
       reason,
-    }), '回答の表示設定を更新しました。', () => this.load(),
+    }), { moderationStatus: 'updated' }, () => this.load(),
     error => this.handleModerationError(error, () => this.load()));
   }
 
   protected readHidden(answer: FeedbackAnswer): void {
     const generation = this.reportQueueGeneration;
     this.perform(this.api.read<{ body: string }>('feedback/answers/' + aqSegment(answer.id) + '/moderation-detail'),
-      '非表示の原文を確認しています。', value => {
+      { moderationStatus: 'originalShown' }, value => {
         if (generation !== this.reportQueueGeneration) return;
         const current = this.moderating();
         if (current && current.id !== answer.id) {

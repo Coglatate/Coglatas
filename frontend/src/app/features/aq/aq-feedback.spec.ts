@@ -94,6 +94,8 @@ describe('AQ historical answer labels', () => {
                     });
                   }
                   return of({ items: [answerRow] });
+                case 'feedback/answers/answer-hidden/moderation-detail':
+                  return of({ body: 'Synthetic hidden original' });
                 case 'presentations/presentation/feedback-summary':
                   queriedFeedback(path, query);
                   if (summaryMode === 'revoked') {
@@ -201,13 +203,66 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it('localizes answer moderation without changing the selected answer or draft reason', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')]
+        .find(candidate => candidate.textContent?.trim() === text)!;
+
+      expect(root.textContent).not.toContain('Synthetic hidden original');
+      expect(button('View original with audit logging').lang).toBe('en');
+      button('View original with audit logging').click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('Synthetic hidden original');
+      expect(root.textContent).toContain('Showing the hidden original.');
+      button('Close original').click();
+
+      button('Restore answer').click();
+      harness.detectChanges();
+      const confirm = button('Confirm change');
+      const form = confirm.form!;
+      const reason = form.querySelector('textarea')!;
+      expect(form.lang).toBe('en');
+      expect(form.textContent).toContain('Reason for changing visibility');
+      reason.value = 'Reviewed synthetic answer';
+      reason.dispatchEvent(new Event('input'));
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(form.lang).toBe('ja');
+      expect(form.textContent).toContain('表示設定の変更理由');
+      expect(reason.value).toBe('Reviewed synthetic answer');
+      expect(command).not.toHaveBeenCalled();
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'feedback/answers/answer-hidden/visibility', {
+        expectedVersionNo: 2, action: 'restore', reason: 'Reviewed synthetic answer',
+      });
+      expect(root.textContent).toContain('回答の表示設定を更新しました。');
+
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(root.textContent).toContain('Answer visibility updated.');
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
   it.each(['json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       filename = this.download;
     });
     try {
+      i18n.setLocale('ja');
       const harness = await RouterTestingHarness.create('/feedback/presentation');
       const root = harness.routeNativeElement!;
       const button = (label: string) => [...root.querySelectorAll('button')]
@@ -226,6 +281,7 @@ describe('AQ historical answer labels', () => {
     } finally {
       linkClick.mockRestore();
       createUrl.mockRestore();
+      i18n.setLocale(original);
     }
   });
 
