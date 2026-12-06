@@ -32,7 +32,7 @@ interface SnapshotPreview {
   candidateSchemaDigest?: string;
   reachedFields: string[];
   error?: 'required' | 'invalid' | 'outsidePath' | 'empty';
-  fieldKey?: string;
+  fieldKey?: string | null;
 }
 
 const copy = {
@@ -130,7 +130,7 @@ const copy = {
             </ol>
           }
           @if (outcome.error; as error) {
-            <p role="status">{{ labels().errors[error] }} {{ questionLabel(current.fields, outcome.fieldKey) }}</p>
+            <p role="status">{{ labels().errors[error] }} {{ questionLabel(current.fields, skippedSampleKey() ?? outcome.fieldKey) }}</p>
             @if (skippedSampleKey(); as key) {
               <button type="button" [disabled]="pending()" (click)="clearSkippedSample(key)">{{ labels().clearSkippedAnswer }}</button>
             }
@@ -166,8 +166,12 @@ export class AqBranchReviewHistory {
   protected readonly result = signal<SnapshotPreview | null>(null);
   protected readonly skippedSampleKey = computed(() => {
     const outcome = this.result();
-    return outcome?.error === 'outsidePath' && outcome.fieldKey && this.answers().has(outcome.fieldKey)
-      ? outcome.fieldKey : null;
+    if (outcome?.error !== 'outsidePath') return null;
+
+    const answers = this.answers();
+    const reached = new Set(outcome.reachedFields);
+    const skipped = this.detail()?.fields.filter(field => answers.has(field.fieldKey) && !reached.has(field.fieldKey)) ?? [];
+    return skipped.find(field => field.fieldKey === outcome.fieldKey)?.fieldKey ?? skipped[0]?.fieldKey ?? null;
   });
   protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | null>(null);
 
@@ -316,7 +320,7 @@ export class AqBranchReviewHistory {
       });
   }
 
-  protected questionLabel(fields: SurveyField[], key?: string): string {
+  protected questionLabel(fields: SurveyField[], key?: string | null): string {
     const field = fields.find(item => item.fieldKey === key);
     return field?.constraints?.labelTranslations?.[this.i18n.locale()] ?? field?.label ?? '';
   }

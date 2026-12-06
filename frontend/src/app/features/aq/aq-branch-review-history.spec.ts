@@ -181,7 +181,7 @@ it('previews frozen common and exact pinned supplemental fields together without
   expect(root.querySelectorAll('[role=status]').item(0)?.textContent).toContain('A reached question needs an answer.');
 });
 
-it('clears only the server-identified skipped sample and keeps the pinned target binding', () => {
+it.each([null, 'skipped'])('clears only a skipped sample and keeps the pinned target binding (fieldKey: %s)', fieldKey => {
   const target = 'survey-targets/target';
   const route = target + '/branch-review-composition';
   const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
@@ -195,7 +195,7 @@ it('clears only the server-identified skipped sample and keeps the pinned target
   const preview = { snapshotId: frozen.id, snapshotDigest: frozen.digest, binding, candidateSchemaDigest: 'candidate',
     reachedFields: ['route'] };
   const command = vi.fn()
-    .mockReturnValueOnce(of({ ...preview, error: 'outsidePath', fieldKey: choice.fieldKey }))
+    .mockReturnValueOnce(of({ ...preview, error: 'outsidePath', fieldKey }))
     .mockReturnValueOnce(of(preview));
   const { root, click, button, openHistory } = setup(read, command, null, 'target');
   openHistory();
@@ -214,6 +214,7 @@ it('clears only the server-identified skipped sample and keeps the pinned target
     binding, snapshotId: frozen.id, snapshotDigest: frozen.digest,
     answers: [{ fieldKey: 'route', value: false }, { fieldKey: 'skipped', value: 'sample' }],
   });
+  expect(root.querySelector('[role=status]')?.textContent).toContain('Pinned skipped question');
   click('Clear the skipped sample answer');
   expect(routeSample.checked).toBe(true);
   expect(skippedSample.checked).toBe(false);
