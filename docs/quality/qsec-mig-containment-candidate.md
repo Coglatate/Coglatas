@@ -207,3 +207,33 @@ publishes aggregate counts and digests only. Raw diagnostic logs and
 locations are not uploaded. This is not a replacement SAST approval,
 changed-code gate or permission to merge. No new scanner dependency,
 rule package or external analysis service is enabled.
+
+## Product inventory SARIF descriptor correction
+
+At b779eb65, the SDK synthetic control and nine inventory parser tests
+passed. The isolated solution build reached SARIF collection successfully,
+but the product inventory refused duplicate diagnostic descriptor IDs.
+This was a parser error, not evidence of an analyzer execution failure or
+completed product qualification. SARIF 2.1 sections 3.27.6 and 3.52.5
+explicitly support multiple descriptors with the same rule ID, distinguished
+by their array index. Roslyn's compiler log records ruleIndex.
+
+The correction retains the descriptor array, resolves each result using its
+index, checks ID consistency, refuses ambiguous unindexed duplicates and
+conflicting or invalid references, and keeps diagnostic counts rather than
+deduplicating findings. It also retains aggregate descriptor and suppression
+metadata without exposing rule identities, diagnostic messages or source
+locations. Ten additional synthetic positive/refusal controls cover these
+cases. The parser intentionally supports the pinned compiler's driver
+profile, not arbitrary SARIF producers or extension components.
+
+References:
+- https://docs.oasis-open.org/sarif/sarif/v2.1.0/cos02/sarif-v2.1.0-cos02.html
+- https://github.com/dotnet/roslyn/blob/main/docs/compilers/Error%20Log%20Format.md
+
+The 195-rule lint comparison remains unchanged (82,740 candidate ESLint vs
+82,744 Main; Stylelint 3,445 each; zero increased rules; 159 inherited
+ceilings still fail). Publication diagnostics, workflow static analysis and
+LegacyNameGuard passed. The next hosted execution must produce a valid
+five-project aggregate receipt before the product inventory is considered
+complete. No release or quality threshold is qualified by this repair.

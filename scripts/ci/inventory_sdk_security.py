@@ -58,6 +58,48 @@ def load_json(path: Path) -> dict:
     return value
 
 
+def resolve_descriptor(item: dict, descriptors: list[dict],
+                       by_id: dict[str, list[int]]) -> tuple[str, dict]:
+    """Resolve the compiler's driver descriptor; never collapse duplicate IDs.
+
+    Roslyn writes a ruleIndex for each DiagnosticDescriptor. SARIF 2.1
+    sections 3.27.6 and 3.52.5 permit multiple descriptors with one ID.
+    Without an index only a unique exact ID is unambiguous in this profile.
+    """
+    reference = item.get("rule", {})
+    if not isinstance(reference, dict) or reference.get("toolComponent"):
+        raise ValueError("Unsupported compiler rule reference")
+    direct_id, referenced_id = item.get("ruleId"), reference.get("id")
+    for value in (direct_id, referenced_id):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ValueError("Invalid diagnostic identity")
+    if direct_id is not None and referenced_id is not None and direct_id != referenced_id:
+        raise ValueError("Conflicting diagnostic identities")
+    rule = direct_id if direct_id is not None else referenced_id
+    if not isinstance(rule, str) or not rule:
+        raise ValueError("Missing diagnostic identity")
+
+    indices = []
+    for source, key in ((item, "ruleIndex"), (reference, "index")):
+        if key in source:
+            index = source[key]
+            if type(index) is not int or index < 0 or index >= len(descriptors):
+                raise ValueError("Invalid diagnostic descriptor index")
+            indices.append(index)
+    if indices:
+        if len(set(indices)) != 1:
+            raise ValueError("Conflicting diagnostic descriptor indices")
+        descriptor = descriptors[indices[0]]
+        if descriptor["id"] != rule:
+            raise ValueError("Diagnostic descriptor ID does not match reference")
+        return rule, descriptor
+
+    matches = by_id.get(rule, [])
+    if len(matches) > 1:
+        raise ValueError("Ambiguous diagnostic descriptor without index")
+    return rule, descriptors[matches[0]] if matches else {}
+
+
 def aggregate_sarif(document: dict) -> dict:
     if document.get("version") != "2.1.0":
         raise ValueError("Expected compiler SARIF 2.1")
@@ -68,21 +110,39 @@ def aggregate_sarif(document: dict) -> dict:
     driver = run["tool"]["driver"]
     if "compiler" not in driver["name"].lower() or not driver.get("version"):
         raise ValueError("Unexpected SARIF producer")
-    descriptors = {}
-    for item in driver.get("rules", []):
-        rule = item["id"]
-        if rule in descriptors:
-            raise ValueError("Duplicate diagnostic descriptor")
-        descriptors[rule] = item.get("properties", {}).get("category", "")
+    descriptors = driver.get("rules", [])
+    if not isinstance(descriptors, list):
+        raise ValueError("Invalid diagnostic descriptor list")
+    by_id = {}
+    descriptor_suppression = Counter()
+    for index, descriptor in enumerate(descriptors):
+        if not isinstance(descriptor, dict):
+            raise ValueError("Invalid diagnostic descriptor")
+        rule = descriptor.get("id")
+        if not isinstance(rule, str) or not rule:
+            raise ValueError("Missing descriptor identity")
+        by_id.setdefault(rule, []).append(index)
+        props = descriptor.get("properties", {})
+        if not isinstance(props, dict) or not isinstance(props.get("category", ""), str):
+            raise ValueError("Invalid descriptor properties")
+        suppressed = props.get("isEverSuppressed", False)
+        kinds = props.get("suppressionKinds", [])
+        if type(suppressed) is not bool or not isinstance(kinds, list) or any(
+            not isinstance(kind, str) for kind in kinds
+        ):
+            raise ValueError("Invalid descriptor suppression metadata")
+        descriptor_suppression["everSuppressed"] += bool(suppressed or kinds)
+        descriptor_suppression["external"] += "external" in kinds
+        descriptor_suppression["inSource"] += "inSource" in kinds
     results = run.get("results", [])
     if not isinstance(results, list):
         raise ValueError("Invalid diagnostic result list")
     levels, categories = Counter(), Counter()
     ca_count = suppressed_count = 0
     for item in results:
-        rule = item.get("ruleId")
-        if not isinstance(rule, str) or not rule:
-            raise ValueError("Missing diagnostic identity")
+        if not isinstance(item, dict):
+            raise ValueError("Invalid diagnostic result")
+        rule, descriptor = resolve_descriptor(item, descriptors, by_id)
         if rule in FAILURE_IDS:
             raise ValueError("Analyzer loading or execution failed")
         level = item.get("level", "warning")
@@ -90,7 +150,7 @@ def aggregate_sarif(document: dict) -> dict:
             raise ValueError("Invalid diagnostic level")
         levels[level] += 1
         ca_count += bool(re.fullmatch(r"CA[0-9]+", rule))
-        category = descriptors.get(rule, "")
+        category = descriptor.get("properties", {}).get("category", "")
         if category == "Security":
             categories["security"] += 1
         elif category:
@@ -104,6 +164,9 @@ def aggregate_sarif(document: dict) -> dict:
         "levels": dict(sorted(levels.items())),
         "categories": dict(sorted(categories.items())),
         "reportedSuppressed": suppressed_count,
+        "descriptorCount": len(descriptors),
+        "duplicateRuleIdCount": sum(len(indices) > 1 for indices in by_id.values()),
+        "descriptorSuppression": dict(sorted(descriptor_suppression.items())),
         "compilerVersion": driver["version"],
     }
 

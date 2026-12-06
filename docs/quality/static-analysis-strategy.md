@@ -148,3 +148,10 @@ actual compiler inputs, exact analyzer hashes, profile and aggregate
 diagnostics without publishing raw findings. Its result cannot satisfy
 a security or quality threshold until the scope, rule coverage, existing
 suppressions, historical finding migration and admission policy are reviewed.
+
+The compiler SARIF reader retains descriptor positions because identical
+rule IDs can identify multiple descriptors (SARIF 2.1 sections 3.27.6 and
+3.52.5). Indexed results are mapped to the exact descriptor; invalid or
+ambiguous references fail closed. Aggregate suppression metadata is
+inventory evidence only, not proof of effective rule coverage or approval
+of existing suppressions. Product inventory qualification remains pending.
