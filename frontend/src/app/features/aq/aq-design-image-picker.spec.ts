@@ -16,9 +16,9 @@ new DataView(png.buffer).setUint32(16, 32);
 new DataView(png.buffer).setUint32(20, 32);
 const source = new Blob([png], { type: mime });
 const normalized = 'data:image/png;base64,iVBORw0KGgo=';
-const file = { fileObjectId: 'file', workspaceId: 'workspace', originalFileName: 'Badge.png', contentType: mime };
+const file = { fileObjectId: 'file', workspaceId: 'workspace', originalFileName: '[redacted:file]', contentType: mime, createdAt: '2026-12-06T00:12:00Z', sizeBytes: source.size };
 const version = (versionId: string, versionNumber: number) => ({
-  versionId, versionNumber, fileName: 'Badge.png', contentType: mime, sizeBytes: source.size,
+  versionId, versionNumber, fileName: '[redacted:file]', contentType: mime, sizeBytes: source.size, createdAt: '2026-12-06T00:12:00Z',
 });
 
 function render() {
@@ -60,11 +60,17 @@ function render() {
     expect(second.request.params.get('workspaceId')).toBe('workspace');
     second.flush({ items: [{ ...file, fileObjectId: 'paged' }], page: 2, pageSize: 20, totalCount: 21 });
     fixture.detectChanges();
-    expect(root.querySelector('option[value="paged"]')).not.toBeNull();
+    expect(root.querySelector('option[value="file"]')?.textContent).toContain('Image 1');
+    expect(root.querySelector('option[value="paged"]')?.textContent).toContain('Image 2');
+    expect(root.querySelector('option[value="paged"]')?.textContent).toContain('33 byte');
+    expect(root.querySelector('option[value="paged"]')?.textContent).toContain('2026');
+    expect(root.textContent).not.toContain('[redacted:file]');
     select(0, 'file');
     http.expectOne('/api/files/file/activity').flush({ fileObjectId: 'file',
       items: [{ version: version('current', 2) }, { version: version('older', 1) }] });
     fixture.detectChanges();
+    expect(root.querySelector('option[value="older"]')?.textContent).toContain('Version 1');
+    expect(root.textContent).not.toContain('[redacted:file]');
   };
   return { fixture, http, root, toggle, select, open };
 }
@@ -83,7 +89,7 @@ it('normalizes the selected exact version and clears the preview on a concealed 
   await vi.waitFor(() => expect(normalizeImage).toHaveBeenCalled());
   await fixture.whenStable();
   fixture.detectChanges();
-  expect(normalizeImage).toHaveBeenCalledWith(expect.objectContaining({ name: 'Badge.png', type: mime }));
+  expect(normalizeImage).toHaveBeenCalledWith(expect.objectContaining({ type: mime }));
   expect(root.querySelector('img')?.getAttribute('src')).toBe(normalized);
 
   select(1, 'current');

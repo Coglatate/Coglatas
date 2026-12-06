@@ -7,9 +7,9 @@ import { aqSegment } from './aq-api';
 import { boundedAqDesignImageHeader } from './aq-design-image-header';
 import { aqReadLogo } from './aq-qr-poster';
 
-interface ImageFile { fileObjectId: string; workspaceId: string; originalFileName: string; contentType: string }
+interface ImageFile { fileObjectId: string; workspaceId: string; originalFileName: string; contentType: string; createdAt: string; sizeBytes: number }
 interface FilePage { items: ImageFile[]; page: number; pageSize: number; totalCount: number }
-interface ImageVersion { versionId: string; versionNumber: number; fileName: string; contentType: string; sizeBytes: number }
+interface ImageVersion { versionId: string; versionNumber: number; fileName: string; contentType: string; sizeBytes: number; createdAt: string }
 interface FileActivity { fileObjectId: string; items: { version?: ImageVersion }[] }
 
 export const AQ_DESIGN_IMAGE_NORMALIZER = new InjectionToken<typeof aqReadLogo>('AQ design image normalization', {
@@ -22,14 +22,14 @@ const maxImageBytes = 2 * 1024 * 1024;
 const copy = {
   en: {
     title: 'Review an image from Files', only: 'The image is shown in this preview only.',
-    files: 'Workspace image', file: 'Choose an image', versions: 'File version', version: 'Choose a version',
+    files: 'Workspace image', file: 'Choose an image', versions: 'File version', version: 'Choose a version', untitled: 'Image', versionNumber: 'Version',
     more: 'Load more files', retry: 'Reload files', waiting: 'Loading…', remove: 'Clear image',
     empty: 'No images found on this page.', noVersions: 'No compatible image versions were found.',
     unavailable: 'The image could not be loaded for review.', preview: 'Selected image preview',
   },
   ja: {
     title: 'ファイルから画像を確認', only: '画像はこのプレビューにのみ表示されます。',
-    files: 'ワークスペースの画像', file: '画像を選択', versions: 'ファイルの版', version: '版を選択',
+    files: 'ワークスペースの画像', file: '画像を選択', versions: 'ファイルの版', version: '版を選択', untitled: '画像', versionNumber: '版',
     more: 'さらに読み込む', retry: 'ファイルを再読み込み', waiting: '読み込み中…', remove: '画像を消去',
     empty: 'このページに画像はありません。', noVersions: '使用できる画像の版が見つかりませんでした。',
     unavailable: '確認用の画像を読み込めませんでした。', preview: '選択した画像のプレビュー',
@@ -49,8 +49,8 @@ const copy = {
           <label>{{ labels().files }}
             <select #file [value]="selectedFile()" (change)="selectFile(file.value)">
               <option value="">{{ labels().file }}</option>
-              @for (item of files(); track item.fileObjectId) {
-                <option [value]="item.fileObjectId">{{ item.originalFileName }}</option>
+              @for (item of files(); track item.fileObjectId; let index = $index) {
+                <option [value]="item.fileObjectId">{{ fileLabel(item, index) }}</option>
               }
             </select>
           </label>
@@ -69,7 +69,7 @@ const copy = {
             <select #version [value]="selectedVersion()" (change)="selectVersion(version.value)">
               <option value="">{{ labels().version }}</option>
               @for (item of choices; track item.versionId) {
-                <option [value]="item.versionId">{{ item.fileName }} · {{ item.versionNumber }}</option>
+                <option [value]="item.versionId">{{ versionLabel(item) }}</option>
               }
             </select>
           </label>
@@ -106,6 +106,33 @@ export class AqDesignImagePicker {
 
   constructor() {
     this.destroy.onDestroy(() => this.cancel());
+  }
+
+  protected fileLabel(file: ImageFile, index: number): string {
+    if (this.visibleName(file.originalFileName)) return file.originalFileName;
+    return [this.labels().untitled + ' ' + (index + 1), ...this.choiceMetadata(file.createdAt, file.sizeBytes)].join(' · ');
+  }
+
+  protected versionLabel(version: ImageVersion): string {
+    const number = this.labels().versionNumber + ' ' + version.versionNumber;
+    return this.visibleName(version.fileName)
+      ? version.fileName + ' · ' + number
+      : [number, ...this.choiceMetadata(version.createdAt, version.sizeBytes)].join(' · ');
+  }
+
+  private visibleName(name: string): boolean {
+    return !!name?.trim() && !name.includes('[redacted:');
+  }
+
+  private choiceMetadata(createdAt: string, sizeBytes: number): string[] {
+    const date = new Date(createdAt);
+    const locale = this.i18n.localeTag();
+    const metadata: string[] = [];
+    if (Number.isFinite(date.getTime())) metadata.push(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date));
+    if (Number.isFinite(sizeBytes) && sizeBytes >= 0) {
+      metadata.push(new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte' }).format(sizeBytes));
+    }
+    return metadata;
   }
 
   protected toggle(open: boolean): void {
