@@ -248,6 +248,16 @@ public sealed class AqManagementOpenApiTests
             Assert.Equal("binary", schema.GetProperty("format").GetString());
         }
         Assert.True(JsonSchema(root, qr.GetProperty("413")).TryGetProperty("error", out _));
+        var selectedQr = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/qr-export/selected").GetProperty("get");
+        var targets = Assert.Single(selectedQr.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "targetIds");
+        Assert.Equal("query", targets.GetProperty("in").GetString());
+        Assert.True(targets.GetProperty("required").GetBoolean());
+        Assert.Equal("uuid", targets.GetProperty("schema").GetProperty("items").GetProperty("format").GetString());
+        var selectedResponses = selectedQr.GetProperty("responses");
+        Assert.Equal("application/pdf", Assert.Single(selectedResponses.GetProperty("200").GetProperty("content").EnumerateObject()).Name);
+        Assert.True(JsonSchema(root, selectedResponses.GetProperty("404")).TryGetProperty("error", out _));
+        Assert.True(JsonSchema(root, selectedResponses.GetProperty("413")).TryGetProperty("error", out _));
     }
 
     private static JsonElement EnvelopeData(JsonElement root, JsonElement responses, string status)
