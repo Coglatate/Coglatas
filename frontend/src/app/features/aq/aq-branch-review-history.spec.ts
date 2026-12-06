@@ -14,7 +14,7 @@ const fields: SurveyField[] = [
   { fieldKey: 'detail', label: 'Frozen details', type: 'text', required: true },
 ];
 
-function setup(read = vi.fn(), command = vi.fn(), revision: number | null = null) {
+function setup(read = vi.fn(), command = vi.fn(), revision: number | null = null, target?: string) {
   TestBed.configureTestingModule({ providers: [
     { provide: AqApi, useValue: { read, command } },
     { provide: I18nService, useValue: { locale: signal('en'), localeTag: () => 'en-US' } },
@@ -22,6 +22,7 @@ function setup(read = vi.fn(), command = vi.fn(), revision: number | null = null
   const fixture = TestBed.createComponent(AqBranchReviewHistory);
   fixture.componentRef.setInput('formId', 'form-a');
   fixture.componentRef.setInput('freezeRevision', revision);
+  if (target) fixture.componentRef.setInput('targetId', target);
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const button = (label: string) => [...root.querySelectorAll('button')].find(node => node.textContent?.trim().startsWith(label));
@@ -144,4 +145,70 @@ it('discards protected history after a concealed freeze denial and can reload as
   click('Open snapshot');
   click('Preview frozen questions');
   expect(command).toHaveBeenLastCalledWith('POST', path + '/frozen/preview', {});
+});
+
+it('previews frozen common and exact pinned supplemental fields together without offering freeze', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
+  const supplemental = { fieldKey: 'reflection', label: 'Pinned reflection', type: 'text', required: true };
+  const read = vi.fn()
+    .mockReturnValueOnce(of({ items: [frozen], canFreeze: true }))
+    .mockReturnValueOnce(of(binding))
+    .mockReturnValueOnce(of({ snapshot: frozen, fields }))
+    .mockReturnValueOnce(of({ id: 'pinned', fields: [supplemental] }));
+  const command = vi.fn().mockReturnValue(of({
+    snapshotId: frozen.id, snapshotDigest: frozen.digest, binding, candidateSchemaDigest: 'candidate',
+    reachedFields: ['route', 'detail', 'reflection'], error: 'required', fieldKey: 'reflection',
+  }));
+  const { root, click, button, openHistory } = setup(read, command, 5, 'target');
+  openHistory();
+  expect(read).toHaveBeenCalledWith(route);
+  expect(button('Freeze saved revision')).toBeUndefined();
+  click('Open snapshot');
+  expect(read).toHaveBeenLastCalledWith(target + '/question-set-versions/pinned');
+  expect([...root.querySelectorAll('app-aq-survey-question')].map(question => question.textContent))
+    .toEqual([expect.stringContaining('Frozen yes or no'), expect.stringContaining('Frozen details'),
+      expect.stringContaining('Pinned reflection')]);
+  const yes = root.querySelector<HTMLInputElement>('input[type="radio"]')!;
+  yes.checked = true;
+  yes.dispatchEvent(new Event('change'));
+  click('Preview this composition');
+  expect(command).toHaveBeenCalledExactlyOnceWith('POST', route, {
+    binding, snapshotId: frozen.id, snapshotDigest: frozen.digest, answers: [{ fieldKey: 'route', value: true }],
+  });
+  expect(root.querySelector('ol')?.textContent).toContain('Pinned reflection');
+  expect(root.querySelectorAll('[role=status]').item(0)?.textContent).toContain('A reached question needs an answer.');
+});
+
+it('clears sampled answers and requires a new binding when a target publication changes', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
+  const read = vi.fn((request: string) => {
+    if (request === path) return of({ items: [frozen], canFreeze: true });
+    if (request === route) return of(binding);
+    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    return of({ id: 'pinned', fields: [] });
+  });
+  const command = vi.fn().mockReturnValueOnce(throwError(() =>
+    new HttpErrorResponse({ status: 409, error: { error: { code: 'RowVersionConflict' } } })))
+    .mockReturnValueOnce(of({
+      snapshotId: frozen.id, snapshotDigest: frozen.digest, binding, candidateSchemaDigest: 'candidate', reachedFields: [],
+    }));
+  const { root, click, button, openHistory } = setup(read, command, null, 'target');
+  openHistory();
+  click('Open snapshot');
+  const no = root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
+  no.checked = true;
+  no.dispatchEvent(new Event('change'));
+  click('Preview this composition');
+  expect(root.textContent).toContain('The target publication changed.');
+  expect(button('Preview this composition')).toBeUndefined();
+  expect(button('Open snapshot')).toBeUndefined();
+  click('Reload review history');
+  expect(read.mock.calls.filter(([request]) => request === route)).toHaveLength(2);
+  click('Open snapshot');
+  click('Preview this composition');
+  expect(command).toHaveBeenLastCalledWith('POST', route, { binding, snapshotId: frozen.id, snapshotDigest: frozen.digest });
 });
