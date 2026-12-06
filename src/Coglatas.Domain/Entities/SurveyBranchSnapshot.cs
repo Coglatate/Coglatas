@@ -51,6 +51,21 @@ public sealed class SurveyBranchSnapshot
     public static SurveyBranchSnapshot ReadForReviewedDraft(string json, IReadOnlyList<SurveyField> fields) =>
         Read(json, fields, requireMatchingSections: true);
 
+    internal SurveyBranchSnapshot AppendLinearFields(IReadOnlyList<SurveyField> additional)
+    {
+        SurveySections.ValidateDistinctComposition(_fields, additional);
+        var definition = JsonSerializer.Deserialize<Definition>(Json, Options)
+            ?? throw new InvalidOperationException("The reviewed branch layout is missing.");
+        var questions = definition.Questions
+            ?? throw new InvalidOperationException("The reviewed branch layout has no questions.");
+        var appended = additional.Select(field => new Question(
+            field.FieldKey, field.Constraints?.Section?.SectionKey, [], null));
+        var combined = _fields.Concat(additional).ToArray();
+        var layout = definition with { Questions = questions.Concat(appended).ToArray() };
+        RequireInputBounds(Json, combined);
+        return CompileLayout(layout, combined, requireMatchingSections: true, nameof(additional));
+    }
+
     private static SurveyBranchSnapshot Read(string json, IReadOnlyList<SurveyField> fields, bool requireMatchingSections)
     {
         RequireInputBounds(json, fields);

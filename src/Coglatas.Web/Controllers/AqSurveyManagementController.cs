@@ -255,6 +255,21 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> CreateTarget(Guid campaignId, AqCreateTargetRequest request, CancellationToken ct) =>
         Respond(await service.CreateTargetAsync(campaignId, request, ct), StatusCodes.Status201Created);
 
+    [HttpGet("survey-targets/{targetId:guid}/branch-review-composition")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewCompositionBinding>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> BranchReviewCompositionBinding(Guid targetId, CancellationToken ct) =>
+        Respond(await service.GetBranchReviewCompositionBindingAsync(targetId, ct));
+
+    [HttpPost("survey-targets/{targetId:guid}/branch-review-composition")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewCompositionPreview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PreviewBranchReviewComposition(
+        Guid targetId, AqPreviewBranchReviewCompositionRequest request, CancellationToken ct) =>
+        Respond(await service.PreviewBranchReviewCompositionAsync(targetId, request, ct));
+
     [HttpGet("survey-targets/{targetId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTargetSummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Target(Guid targetId, CancellationToken ct) =>

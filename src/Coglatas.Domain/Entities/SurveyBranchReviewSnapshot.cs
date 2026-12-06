@@ -74,6 +74,31 @@ public sealed class SurveyBranchReviewSnapshot : Entity, ITenantEntity
         return (fields, sections, SurveyBranchSnapshot.ReadForReviewedDraft(snapshot.Layout.GetRawText(), fields));
     }
 
+    public (SurveyBranchSnapshot Branch, string Digest) VerifyComposition(
+        SurveyTarget target, PublishedSurveySchema publication, FormVersion common, TargetQuestionSetVersion additional)
+    {
+        if (TenantId != target.TenantId || FormDefinitionId != target.FormDefinitionId ||
+            target.PublishedSchemaId != publication.Id || publication.TenantId != target.TenantId ||
+            publication.SurveyTargetId != target.Id || publication.FormDefinitionId != FormDefinitionId ||
+            publication.BranchSnapshotJson is not null || common.Id != publication.FormVersionId ||
+            common.TenantId != target.TenantId || common.FormDefinitionId != FormDefinitionId ||
+            additional.Id != publication.TargetQuestionSetVersionId || additional.TenantId != target.TenantId ||
+            additional.SurveyTargetId != target.Id)
+            throw new ArgumentException("The reviewed branch must match the target's current linear composition.");
+
+        PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson, additional.SnapshotJson, null, publication.SchemaDigest);
+        if (publication.AppearanceSnapshotJson is { } appearance)
+            PublishedSurveyAppearance.ReadSnapshot(target, publication, appearance);
+
+        var (fields, _, branch) = Read();
+        if (!string.Equals(SurveySchemaSnapshot.Write(fields), common.SnapshotJson, StringComparison.Ordinal))
+            throw new ArgumentException("The frozen common questions do not match the pinned common version.");
+
+        var additionalFields = SurveySchemaSnapshot.ReadPart<SurveyField[]>(additional.SnapshotJson);
+        var composition = branch.AppendLinearFields(additionalFields);
+        return (composition, PublishedSurveySchema.ComputeDigest(common.SnapshotJson, additional.SnapshotJson, composition));
+    }
+
     private string ComputeDigest()
     {
         var input = string.Create(CultureInfo.InvariantCulture,

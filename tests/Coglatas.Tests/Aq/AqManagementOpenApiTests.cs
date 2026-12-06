@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(59, operations.Length);
+        Assert.Equal(61, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -101,6 +101,14 @@ public sealed class AqManagementOpenApiTests
         Assert.True(candidateMedia.TryGetProperty("image/png", out _));
         Assert.True(candidateMedia.TryGetProperty("image/jpeg", out _));
         Assert.True(JsonSchema(root, designCandidate.GetProperty("404")).TryGetProperty("error", out _));
+
+        var composition = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/branch-review-composition");
+        Assert.True(EnvelopeData(root, composition.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("supplementalVersionId", out _));
+        var compositionPreview = composition.GetProperty("post");
+        Assert.True(JsonSchema(root, compositionPreview.GetProperty("requestBody")).TryGetProperty("snapshotDigest", out _));
+        Assert.True(EnvelopeData(root, compositionPreview.GetProperty("responses"), "200")
+            .TryGetProperty("candidateSchemaDigest", out _));
 
         var readiness = paths.GetProperty("/api/v1/core/events/{eventId}/program-readiness")
             .GetProperty("get").GetProperty("responses");
