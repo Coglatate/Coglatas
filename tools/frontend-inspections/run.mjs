@@ -177,14 +177,14 @@ if (stylelintResult.results.length === emptyCount || !stylelintResult.results.so
   throw new Error('Stylelint returned no analyzed files; inspection cannot qualify.');
 }
 const stylelintFatalCount = stylelintResult.results.reduce((count, result) =>
-  count + (result.invalidOptionWarnings?.length ?? emptyCount) + (result.parseErrors?.length ?? emptyCount), emptyCount);
-const serializableStylelintResults = stylelintResult.results.map((result) => ({
-  source: result.source,
-  warnings: result.warnings,
-  deprecations: result.deprecations,
-  invalidOptionWarnings: result.invalidOptionWarnings,
-  parseErrors: result.parseErrors
-}));
+    count + (result.invalidOptionWarnings?.length ?? emptyCount) + (result.parseErrors?.length ?? emptyCount), emptyCount),
+  serializableStylelintResults = stylelintResult.results.map((result) => ({
+    source: result.source,
+    warnings: result.warnings,
+    deprecations: result.deprecations,
+    invalidOptionWarnings: result.invalidOptionWarnings,
+    parseErrors: result.parseErrors
+  }));
 await writeFile(
   path.join(artifactsRoot, 'stylelint.json'),
   JSON.stringify(serializableStylelintResults, null, 2),

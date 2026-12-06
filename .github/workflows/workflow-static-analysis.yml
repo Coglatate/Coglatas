@@ -8,6 +8,9 @@ on:
       - ".github/actions/**"
       - "scripts/ci/test-coverage-scope.py"
       - "governance/quality-analysis-scope.properties"
+      - "governance/native-coverage-evidence.json"
+      - "scripts/ci/verify_native_coverage_evidence.py"
+      - "scripts/ci/test-native-coverage-evidence.py"
       - "scripts/ci/test-workflow-tool-https.py"
       - "scripts/ci/*sonar-dotnet-coverage.py"
       - "scripts/ci/sonar-coverage-requirements.txt"
@@ -19,6 +22,9 @@ on:
       - ".github/actions/**"
       - "scripts/ci/test-coverage-scope.py"
       - "governance/quality-analysis-scope.properties"
+      - "governance/native-coverage-evidence.json"
+      - "scripts/ci/verify_native_coverage_evidence.py"
+      - "scripts/ci/test-native-coverage-evidence.py"
       - "scripts/ci/test-workflow-tool-https.py"
       - "scripts/ci/*sonar-dotnet-coverage.py"
       - "scripts/ci/sonar-coverage-requirements.txt"
@@ -97,6 +103,9 @@ jobs:
 
       - name: Test independent coverage scope and retirement boundary
         run: python3 scripts/ci/test-coverage-scope.py
+
+      - name: Test native coverage evidence refusal controls
+        run: python3 -B scripts/ci/test-native-coverage-evidence.py
 
       - name: Test Sonar .NET coverage evidence validation
         run: python3 scripts/ci/test-sonar-dotnet-coverage.py

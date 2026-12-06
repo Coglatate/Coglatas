@@ -113,3 +113,13 @@ Qodana uses the `qodana.recommended` profile and additionally enables all inspec
 Qodana is the trusted-main deep lane rather than the pull-request fast lane. Every main push enters through `Main CI` (`.github/workflows/main-build-artifacts.yml`), which restores the trusted build artifact into both the Community and Cloud Qodana lanes; the standalone Qodana workflows remain manual fallbacks. The temporarily disabled schedules remain disabled.
 
 Historical non-critical debt remains visible rather than making the lane permanently red. The post-processing guard still fails on any Critical finding, any unresolved-symbol finding, project-model/restore/build/SDK/package-resolution failure, missing SARIF output, or Qodana execution failure.
+
+## Native evidence completeness (qualification candidate)
+
+`governance/native-coverage-evidence.json` inventories the required native
+reports and existing provenance receipts. The verification step checks
+their presence, native coverage structure, exact revision and available
+producer bindings before retaining a run-bound manifest. It deliberately
+does not aggregate incompatible line/sequence-point denominators or
+declare a new-code coverage or release gate pass. All thresholds and
+replacement SAST remain pending qualified implementations.

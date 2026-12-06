@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "status": "qualification-only",
+  "scope": "Native coverage evidence completeness; no claim of coverage threshold or release approval",
+  "requiredReports": [
+    {
+      "id": "dotnet-windows",
+      "format": "cobertura",
+      "path": "artifacts/sonar-windows/verified.cobertura.xml"
+    },
+    {
+      "id": "dotnet-linux",
+      "format": "opencover",
+      "path": "artifacts/sonar-dotnet/verified.opencover.xml"
+    },
+    {
+      "id": "angular",
+      "format": "lcov",
+      "path": "frontend/coverage/frontend/lcov.info"
+    },
+    {
+      "id": "python",
+      "format": "cobertura",
+      "path": "artifacts/sonar-python/coverage.xml"
+    },
+    {
+      "id": "gcp-python",
+      "format": "cobertura",
+      "path": "artifacts/sonar-gcp/coverage.xml"
+    },
+    {
+      "id": "node",
+      "format": "lcov",
+      "path": "artifacts/sonar-node/lcov.info"
+    },
+    {
+      "id": "node-pilot",
+      "format": "lcov",
+      "path": "artifacts/sonar-pilot-helper/lcov.info"
+    },
+    {
+      "id": "node-operational",
+      "format": "lcov",
+      "path": "artifacts/sonar-operational/lcov.info"
+    },
+    {
+      "id": "node-operational-converted",
+      "format": "lcov",
+      "path": "artifacts/sonar-operational/c8/lcov.info"
+    }
+  ],
+  "requiredReceipts": [
+    {
+      "id": "windows-native",
+      "path": "artifacts/sonar-windows/receipt.json",
+      "runBound": true,
+      "treeBound": true,
+      "hashBindings": {
+        "reportSha256": "artifacts/sonar-windows/verified.cobertura.xml",
+        "trxSha256": "artifacts/sonar-windows/windows-tests.trx"
+      }
+    },
+    {
+      "id": "linux-native",
+      "path": "artifacts/sonar-dotnet/receipt.json",
+      "runBound": false,
+      "treeBound": true,
+      "hashBindings": {
+        "reportSha256": "artifacts/sonar-dotnet/verified.opencover.xml"
+      }
+    },
+    {
+      "id": "linux-binaries",
+      "path": "artifacts/sonar-dotnet/binary-provenance.json",
+      "runBound": true,
+      "treeBound": false,
+      "hashBindings": {
+        "trxSha256": "artifacts/sonar-dotnet/backend-tests.trx",
+        "sourceMappingSha256": "artifacts/sonar-dotnet/deterministic-source-roots.original"
+      }
+    },
+    {
+      "id": "node-native",
+      "path": "artifacts/sonar-node/representation.json",
+      "runBound": false,
+      "treeBound": false,
+      "hashBindings": {
+        "reportSha256": "artifacts/sonar-node/lcov.info"
+      }
+    },
+    {
+      "id": "node-conversion",
+      "path": "artifacts/sonar-operational/c8/report-tool.json",
+      "runBound": false,
+      "treeBound": false,
+      "hashBindings": {
+        "originalNativeReportSha256": "artifacts/sonar-operational/lcov.info",
+        "convertedReportSha256": "artifacts/sonar-operational/c8/lcov.info"
+      }
+    }
+  ],
+  "qualityThresholds": {
+    "changedCodeCoverage": {
+      "state": "NOT_EVALUATED",
+      "proposedPercent": 80
+    },
+    "changedCodeDuplication": {
+      "state": "NOT_EVALUATED",
+      "proposedPercent": 3
+    },
+    "replacementSast": {
+      "state": "NOT_EVALUATED"
+    }
+  }
+}

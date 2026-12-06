@@ -120,3 +120,20 @@ artifact bytes or underlying historical scanner findings. The initial
 `governance/tool-license-registry.json` records reviewed public upstream
 sources and outstanding entitlement/release/rule checks. No new scanner
 or rule set is installed or approved by this inventory.
+
+## Branch lint correction and native evidence completeness candidate
+
+At b7f3404d, all 195 rule rows reconciled. The candidate counted 82,741
+ESLint and 3,445 Stylelint findings versus Main 82,744 and 3,445. Positive
+excesses were 37,028 versus 37,031. The only increasing rule was one-var
+(+1); no-magic-numbers decreased by one and sort-keys by three. Both gates
+still failed 159 ceilings. The final one-var adjustment is unverified.
+
+The next coverage qualification introduces a scanner-independent receipt
+for nine report representations and five native provenance receipts. All
+required files must be present and nonempty, coverage data must contain
+visited points, and existing source/run/tree and byte-digest bindings are
+rechecked. Each format retains its own denominator. The manifest is not
+a new-code coverage calculation, a substitute SAST result, or release
+approval. Quality thresholds remain NOT_EVALUATED. A temporary exact-branch
+push trigger launches this new check; remove before merge.
