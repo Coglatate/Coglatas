@@ -1,0 +1,91 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Coglatas.Domain.Common;
+
+namespace Coglatas.Domain.Entities;
+
+public sealed class SurveyBranchReviewSnapshot : Entity, ITenantEntity
+{
+    public const int CurrentFormatVersion = 1;
+    public const int MaximumSnapshotBytes = 4 * 1024 * 1024;
+
+    private SurveyBranchReviewSnapshot() { }
+
+    public Guid TenantId { get; private init; }
+    Guid ITenantEntity.TenantId
+    {
+        get => TenantId;
+        set
+        {
+            if (value != TenantId)
+                throw new InvalidOperationException("Tenant identity is immutable.");
+        }
+    }
+
+    public Guid FormDefinitionId { get; private init; }
+    public Guid SourceDraftId { get; private init; }
+    public long SourceDraftRevision { get; private init; }
+    public DateTimeOffset CreatedAtUtc { get; private init; }
+    public int FormatVersion { get; private init; }
+    public string SnapshotJson { get; private init; } = string.Empty;
+    public string Digest { get; private set; } = string.Empty;
+
+    public static SurveyBranchReviewSnapshot Freeze(FormDefinition form, SurveyQuestionDraft draft, DateTimeOffset now)
+    {
+        if (form.Id != draft.FormDefinitionId || form.TenantId != draft.TenantId || draft.SurveyTargetId is not null ||
+            draft.ArchivedAtUtc is not null || draft.Revision <= 0)
+            throw new ArgumentException("The source must be a current common survey draft.");
+
+        var fields = draft.ReadQuestions().Select(question => question.Field).ToArray();
+        var sections = draft.ReadSections().ToArray();
+        SurveySections.Validate(sections, fields, publishing: true);
+        var branch = draft.CompileSavedBranchRules()
+            ?? throw new ArgumentException("Save branch rules before creating a review snapshot.");
+        var payload = SurveySchemaSnapshot.WritePart(new Snapshot(fields, sections, JsonSerializer.Deserialize<JsonElement>(branch.Json)));
+        RequireBounds(payload);
+        var snapshot = new SurveyBranchReviewSnapshot
+        {
+            TenantId = form.TenantId,
+            FormDefinitionId = form.Id,
+            SourceDraftId = draft.Id,
+            SourceDraftRevision = draft.Revision,
+            CreatedAtUtc = now.ToUniversalTime(),
+            FormatVersion = CurrentFormatVersion,
+            SnapshotJson = payload,
+        };
+        snapshot.Digest = snapshot.ComputeDigest();
+        return snapshot;
+    }
+
+    public (IReadOnlyList<SurveyField> Fields, IReadOnlyList<SurveySection> Sections, SurveyBranchSnapshot Branch) Read()
+    {
+        if (FormatVersion != CurrentFormatVersion)
+            throw new InvalidOperationException("The branch review snapshot format is unsupported.");
+        RequireBounds(SnapshotJson);
+        if (!string.Equals(Digest, ComputeDigest(), StringComparison.Ordinal))
+            throw new InvalidOperationException("The branch review snapshot could not be verified.");
+        var snapshot = SurveySchemaSnapshot.ReadPart<Snapshot>(SnapshotJson);
+        if (snapshot.Fields is not { } fields || snapshot.Sections is not { } sections ||
+            snapshot.Layout.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("The branch review snapshot is incomplete.");
+        SurveySections.Validate(sections, fields, publishing: true);
+        return (fields, sections, SurveyBranchSnapshot.ReadForReviewedDraft(snapshot.Layout.GetRawText(), fields));
+    }
+
+    private string ComputeDigest()
+    {
+        var input = string.Create(CultureInfo.InvariantCulture,
+            $"aq.common-branch-review/{FormatVersion}\n{TenantId:D}\n{FormDefinitionId:D}\n{SourceDraftId:D}\n{SourceDraftRevision}\n{SnapshotJson}");
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+    }
+
+    private static void RequireBounds(string payload)
+    {
+        if (Encoding.UTF8.GetByteCount(payload) is 0 or > MaximumSnapshotBytes)
+            throw new ArgumentException("The branch review snapshot exceeds its size limit.");
+    }
+
+    private sealed record Snapshot(SurveyField[] Fields, SurveySection[] Sections, JsonElement Layout);
+}

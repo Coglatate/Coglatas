@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(54, operations.Length);
+        Assert.Equal(58, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -82,6 +82,18 @@ public sealed class AqManagementOpenApiTests
             Assert.True(EnvelopeData(root, branchResponses, "200").TryGetProperty("reachedFields", out _));
             Assert.True(JsonSchema(root, branchPreview.GetProperty("requestBody")).TryGetProperty("expectedDraftRevision", out _));
         }
+        const string branchReviews = "/api/v1/core/forms/{formId}/branch-review-snapshots";
+        var branchCollection = paths.GetProperty(branchReviews);
+        var branchFreeze = branchCollection.GetProperty("post");
+        Assert.True(JsonSchema(root, branchFreeze.GetProperty("requestBody")).TryGetProperty("expectedDraftRevision", out _));
+        Assert.True(branchFreeze.GetProperty("responses").TryGetProperty("409", out _));
+        Assert.True(EnvelopeData(root, branchCollection.GetProperty("get").GetProperty("responses"), "200")
+            .TryGetProperty("items", out _));
+        var snapshot = paths.GetProperty(branchReviews + "/{snapshotId}").GetProperty("get");
+        Assert.True(EnvelopeData(root, snapshot.GetProperty("responses"), "200").TryGetProperty("fields", out _));
+        var snapshotPreview = paths.GetProperty(branchReviews + "/{snapshotId}/preview").GetProperty("post");
+        Assert.True(EnvelopeData(root, snapshotPreview.GetProperty("responses"), "200").TryGetProperty("reachedFields", out _));
+
         var readiness = paths.GetProperty("/api/v1/core/events/{eventId}/program-readiness")
             .GetProperty("get").GetProperty("responses");
         var readinessData = EnvelopeData(root, readiness, "200");

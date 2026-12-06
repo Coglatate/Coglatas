@@ -19,7 +19,7 @@ namespace Coglatas.Tests.Aq;
 
 [Trait("Feature", "AQ")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class AqOperatorHostedPostgreSqlTests
+public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
     public Task WorkspaceAuthoringEditsRevisionCheckedSurveyDraftsWithoutAnEvent() =>

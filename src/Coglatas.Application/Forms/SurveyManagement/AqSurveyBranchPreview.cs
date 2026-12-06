@@ -51,19 +51,10 @@ public sealed partial class AqSurveyManagementService
                 commonFields = common.Fields.OrderBy(field => field.SortOrder).Select(field => field.ToSurveyField()).ToArray();
             }
 
-            var answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            if (request.Answers is { } previewAnswers)
-            {
-                if (previewAnswers.Count > 400)
-                    return Invalid<AqBranchPreview>("The preview exceeds the supported answer count.");
-
-                foreach (var answer in previewAnswers)
-                {
-                    if (answer is null || string.IsNullOrWhiteSpace(answer.FieldKey) || answer.FieldKey.Length > 128 ||
-                        !answers.TryAdd(answer.FieldKey, answer.Value))
-                        return Invalid<AqBranchPreview>("Supply distinct question keys for the preview answers.");
-                }
-            }
+            var parsedAnswers = ReadBranchPreviewAnswers(request.Answers);
+            if (!parsedAnswers.IsSuccess)
+                return Failure<AqBranchPreview>(parsedAnswers.ErrorDetail!);
+            var answers = parsedAnswers.Value!;
 
             SurveyBranchSnapshot? branch;
             try
@@ -94,4 +85,21 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqBranchPreview(draft.Revision, commonVersionId, preview.ReachedFields,
                 preview.Error is { } failure ? Wire(failure) : null, preview.FieldKey));
         }, cancellationToken);
+
+    private static Result<Dictionary<string, JsonElement>> ReadBranchPreviewAnswers(
+        IReadOnlyList<AqPublicAnswerInput?>? previewAnswers)
+    {
+        var answers = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (previewAnswers is { Count: > 400 })
+            return Invalid<Dictionary<string, JsonElement>>("The preview exceeds the supported answer count.");
+
+        foreach (var answer in previewAnswers ?? [])
+        {
+            if (answer is null || string.IsNullOrWhiteSpace(answer.FieldKey) || answer.FieldKey.Length > 128 ||
+                !answers.TryAdd(answer.FieldKey, answer.Value))
+                return Invalid<Dictionary<string, JsonElement>>("Supply distinct question keys for the preview answers.");
+        }
+
+        return Success(answers);
+    }
 }

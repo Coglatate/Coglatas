@@ -710,6 +710,8 @@ dotnet ef database update \
 
 The AQ draft archival migration keeps archived rows and enforces one active draft per owner. Archival is disabled by default. Keep `AQ__EnableQuestionDraftArchival` unset or false while any earlier application instance can read drafts. Apply the migration and complete the rollout to archive-aware readers before setting it to true. Disabling archival prevents new archives. Earlier application versions cannot safely read existing archives, and the down migration refuses to run while archived rows exist.
 
+The common branch review snapshot migration adds an append-only survey table with tenant and form ownership. Snapshots are separate from mutable drafts and active publications. Roll back the binary with the migration still applied to retain frozen reviews. The down migration refuses to run while any review snapshots exist.
+
 Before merging a migration:
 
 1. Review generated SQL.

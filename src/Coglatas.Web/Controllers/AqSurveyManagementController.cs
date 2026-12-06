@@ -150,6 +150,36 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> PreviewCommonDraftBranches(Guid formId, AqBranchPreviewRequest request, CancellationToken ct) =>
         Respond(await service.PreviewDraftBranchesAsync(formId, false, request, ct));
 
+    [HttpPost("forms/{formId:guid}/branch-review-snapshots")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotSummary>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> FreezeBranchReviewSnapshot(
+        Guid formId, AqFreezeBranchReviewSnapshotRequest request, CancellationToken ct) =>
+        Respond(await service.FreezeBranchReviewSnapshotAsync(formId, request, ct));
+
+    [HttpGet("forms/{formId:guid}/branch-review-snapshots")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqBranchReviewSnapshotSummary>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> BranchReviewSnapshots(Guid formId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ListBranchReviewSnapshotsAsync(formId, cursor, pageSize, ct));
+
+    [HttpGet("forms/{formId:guid}/branch-review-snapshots/{snapshotId:guid}")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotDetail>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> BranchReviewSnapshot(Guid formId, Guid snapshotId, CancellationToken ct) =>
+        Respond(await service.GetBranchReviewSnapshotAsync(formId, snapshotId, ct));
+
+    [HttpPost("forms/{formId:guid}/branch-review-snapshots/{snapshotId:guid}/preview")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotPreview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PreviewBranchReviewSnapshot(
+        Guid formId, Guid snapshotId, AqPreviewBranchReviewSnapshotRequest request, CancellationToken ct) =>
+        Respond(await service.PreviewBranchReviewSnapshotAsync(formId, snapshotId, request, ct));
+
     [HttpPut("forms/{formId:guid}/question-draft")]
     [ProducesResponseType<ApiSuccessEnvelope<AqQuestionDraft>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

@@ -11,7 +11,8 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string FoundationVersion = "aq-foundation-v2";
     private const string FeedbackVersion = "aq-feedback-v3";
     private const string DraftsVersion = "aq-question-drafts-v4";
-    internal const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
+    private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
+    internal const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
     private const string FoundationMigration = "20261124084252_AddSurveyPresentationFoundation";
     private const string CutoverMigration = "20261124085803_CutOverOrdinaryFormsToCanonicalSubmissions";
     private const string PrivacyMigration = "20261124091200_ProtectOrdinaryRespondentPrivacy";
@@ -21,6 +22,9 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string ScopedTemplatesMigration = "20261206022119_AddScopedSurveyTemplates";
     private static readonly AqTable QuestionDraftsTable =
         new("survey_question_drafts", DraftsMigration, ["form_definitions", "survey_targets"], []);
+    private const string BranchReviewSnapshotsMigration = "20261206083250_AddSurveyBranchReviewSnapshots";
+    private static readonly AqTable BranchReviewSnapshotsTable =
+        new("survey_branch_review_snapshots", BranchReviewSnapshotsMigration, ["form_definitions"], ["UPDATE", "DELETE"]);
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -257,6 +261,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Concat(PhysicalTables(ScopedTemplateTables.Select(table => table.Name), "uuid"));
         }
 
+        if (migrations.Contains(BranchReviewSnapshotsMigration))
+        {
+            Assert.Equal(ScopedTemplatesVersion, version);
+            version = BranchReviewSnapshotsVersion;
+            expected = expected.Append(new Relation(BranchReviewSnapshotsTable.Name, "r", "uuid"));
+        }
+
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT c.relname, c.relkind::text, format_type(a.atttypid, a.atttypmod)
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -285,9 +296,11 @@ internal static class SecurityArchitectureRlsRelationCatalogue
 
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
-        var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion;
+        var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion or BranchReviewSnapshotsVersion;
         AqTable[] tables = catalogue.Version switch
         {
+            BranchReviewSnapshotsVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+                .. ScopedTemplateTables, BranchReviewSnapshotsTable],
             ScopedTemplatesVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable, .. ScopedTemplateTables],
             DraftsVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable],
             FeedbackVersion => [.. FoundationTables, .. FeedbackTables],

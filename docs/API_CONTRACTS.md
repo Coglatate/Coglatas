@@ -1419,6 +1419,10 @@ Authorized common survey draft replacements can include `branch: { rules: [...] 
 
 The protected common `question-draft` response returns the optional saved branch rules. A common branch preview with `expectedDraftRevision` and no `layout` uses those saved rules. Supplying `layout` still previews a hypothetical layout. Saved branch rules prevent common publication until explicitly cleared. A revision-checked archive retains the stored rules with the archived draft. The protected rules do not affect current public forms or the presentation-specific draft contract.
 
+Common branch review snapshots use `/api/v1/core/forms/{formId}/branch-review-snapshots`. A publisher with the current form editor and workspace survey management permissions can POST `{ "expectedDraftRevision": 7 }` to freeze that active revision's validated questions, sections and saved rules. The complete serialized snapshot is limited to 4 MiB. A retry against the same active revision returns the same snapshot and digest. Concurrent insertion may return `409 RowVersionConflict` and can be retried against that revision. A changed or archived active draft cannot be frozen using the old expected revision.
+
+Authorized form editors can list snapshot metadata with the standard cursor parameters, GET an individual snapshot's frozen fields and sections, and POST synthetic answers to the snapshot's `/preview` route. Preview uses the frozen labels, answer contracts and graph, even after someone edits or archives the source draft. An unsupported or invalid snapshot fails closed. Freezing and preview do not publish a form, change the current draft, alter a survey target, or create submissions.
+
 Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
 
 ## Public AQ survey appearance

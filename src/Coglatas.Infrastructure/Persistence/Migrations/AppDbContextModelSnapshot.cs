@@ -6280,6 +6280,62 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.ToTable("subscriptions", (string)null);
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyBranchReviewSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Digest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("FormDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FormatVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SourceDraftId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SourceDraftRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("FormDefinitionId", "TenantId");
+
+                    b.HasIndex("TenantId", "FormDefinitionId", "Id")
+                        .HasDatabaseName("IX_aq_branch_review_form_history");
+
+                    b.HasIndex("TenantId", "FormDefinitionId", "SourceDraftId", "SourceDraftRevision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_aq_branch_review_source_revision");
+
+                    b.ToTable("survey_branch_review_snapshots", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_branch_review_snapshots_format", " \"FormatVersion\" > 0 ");
+
+                            t.HasCheckConstraint("CK_survey_branch_review_snapshots_payload", " octet_length(\"SnapshotJson\") BETWEEN 1 AND 4194304 ");
+
+                            t.HasCheckConstraint("CK_survey_branch_review_snapshots_revision", " \"SourceDraftRevision\" > 0 ");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyCampaign", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10474,6 +10530,16 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Navigation("Plan");
 
                     b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyBranchReviewSnapshot", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.FormDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("FormDefinitionId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyCampaign", b =>
