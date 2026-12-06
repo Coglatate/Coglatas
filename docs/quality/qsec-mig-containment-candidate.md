@@ -137,3 +137,22 @@ rechecked. Each format retains its own denominator. The manifest is not
 a new-code coverage calculation, a substitute SAST result, or release
 approval. Quality thresholds remain NOT_EVALUATED. A temporary exact-branch
 push trigger launches this new check; remove before merge.
+
+## SDK analyzer candidate and remaining lint adjustment
+
+At e2a3c5ee the 11 native evidence refusal tests, Actions static analysis,
+publication diagnostic and LegacyNameGuard passed. Windows coverage passed;
+the Linux end-to-end manifest run was in progress at observation.
+The native lint inventories reconciled all 195 rules. The previous one-var
+increase was removed, but the combined declarations introduced sort-vars +1.
+Reorder those declarations; no baseline or rule configuration changes.
+Restore coverage to manual-only to preserve the in-flight qualification.
+
+The next SAST diagnostic uses the existing pinned SDK's built-in security
+analyzer only. Microsoft documents AnalysisModeSecurity=All and CA5394,
+which is not enabled by default in .NET 11. Upstream SDK source is MIT;
+the installed archive's license and third-party notices are authoritative.
+The synthetic compile-only controls capture those notices, analyzer hashes
+and matching detection/no-detection logs. No additional NuGet package,
+Semgrep/Bandit install, product security scan, or release gate is enabled.
+Qualification and exact distribution review remain pending.

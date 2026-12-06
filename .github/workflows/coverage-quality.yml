@@ -7,9 +7,6 @@ name: Independent Coverage Evidence (qualification)
 # The legacy internal artifact/validator names remain temporarily stable.
 on:
   workflow_dispatch:
-  # Temporary branch-only end-to-end qualification; remove before Main merge.
-  push:
-    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]
 
 concurrency:
   group: independent-coverage-${{ github.ref }}

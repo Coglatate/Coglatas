@@ -123,3 +123,13 @@ producer bindings before retaining a run-bound manifest. It deliberately
 does not aggregate incompatible line/sequence-point denominators or
 declare a new-code coverage or release gate pass. All thresholds and
 replacement SAST remain pending qualified implementations.
+
+## Built-in SDK security analyzer qualification
+
+The retirement diagnostic tests the already pinned SDK's Security analysis
+profile with synthetic compile-only CA5394 controls and offline restore.
+It captures exact installed license/notice files, analyzer binary hashes and
+run identity. The SDK source uses MIT; distributed archive notices are
+authoritative. A synthetic pass does not establish product SAST coverage,
+an entitlement decision or CodeQL equivalence. Product analysis remains
+NOT_EVALUATED pending review and a qualified rule and scope contract.

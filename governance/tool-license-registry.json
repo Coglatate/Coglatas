@@ -49,7 +49,10 @@
       "version": "11.0.100",
       "source": "https://learn.microsoft.com/dotnet/fundamentals/code-analysis/overview",
       "ruleSource": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings",
-      "pending": "Review exact distributed SDK/analyzer licenses, effective configuration and coverage; no CodeQL equivalence."
+      "pending": "Review captured installed distribution notices and analyzer hashes; qualify actual product configuration, rule applicability, diagnostics, coverage and compensating controls. No CodeQL equivalence.",
+      "engineSource": "https://github.com/dotnet/sdk/blob/main/LICENSE.TXT",
+      "licenseEvidence": "MIT in upstream SDK source; Microsoft identifies the downloaded archive LICENSE.txt and ThirdPartyNotices.txt as authoritative. Exact installed notice capture is being qualified; not a complete entitlement review.",
+      "qualification": "Synthetic CA5394 positive/negative compile-only controls under the existing SDK pin; no product scanning or new analyzer package."
     },
     {
       "id": "semgrep-ce",
