@@ -23,7 +23,7 @@ import { AqDesignImagePicker } from './aq-design-image-picker';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
-import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
+import { aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -112,11 +112,15 @@ interface Target {
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
+type CustomDraftTheme = AqSurveyTheme & { mode: 'light' | 'dark' };
+type DraftThemeSelection = AqBuiltInTheme | 'custom' | '';
+
 interface QuestionDraft {
   revision: number;
   questions: DraftQuestion[];
   archiveEnabled?: boolean;
   publicThemePreset?: AqBuiltInTheme;
+  customTheme?: CustomDraftTheme;
   branch?: { rules: AqDraftBranchRule[] };
 }
 interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
@@ -329,11 +333,17 @@ export class AqManagement {
       ? [{ id: target.id, projectId, key: projectId + ':' + target.id + ':' + target.versionNo }] : [];
   });
   protected readonly targetThemeOptions = Object.keys(aqBuiltInThemes) as AqBuiltInTheme[];
-  protected readonly draftThemePreset = signal<AqBuiltInTheme | ''>('');
-  private savedDraftThemePreset: AqBuiltInTheme | '' = '';
+  protected readonly draftThemePreset = signal<DraftThemeSelection>('');
+  private savedDraftThemePreset: DraftThemeSelection = '';
+  protected readonly draftCustomTheme = signal<CustomDraftTheme>({ ...aqBuiltInThemes.standard, mode: 'light' });
+  private savedDraftCustomTheme?: CustomDraftTheme;
+  protected readonly customThemeColors = ['background', 'text', 'actionBackground', 'actionText'] as const;
+  protected readonly customThemeFonts = Object.keys(aqThemeFonts) as (keyof typeof aqThemeFonts)[];
+  protected readonly customThemeRadii = Object.keys(aqThemeRadii) as (keyof typeof aqThemeRadii)[];
+  protected readonly customThemeSpacings = Object.keys(aqThemeSpacing) as (keyof typeof aqThemeSpacing)[];
   protected readonly draftThemePreview = computed(() => {
     const preset = this.draftThemePreset();
-    return preset ? aqBuiltInThemes[preset] : null;
+    return preset === 'custom' ? this.draftCustomTheme() : preset ? aqBuiltInThemes[preset] : null;
   });
   private readonly pinnedAppearanceBinding = computed(() => {
     const target = this.selectedTarget();
@@ -343,9 +353,10 @@ export class AqManagement {
     source: this.pinnedAppearanceBinding,
     computation: (): 'loading' | 'unavailable' | { theme: AqSurveyTheme | null } => 'loading',
   });
-  protected draftThemeStatus(): 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' {
+  protected draftThemeStatus(): 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' | 'unsavedCustom' | 'savedCustom' {
     const preset = this.draftThemePreset();
-    if (preset !== this.savedDraftThemePreset) return 'unsavedDraftTheme';
+    if (preset === 'custom') return this.draftThemeChanged() ? 'unsavedCustom' : 'savedCustom';
+    if (this.draftThemeChanged()) return 'unsavedDraftTheme';
     return preset ? 'savedDraftTheme' : 'carryDraftTheme';
   }
 
@@ -356,7 +367,13 @@ export class AqManagement {
   protected get targetThemeCopy() {
     return this.i18n.locale() === 'ja'
       ? { theme: '公開テーマ', inherit: '標準表示のまま', carry: '現在公開中のテーマを維持',
-          draft: '次の公開版のテーマ', pinned: '現在公開中のテーマ', defaultAppearance: '標準表示',
+          draft: '次の公開版のテーマ', custom: 'カスタム（レビュー用）',
+          customPreview: 'カスタムテーマのレビュー', unsavedCustom: 'レビュー案を下書きに保存してください。',
+          savedCustom: 'レビュー案を保存しました。公開するには、標準テーマまたは公開中のテーマを選択して保存してください。',
+          background: '背景', text: '本文', actionBackground: 'ボタン背景', actionText: 'ボタン文字',
+          mode: 'モード', light: 'ライト', dark: 'ダーク', font: 'フォント', radius: '角の丸み', spacing: '間隔',
+          coglatas: '標準', systemSans: 'ゴシック', systemSerif: '明朝', none: 'なし', small: '小', medium: '中',
+          large: '大', extraLarge: '特大', compact: '狭い', comfortable: '標準', spacious: '広い', pinned: '現在公開中のテーマ', defaultAppearance: '標準表示',
           appearanceLoading: '公開中のテーマを読み込んでいます。', appearanceUnavailable: '公開中のテーマを確認できません。',
           unsavedDraftTheme: '選択内容を下書きに保存してください。保存後、公開すると反映されます。',
           savedDraftTheme: '下書きに保存済みです。公開すると反映されます。',
@@ -364,7 +381,13 @@ export class AqManagement {
           saved: '保存済みのテーマ', proposed: '編集中のテーマ', standard: '標準', school: '学校',
           event: 'イベント', business: 'ビジネス', sample: '送信' }
       : { theme: 'Public theme', inherit: 'Keep current appearance', carry: 'Keep the published theme',
-          draft: 'Theme for the next publication', pinned: 'Currently published theme', defaultAppearance: 'Default appearance',
+          draft: 'Theme for the next publication', custom: 'Custom review proposal',
+          customPreview: 'Custom theme review', unsavedCustom: 'Save the custom proposal to the draft for review.',
+          savedCustom: 'The proposal is saved for review. To publish, select and save a built-in theme or keep the published theme.',
+          background: 'Background', text: 'Text', actionBackground: 'Button background', actionText: 'Button text',
+          mode: 'Mode', light: 'Light', dark: 'Dark', font: 'Font', radius: 'Corners', spacing: 'Spacing',
+          coglatas: 'Default', systemSans: 'System sans', systemSerif: 'System serif', none: 'None', small: 'Small',
+          medium: 'Medium', large: 'Large', extraLarge: 'Extra large', compact: 'Compact', comfortable: 'Comfortable', spacious: 'Spacious', pinned: 'Currently published theme', defaultAppearance: 'Default appearance',
           appearanceLoading: 'Loading the published theme.', appearanceUnavailable: 'Could not verify the published theme.',
           unsavedDraftTheme: 'Save this selection to the draft before publishing it.',
           savedDraftTheme: 'Saved in the draft. The theme takes effect when you publish.',
@@ -1388,15 +1411,45 @@ export class AqManagement {
     const status = this.questionDraftStatus();
     if (status === 'conflict' || status === 'failed') return;
     this.questionDraftStatus.set('unsaved');
-    if (autosave && this.questionDraftRevision > 0 && this.draftThemePreset() === this.savedDraftThemePreset)
+    if (autosave && this.questionDraftRevision > 0 && !this.draftThemeChanged())
       this.scheduleQuestionAutosave();
   }
 
-  protected editDraftTheme(preset: AqBuiltInTheme | ''): void {
+  protected editDraftTheme(preset: DraftThemeSelection): void {
     if (this.busy() || this.editingKind() !== 'target' || preset === this.draftThemePreset()) return;
+    if (preset !== '' && preset !== 'custom' && !Object.hasOwn(aqBuiltInThemes, preset)) return;
     this.cancelQuestionAutosave();
+    if (preset === 'custom' && !this.savedDraftCustomTheme) {
+      const current = this.draftThemePreview();
+      this.draftCustomTheme.set({ ...(current ?? aqBuiltInThemes.standard), mode: 'light' });
+    }
     this.draftThemePreset.set(preset);
     this.markDraftEdited(false);
+  }
+
+  protected editCustomDraftTheme<K extends keyof CustomDraftTheme>(key: K, value: CustomDraftTheme[K]): void {
+    if (this.busy() || this.draftThemePreset() !== 'custom' || this.draftCustomTheme()[key] === value) return;
+    this.cancelQuestionAutosave();
+    this.draftCustomTheme.update(theme => ({ ...theme, [key]: value }));
+    this.markDraftEdited(false);
+  }
+
+  protected conflictThemeChanged(current: QuestionDraft): boolean {
+    if (this.editingKind() !== 'target') return false;
+    const saved = current.customTheme ? 'custom' : current.publicThemePreset ?? '';
+    return saved !== this.draftThemePreset() || (saved === 'custom' && this.customThemesDiffer(current.customTheme));
+  }
+
+  private customThemesDiffer(other?: CustomDraftTheme): boolean {
+    return !other || this.customThemeColors.some(role =>
+      this.draftCustomTheme()[role].toUpperCase() !== other[role].toUpperCase()) ||
+      this.draftCustomTheme().mode !== other.mode || this.draftCustomTheme().font !== other.font ||
+      this.draftCustomTheme().radius !== other.radius || this.draftCustomTheme().spacing !== other.spacing;
+  }
+
+  private draftThemeChanged(): boolean {
+    return this.draftThemePreset() !== this.savedDraftThemePreset ||
+      (this.draftThemePreset() === 'custom' && this.customThemesDiffer(this.savedDraftCustomTheme));
   }
 
   private scheduleQuestionAutosave(): void {
@@ -1607,7 +1660,7 @@ export class AqManagement {
       this.incompatibleTargetPublication.set(false);
       this.questionDraftRevision = draft.revision;
       this.draftQuestions = draft.questions;
-      this.setSavedDraftTheme(draft.publicThemePreset);
+      this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
       this.rememberCommonBranch(draft);
       this.resetQuestionHistory(draft.questions.map(question => question.field));
       this.questionDraftStatus.set('loaded');
@@ -1647,12 +1700,15 @@ export class AqManagement {
     const fields = this.fields();
     const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
     const preset = this.draftThemePreset();
-    const themeChanged = this.editingKind() === 'target' && preset !== this.savedDraftThemePreset;
+    const themeChanged = this.editingKind() === 'target' && this.draftThemeChanged();
+    const appearance = preset === 'custom'
+      ? { publicThemePreset: 'custom', customTheme: this.draftCustomTheme() }
+      : { publicThemePreset: preset || null };
     const singleChange = !themeChanged && !branch && expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
     const operation = singleChange
       ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
       : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields,
-          ...(themeChanged ? { appearance: { publicThemePreset: preset || null } } : {}),
+          ...(themeChanged ? { appearance } : {}),
           ...(branch ? { branch } : {}) });
 
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
@@ -1703,7 +1759,7 @@ export class AqManagement {
         this.questionDraftRevision = draft.revision;
         this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
         this.draftQuestions = draft.questions;
-        this.setSavedDraftTheme(draft.publicThemePreset);
+        this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
         this.rememberCommonBranch(draft);
         apply(draft);
       },
@@ -1723,8 +1779,10 @@ export class AqManagement {
     return id ? `${common ? 'forms' : 'survey-targets'}/${aqSegment(id)}/question-draft` : '';
   }
 
-  private setSavedDraftTheme(preset?: AqBuiltInTheme): void {
-    this.savedDraftThemePreset = preset ?? '';
+  private setSavedDraftTheme(preset?: AqBuiltInTheme, customTheme?: CustomDraftTheme): void {
+    this.savedDraftCustomTheme = customTheme;
+    this.draftCustomTheme.set(customTheme ?? { ...aqBuiltInThemes.standard, mode: 'light' });
+    this.savedDraftThemePreset = customTheme ? 'custom' : preset ?? '';
     this.draftThemePreset.set(this.savedDraftThemePreset);
   }
 
@@ -1755,7 +1813,7 @@ export class AqManagement {
   protected draftReviewPending(): boolean {
     const status = this.questionDraftStatus();
     return this.questionDraftRefreshing() || status === 'conflict' || status === 'restore-conflict' ||
-      (this.editingKind() === 'target' && this.draftThemePreset() !== this.savedDraftThemePreset) ||
+      (this.editingKind() === 'target' && (this.draftThemePreset() === 'custom' || this.draftThemeChanged())) ||
       (this.questionDraftRevision > 0 && status !== 'saved' && status !== 'loaded');
   }
 

@@ -10,12 +10,17 @@ public sealed record AqDraftQuestion(AqFormField Field, long VersionNo);
 public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestion> Questions, bool ArchiveEnabled,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublicThemePreset = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqDraftBranchChange? Branch = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqDraftBranchChange? Branch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? CustomTheme = null);
 public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
     long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false,
     IReadOnlyList<SurveySection>? Sections = null, AqDraftAppearanceChange? Appearance = null, AqDraftBranchChange? Branch = null);
-public sealed record AqDraftAppearanceChange([property: JsonRequired] string? PublicThemePreset);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AqDraftAppearanceChange([property: JsonRequired] string? PublicThemePreset, AqCustomDraftTheme? CustomTheme = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AqCustomDraftTheme(string Background, string Text, string ActionBackground, string ActionText,
+    string Mode, string Font, string Radius, string Spacing);
 public sealed record AqDraftBranchChange([property: JsonRequired] JsonElement? Rules);
 public sealed record AqUpdateDraftQuestionRequest(long? ExpectedVersionNo, AqFormField? Field);
 
@@ -54,6 +59,7 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqQuestionDraft>("Save branching rules on the common survey draft.");
 
             FormDesignPreset? selectedPreset = null;
+            FormDesignTheme? customTheme = null;
             if (request.Appearance is { } appearance)
             {
                 if (!forTarget)
@@ -61,7 +67,13 @@ public sealed partial class AqSurveyManagementService
                 var target = await RequireTargetAsync(ownerId, Manage, token);
                 if (!target.IsSuccess)
                     return Failure<AqQuestionDraft>(target.ErrorDetail!);
-                if (appearance.PublicThemePreset is { } preset)
+                if (appearance.CustomTheme is { } custom)
+                {
+                    if (appearance.PublicThemePreset != "custom" || !TryReadCustomTheme(custom, out customTheme))
+                        return Failure<AqQuestionDraft>(new("ValidationFailed",
+                            "Supply supported theme tokens with sufficient contrast.", Target: "customTheme"));
+                }
+                else if (appearance.PublicThemePreset is { } preset)
                 {
                     if (!TryWireEnum(preset, out FormDesignPreset parsed))
                         return Failure<AqQuestionDraft>(new("ValidationFailed",
@@ -100,6 +112,8 @@ public sealed partial class AqSurveyManagementService
             }
             if (request.Branch is { } branch)
                 draft.ReplaceQuestionsAndBranchRules(fields, sections, branch.Rules);
+            else if (customTheme is not null)
+                draft.ReplaceQuestionsAndCustomTheme(fields, sections, customTheme);
             else if (request.Appearance is not null)
                 draft.ReplaceQuestions(fields, sections, selectedPreset);
             else
@@ -279,7 +293,29 @@ public sealed partial class AqSurveyManagementService
                     question.VersionNo);
             }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null,
             draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null,
-            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(rules) : null);
+            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(rules) : null,
+            draft.ReadCustomTheme() is { } theme ? new AqCustomDraftTheme(theme.Background.ToString(), theme.Text.ToString(),
+                theme.ActionBackground.ToString(), theme.ActionText.ToString(), Wire(theme.Mode), Wire(theme.Font),
+                Wire(theme.Radius), Wire(theme.Spacing)) : null);
+
+    private static bool TryReadCustomTheme(AqCustomDraftTheme input, out FormDesignTheme? theme)
+    {
+        theme = null;
+        if (!TryWireEnum(input.Mode, out FormDesignMode mode) || !TryWireEnum(input.Font, out FormDesignFont font) ||
+            !TryWireEnum(input.Radius, out FormDesignRadius radius) || !TryWireEnum(input.Spacing, out FormDesignSpacing spacing))
+            return false;
+        try
+        {
+            theme = FormDesignSnapshot.Publish(null, null, null, new FormDesignLayer(
+                FormDesignColor.Parse(input.Background), FormDesignColor.Parse(input.Text),
+                FormDesignColor.Parse(input.ActionBackground), FormDesignColor.Parse(input.ActionText), mode, font, radius, spacing)).Theme;
+            return true;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
         Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)

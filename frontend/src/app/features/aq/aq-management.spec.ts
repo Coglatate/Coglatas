@@ -1271,6 +1271,78 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
+  it('saves and restores a custom theme proposal while blocking target publication', async () => {
+    const path = 'survey-targets/target/question-draft';
+    const questions = [{ field: fields[0], versionNo: 4 }];
+    const custom = {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#087b65', actionText: '#F0F4FA',
+      mode: 'light', font: 'coglatas', radius: 'medium', spacing: 'comfortable',
+    };
+    read.mockImplementation(route => route === path ? of({ revision: 4, questions }) : readDefault(route));
+    command.mockReturnValueOnce(of({ revision: 5, questions, customTheme: { ...custom, actionBackground: '#087B65' } }))
+      .mockReturnValueOnce(of({ revision: 6, questions }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    select(harness, 'aq-target-draft-theme', 'custom');
+    const actionColor = root.querySelectorAll<HTMLInputElement>('input[type=color]')[2];
+    actionColor.value = '#087b65';
+    actionColor.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 4, fields: [fields[0]], appearance: { publicThemePreset: 'custom', customTheme: custom },
+    });
+    harness.detectChanges();
+    expect(button('aq-publish-target').disabled).toBe(true);
+    expect(root.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
+      .toBe('#087B65');
+    select(harness, 'aq-target-draft-theme', '');
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      expectedVersionNo: 5, fields: [fields[0]], appearance: { publicThemePreset: null },
+    });
+    harness.detectChanges();
+    expect(button('aq-publish-target').disabled).toBe(false);
+  });
+
+  it('identifies a conflicting remote custom theme while preserving the local carry choice', async () => {
+    const path = 'survey-targets/target/question-draft';
+    const questions = [{ field: fields[0], versionNo: 4 }];
+    read.mockImplementation(route => route === path ? of({ revision: 4, questions }) : readDefault(route));
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-edit-target-questions').click();
+    harness.detectChanges();
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+    button('aq-save-question-draft').click();
+    harness.detectChanges();
+
+    read.mockImplementation(route => route === path ? of({ revision: 5, questions, customTheme: {
+      background: '#FFFFFF', text: '#29374C', actionBackground: '#087B65', actionText: '#FFFFFF',
+      mode: 'light', font: 'systemSerif', radius: 'small', spacing: 'spacious',
+    } }) : readDefault(route));
+    button('aq-review-draft-conflict').click();
+    harness.detectChanges();
+    const comparison = root.querySelector('[data-testid="aq-draft-conflict-details"] dl')!;
+    expect(comparison.textContent).toContain('Custom review proposal');
+    expect(comparison.textContent).toContain('Keep the published theme');
+    expect(comparison.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
+      .toBe('#087B65');
+    expect(button('aq-publish-target').disabled).toBe(true);
+  });
+
   it('sends target replacement confirmation only after an explicit choice for the saved draft and reason', async () => {
     read.mockImplementation(path => path === 'survey-targets/target/question-draft'
       ? of({ revision: 4, questions: [{ field: fields[0], versionNo: 4 }] }) : readDefault(path));
