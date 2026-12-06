@@ -35,7 +35,7 @@ public static class AqPublicRoutes
         return segments switch
         {
             ["feedback" or "feedback-invitations" or "forms" or "presentations" or
-                "presentation-feedback-exports" or "survey-campaigns" or "survey-targets", ..] => true,
+                "presentation-feedback-exports" or "survey-campaigns" or "survey-targets" or "survey-templates", ..] => true,
             ["events", _, "presentations" or "program-code" or "feedback-settings" or "survey-campaigns" or
                 "feedback-summary" or "feedback-invitations" or "feedback-invitation-policy" or "program-readiness", ..] => true,
             ["workspaces", _, "survey-forms"] => true,
