@@ -90,6 +90,7 @@ async function readPublication(page: Page, formId: string, fields: unknown[], dr
 
 async function openEventReception(page: Page, eventId: string) {
   await page.goto(`/app/aq/manage/${eventId}`);
+  await expect(page.getByTestId('aq-refresh-management')).toBeEnabled({ timeout: 25_000 });
   const eventFormTitle = page.getByRole('textbox', { name: '新しいフォーム名', exact: true });
   const setReception = page.getByRole('button', { name: '受付を設定', exact: true });
   await expect(eventFormTitle.or(setReception)).toBeVisible();
@@ -304,7 +305,8 @@ test('authors and publishes a generic survey and Event common survey through the
   ]);
 });
 
-test('renders the pinned sections on the public respondent route', async ({ page, browser }) => {
+test('renders pinned public sections and distributes the authorized target QR', async ({ page, browser, browserName }) => {
+  test.setTimeout(120_000);
   const eventId = fixture('EVENT_ID');
   const eventPath = `${core}/events/${eventId}`;
   const owner = { scopeType: 'project', scopeId: fixture('EVENT_PROJECT_ID') };
@@ -344,7 +346,7 @@ test('renders the pinned sections on the public respondent route', async ({ page
       settings: { enabled: true, resultsStopped: false } },
   });
   expect(target.status()).toBe(201);
-  const { data: { surveyEntryRef } } = await target.json();
+  const { data: { id: targetId, surveyEntryRef } } = await target.json();
   const enabled = await csrfAwareRequest(page.request, 'PATCH', campaignPath, {
     data: { expectedVersionNo: linked.versionNo, enabled: true, published: true },
   });
@@ -367,6 +369,73 @@ test('renders the pinned sections on the public respondent route', async ({ page
     expect((await receipt).status()).toBe(201);
   } finally {
     await guest.close();
+  }
+  const reopenTargetShare = async () => {
+    await page.reload();
+    await page.getByTestId('aq-campaign').selectOption(linked.id);
+    await page.getByTestId('aq-target').selectOption(targetId);
+  };
+  await reopenTargetShare();
+  const targetShare = page.getByRole('region', { name: '回答リンクとQRコード' });
+  const url = new URL(`/app/aq/surveys/${surveyEntryRef}`, fixture('SYNTHETIC_ORIGIN')).href;
+  await expect(targetShare.getByRole('textbox', { name: '回答URL' })).toHaveValue(url);
+  await expect(targetShare.getByRole('img', { name: 'アンケート回答ページのQRコード' }))
+    .toHaveJSProperty('complete', true);
+  await expect(targetShare.getByRole('img', { name: 'アンケート回答ページのQRコード' }))
+    .not.toHaveJSProperty('naturalWidth', 0);
+
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await targetShare.getByRole('button', { name: '回答URLをコピー' }).click();
+    await expect(targetShare.getByText('回答URLをコピーしました。', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  }
+
+  await targetShare.getByRole('button', { name: '全画面QR表示' }).click();
+  const projection = targetShare.getByRole('dialog', { name: 'Synthetic sectional presentation' });
+  await expect(projection.getByRole('img', { name: '投影用アンケートQRコード' })).toBeVisible();
+  if (browserName === 'chromium') {
+    await expect.poll(() => page.evaluate(() =>
+      document.fullscreenElement?.classList.contains('qr-projection-surface'))).toBe(true);
+  }
+  await projection.getByRole('button', { name: '全画面表示を終了' }).click();
+  await expect(projection).toBeHidden();
+  await expect.poll(() => page.evaluate(() => !document.fullscreenElement)).toBe(true);
+
+  await targetShare.getByLabel('イベントロゴ（PNG/JPEG・2MB以下）').setInputFiles({
+    name: 'synthetic-event.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=', 'base64'),
+  });
+  await expect(targetShare.getByRole('img', { name: '選択したイベントロゴ' })).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await targetShare.getByRole('button', { name: 'A4ポスター PDFを保存' }).click();
+  const poster = await downloading;
+  expect(poster.suggestedFilename()).toBe('presentation-qr-poster-a4.pdf');
+  const stream = await poster.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const pdf = Buffer.concat(chunks).toString('latin1');
+  expect(pdf.startsWith('%PDF-')).toBe(true);
+  expect(pdf).toContain('/MediaBox [0 0 595.276 841.89]');
+
+  if (browserName === 'chromium') {
+    await page.route(page.url(), async route => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), 'permissions-policy': 'clipboard-write=(), fullscreen=()' },
+      });
+    }, { times: 1 });
+    await reopenTargetShare();
+    await targetShare.getByRole('button', { name: '回答URLをコピー' }).click();
+    await expect(targetShare.getByText('コピーできませんでした。URL欄から手動でコピーしてください。')).toBeVisible();
+    await expect(targetShare.getByRole('textbox', { name: '回答URL' })).toHaveValue(url);
+    await targetShare.getByRole('button', { name: '全画面QR表示' }).click();
+    await expect(projection.getByRole('img', { name: '投影用アンケートQRコード' })).toBeVisible();
+    expect(await page.evaluate(() => !document.fullscreenElement)).toBe(true);
+    await projection.getByRole('button', { name: '全画面表示を終了' }).click();
+    await expect(projection).toBeHidden();
   }
 });
 
