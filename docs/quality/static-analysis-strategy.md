@@ -133,3 +133,9 @@ run identity. The SDK source uses MIT; distributed archive notices are
 authoritative. A synthetic pass does not establish product SAST coverage,
 an entitlement decision or CodeQL equivalence. Product analysis remains
 NOT_EVALUATED pending review and a qualified rule and scope contract.
+
+The initial synthetic SDK diagnostic captured notices but failed before
+compilation because its assumed analyzer directory was incorrect. The
+candidate now resolves the actual MSBuild Analyzer items and verifies
+that their real files belong to the pinned SDK. This is not an independent
+license approval or a product SAST result.

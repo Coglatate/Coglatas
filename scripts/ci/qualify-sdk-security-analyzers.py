@@ -18,6 +18,16 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 RULE = "CA5394"
+EXPECTED_ANALYZERS = (
+    "Microsoft.CodeAnalysis.NetAnalyzers.dll",
+    "Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll",
+)
+ANALYSIS_PROPERTIES = (
+    "-p:EnableNETAnalyzers=true",
+    "-p:AnalysisModeSecurity=All",
+    "-p:RunAnalyzers=true",
+    "-p:RunAnalyzersDuringBuild=true",
+)
 PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -49,6 +59,35 @@ def command(args: list[str], cwd: Path, log: Path | None = None) -> str:
     if process.returncode:
         raise RuntimeError(f"Command failed: {args[0]} (exit {process.returncode}); see {log}")
     return process.stdout
+
+
+def selected_analyzers(sdk: Path, raw: str) -> dict:
+    """Require the actual evaluated SDK-owned analyzer items, never guessed paths."""
+    root = (sdk / "Sdks/Microsoft.NET.Sdk/analyzers").resolve(strict=True)
+    items = json.loads(raw)["Items"]["Analyzer"]
+    if not isinstance(items, list):
+        raise ValueError("Expected MSBuild Analyzer item list")
+    result = {}
+    for name in EXPECTED_ANALYZERS:
+        matches = []
+        for item in items:
+            full = item.get("FullPath")
+            if isinstance(full, str) and Path(full).name == name:
+                matches.append(Path(full))
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one evaluated SDK analyzer: {name}")
+        selected = matches[0]
+        if not selected.is_absolute():
+            raise ValueError(f"Non-absolute evaluated analyzer path: {name}")
+        actual = selected.resolve(strict=True)
+        try:
+            actual.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"Analyzer is not owned by the selected SDK: {name}") from exc
+        if not actual.is_file() or not actual.stat().st_size:
+            raise ValueError(f"Empty or invalid SDK analyzer: {name}")
+        result[name] = {"path": actual.relative_to(sdk).as_posix(), "sha256": digest(actual)}
+    return result
 
 
 def qualify(output: Path) -> dict:
@@ -85,13 +124,7 @@ def qualify(output: Path) -> dict:
                 raise ValueError("Installed license requires separate review")
         shutil.copyfile(source, output / name)
         notices[name] = digest(output / name)
-    analyzer_files = {}
-    analyzer_root = sdk / "Sdks/Microsoft.NET.Sdk/analyzers/dotnet/cs"
-    for name in ("Microsoft.CodeAnalysis.NetAnalyzers.dll", "Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll"):
-        path = analyzer_root / name
-        if not path.is_file() or not path.stat().st_size:
-            raise ValueError(f"SDK analyzer missing: {name}")
-        analyzer_files[name] = digest(path)
+    analyzer_files = None
 
     results = []
     with tempfile.TemporaryDirectory(prefix="qsec-sdk-control-") as temporary:
@@ -109,19 +142,28 @@ def qualify(output: Path) -> dict:
             (work / "Fixture.cs").write_text(source, encoding="utf-8")
             command(["dotnet", "restore", str(project), "--configfile", str(root / "NuGet.Config")],
                     work, output / f"{name}-restore.log")
+            evaluated = command(["dotnet", "msbuild", str(project), "-nologo",
+                                 "-getItem:Analyzer", *ANALYSIS_PROPERTIES],
+                                work, output / f"{name}-analyzer-items.json")
+            selected = selected_analyzers(sdk, evaluated)
+            if analyzer_files is not None and selected != analyzer_files:
+                raise ValueError("Control builds selected different SDK analyzer binaries")
+            analyzer_files = selected
             log = output / f"{name}-build.log"
             text = command(["dotnet", "build", str(project), "--no-restore",
                             "--disable-build-servers", "-t:Rebuild", "-p:UseSharedCompilation=false",
-                            "-p:AnalysisModeSecurity=All", "-p:RunAnalyzers=true",
-                            "-p:RunAnalyzersDuringBuild=true"], work, log)
+                            *ANALYSIS_PROPERTIES], work, log)
+            if re.search(r"\b(?:warning|error)\s+(?:AD0001|AD0002|CS8032|CS8034|CS9057)\s*:", text):
+                raise ValueError("Compiler reported an analyzer loading or execution failure")
             found = bool(re.search(r"\bwarning\s+" + RULE + r"\s*:", text))
             if found != (name == "positive"):
                 raise ValueError(f"Unexpected {RULE} detection in {name} control")
             results.append({"control": name, "expectedDiagnostic": name == "positive",
-                            "diagnosticObserved": found, "buildLogSha256": digest(log)})
+                            "diagnosticObserved": found, "buildLogSha256": digest(log),
+                            "evaluatedAnalyzerItemsSha256": digest(output / f"{name}-analyzer-items.json")})
     return {"schemaVersion": 1, "sourceSha": sha, "runId": run, "attempt": attempt,
             "sdkVersion": sdk_version, "rule": RULE, "controls": results,
-            "distributionNotices": notices, "analyzerSha256": analyzer_files,
+            "distributionNotices": notices, "evaluatedSdkAnalyzers": analyzer_files,
             "status": "SYNTHETIC_CONTROL_PASS", "productSastStatus": "NOT_EVALUATED",
             "licenseReviewStatus": "NOTICE_CAPTURED_REVIEW_PENDING",
             "releaseAdmission": "NOT_EVALUATED"}

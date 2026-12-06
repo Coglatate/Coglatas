@@ -156,3 +156,28 @@ The synthetic compile-only controls capture those notices, analyzer hashes
 and matching detection/no-detection logs. No additional NuGet package,
 Semgrep/Bandit install, product security scan, or release gate is enabled.
 Qualification and exact distribution review remain pending.
+
+## Final migration lint delta and SDK identity correction
+
+At c7500c09, both native lint inventories again reconciled all 195 rules.
+Candidate 82,740 ESLint / 3,445 Stylelint versus Main 82,744 / 3,445;
+positive excess 37,027 versus 37,031. No individual rule increased:
+no-magic-numbers -1, sort-keys -3, all remaining rows unchanged.
+Both gates still failed the inherited 159 ceilings. Do not rebaseline
+or treat delta parity as an enforcement pass. See #2670.
+Publication qualification, Actions static analysis and LegacyNameGuard passed.
+
+SDK diagnostic run 47643590172 retained the two installed distribution
+notice files (artifact 15984958223), but stopped at the incorrect hard-coded
+analyzer layout before compiling either control. The SDK's evaluated
+Analyzer items now determine which files are selected. The verifier requires
+exactly one of each expected analyzer, absolute paths and real files
+inside the pinned SDK analyzer directory, matching hashes across controls,
+and rejects analyzer loading/execution warnings. The SDK registry retains
+the notice artifact link but does not claim an independent license review.
+The 8 identity controls and actual compile-only detection controls still
+require hosted validation.
+
+The current long-running independent coverage run 47641839263 remains
+at its original SHA e2a3c5ee. No new push-triggered coverage run is requested
+by this patch; do not overwrite its evidence or label it final-head proof.

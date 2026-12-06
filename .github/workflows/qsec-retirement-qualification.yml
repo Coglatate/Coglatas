@@ -190,6 +190,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Verify evaluated SDK analyzer identity controls
+        run: python3 -B scripts/ci/test-qualify-sdk-security-analyzers.py
+
       - name: Capture SDK notices and qualify synthetic analyzer controls
         run: python3 -B scripts/ci/qualify-sdk-security-analyzers.py --output artifacts/sdk-security-analyzer-control
 

@@ -51,8 +51,12 @@
       "ruleSource": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings",
       "pending": "Review captured installed distribution notices and analyzer hashes; qualify actual product configuration, rule applicability, diagnostics, coverage and compensating controls. No CodeQL equivalence.",
       "engineSource": "https://github.com/dotnet/sdk/blob/main/LICENSE.TXT",
-      "licenseEvidence": "MIT in upstream SDK source; Microsoft identifies the downloaded archive LICENSE.txt and ThirdPartyNotices.txt as authoritative. Exact installed notice capture is being qualified; not a complete entitlement review.",
-      "qualification": "Synthetic CA5394 positive/negative compile-only controls under the existing SDK pin; no product scanning or new analyzer package."
+      "licenseEvidence": "Installed LICENSE.txt and ThirdPartyNotices.txt were retained in artifact 15984958223 from run 47643590172; full contents not independently reviewed. Exact analyzer identity and control execution are pending.",
+      "qualification": "Synthetic CA5394 positive/negative compile-only controls under existing SDK pin. MSBuild evaluated Analyzer items must resolve to the pinned SDK directory; binary hashes and evaluated item evidence are retained. No product scan or additional analyzer package.",
+      "evidenceUrls": [
+        "https://github.com/Coglatate/Coglatas/actions/runs/47643590172/artifacts/15984958223",
+        "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets"
+      ]
     },
     {
       "id": "semgrep-ce",
