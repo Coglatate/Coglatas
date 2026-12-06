@@ -9,6 +9,8 @@ internal sealed class StartupHook
     private static readonly Dictionary<string, MetricBucket> Window = new();
     private static readonly double[] Limits = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 30];
     private static Timer? _timer;
+    private static EfPhaseMetrics? _efPhases;
+    private static IDisposable? _efSubscription;
     private static TextWriter? _output;
     private static long _lastFlush;
     private static int _flushing;
@@ -48,6 +50,11 @@ internal sealed class StartupHook
         Listener.SetMeasurementEventCallback<int>((metric, value, tags, state) => Record(metric, value, tags, state));
         Listener.SetMeasurementEventCallback<float>((metric, value, tags, state) => Record(metric, value, tags, state));
         Listener.Start();
+        if (Environment.GetEnvironmentVariable("AQ_DIAGNOSTIC_EF_PHASES") == "1")
+        {
+            _efPhases = new EfPhaseMetrics((name, value) => RecordValue(name, value, duration: true));
+            _efSubscription = DiagnosticListener.AllListeners.Subscribe(_efPhases);
+        }
         _timer = new Timer(_ => Flush(false), null, 2_000, 2_000);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
@@ -56,6 +63,8 @@ internal sealed class StartupHook
             var spin = new SpinWait();
             while (Volatile.Read(ref _flushing) != 0)
                 spin.SpinOnce();
+            _efSubscription?.Dispose();
+            _efPhases?.Dispose();
             Flush(true);
             Listener.Dispose();
             _output?.Dispose();
@@ -86,9 +95,13 @@ internal sealed class StartupHook
             suffix = connection is "idle" or "used" ? "." + connection : ".other";
         }
 
+        RecordValue(metric.Name + suffix, value, metric.Name.EndsWith(".duration", StringComparison.Ordinal));
+    }
+
+    private static void RecordValue(string name, double value, bool duration)
+    {
         if (!double.IsFinite(value) || value < 0)
             return;
-        var name = metric.Name + suffix;
         lock (Gate)
         {
             if (_finished)
@@ -101,7 +114,7 @@ internal sealed class StartupHook
             bucket.Count++;
             bucket.Sum += value;
             bucket.Max = Math.Max(bucket.Max, value);
-            if (metric.Name.EndsWith(".duration", StringComparison.Ordinal))
+            if (duration)
             {
                 var index = Array.BinarySearch(Limits, value);
                 bucket.DurationBuckets[index < 0 ? ~index : index]++;
