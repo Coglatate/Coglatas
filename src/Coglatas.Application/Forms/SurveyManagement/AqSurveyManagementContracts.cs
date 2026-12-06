@@ -104,6 +104,10 @@ public sealed record AqUpdateTargetRequest(
     System.Text.Json.JsonElement StartAt, System.Text.Json.JsonElement EndAt, Guid? CommonVersionId = null,
     AqResponseCapacityChange? ResponseCapacity = null, bool? ReceptionStopped = null, bool? RequiresConfirmation = null,
     bool AcceptIncompatiblePublication = false);
+public sealed record AqPinnedTargetAppearance(long TargetVersionNo, AqPinnedTargetTheme? Theme);
+public sealed record AqPinnedTargetTheme(string Background, string Text, string ActionBackground,
+    string ActionText, string Font, string Radius, string Spacing);
+
 public sealed record AqTargetSummary(
     Guid Id, Guid CampaignId, Guid PresentationId, Guid CommonVersionId, long VersionNo,
     AqTargetSettings Settings, DateTimeOffset? EffectiveStartsAt, DateTimeOffset? EffectiveEndsAt,

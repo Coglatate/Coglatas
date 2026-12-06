@@ -1427,6 +1427,10 @@ An editor authorized for both the common form and target can GET `/api/v1/core/s
 
 Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
 
+## Protected AQ pinned appearance
+
+A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/pinned-appearance?expectedVersionNo={targetVersionNo}`. The no-store response returns the matching target version and its pinned rendering theme tokens. A missing theme means the publication uses its default appearance. A stale target version or unreadable pinned snapshot returns a conflict. The response contains no design-image references or public entry code.
+
 ## Protected AQ design image candidates
 
 `GET /api/v1/core/survey-targets/{targetId}/design-image-candidates/{fileObjectId}/versions/{versionId}`

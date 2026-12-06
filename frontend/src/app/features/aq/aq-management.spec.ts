@@ -1193,6 +1193,32 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('binds the published theme swatch to the selected target revision and drops late responses', async () => {
+    const route = 'survey-targets/target/pinned-appearance';
+    const appearance = new Subject<{ targetVersionNo: number; theme: null }>();
+    read.mockImplementation(request => request === route ? appearance : readDefault(request));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+
+    expect(read).toHaveBeenCalledWith(route, { expectedVersionNo: '3' });
+    appearance.next({ targetVersionNo: 2, theme: null });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-pinned-target-appearance"]')).toBeNull();
+    appearance.next({ targetVersionNo: 3, theme: null });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-pinned-target-appearance"]')).toBeTruthy();
+
+    select(harness, 'aq-target', '');
+    appearance.next({ targetVersionNo: 3, theme: null });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-pinned-target-appearance"]')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('saves a target theme in the draft before publishing that reviewed revision', async () => {
     const path = 'survey-targets/target/question-draft';
     const draft = { revision: 4, questions: [{ field: fields[0], versionNo: 4 }] };

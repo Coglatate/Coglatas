@@ -3,6 +3,7 @@ using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Coglatas.Web.Controllers;
 
@@ -287,6 +288,16 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Response.Headers.CacheControl = "no-store, private";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         return File(result.Value!.Content, result.Value.ContentType, "preview-image");
+    }
+
+    [HttpGet("survey-targets/{targetId:guid}/pinned-appearance")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqPinnedTargetAppearance>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> PinnedTargetAppearance(Guid targetId, [FromQuery, BindRequired] long expectedVersionNo,
+        CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.ReadPinnedTargetAppearanceAsync(targetId, expectedVersionNo, ct));
     }
 
     [HttpPatch("survey-targets/{targetId:guid}")]

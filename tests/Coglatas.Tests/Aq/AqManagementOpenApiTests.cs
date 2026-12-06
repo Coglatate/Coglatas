@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(61, operations.Length);
+        Assert.Equal(62, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -101,6 +101,16 @@ public sealed class AqManagementOpenApiTests
         Assert.True(candidateMedia.TryGetProperty("image/png", out _));
         Assert.True(candidateMedia.TryGetProperty("image/jpeg", out _));
         Assert.True(JsonSchema(root, designCandidate.GetProperty("404")).TryGetProperty("error", out _));
+
+        var pinnedAppearance = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/pinned-appearance").GetProperty("get");
+        var appearanceParameter = pinnedAppearance.GetProperty("parameters").EnumerateArray()
+            .Single(parameter => parameter.GetProperty("name").GetString() == "expectedVersionNo");
+        Assert.True(appearanceParameter.GetProperty("required").GetBoolean());
+        var appearanceResponses = pinnedAppearance.GetProperty("responses");
+        Assert.True(appearanceResponses.TryGetProperty("409", out _));
+        var pinnedAppearanceProperties = EnvelopeData(root, appearanceResponses, "200");
+        Assert.Equal(new[] { "targetVersionNo", "theme" },
+            pinnedAppearanceProperties.EnumerateObject().Select(item => item.Name).Order());
 
         var composition = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/branch-review-composition");
         Assert.True(EnvelopeData(root, composition.GetProperty("get").GetProperty("responses"), "200")
