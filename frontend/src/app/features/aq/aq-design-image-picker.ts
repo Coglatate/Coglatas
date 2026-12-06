@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, DestroyRef, InjectionToken, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, InjectionToken, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { map, switchMap } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -17,6 +17,12 @@ export const AQ_DESIGN_IMAGE_NORMALIZER = new InjectionToken<typeof aqReadLogo>(
   factory: () => aqReadLogo,
 });
 
+const cropEdges = ['top', 'right', 'bottom', 'left'] as const;
+const placements = ['start', 'center', 'end'] as const;
+type CropEdge = typeof cropEdges[number];
+type Placement = typeof placements[number];
+const emptyCrop: Record<CropEdge, number> = { top: 0, right: 0, bottom: 0, left: 0 };
+
 const imageTypes = ['image/png', 'image/jpeg'];
 const maxImageBytes = 2 * 1024 * 1024;
 const copy = {
@@ -25,6 +31,10 @@ const copy = {
     files: 'Workspace image', file: 'Choose an image', versions: 'File version', version: 'Choose a version', untitled: 'Image', versionNumber: 'Version',
     more: 'Load more files', retry: 'Reload files', waiting: 'Loading…', remove: 'Clear image',
     empty: 'No images found on this page.', noVersions: 'No compatible image versions were found.',
+    crop: 'Crop edges (%)', cropError: 'Enter whole percentages that leave some of the image visible.',
+    placement: 'Placement', alt: 'Alternative text', decorative: 'Decorative image', altRequired: 'Describe the image for assistive technology.',
+    edges: { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' },
+    placements: { start: 'Start', center: 'Center', end: 'End' },
     unavailable: 'The image could not be loaded for review.', preview: 'Selected image preview',
   },
   ja: {
@@ -32,6 +42,10 @@ const copy = {
     files: 'ワークスペースの画像', file: '画像を選択', versions: 'ファイルの版', version: '版を選択', untitled: '画像', versionNumber: '版',
     more: 'さらに読み込む', retry: 'ファイルを再読み込み', waiting: '読み込み中…', remove: '画像を消去',
     empty: 'このページに画像はありません。', noVersions: '使用できる画像の版が見つかりませんでした。',
+    crop: '切り抜く余白 (%)', cropError: '画像の一部が残るように整数の割合を入力してください。',
+    placement: '配置', alt: '代替テキスト', decorative: '装飾画像', altRequired: '支援技術向けに画像の内容を説明してください。',
+    edges: { top: '上', right: '右', bottom: '下', left: '左' },
+    placements: { start: '開始側', center: '中央', end: '終了側' },
     unavailable: '確認用の画像を読み込めませんでした。', preview: '選択した画像のプレビュー',
   },
 } as const;
@@ -78,7 +92,38 @@ const copy = {
         }
       }
       @if (image(); as src) {
-        <img [src]="src" [alt]="labels().preview" style="display:block;max-width:100%;max-height:12rem">
+        <fieldset>
+          <legend>{{ labels().crop }}</legend>
+          @for (edge of cropEdges; track edge) {
+            <label>{{ labels().edges[edge] }}
+              <input type="number" min="0" max="99" step="1" [value]="crop()[edge]" #amount
+                [attr.aria-invalid]="cropClip() === null || null" (input)="setCrop(edge, amount.valueAsNumber)">
+            </label>
+          }
+          @if (cropClip() === null) { <p role="status">{{ labels().cropError }}</p> }
+        </fieldset>
+        <label>{{ labels().placement }}
+          <select [value]="placement()" #position (change)="setPlacement(position.value)">
+            @for (option of placements; track option) {
+              <option [value]="option" [selected]="placement() === option">{{ labels().placements[option] }}</option>
+            }
+          </select>
+        </label>
+        <label><input type="checkbox" [checked]="decorative()" #decoration
+          (change)="decorative.set(decoration.checked)"> {{ labels().decorative }}</label>
+        @if (!decorative()) {
+          <label>{{ labels().alt }}
+            <input type="text" maxlength="500" required [value]="alternativeText()" #description
+              (input)="alternativeText.set(description.value)">
+          </label>
+          @if (!alternativeText().trim()) { <p>{{ labels().altRequired }}</p> }
+        }
+        @if (cropClip(); as clip) {
+          <div style="display:flex" [style.justify-content]="placement()">
+            <img [src]="src" [alt]="decorative() ? '' : (alternativeText().trim() || labels().preview)"
+              [style.clip-path]="clip" style="display:block;max-width:100%;max-height:12rem" (error)="imageFailed()">
+          </div>
+        }
         <button type="button" (click)="selectVersion('')">{{ labels().remove }}</button>
       }
     </details>
@@ -101,11 +146,53 @@ export class AqDesignImagePicker {
   protected readonly versions = signal<ImageVersion[] | null>(null);
   protected readonly selectedVersion = signal('');
   protected readonly image = signal('');
+  protected readonly cropEdges = cropEdges;
+  protected readonly placements = placements;
+  protected readonly crop = signal(emptyCrop);
+  protected readonly placement = signal<Placement>('center');
+  protected readonly decorative = signal(false);
+  protected readonly alternativeText = signal('');
+  protected readonly cropClip = computed(() => {
+    const crop = this.crop();
+    return cropEdges.every(edge => Number.isInteger(crop[edge]) && crop[edge] >= 0 && crop[edge] <= 99) &&
+      crop.left + crop.right < 100 && crop.top + crop.bottom < 100
+      ? `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)` : null;
+  });
+  private readonly picker = viewChild<ElementRef<HTMLDetailsElement>>('picker');
   private generation = 0;
   private request?: { unsubscribe(): void };
 
   constructor() {
     this.destroy.onDestroy(() => this.cancel());
+    effect(() => {
+      this.targetId();
+      this.projectId();
+      untracked(() => {
+        this.toggle(false);
+        if (this.picker()?.nativeElement.open) this.toggle(true);
+      });
+    });
+  }
+
+  protected setCrop(edge: CropEdge, amount: number): void {
+    this.crop.update(crop => ({ ...crop, [edge]: amount }));
+  }
+
+  protected setPlacement(value: string): void {
+    const placement = placements.find(option => option === value);
+    if (placement) this.placement.set(placement);
+  }
+
+  protected imageFailed(): void {
+    this.fail(this.generation);
+  }
+
+  private clearImage(): void {
+    this.image.set('');
+    this.crop.set(emptyCrop);
+    this.placement.set('center');
+    this.decorative.set(false);
+    this.alternativeText.set('');
   }
 
   protected fileLabel(file: ImageFile, index: number): string {
@@ -146,7 +233,7 @@ export class AqDesignImagePicker {
       this.selectedFile.set('');
       this.versions.set(null);
       this.selectedVersion.set('');
-      this.image.set('');
+      this.clearImage();
       this.unavailable.set(false);
     }
   }
@@ -184,7 +271,7 @@ export class AqDesignImagePicker {
     this.selectedFile.set(file?.fileObjectId ?? '');
     this.versions.set(null);
     this.selectedVersion.set('');
-    this.image.set('');
+    this.clearImage();
     if (!file) {
       this.pending.set(false);
       return;
@@ -209,7 +296,7 @@ export class AqDesignImagePicker {
     const fileId = this.selectedFile();
     const version = this.versions()?.find(item => item.versionId === versionId);
     const generation = this.start();
-    this.image.set('');
+    this.clearImage();
     this.selectedVersion.set(version?.versionId ?? '');
     if (!fileId || !version) {
       this.pending.set(false);
@@ -263,7 +350,7 @@ export class AqDesignImagePicker {
 
   private fail(generation: number): void {
     if (this.generation !== generation) return;
-    this.image.set('');
+    this.clearImage();
     this.pending.set(false);
     this.unavailable.set(true);
   }
