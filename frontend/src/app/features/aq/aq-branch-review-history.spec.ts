@@ -181,6 +181,51 @@ it('previews frozen common and exact pinned supplemental fields together without
   expect(root.querySelectorAll('[role=status]').item(0)?.textContent).toContain('A reached question needs an answer.');
 });
 
+it('clears only the server-identified skipped sample and keeps the pinned target binding', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const binding = { targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'common', supplementalVersionId: 'pinned' };
+  const choice = { fieldKey: 'skipped', label: 'Pinned skipped question', type: 'singleChoice', required: false,
+    options: [{ optionKey: 'sample', label: 'Sample choice' }] };
+  const read = vi.fn()
+    .mockReturnValueOnce(of({ items: [frozen], canFreeze: true }))
+    .mockReturnValueOnce(of(binding))
+    .mockReturnValueOnce(of({ snapshot: frozen, fields }))
+    .mockReturnValueOnce(of({ id: 'pinned', fields: [choice] }));
+  const preview = { snapshotId: frozen.id, snapshotDigest: frozen.digest, binding, candidateSchemaDigest: 'candidate',
+    reachedFields: ['route'] };
+  const command = vi.fn()
+    .mockReturnValueOnce(of({ ...preview, error: 'outsidePath', fieldKey: choice.fieldKey }))
+    .mockReturnValueOnce(of(preview));
+  const { root, click, button, openHistory } = setup(read, command, null, 'target');
+  openHistory();
+  click('Open snapshot');
+  const choose = (index: number) => {
+    const radio = root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[index];
+    radio.checked = true;
+    radio.dispatchEvent(new Event('change'));
+    return radio;
+  };
+  const routeSample = choose(1);
+  const skippedSample = choose(2);
+
+  click('Preview this composition');
+  expect(command).toHaveBeenLastCalledWith('POST', route, {
+    binding, snapshotId: frozen.id, snapshotDigest: frozen.digest,
+    answers: [{ fieldKey: 'route', value: false }, { fieldKey: 'skipped', value: 'sample' }],
+  });
+  click('Clear the skipped sample answer');
+  expect(routeSample.checked).toBe(true);
+  expect(skippedSample.checked).toBe(false);
+  expect(button('Clear the skipped sample answer')).toBeUndefined();
+  expect(command).toHaveBeenCalledTimes(1);
+
+  click('Preview this composition');
+  expect(command).toHaveBeenLastCalledWith('POST', route, {
+    binding, snapshotId: frozen.id, snapshotDigest: frozen.digest, answers: [{ fieldKey: 'route', value: false }],
+  });
+});
+
 it('clears sampled answers and requires a new binding when a target publication changes', () => {
   const target = 'survey-targets/target';
   const route = target + '/branch-review-composition';
