@@ -240,11 +240,15 @@ public sealed class FileActivityService(
         // boundary used by FileSharingService instead of discovering an
         // arbitrary Task/Message association for the same canonical File.
         var attachment = await accessGrants.GetWorkspaceAttachmentAsync(fileObjectId, cancellationToken);
+        if (expectedWorkspaceId.HasValue && attachment?.WorkspaceId != expectedWorkspaceId.Value)
+        {
+            return null;
+        }
+
         if (attachment?.FileObject is null ||
             attachment.TenantId != currentTenant.TenantId ||
             attachment.FileObject.TenantId != currentTenant.TenantId ||
-            attachment.FileObject.WorkspaceId != attachment.WorkspaceId ||
-            (expectedWorkspaceId.HasValue && attachment.WorkspaceId != expectedWorkspaceId.Value))
+            attachment.FileObject.WorkspaceId != attachment.WorkspaceId)
         {
             return null;
         }
