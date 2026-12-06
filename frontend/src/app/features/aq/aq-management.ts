@@ -327,6 +327,12 @@ export class AqManagement {
     const preset = this.draftThemePreset();
     return preset ? aqBuiltInThemes[preset] : null;
   });
+  protected draftThemeStatus(): 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' {
+    const preset = this.draftThemePreset();
+    if (preset !== this.savedDraftThemePreset) return 'unsavedDraftTheme';
+    return preset ? 'savedDraftTheme' : 'carryDraftTheme';
+  }
+
   protected readonly targetThemePreview = computed(() => {
     const preset = this.targetTheme();
     return preset ? aqBuiltInThemes[preset] : null;
@@ -334,9 +340,17 @@ export class AqManagement {
   protected get targetThemeCopy() {
     return this.i18n.locale() === 'ja'
       ? { theme: '公開テーマ', inherit: '標準表示のまま', carry: '現在公開中のテーマを維持',
+          draft: '次の公開版のテーマ',
+          unsavedDraftTheme: '選択内容を下書きに保存してください。保存後、公開すると反映されます。',
+          savedDraftTheme: '下書きに保存済みです。公開すると反映されます。',
+          carryDraftTheme: '次の公開版でも現在公開中の外観を引き継ぎます。',
           saved: '保存済みのテーマ', proposed: '編集中のテーマ', standard: '標準', school: '学校',
           event: 'イベント', business: 'ビジネス', sample: '送信' }
       : { theme: 'Public theme', inherit: 'Keep current appearance', carry: 'Keep the published theme',
+          draft: 'Theme for the next publication',
+          unsavedDraftTheme: 'Save this selection to the draft before publishing it.',
+          savedDraftTheme: 'Saved in the draft. The theme takes effect when you publish.',
+          carryDraftTheme: 'The next publication will keep the current published appearance.',
           saved: 'Saved theme', proposed: 'Proposed theme', standard: 'Standard', school: 'School',
           event: 'Event', business: 'Business', sample: 'Submit' };
   }

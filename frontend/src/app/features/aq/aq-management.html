@@ -385,8 +385,9 @@
           </div>
         }
         @if (editingKind() === 'target') {
-          <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.theme }}
+          <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.draft }}
             <select data-testid="aq-target-draft-theme" [value]="draftThemePreset()" [disabled]="busy()"
+              aria-describedby="aq-target-draft-theme-status"
               (change)="editDraftTheme($any($event.target).value)">
               <option value="">{{ targetThemeCopy.carry }}</option>
               @for (option of targetThemeOptions; track option) {
@@ -394,6 +395,9 @@
               }
             </select>
           </label>
+          <p id="aq-target-draft-theme-status" role="status" [attr.lang]="i18n.localeTag()">
+            {{ targetThemeCopy[draftThemeStatus()] }}
+          </p>
           @if (draftThemePreview(); as theme) {
             <div class="aq-panel" [aqSurveyTheme]="theme">
               <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
