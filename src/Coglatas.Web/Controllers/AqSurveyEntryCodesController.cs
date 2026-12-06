@@ -4,6 +4,7 @@ using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Coglatas.Web.Controllers;
 
@@ -12,6 +13,12 @@ public sealed record AqQrShare(string Title, string SurveyUrl, string PngBase64,
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqTargetLinkCopyRequest(Guid? CodeGenerationRef);
 public sealed record AqProgramQrShare(string Title, string ProgramUrl, string PngBase64);
+
+public sealed class AqSelectedQrTargets
+{
+    [FromQuery(Name = "targetIds"), BindRequired]
+    public Guid[] TargetIds { get; init; } = [];
+}
 
 [AqProtectedEndpoint]
 [ApiController]
@@ -158,15 +165,34 @@ public sealed class AqSurveyEntryCodesController(AqSurveyManagementService servi
             !SupportsLayout(exportFormat, layout))
             return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a QR format, a supported PDF layout and any required target.")));
 
-        var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId, rows =>
-        {
-            if (!TryGetOrigin(out var origin))
-                return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
-
-            var entries = rows.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray();
-            return ExportArtifact(exportFormat, entries, "survey-qr", layout);
-        }, ct);
+        var artifact = await service.GenerateSurveyQrArtifactAsync(campaignId, targetId,
+            rows => ExportSurveyEntries(exportFormat, rows, layout), ct);
         return RespondArtifact(artifact);
+    }
+
+    [HttpGet("survey-campaigns/{campaignId:guid}/qr-export/selected")]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    public async Task<IActionResult> ExportSelectedQr(Guid campaignId, [FromQuery] AqSelectedQrTargets selection,
+        CancellationToken ct, string? layout = null)
+    {
+        if (!SupportsLayout(AqQrArtifactFormat.Pdf, layout))
+            return Respond(Result<byte[]>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select a supported PDF layout.")));
+
+        var artifact = await service.GenerateSelectedSurveyQrArtifactAsync(campaignId, selection.TargetIds,
+            rows => ExportSurveyEntries(AqQrArtifactFormat.Pdf, rows, layout), ct);
+        return RespondArtifact(artifact);
+    }
+
+    private Result<AqQrArtifact<IActionResult>> ExportSurveyEntries(AqQrArtifactFormat format,
+        IReadOnlyList<AqPresentationQrEntry> rows, string? layout)
+    {
+        if (!TryGetOrigin(out var origin))
+            return InvalidQr("InvalidStateTransition", "A trusted public application origin is required.");
+
+        var entries = rows.Select(row => (row.Title, SurveyUrl(origin, row.EntryRef))).ToArray();
+        return ExportArtifact(format, entries, "survey-qr", layout);
     }
 
     private Result<AqQrArtifact<IActionResult>> ExportArtifact(AqQrArtifactFormat format,

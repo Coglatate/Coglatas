@@ -182,7 +182,7 @@ export class AqApi {
     }).pipe(map(response => response.data));
   }
 
-  download(path: string, params: Record<string, string> = {}): Observable<Blob> {
+  download(path: string, params: Record<string, string | readonly string[]> = {}): Observable<Blob> {
     return this.http.get('/api/v1/core/' + path, { params, responseType: 'blob' });
   }
 }
