@@ -134,12 +134,14 @@ function sameAnswerContract(previous: SurveyField, next: SurveyField): boolean {
   const earlier = previous.constraints;
   const later = next.constraints;
   const hasPresentationSettings = (constraints: SurveyField['constraints']) =>
-    constraints?.choiceOrderVersion != null || constraints?.labelTranslations != null;
+    constraints?.choiceOrderVersion != null || constraints?.labelTranslations != null || constraints?.section != null;
   if (!hasPresentationSettings(earlier) && !hasPresentationSettings(later) && Boolean(earlier) !== Boolean(later)) return false;
   type ConstraintKey = keyof NonNullable<SurveyField['constraints']>;
   const keys = new Set([...Object.keys(earlier ?? {}), ...Object.keys(later ?? {})] as ConstraintKey[]);
-  if ([...keys].some(key => key !== 'choiceOrderVersion' && key !== 'labelTranslations' &&
-      (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
+  keys.delete('choiceOrderVersion');
+  keys.delete('labelTranslations');
+  keys.delete('section');
+  if ([...keys].some(key => (earlier?.[key] ?? undefined) !== (later?.[key] ?? undefined))) return false;
 
   const previousOptions = previous.options ?? [];
   const nextOptions = next.options ?? [];
@@ -152,9 +154,14 @@ function sameLabelTranslations(previous?: SurveyLabelTranslations, next?: Survey
 }
 
 function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
+  const previousSection = previous.constraints?.section;
+  const nextSection = next.constraints?.section;
   return previous.label === next.label && sameAnswerContract(previous, next)
     && previous.constraints?.choiceOrderVersion === next.constraints?.choiceOrderVersion
     && sameLabelTranslations(previous.constraints?.labelTranslations, next.constraints?.labelTranslations)
+    && previousSection?.sectionKey === nextSection?.sectionKey
+    && previousSection?.label === nextSection?.label
+    && sameLabelTranslations(previousSection?.labelTranslations, nextSection?.labelTranslations)
     && (previous.options ?? []).every((option, index) => {
       const nextOption = next.options?.[index];
       return option.label === nextOption?.label && sameLabelTranslations(option.labelTranslations, nextOption?.labelTranslations);
