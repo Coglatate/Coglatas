@@ -308,7 +308,44 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                     """);
             }
 
-            using var committed = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
+            // Allow both requests to read the reviewed state, but hold both at the first schema write.
+            await using var gate = new NpgsqlConnection(db.Database.GetConnectionString());
+            await gate.OpenAsync();
+            await using var gateTransaction = await gate.BeginTransactionAsync();
+            await using var lockSchemas = new NpgsqlCommand(
+                "LOCK TABLE published_survey_schemas IN SHARE MODE", gate, gateTransaction);
+            await lockSchemas.ExecuteNonQueryAsync();
+            var first = SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
+            var second = SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
+            var bothWriting = false;
+            try
+            {
+                await using var waitingWriters = new NpgsqlCommand("""
+                    SELECT count(*) FROM pg_locks
+                    WHERE relation = 'published_survey_schemas'::regclass
+                        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                        AND mode = 'RowExclusiveLock' AND NOT granted
+                    """, gate, gateTransaction);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                {
+                    bothWriting = (long)(await waitingWriters.ExecuteScalarAsync())! == 2;
+                    if (bothWriting)
+                        break;
+                    await Task.Delay(20);
+                }
+            }
+            finally
+            {
+                await gateTransaction.RollbackAsync();
+            }
+
+            using var firstResponse = await first;
+            using var secondResponse = await second;
+            Assert.True(bothWriting, "Both confirmations should reach the write together.");
+            var committed = firstResponse.StatusCode == HttpStatusCode.OK ? firstResponse : secondResponse;
+            var conflicted = firstResponse.StatusCode == HttpStatusCode.OK ? secondResponse : firstResponse;
+            await ReadAsync(conflicted, HttpStatusCode.Conflict);
             var result = (await ReadAsync(committed, HttpStatusCode.OK)).GetProperty("data");
             Assert.Equal(nextId, result.GetProperty("commonVersionId").GetGuid());
             var changed = result.GetProperty("targets").EnumerateArray().ToArray();
