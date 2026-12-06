@@ -514,6 +514,9 @@ public sealed partial class AqSurveyManagementService
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
 
+            if (draft?.ReadCustomTheme() is not null)
+                return Conflict<AqVersionSummary>("Remove the custom review proposal before publishing this target.");
+
             var now = clock.UtcNow;
             // Dormant branch compositions share the immutable component numbers without advancing the target.
             var latest = await store.ReadLatestAdditionalVersionNumberAsync(targetId, token);

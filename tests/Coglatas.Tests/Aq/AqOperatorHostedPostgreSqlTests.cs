@@ -1293,9 +1293,40 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             using (var invalidThemeEdit = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
                 themeChange with { Appearance = new("custom") }))
                 Assert.Equal(HttpStatusCode.BadRequest, invalidThemeEdit.StatusCode);
-            var themeDraft = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute, themeChange);
+            var customTheme = new AqCustomDraftTheme("#FFFFFF", "#29374C", "#087B65", "#FFFFFF",
+                "light", "systemSerif", "small", "spacious");
+            var customChange = themeChange with { Appearance = new("custom", customTheme) };
+            using (var invalidCustom = await SendAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                customChange with { Appearance = new("custom", customTheme with { Text = "#FFFFFF" }) }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidCustom.StatusCode);
+            var custom = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute, customChange);
+            var customRevision = custom.GetProperty("revision").GetInt64();
+            Assert.Equal(previousThemeRevision + 1, customRevision);
+            Assert.Equal("#087B65", custom.GetProperty("customTheme").GetProperty("actionBackground").GetString());
+            Assert.False(custom.TryGetProperty("publicThemePreset", out _));
+            await using (var proposalDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var stored = await proposalDb.Set<SurveyQuestionDraft>().SingleAsync(draft => draft.SurveyTargetId == targetId &&
+                    draft.ArchivedAtUtc == null);
+                using var envelope = JsonDocument.Parse(stored.QuestionsJson);
+                Assert.Equal(1, envelope.RootElement.GetProperty("ThemeDraftVersion").GetInt32());
+                Assert.Throws<JsonException>(() => envelope.RootElement.GetProperty("Questions").Deserialize<SurveyDraftQuestion[]>());
+            }
+            var compatibleSave = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
+                new AqReplaceQuestionDraftRequest(customRevision, themeDraftFields));
+            Assert.Equal(customRevision, compatibleSave.GetProperty("revision").GetInt64());
+            Assert.Equal(custom.GetProperty("customTheme").GetRawText(), compatibleSave.GetProperty("customTheme").GetRawText());
+            var customPublished = await SendAsync(host.Client, HttpMethod.Post, targetRoute + "/question-set-versions",
+                new AqPublishQuestionVersionRequest(republishedTarget.GetProperty("versionNo").GetInt64(),
+                    "publish", null, "Review a custom proposal", [new("note", "note")], customRevision));
+            using (customPublished)
+                Assert.Equal(HttpStatusCode.Conflict, customPublished.StatusCode);
+            Assert.Equal(pinnedTheme.GetRawText(), (await GetAsync(guest, "/api/v1/public/surveys/" + newCode))
+                .GetProperty("theme").GetRawText());
+
+            var themeDraft = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute, themeChange with { ExpectedVersionNo = customRevision });
             var themeRevision = themeDraft.GetProperty("revision").GetInt64();
-            Assert.Equal(previousThemeRevision + 1, themeRevision);
+            Assert.Equal(customRevision + 1, themeRevision);
             Assert.Equal("event", (await GetAsync(host.Client, themeDraftRoute)).GetProperty("publicThemePreset").GetString());
             var olderClient = await WriteAsync(host.Client, HttpMethod.Put, themeDraftRoute,
                 new AqReplaceQuestionDraftRequest(themeRevision, themeDraftFields));

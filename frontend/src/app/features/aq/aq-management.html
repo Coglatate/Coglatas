@@ -390,6 +390,7 @@
               aria-describedby="aq-target-draft-theme-status"
               (change)="editDraftTheme($any($event.target).value)">
               <option value="">{{ targetThemeCopy.carry }}</option>
+              <option value="custom">{{ targetThemeCopy.custom }}</option>
               @for (option of targetThemeOptions; track option) {
                 <option [value]="option">{{ targetThemeCopy[option] }}</option>
               }
@@ -412,9 +413,40 @@
               </div>
             }
           }
+          @if (draftThemePreset() === 'custom') {
+            <fieldset [disabled]="busy()">
+              <legend>{{ targetThemeCopy.customPreview }}</legend>
+              @for (role of customThemeColors; track role) {
+                <label>{{ targetThemeCopy[role] }}
+                  <input type="color" [value]="draftCustomTheme()[role]" #color (input)="editCustomDraftTheme(role, color.value)">
+                </label>
+              }
+              <label>{{ targetThemeCopy.mode }}
+                <select #mode [value]="draftCustomTheme().mode" (change)="editCustomDraftTheme('mode', $any(mode.value))">
+                  <option value="light">{{ targetThemeCopy.light }}</option>
+                  <option value="dark">{{ targetThemeCopy.dark }}</option>
+                </select>
+              </label>
+              <label>{{ targetThemeCopy.font }}
+                <select #font [value]="draftCustomTheme().font" (change)="editCustomDraftTheme('font', $any(font.value))">
+                  @for (item of customThemeFonts; track item) { <option [value]="item">{{ targetThemeCopy[item] }}</option> }
+                </select>
+              </label>
+              <label>{{ targetThemeCopy.radius }}
+                <select #radius [value]="draftCustomTheme().radius" (change)="editCustomDraftTheme('radius', $any(radius.value))">
+                  @for (item of customThemeRadii; track item) { <option [value]="item">{{ targetThemeCopy[item] }}</option> }
+                </select>
+              </label>
+              <label>{{ targetThemeCopy.spacing }}
+                <select #spacing [value]="draftCustomTheme().spacing" (change)="editCustomDraftTheme('spacing', $any(spacing.value))">
+                  @for (item of customThemeSpacings; track item) { <option [value]="item">{{ targetThemeCopy[item] }}</option> }
+                </select>
+              </label>
+            </fieldset>
+          }
           @if (draftThemePreview(); as theme) {
             <div class="aq-panel" [aqSurveyTheme]="theme">
-              <p>{{ targetThemeCopy.draft }}</p>
+              <p>{{ draftThemePreset() === 'custom' ? targetThemeCopy.customPreview : targetThemeCopy.draft }}</p>
               <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
             </div>
           }
@@ -452,10 +484,17 @@
           @if (conflictReview(); as current) {
             <div class="aq-panel" data-testid="aq-draft-conflict-details">
               <p>{{ copy.latestDraftRevision }} {{ current.revision }}</p>
-              @if (editingKind() === 'target' && (current.publicThemePreset ?? '') !== draftThemePreset()) {
+              @if (conflictThemeChanged(current)) {
                 <dl [attr.lang]="i18n.localeTag()">
                   <dt>{{ targetThemeCopy.saved }}</dt>
-                  <dd>{{ current.publicThemePreset ? targetThemeCopy[current.publicThemePreset] : targetThemeCopy.carry }}</dd>
+                  <dd>
+                    {{ targetThemeCopy[current.customTheme ? 'custom' : current.publicThemePreset ?? 'carry'] }}
+                    @if (current.customTheme; as savedTheme) {
+                      <div class="aq-panel" [aqSurveyTheme]="savedTheme">
+                        <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
+                      </div>
+                    }
+                  </dd>
                   <dt>{{ targetThemeCopy.proposed }}</dt>
                   <dd>{{ targetThemeCopy[draftThemePreset() || 'carry'] }}</dd>
                 </dl>

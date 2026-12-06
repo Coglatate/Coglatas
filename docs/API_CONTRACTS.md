@@ -1453,6 +1453,15 @@ The same target creation route accepts optional `publicThemePreset` with `standa
 
 An authorized target question draft replacement accepts an optional `appearance` object with `publicThemePreset` from the same allowlist. Omit `appearance` to preserve the saved selection or supply `publicThemePreset: null` inside it to keep the currently published theme at the next publication. A saved selection advances the draft revision and is returned as optional `publicThemePreset` on the draft. The existing target question publication command applies the saved selection only when the caller submits the reviewed draft revision and current target version. The new publication retains its description and existing answer-compatibility rules. Earlier publications keep their pinned appearance.
 
+A target manager can store an asset-free, contrast-validated custom review proposal with
+`appearance: { "publicThemePreset": "custom", "customTheme": { ... } }`. The proposal contains
+four opaque colors and the mode, font, radius and spacing tokens. It advances the draft revision,
+is returned as `customTheme` on protected draft reads, and is preserved when an editor omits
+`appearance`. Custom proposals block target question publication. Explicitly choose a built-in
+preset or carry the published theme to remove the proposal before publishing. The proposal uses
+a separate draft envelope that earlier writers cannot deserialize. Earlier servers also reject the custom preset marker. Clear or archive active
+custom proposals with the current server before rolling back those writers.
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.
