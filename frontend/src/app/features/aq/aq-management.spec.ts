@@ -1162,6 +1162,37 @@ describe('AqManagement workspace navigation', () => {
     expect(button('aq-publish-target')).toBeTruthy();
   });
 
+  it('uses the selected campaign form for target branch review and ignores a result after leaving the target', async () => {
+    const binding = new Subject();
+    const route = 'survey-targets/target/branch-review-composition';
+    read.mockImplementation(request => {
+      if (request === route) return binding;
+      if (request === 'forms/form/branch-review-snapshots') return of({ items: [], canFreeze: true });
+      return readDefault(request);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-target', 'target');
+    const root = harness.routeNativeElement!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-edit-target-questions"]')!.click();
+    harness.detectChanges();
+    const details = root.querySelector<HTMLDetailsElement>('[data-testid=aq-target-branch-review] details')!;
+    expect(details).toBeTruthy();
+    expect(read).not.toHaveBeenCalledWith(route);
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith(route);
+    expect(read).toHaveBeenCalledWith('forms/form/branch-review-snapshots', {});
+
+    select(harness, 'aq-target', '');
+    binding.next({ targetVersionNo: 3, publicationId: 'schema', commonVersionId: 'version', supplementalVersionId: 'pinned' });
+    binding.complete();
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid=aq-target-branch-review]')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('saves a target theme in the draft before publishing that reviewed revision', async () => {
     const path = 'survey-targets/target/question-draft';
     const draft = { revision: 4, questions: [{ field: fields[0], versionNo: 4 }] };
