@@ -160,6 +160,21 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Guid formId, AqFreezeBranchReviewSnapshotRequest request, CancellationToken ct) =>
         Respond(await service.FreezeBranchReviewSnapshotAsync(formId, request, ct));
 
+    [HttpGet("forms/{formId:guid}/versions/{versionId:guid}/branch-graphs")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCommonBranchGraphVersion>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> CommonBranchGraphs(Guid formId, Guid versionId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ListCommonBranchGraphsAsync(formId, versionId, cursor, pageSize, ct));
+
+    [HttpPost("forms/{formId:guid}/versions/{versionId:guid}/branch-graphs")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqCommonBranchGraphVersion>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> BindCommonBranchGraph(
+        Guid formId, Guid versionId, AqBindCommonBranchGraphRequest request, CancellationToken ct) =>
+        Respond(await service.BindCommonBranchGraphAsync(formId, versionId, request, ct));
+
     [HttpGet("forms/{formId:guid}/branch-review-snapshots")]
     [ProducesResponseType<ApiSuccessEnvelope<AqBranchReviewSnapshotPage>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> BranchReviewSnapshots(Guid formId, CancellationToken ct,
