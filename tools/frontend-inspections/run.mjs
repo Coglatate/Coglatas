@@ -111,6 +111,24 @@ const eslintTargets = [
   'frontend/**/*.html'
 ];
 const eslintResults = await eslint.lintFiles(eslintTargets);
+// Preserve the exact ESLint message stream used by the ratchet. SARIF is a
+// presentation format and is not the authoritative count denominator.
+await writeFile(
+  path.join(artifactsRoot, 'eslint-native.json'),
+  JSON.stringify({
+    schema: 1,
+    files: eslintResults.map((result) => ({
+      path: path.relative(repoRoot, result.filePath).split(path.sep).join('/'),
+      messages: result.messages.map((message) => ({
+        ruleId: message.ruleId ?? null,
+        fatal: message.fatal === true,
+        severity: message.severity
+      }))
+    }))
+  }),
+  'utf8'
+);
+
 if (eslintResults.length === 0) {
   throw new Error('ESLint returned no analyzed files; inspection cannot qualify.');
 }

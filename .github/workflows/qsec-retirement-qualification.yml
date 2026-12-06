@@ -156,9 +156,11 @@ jobs:
           bash scripts/ci/npm-ci-retry.sh frontend --ignore-scripts
           bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
 
-      - name: Execute the unmodified Main lint ratchet
-        working-directory: main-control
-        run: npm run lint:frontend:enforce
+      - name: Test native lint inventory refusal controls
+        run: python3 candidate/scripts/ci/test-report-frontend-lint-counts.py
+
+      - name: Execute the exact Main lint ratchet with native evidence capture
+        run: python3 candidate/scripts/ci/run-main-lint-control.py main-control
 
       - name: Verify and report the complete control rule debt inventory
         if: always()

@@ -19,6 +19,8 @@ on:
       - "scripts/ci/configure-persistent-caches.sh"
       - "scripts/ci/check-npm-audit-baseline.mjs"
       - "scripts/ci/npm-ci-retry.sh"
+      - "scripts/ci/report-frontend-lint-counts.py"
+      - "scripts/ci/test-report-frontend-lint-counts.py"
   push:
     branches:
       - main
@@ -57,6 +59,9 @@ jobs:
           bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
           bash scripts/ci/npm-ci-retry.sh frontend --ignore-scripts
           bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
+
+      - name: Test native lint inventory refusal controls
+        run: python3 scripts/ci/test-report-frontend-lint-counts.py
 
       - name: Execute ESLint, Angular ESLint and Stylelint against the existing debt ceilings
         run: npm run lint:frontend:enforce

@@ -3,7 +3,7 @@
 Status: **UNQUALIFIED / DO NOT MERGE**. Parent: #2633. Source Main: `fe9576cfe2544c9b0cf36a94897c842478148a8e`.
 
 This source candidate removes the two scanner workflows, isolates the Qodana-only
-acquisition check, and retains native coverage producers behind manual dispatch and temporary exact-branch qualification.
+acquisition check, and retains native coverage producers behind manual dispatch. The initial exact-branch run is retained as qualification evidence.
 It is not an operational shutdown receipt, an approved replacement SAST, or a
 required quality gate. GitHub metadata confirms the original three workflow IDs are manually disabled.
 The owner must still confirm service-side Default Setup/Automatic Analysis and
@@ -43,8 +43,7 @@ unchanged. Actual hosted validation is still required.
 For #2633, the temporary QSEC qualification workflow runs a copy of the
 unchanged Publication Readiness job under a distinct non-required name,
 plus an unmodified exact-Main frontend lint control. Workflow static analysis,
-restored Frontend Static Analysis, and native coverage run on the exact
-retirement branch. The original Publication Readiness trigger is restored. The temporary
+restored Frontend Static Analysis run on the exact retirement branch. The initial native coverage push trigger was removed after launching its qualification, so subsequent lint-only changes do not cancel its in-flight run. The original Publication Readiness trigger is restored. The temporary
 branch triggers must be removed before Main merge. They use read-only hosted
 jobs and do not invoke the retired analyzers. This permits qualification
 without opening a PR that might trigger still-unverified service-side
@@ -73,3 +72,29 @@ The frontend analyzers ran: ESLint 82,753 findings, Stylelint 3,445 findings,
 control is the unchanged audited Main, with identical lockfiles, configs,
 and baseline. Full per-rule inventories are retained to distinguish inherited
 debt from candidate changes. This is not a waiver, rebaseline, or gate pass.
+
+## Exact-Main comparison and independent coverage checkpoint
+
+At `c2d16952e099a35d2ab6c19d8daecb6f239236a4`, the separate publication qualification job passed every step,
+including the unchanged required-check policy, trust guard, immutable action
+pins and Gitleaks. Workflow static analysis and LegacyNameGuard passed.
+
+The Main control and candidate both exceeded 159 rule ceilings (147 ESLint,
+12 Stylelint). Main counted 82,744 ESLint and 3,445 Stylelint findings;
+candidate counted 82,753 and 3,445. The per-rule inventory helper failed
+because SARIF result counts did not reconcile with the ESLint API summary.
+The nine-count ESLint difference is not yet attributable to specific rules
+or files. No ceiling change or debt waiver is approved.
+
+Capture native ESLint messages from the actual analyzer result stream
+(including messages without a rule identifier). The immutable Main control
+executes its verified original runner with a report-only insertion via stdin;
+no tracked source/config/lockfile/baseline is changed in the control. The new
+helper must qualify in hosted CI. SARIF is retained for display, not used as
+the authoritative rule-count denominator.
+
+Run 47633553422 at the prior candidate: Windows native coverage succeeded;
+Linux Python/GCP/Node/Angular measurements, deterministic native build and
+database migrations succeeded; final .NET tests and evidence verification
+were pending at observation. Return coverage to manual-only so the lint
+repair does not cancel this run. Its result is not final-head gate evidence.

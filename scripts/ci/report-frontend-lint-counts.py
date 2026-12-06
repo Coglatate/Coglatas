@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report exact lint rule debt from the native ESLint SARIF and Stylelint JSON."""
+"""Verify native ESLint message and Stylelint inventories against the ratchet."""
 from __future__ import annotations
 
 from collections import Counter
@@ -17,16 +17,29 @@ def analyze(folder: Path, baseline_path: Path):
     baseline = read_json(baseline_path)
     if baseline["version"] != 1 or baseline["strategy"] != "rule-count":
         raise ValueError("Unexpected baseline policy")
+    if summary["mode"] != "enforce":
+        raise ValueError("Expected enforcement-mode inspection")
     if summary["eslintFatalErrors"] or summary.get("stylelintFatalErrors", 0):
         raise ValueError("Fatal inspection errors; counts are not qualified")
-    sarif = read_json(folder / "eslint.sarif")
-    if not sarif.get("runs"):
-        raise ValueError("Missing ESLint SARIF runs")
-    eslint = Counter(
-        result.get("ruleId") or "<unknown>"
-        for run in sarif["runs"]
-        for result in run.get("results", [])
-    )
+    native = read_json(folder / "eslint-native.json")
+    if native["schema"] != 1 or not isinstance(native["files"], list) or not native["files"]:
+        raise ValueError("Missing native ESLint analyzed files")
+    if "eslintFiles" in summary and len(native["files"]) != summary["eslintFiles"]:
+        raise ValueError("ESLint analyzed file count does not match summary")
+    eslint = Counter()
+    for result in native["files"]:
+        if not isinstance(result["path"], str) or not result["path"] or not isinstance(result["messages"], list):
+            raise ValueError("Malformed native ESLint file result")
+        for message in result["messages"]:
+            if type(message["fatal"]) is not bool or message["fatal"]:
+                raise ValueError("Fatal or invalid native ESLint message")
+            if type(message["severity"]) is not int or message["severity"] not in (1, 2):
+                raise ValueError("Invalid native ESLint severity")
+            rule = message["ruleId"]
+            if rule is not None and (not isinstance(rule, str) or not rule):
+                raise ValueError("Invalid native ESLint rule identifier")
+            eslint[rule if rule is not None else "<unknown>"] += 1
+
     style_results = read_json(folder / "stylelint.json")
     if not isinstance(style_results, list) or not style_results:
         raise ValueError("Missing Stylelint results")
@@ -42,6 +55,7 @@ def analyze(folder: Path, baseline_path: Path):
         raise ValueError("ESLint native report count does not match summary")
     if sum(stylelint.values()) != summary["stylelintFindings"]:
         raise ValueError("Stylelint native report count does not match summary")
+
     result = {"schema": 1, "analyzers": {}}
     for name, counts in (("eslint", eslint), ("stylelint", stylelint)):
         limits = baseline[name]
@@ -57,9 +71,7 @@ def analyze(folder: Path, baseline_path: Path):
             "regressions": sum(row["delta"] > 0 for row in rows),
             "rules": rows,
         }
-    if summary["mode"] == "enforce" and sum(
-        entry["regressions"] for entry in result["analyzers"].values()
-    ) != summary["baselineRegressionRules"]:
+    if sum(entry["regressions"] for entry in result["analyzers"].values()) != summary["baselineRegressionRules"]:
         raise ValueError("Rule-regression count does not match enforce summary")
     return result
 
@@ -71,5 +83,4 @@ if __name__ == "__main__":
     for name, entry in report["analyzers"].items():
         print(f"{name}: total={entry['total']}; regression_rules={entry['regressions']}")
         for row in entry["rules"]:
-            if row["delta"] > 0:
-                print(f"{name}: {row['rule']} current={row['current']} baseline={row['baseline']} delta={row['delta']}")
+            print(f"RULE-DEBT {name} {row['rule']} current={row['current']} baseline={row['baseline']} delta={row['delta']}")

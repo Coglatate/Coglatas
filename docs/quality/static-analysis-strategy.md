@@ -30,8 +30,8 @@ using the repository strict npm policy and executes `lint:frontend:enforce`.
 No baseline or analyzer-exclusion expansion is included. The historical
 report-reader HTML, spec and TS exclusions remain existing gaps; their review
 is required before claiming complete frontend scope. The initial actual run
-failed 159 existing rule ceilings; matched Main control and debt remediation
-are pending. The failed result is not a passing quality gate.
+failed 159 existing rule ceilings; the exact Main control also exceeded
+159 ceilings. Native per-rule reconciliation and debt remediation are pending. The failed result is not a passing quality gate.
 
 The frontend debt baseline must not be increased, suppressed, or silently
 renamed to manufacture a green result. Re-enabling enforcement should be
