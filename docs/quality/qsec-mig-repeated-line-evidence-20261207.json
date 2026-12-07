@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "sourceSha": "e51fd18be07963ca93cce95ed24f359d3fd0ae95",
+  "treeSha": "75ad0bf857972042abc8bd5a56b2ceceeb62a83d",
+  "baseSha": "8de7223c2476abdcb14f1069d62b6858b3fb5a8e",
+  "runId": "47758422798",
+  "attempt": "1",
+  "jobId": 146427000043,
+  "artifactId": 16033361824,
+  "archiveSha256": "7bc20c81728a7abcf26db6012678d42ff10dcdaba14ce60a610eac7311e76da9",
+  "archiveDigestVerified": true,
+  "scopeSha256": "292662c6e66752df13577a8b59dbeb6d8ab0c9d7e538a55516a00335c39e4a6e",
+  "metric": "EXACT_REPEATED_NONBLANK_PHYSICAL_LINES",
+  "windowLines": 10,
+  "families": {
+    "csharp": {
+      "files": 1272,
+      "nonblankLines": 466843,
+      "duplicatedNonblankLines": 6165,
+      "repeatedWindowGroups": 883,
+      "changedNonblankLines": 0,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": null
+    },
+    "css": {
+      "files": 1,
+      "nonblankLines": 65,
+      "duplicatedNonblankLines": 0,
+      "repeatedWindowGroups": 0,
+      "changedNonblankLines": 0,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": null
+    },
+    "html": {
+      "files": 69,
+      "nonblankLines": 8392,
+      "duplicatedNonblankLines": 106,
+      "repeatedWindowGroups": 17,
+      "changedNonblankLines": 0,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": null
+    },
+    "javascript": {
+      "files": 191,
+      "nonblankLines": 25886,
+      "duplicatedNonblankLines": 228,
+      "repeatedWindowGroups": 42,
+      "changedNonblankLines": 43,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": {
+        "numerator": 0,
+        "denominator": 43
+      }
+    },
+    "python": {
+      "files": 240,
+      "nonblankLines": 57392,
+      "duplicatedNonblankLines": 457,
+      "repeatedWindowGroups": 68,
+      "changedNonblankLines": 2573,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": {
+        "numerator": 0,
+        "denominator": 2573
+      }
+    },
+    "scss": {
+      "files": 103,
+      "nonblankLines": 10784,
+      "duplicatedNonblankLines": 130,
+      "repeatedWindowGroups": 10,
+      "changedNonblankLines": 0,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": null
+    },
+    "typescript": {
+      "files": 561,
+      "nonblankLines": 135833,
+      "duplicatedNonblankLines": 2109,
+      "repeatedWindowGroups": 279,
+      "changedNonblankLines": 0,
+      "duplicatedChangedNonblankLines": 0,
+      "changedRepeatedLineRatio": null
+    }
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

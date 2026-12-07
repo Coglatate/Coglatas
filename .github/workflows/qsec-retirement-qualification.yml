@@ -239,10 +239,18 @@ jobs:
       - name: Inventory exact repeated lines without an external scanner
         run: python3 -B scripts/ci/inventory_exact_line_duplication.py --base 8de7223c2476abdcb14f1069d62b6858b3fb5a8e --output artifacts/exact-line-duplication/receipt.json
 
+      - name: Test shadow quality comparisons
+        run: python3 -B scripts/ci/test-quality-shadow.py
+
+      - name: Compare exact repeated-line metric in shadow mode
+        run: python3 -B scripts/ci/evaluate_quality_shadow.py duplication --base 8de7223c2476abdcb14f1069d62b6858b3fb5a8e --output artifacts/exact-line-duplication/shadow.json
+
       - name: Retain aggregate repeated-line inventory
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: exact-line-duplication
-          path: artifacts/exact-line-duplication/receipt.json
+          path: |
+            artifacts/exact-line-duplication/receipt.json
+            artifacts/exact-line-duplication/shadow.json
           if-no-files-found: error
           retention-days: 7

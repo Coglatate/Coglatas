@@ -1,6 +1,6 @@
 name: Independent Coverage Evidence (qualification)
 
-# Migration candidate: manual evidence and temporary exact-branch qualification.
+# Migration candidate: manual evidence only.
 # No external scanner or quality
 # service credentials. Do not treat this as an enforced quality gate until
 # QSEC-MIG-03/07/08 qualify the native evidence and required-check contracts.
@@ -12,9 +12,6 @@ on:
         description: Full reviewed ancestor SHA for changed-source inventory
         required: true
         type: string
-  # Temporary exact-branch qualification only; remove before Main merge.
-  push:
-    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]
 
 concurrency:
   group: independent-coverage-${{ github.ref }}
@@ -263,7 +260,8 @@ jobs:
             scripts/ci/test-qualify-sdk-security-analyzers.py \
             scripts/ci/test-report-frontend-lint-counts.py \
             scripts/ci/test-main-lint-control.py \
-            scripts/ci/test-exact-line-duplication.py; do
+            scripts/ci/test-exact-line-duplication.py \
+            scripts/ci/test-quality-shadow.py; do
             case "$control" in
               tests/ci/test_performance_db.py|\
               tests/ci/test_performance_db_candidate.py|\
@@ -799,7 +797,7 @@ jobs:
 
       - name: Inventory native changed C# start-line coverage
         env:
-          QSEC_BASE_SHA: ${{ github.event_name == 'push' && '8de7223c2476abdcb14f1069d62b6858b3fb5a8e' || inputs.base_sha }}
+          QSEC_BASE_SHA: ${{ inputs.base_sha }}
         run: python3 -B scripts/ci/inventory_changed_csharp_coverage.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-csharp.json
 
       - name: Test native Python and web changed-line inventory
@@ -807,8 +805,13 @@ jobs:
 
       - name: Inventory native Python and web changed-line coverage
         env:
-          QSEC_BASE_SHA: ${{ github.event_name == 'push' && '8de7223c2476abdcb14f1069d62b6858b3fb5a8e' || inputs.base_sha }}
+          QSEC_BASE_SHA: ${{ inputs.base_sha }}
         run: python3 -B scripts/ci/inventory_changed_native_lines.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-native-lines.json
+
+      - name: Compare native changed-line metrics in shadow mode
+        env:
+          QSEC_BASE_SHA: ${{ inputs.base_sha }}
+        run: python3 -B scripts/ci/evaluate_quality_shadow.py coverage --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/shadow-coverage.json
 
       - name: Retain unified coverage evidence receipt
         if: always()
@@ -819,6 +822,7 @@ jobs:
             artifacts/native-coverage-evidence/receipt.json
             artifacts/native-coverage-evidence/changed-csharp.json
             artifacts/native-coverage-evidence/changed-native-lines.json
+            artifacts/native-coverage-evidence/shadow-coverage.json
           if-no-files-found: error
           retention-days: 7
 

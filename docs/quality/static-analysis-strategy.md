@@ -197,3 +197,9 @@ nonblank physical line windows (ten lines), language-separated, with
 nonoverlapping occurrences and unique physical-line counts. It does not
 implement semantic or token-based clone detection, or the proposed 3%
 threshold. Both diagnostics require actual exact-head evidence.
+
+The repository-owned shadow policy compares the proposed thresholds only
+within their explicitly limited metric families, verifies count arithmetic
+and evidence identities, and reports incomplete or no-subject states
+without a quality/release PASS. It is not an approved threshold policy
+or a replacement required check.

@@ -391,3 +391,33 @@ changed nonblank line counts and repeated-line counts are retained;
 no source excerpts or match identifiers are uploaded. This is a narrow
 lexical heuristic, not Sonar token-based duplication or a 3% enforcement
 gate. Ten synthetic tests and actual repository execution are pending.
+
+## Repeated-line qualification and shadow comparisons
+
+At e51fd18b, the repeated-line diagnostic and all ten tests passed.
+The downloaded artifact 16033361824 matches the GitHub ZIP SHA-256;
+its aggregate is retained in `docs/quality/qsec-mig-repeated-line-evidence-20261207.json`.
+It found zero repeated changed nonblank physical lines among 2,573
+Python and 43 JavaScript changed nonblank lines. Other families have
+no changed subjects, not a measured zero percent. This does not
+establish token-based duplication equivalence or a 3% quality gate.
+The matched updated-Main lint control reconciled all 195 rules,
+82,740 ESLint versus 82,744 Main, 3,445 Stylelint each, zero rule
+increases, and 159 inherited failing ceilings. Three Main-control
+tests, Actions static analysis, publication and LegacyNameGuard passed.
+The expanded native coverage run 47758422732 and SDK product inventory
+were still in progress at observation.
+
+The shadow evaluator validates count arithmetic, exact base/head/tree/
+run/attempt identities, policy and input receipt bindings and separate
+family denominators. Unknown, partial or missing coverage yields
+INCOMPLETE, no changed subjects yield NO_CHANGED_SUBJECT and null
+ratios, and the proposed 80% / 3% comparisons are explicitly scoped to
+the respective native metric or repeated-line heuristic. Physical-row
+scenarios are not bounds on executable-code coverage. No PASS or release
+admission is emitted. Thirteen tests cover boundary, missing, partial,
+arithmetic and identity refusal cases; hosted qualification is pending.
+The new evaluator and tests are included in the existing Python cohort.
+Coverage returns to manual dispatch to preserve the prior in-flight
+full run. The temporary QSEC diagnostic exercises duplication shadow
+comparison now; coverage shadow evaluation awaits a fresh complete run.

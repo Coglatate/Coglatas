@@ -15,6 +15,9 @@ on:
       - "scripts/ci/test-native-changed-lines.py"
       - "scripts/ci/inventory_exact_line_duplication.py"
       - "scripts/ci/test-exact-line-duplication.py"
+      - "governance/quality-shadow-policy.json"
+      - "scripts/ci/evaluate_quality_shadow.py"
+      - "scripts/ci/test-quality-shadow.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -40,6 +43,9 @@ on:
       - "scripts/ci/test-native-changed-lines.py"
       - "scripts/ci/inventory_exact_line_duplication.py"
       - "scripts/ci/test-exact-line-duplication.py"
+      - "governance/quality-shadow-policy.json"
+      - "scripts/ci/evaluate_quality_shadow.py"
+      - "scripts/ci/test-quality-shadow.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -131,6 +137,9 @@ jobs:
 
       - name: Test exact Main lint control preparation
         run: python3 -B scripts/ci/test-main-lint-control.py
+
+      - name: Test shadow quality comparisons
+        run: python3 -B scripts/ci/test-quality-shadow.py
 
       - name: Test exact repeated-line inventory
         run: python3 -B scripts/ci/test-exact-line-duplication.py

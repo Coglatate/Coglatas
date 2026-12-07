@@ -258,6 +258,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
         self.assertTrue(config.get_option('run:branch'))
         self.assertTrue(config.get_option('run:parallel'))
         self.assertEqual(set(config.get_option('run:include')), {
+            ROOT.as_posix() + '/scripts/ci/evaluate_quality_shadow.py',
             ROOT.as_posix() + '/scripts/ci/verify_native_coverage_evidence.py',
             ROOT.as_posix() + '/scripts/ci/inventory_changed_csharp_coverage.py',
             ROOT.as_posix() + '/scripts/ci/inventory_changed_native_lines.py',

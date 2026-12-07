@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "mode": "SHADOW_ONLY",
+  "coverage": {
+    "proposedPercent": 80,
+    "scope": "Native mapped changed line and sequence-point start-line diagnostics; incomplete or zero denominators never pass"
+  },
+  "duplication": {
+    "proposedPercent": 3,
+    "windowLines": 10,
+    "scope": "Exact repeated nonblank physical lines only; not token CPD"
+  },
+  "admission": "NOT_EVALUATED",
+  "constraints": [
+    "Separate language and metric denominators.",
+    "Require exact base/head/tree/run/attempt identities and bound input digests.",
+    "Unclassified, partially visited and unmapped lines must remain visible.",
+    "No change to existing required status, lint ceiling, suppression or release rules.",
+    "A shadow comparison does not approve the proposed threshold or establish equivalence to the retired scanner."
+  ]
+}
