@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Coglatas.Web.Controllers;
 
@@ -13,6 +15,7 @@ namespace Coglatas.Web.Controllers;
 public sealed class FeedbackModerationController(FeedbackModerationService moderation) : SurveyFeedbackControllerBase
 {
     [HttpPost("answers/{id:guid}/reports")]
+    [EnableRateLimiting(HttpSecurityPolicy.FeedbackReportRateLimitPolicy)]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackReportDto>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
@@ -49,6 +52,15 @@ public sealed class FeedbackModerationController(FeedbackModerationService moder
     public async Task<IActionResult> ReportDetail(Guid id, CancellationToken cancellationToken) =>
         ToResponse(await moderation.ReportDetailAsync(id, cancellationToken));
 
+    [HttpPost("reports/{id:guid}/follow-up-task")]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackFollowUpTaskResult>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> CreateFollowUpTask(Guid id, CreateFollowUpTaskRequest request,
+        CancellationToken cancellationToken) =>
+        ToResponse(await moderation.CreateFollowUpTaskAsync(id, request.ExpectedVersionNo, cancellationToken));
+
     [HttpPost("reports/{id:guid}/resolve")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackReportDto>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
@@ -82,6 +94,9 @@ public sealed class FeedbackModerationController(FeedbackModerationService moder
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ResolveReportRequest(long ExpectedVersionNo, string Resolution, string Reason);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record CreateFollowUpTaskRequest([property: JsonRequired] long ExpectedVersionNo);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReaderStateRequest(

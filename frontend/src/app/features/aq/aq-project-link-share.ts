@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, input, output, signal 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, switchMap } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { ConversationDto, MessagingApi } from '../messaging/messaging.api';
 
@@ -18,37 +19,82 @@ interface ShareScope {
   url: string;
 }
 
+const ja = {
+  title: 'Coglatasのプロジェクトチャンネルで共有',
+  loading: '共有先を読み込み中…',
+  empty: 'このページに共有できるチャンネルはありません。',
+  destination: '共有先',
+  choose: 'チャンネルを選択してください',
+  confirm: (channel: string) => `${channel} に次の公開リンクを送信します。`,
+  send: '公開リンクを送信',
+  sending: '送信を確認しています…',
+  sent: 'チャンネルに公開リンクを投稿しました。',
+  previous: '前の共有先',
+  next: '次の共有先',
+  close: '閉じる',
+  cancel: 'キャンセル',
+  scopeRequired: '共有には、プロジェクトのワークスペースへのアクセスが必要です。',
+  loadFailed: '共有先を取得できませんでした。',
+  unconfirmed: '投稿を確認できませんでした。同じ共有先で再試行できます。',
+  sendFailed: '共有できませんでした。公開リンクとチャンネルの権限を確認してください。',
+};
+
+const en: typeof ja = {
+  title: 'Share to a Coglatas project channel',
+  loading: 'Loading channels…',
+  empty: 'No channels are available for sharing this page.',
+  destination: 'Destination',
+  choose: 'Choose a channel',
+  confirm: channel => `Send this public link to ${channel}.`,
+  send: 'Send public link',
+  sending: 'Confirming the post…',
+  sent: 'Public link posted to the channel.',
+  previous: 'Previous channels',
+  next: 'Next channels',
+  close: 'Close',
+  cancel: 'Cancel',
+  scopeRequired: 'Sharing requires access to the project workspace.',
+  loadFailed: 'Could not load channels.',
+  unconfirmed: 'Could not confirm the post. You can retry to the same channel.',
+  sendFailed: 'Could not share the link. Check that it is current and you have permission to post.',
+};
+
+const copyByLocale = { ja, en };
+type ShareError = 'scopeRequired' | 'loadFailed' | 'unconfirmed' | 'sendFailed';
+
 @Component({
   selector: 'app-aq-project-link-share',
+  host: { '[attr.lang]': 'i18n.localeTag()' },
   template: `
+    @let labels = copy();
     <fieldset class="qr-poster">
-      <legend>Coglatasのプロジェクトチャンネルで共有</legend>
-      @if (loading()) { <p role="status">共有先を読み込み中…</p> }
-      @if (!loading() && !channels().length && !error()) { <p>このページに共有できるチャンネルはありません。</p> }
+      <legend>{{ labels.title }}</legend>
+      @if (loading()) { <p role="status">{{ labels.loading }}</p> }
+      @if (!loading() && !channels().length && !error()) { <p>{{ labels.empty }}</p> }
       @if (channels().length) {
-        <label>共有先
+        <label>{{ labels.destination }}
           <select [value]="selection()?.channel.id || ''" [disabled]="sending() || sent()" (change)="choose($event)">
-            <option value="">チャンネルを選択してください</option>
+            <option value="">{{ labels.choose }}</option>
             @for (channel of channels(); track channel.id) { <option [value]="channel.id">{{ channel.title }}</option> }
           </select>
         </label>
       }
       @if (selection(); as destination) {
-        <p>{{ destination.channel.title }} に次の公開リンクを送信します。</p>
+        <p>{{ labels.confirm(destination.channel.title) }}</p>
         <p>{{ url() }}</p>
-        <button type="button" [disabled]="sending() || sent()" (click)="send()">公開リンクを送信</button>
+        <button type="button" [disabled]="sending() || sent()" (click)="send()">{{ labels.send }}</button>
       }
-      @if (error()) { <p role="alert">{{ error() }}</p> }
-      @if (sending()) { <p role="status">送信を確認しています…</p> }
-      @if (sent()) { <p role="status">チャンネルに公開リンクを投稿しました。</p> }
+      @if (error(); as reason) { <p role="alert">{{ labels[reason] }}</p> }
+      @if (sending()) { <p role="status">{{ labels.sending }}</p> }
+      @if (sent()) { <p role="status">{{ labels.sent }}</p> }
       <div class="qr-actions">
         @if (pageNumber() > 1) {
-          <button type="button" [disabled]="loading() || sending() || sent()" (click)="pageNumber.update(page => page - 1)">前の共有先</button>
+          <button type="button" [disabled]="loading() || sending() || sent()" (click)="pageNumber.update(page => page - 1)">{{ labels.previous }}</button>
         }
         @if (hasMore()) {
-          <button type="button" [disabled]="loading() || sending() || sent()" (click)="pageNumber.update(page => page + 1)">次の共有先</button>
+          <button type="button" [disabled]="loading() || sending() || sent()" (click)="pageNumber.update(page => page + 1)">{{ labels.next }}</button>
         }
-        <button type="button" [disabled]="sending()" (click)="dismissed.emit()">{{ sent() ? '閉じる' : 'キャンセル' }}</button>
+        <button type="button" [disabled]="sending()" (click)="dismissed.emit()">{{ sent() ? labels.close : labels.cancel }}</button>
       </div>
     </fieldset>
   `,
@@ -64,6 +110,8 @@ export class AqProjectLinkShare {
   readonly url = input.required<string>();
   readonly refreshUrl = input.required<() => Observable<string>>();
   readonly dismissed = output();
+  protected readonly i18n = inject(I18nService);
+  protected readonly copy = computed(() => copyByLocale[this.i18n.locale()]);
   private readonly auth = inject(AuthSessionFacade);
   private readonly workspace = inject(ActiveWorkspaceFacade);
   private readonly messaging = inject(MessagingApi);
@@ -84,7 +132,7 @@ export class AqProjectLinkShare {
   protected readonly loading = signal(false);
   protected readonly sending = signal(false);
   protected readonly sent = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = signal<ShareError | null>(null);
 
   constructor() {
     effect(onCleanup => {
@@ -93,11 +141,11 @@ export class AqProjectLinkShare {
       this.channels.set([]);
       this.selection.set(null);
       this.hasMore.set(false);
-      this.error.set('');
+      this.error.set(null);
       this.sent.set(false);
       this.loading.set(!!scope);
       if (!scope) {
-        this.error.set('共有には、プロジェクトのワークスペースへのアクセスが必要です。');
+        this.error.set('scopeRequired');
         return;
       }
       const request = this.messaging.listConversations('All', page).subscribe({
@@ -109,7 +157,7 @@ export class AqProjectLinkShare {
           this.loading.set(false);
         },
         error: () => {
-          this.error.set('共有先を取得できませんでした。');
+          this.error.set('loadFailed');
           this.loading.set(false);
         },
       });
@@ -121,14 +169,14 @@ export class AqProjectLinkShare {
     const id = (event.target as HTMLSelectElement).value;
     const channel = this.channels().find(row => row.id === id);
     this.selection.set(channel ? { channel, requestId: crypto.randomUUID() } : null);
-    this.error.set('');
+    this.error.set(null);
   }
 
   protected send(): void {
     const scope = this.scope();
     const selection = this.selection();
     if (!scope || !selection || this.sending() || this.sent()) return;
-    this.error.set('');
+    this.error.set(null);
     this.sending.set(true);
     const channelId = selection.channel.id;
     const cancelled = () => this.scope() !== scope || this.selection() !== selection;
@@ -155,12 +203,12 @@ export class AqProjectLinkShare {
             message.workspaceId === scope.workspaceId && message.body === scope.url) {
           this.sent.set(true);
         } else {
-          this.error.set('投稿を確認できませんでした。同じ共有先で再試行できます。');
+          this.error.set('unconfirmed');
         }
       },
       error: () => {
         this.sending.set(false);
-        if (!cancelled()) this.error.set('共有できませんでした。公開リンクとチャンネルの権限を確認してください。');
+        if (!cancelled()) this.error.set('sendFailed');
       },
     });
   }

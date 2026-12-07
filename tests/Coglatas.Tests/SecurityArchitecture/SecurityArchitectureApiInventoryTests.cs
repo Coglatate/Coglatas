@@ -14,11 +14,11 @@ public sealed class SecurityArchitectureApiInventoryTests
     private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
     [
         (typeof(AqRosterImportController), 2),
-        (typeof(AqSurveyEntryCodesController), 10),
-        (typeof(AqSurveyManagementController), 34),
+        (typeof(AqSurveyEntryCodesController), 12),
+        (typeof(AqSurveyManagementController), 60),
         (typeof(FeedbackCsvController), 4),
         (typeof(FeedbackInvitationsController), 8),
-        (typeof(FeedbackModerationController), 8),
+        (typeof(FeedbackModerationController), 9),
         (typeof(FeedbackNotesController), 4),
         (typeof(PresentationFeedbackController), 6)
     ];
@@ -107,6 +107,7 @@ public sealed class SecurityArchitectureApiInventoryTests
             foreach (var (route, method) in new[]
             {
                 ("/api/invites/validate", "GET"),
+                ("/api/invites/validate", "POST"),
                 ("/api/invites/accept", "POST")
             })
             {
@@ -169,12 +170,27 @@ public sealed class SecurityArchitectureApiInventoryTests
                     Assert.True(row.GetProperty("authenticatedUserRequired").GetBoolean());
                 });
             }
-            var qrShare = Assert.Single(protectedHttp, row =>
-                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/survey-campaigns/{campaignId}/qr-share" &&
-                row.GetProperty("method").GetString() == "GET");
-            Assert.Equal(typeof(AqSurveyEntryCodesController).FullName, qrShare.GetProperty("controller").GetString());
-            Assert.False(qrShare.GetProperty("allowAnonymous").GetBoolean());
-            Assert.True(qrShare.GetProperty("authenticatedUserRequired").GetBoolean());
+            foreach (var suffix in new[] { "qr-share", "qr-export/selected" })
+            {
+                var qrOperation = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() == $"/api/v1/core/survey-campaigns/{{campaignId}}/{suffix}" &&
+                    row.GetProperty("method").GetString() == "GET");
+                Assert.Equal(typeof(AqSurveyEntryCodesController).FullName, qrOperation.GetProperty("controller").GetString());
+                Assert.False(qrOperation.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(qrOperation.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", qrOperation.GetProperty("policySource").GetString());
+            }
+            foreach (var action in new[] { "preview", "confirm" })
+            {
+                var rollout = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() ==
+                        $"/api/v1/core/survey-campaigns/{{campaignId}}/common-version-rollout/{action}" &&
+                    row.GetProperty("method").GetString() == "POST");
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, rollout.GetProperty("controller").GetString());
+                Assert.False(rollout.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(rollout.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", rollout.GetProperty("policySource").GetString());
+            }
             var targetReportCount = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() ==
                     "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count" &&
@@ -208,7 +224,8 @@ public sealed class SecurityArchitectureApiInventoryTests
             var aqPublic = noPolicyOperations.Where(row =>
                 row.GetProperty("controller").GetString() == typeof(AqPublicSurveyController).FullName).ToArray();
             Assert.Equal(aqPublicOperations.Length, aqPublic.Length);
-            Assert.Equal(17, noPolicyOperations.Length - aqPublic.Length);
+            // Exactly one new explicitly classified invite validation operation.
+            Assert.Equal(18, noPolicyOperations.Length - aqPublic.Length);
             foreach (var (route, method, accessPath, authority) in aqPublicOperations)
             {
                 var operation = Assert.Single(aqPublic, row => row.GetProperty("normalizedPath").GetString() == route &&

@@ -41,6 +41,36 @@ public sealed class DbNotificationService(
             throw new ArgumentException("A digest job reference is required.", nameof(digestJobId));
         }
 
+        return await StageReferenceNotificationAsync(userId, NotificationType.TaskDueSoon,
+            TaskDeadlineDigestPolicy.NotificationTitle, TaskDeadlineDigestPolicy.RelatedEntityType,
+            digestJobId, logicalKey, cancellationToken);
+    }
+
+    public Task<Guid> StageAqReceptionStopAsync(
+        Guid recipientId,
+        Guid targetId,
+        long stopRevision,
+        Guid subscriptionId,
+        long subscriptionVersion,
+        CancellationToken cancellationToken = default)
+    {
+        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false } ||
+            dbContext.Database.CurrentTransaction is null || outbox is null)
+            throw new InvalidOperationException("An owned tenant transaction with an outbox is required to stage an AQ notice.");
+        if (recipientId == Guid.Empty || targetId == Guid.Empty || subscriptionId == Guid.Empty ||
+            stopRevision < 1 || subscriptionVersion < 1)
+            throw new ArgumentException("An AQ notice requires the recipient and exact target and preference revisions.");
+
+        return StageReferenceNotificationAsync(recipientId, NotificationType.System, AqReceptionNotice.Title,
+            AqReceptionNotice.RelatedEntityType, targetId,
+            AqReceptionNotice.LogicalKey(targetId, stopRevision, subscriptionId, subscriptionVersion),
+            cancellationToken);
+    }
+
+    private async Task<Guid> StageReferenceNotificationAsync(
+        Guid userId, NotificationType type, string title, string relatedEntityType,
+        Guid relatedEntityId, string logicalKey, CancellationToken cancellationToken)
+    {
         var normalizedLogicalKey = NormalizeLogicalKey(logicalKey);
         var existing = await FindExistingLogicalNotificationIdAsync(
             userId,
@@ -59,17 +89,17 @@ public sealed class DbNotificationService(
             TenantId = currentTenant.TenantId,
             UserId = userId,
             LogicalKey = normalizedLogicalKey,
-            NotificationType = NotificationType.TaskDueSoon,
-            Title = TaskDeadlineDigestPolicy.NotificationTitle,
+            NotificationType = type,
+            Title = title,
             Body = null,
-            RelatedEntityType = TaskDeadlineDigestPolicy.RelatedEntityType,
-            RelatedEntityId = digestJobId,
+            RelatedEntityType = relatedEntityType,
+            RelatedEntityId = relatedEntityId,
             CreatedAt = now,
             StateVersion = stateVersion
         };
 
         await dbContext.Notifications.AddAsync(notification, cancellationToken);
-        await EnqueueTaskCreatedAsync(notification, stateVersion, cancellationToken);
+        await EnqueueReferenceOnlyCreatedAsync(notification, stateVersion, cancellationToken);
         return notification.Id;
     }
 
@@ -132,7 +162,7 @@ public sealed class DbNotificationService(
         };
 
         await dbContext.Notifications.AddAsync(notification, cancellationToken);
-        await EnqueueTaskCreatedAsync(notification, stateVersion, cancellationToken);
+        await EnqueueReferenceOnlyCreatedAsync(notification, stateVersion, cancellationToken);
         return notification.Id;
     }
 
@@ -331,8 +361,10 @@ public sealed class DbNotificationService(
 
     public async Task<int> MarkAllAsReadAsync(Guid userId, CancellationToken cancellationToken = default)
     {
+        var canResolveProtected = targets is not null;
         var unread = await dbContext.Notifications
-            .Where(notification => notification.UserId == userId && !notification.IsRead && notification.DeletedAt == null)
+            .Where(notification => notification.UserId == userId && !notification.IsRead && notification.DeletedAt == null &&
+                (canResolveProtected || notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType))
             .ToListAsync(cancellationToken);
 
         if (unread.Count == 0)
@@ -380,7 +412,8 @@ public sealed class DbNotificationService(
             .ThenByDescending(notification => notification.Id);
         if (targets is null)
         {
-            return await query.CountAsync(cancellationToken);
+            return await query.CountAsync(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType,
+                cancellationToken);
         }
 
         var availableQuery = await CurrentlyVisibleQueryAsync(query, userId, cancellationToken);
@@ -397,7 +430,9 @@ public sealed class DbNotificationService(
             .OrderByDescending(notification => notification.CreatedAt)
             .ThenByDescending(notification => notification.Id);
 
-        var availableQuery = targets is null ? query : await CurrentlyVisibleQueryAsync(query, userId, cancellationToken);
+        var availableQuery = targets is null
+            ? query.Where(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType)
+            : await CurrentlyVisibleQueryAsync(query, userId, cancellationToken);
         if (availableQuery is not null)
         {
             var total = await availableQuery.CountAsync(cancellationToken);
@@ -577,11 +612,16 @@ public sealed class DbNotificationService(
     private async Task<IQueryable<Notification>?> CurrentlyVisibleQueryAsync(
         IQueryable<Notification> source, Guid userId, CancellationToken cancellationToken)
     {
-        if (targets is null) return source;
+        if (targets is null) return source.Where(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType);
         if (!currentTenant.IsAvailable)
             return source.Where(notification => notification.RelatedEntityType != "TaskItem" && notification.RelatedEntityType != "Task" &&
                 notification.RelatedEntityType != "Artifact" && notification.RelatedEntityType != "Message" &&
-                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType);
+                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType &&
+                notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType);
+        // AQ notices use the shared asynchronous Event/capability checks for all projections.
+        if (await source.AnyAsync(notification => notification.RelatedEntityType == AqReceptionNotice.RelatedEntityType, cancellationToken))
+            return null;
+
         if (!await source.AnyAsync(notification =>
                 notification.RelatedEntityType == "TaskItem" || notification.RelatedEntityType == "Task" ||
                 notification.RelatedEntityType == "Artifact" || notification.RelatedEntityType == "Message" ||
@@ -592,7 +632,8 @@ public sealed class DbNotificationService(
             // the probe result to bypass current target authorization.
             return source.Where(notification => notification.RelatedEntityType != "TaskItem" && notification.RelatedEntityType != "Task" &&
                 notification.RelatedEntityType != "Artifact" && notification.RelatedEntityType != "Message" &&
-                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType);
+                notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType &&
+                notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType);
         }
         var availableIds = targets.QueryAvailableNotificationIds(currentTenant.TenantId, userId);
         if (availableIds is null) return null;
@@ -601,7 +642,8 @@ public sealed class DbNotificationService(
         return source.Where(notification =>
             (notification.RelatedEntityType != "TaskItem" && notification.RelatedEntityType != "Task" &&
              notification.RelatedEntityType != "Artifact" && notification.RelatedEntityType != "Message" &&
-             notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType) || availableIds.Contains(notification.Id));
+             notification.RelatedEntityType != TaskDeadlineDigestPolicy.RelatedEntityType &&
+             notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType) || availableIds.Contains(notification.Id));
     }
 
     private async Task<int> CountCurrentlyVisibleAsync(
@@ -646,7 +688,7 @@ public sealed class DbNotificationService(
 
         if (targets is null || !currentTenant.IsAvailable)
         {
-            return targets is null;
+            return targets is null && notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType;
         }
 
         var resolution = await targets.ResolveAsync(currentTenant.TenantId, userId, notification.Id, cancellationToken);
@@ -677,7 +719,8 @@ public sealed class DbNotificationService(
         {
             if (targets is null)
             {
-                visible.UnionWith(protectedIds);
+                visible.UnionWith(notifications.Where(notification => notification.RelatedEntityType != AqReceptionNotice.RelatedEntityType)
+                    .Select(notification => notification.Id));
             }
 
             return visible;
@@ -843,17 +886,15 @@ public sealed class DbNotificationService(
         return state.Version;
     }
 
-    private async Task EnqueueTaskCreatedAsync(Notification notification, long stateVersion, CancellationToken cancellationToken)
+    private async Task EnqueueReferenceOnlyCreatedAsync(Notification notification, long stateVersion, CancellationToken cancellationToken)
     {
         if (outbox is null || !currentTenant.IsAvailable)
         {
             return;
         }
 
-        // Task notification signals are intentionally reference-only. The
-        // recipient must re-authorize and refetch the current projection; no
-        // task title, comment/review content, route, or relationship state is
-        // durable in this event.
+        // The recipient re-authorizes and refetches the current projection.
+        // No title, body, route or relationship state is durable in this event.
         var payload = System.Text.Json.JsonSerializer.SerializeToElement(new
         {
             notificationId = notification.Id,

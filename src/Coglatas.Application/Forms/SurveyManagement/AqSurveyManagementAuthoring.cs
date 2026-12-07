@@ -3,6 +3,7 @@ using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Application.Files;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
@@ -59,7 +60,31 @@ public sealed partial class AqSurveyManagementService
                 return NotFound<AqFormCreated>();
             var description = request.Description;
             IReadOnlyList<SurveyField>? draftFields = null;
+            SurveyTemplateVersion? templateVersion = null;
             var createdAction = "aq.form.create";
+            if (request.Template is { } selected)
+            {
+                if (request.CopyFrom is not null || request.StandardTemplateVersion is not null)
+                    return Invalid<AqFormCreated>("Select a single source template or published survey version.");
+                var version = await RequireTemplateVersionAsync(selected, token);
+                if (!version.IsSuccess)
+                    return Failure<AqFormCreated>(version.ErrorDetail!);
+                templateVersion = version.Value!;
+                var prior = await store.FindAsync<SurveyTemplateInstantiation>(row =>
+                    row.ActorId == actor && row.IntentId == selected.IntentId, token);
+                if (prior is not null)
+                {
+                    var existing = await store.FindAsync<FormDefinition>(row => row.Id == prior.FormId &&
+                        row.DeletedAt == null, token);
+                    return prior.TemplateVersionId == templateVersion.Id && existing is not null &&
+                        existing.WorkspaceId == workspaceId && existing.GroupId == groupId && existing.ProjectId == projectId
+                        && existing.Title == request.Title && existing.Description == request.Description
+                        ? Success(new AqFormCreated(existing.Id, "draft", 1))
+                        : Conflict<AqFormCreated>("The template creation intent was already used.");
+                }
+                draftFields = templateVersion.ReadFields();
+                createdAction = "aq.form.template.instantiate";
+            }
             if (request.StandardTemplateVersion is { } template)
             {
                 if (request.CopyFrom is not null || template != "presentation-feedback-v1")
@@ -94,12 +119,20 @@ public sealed partial class AqSurveyManagementService
             var form = FormDefinition.Create(currentTenant.TenantId, actor, workspaceId, groupId, projectId,
                 FormPurpose.Survey, request.Title, description);
             store.Add(form);
+            if (request.Template is { } sourceTemplate && templateVersion is not null)
+                store.Add(SurveyTemplateInstantiation.Record(form, templateVersion, sourceTemplate.IntentId));
             if (draftFields is not null)
             {
                 var draft = SurveyQuestionDraft.Create(form);
+                var sections = SurveySections.FromFields(draftFields).ToDictionary(
+                    section => section.SectionKey, section => section with { SectionKey = Guid.NewGuid().ToString("N") },
+                    StringComparer.Ordinal);
                 draft.ReplaceQuestions(draftFields.Select(field => field with
                     {
                         FieldKey = Guid.NewGuid().ToString("N"),
+                        Constraints = field.Constraints?.Section is { } section
+                            ? field.Constraints with { Section = sections[section.SectionKey] }
+                            : field.Constraints,
                         Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
                     }).ToArray());
                 store.Add(draft);
@@ -283,6 +316,44 @@ public sealed partial class AqSurveyManagementService
         return Success(ToTarget(item, publication, settings));
     }
 
+    public async Task<Result<AqPinnedTargetAppearance>> ReadPinnedTargetAppearanceAsync(
+        Guid targetId, long expectedVersionNo, CancellationToken cancellationToken)
+    {
+        var scoped = await RequireTargetAsync(targetId, Manage, cancellationToken);
+        if (!scoped.IsSuccess)
+            return Failure<AqPinnedTargetAppearance>(scoped.ErrorDetail!);
+
+        var target = scoped.Value.Target;
+        var versionError = CheckVersion<AqPinnedTargetAppearance>(target.VersionNo, expectedVersionNo);
+        if (versionError is not null)
+            return versionError;
+
+        var publication = await CurrentPublicationAsync(target, cancellationToken);
+        if (publication is null)
+            return NotFound<AqPinnedTargetAppearance>();
+
+        AqPinnedTargetTheme? theme = null;
+        if (publication.AppearanceSnapshotJson is { } json)
+        {
+            try
+            {
+                var appearance = PublishedSurveyAppearance.ReadSnapshot(target, publication, json);
+                if (appearance.RenderTheme)
+                {
+                    var pinned = appearance.Theme;
+                    theme = new(pinned.Background.ToString(), pinned.Text.ToString(), pinned.ActionBackground.ToString(),
+                        pinned.ActionText.ToString(), Wire(pinned.Font), Wire(pinned.Radius), Wire(pinned.Spacing));
+                }
+            }
+            catch (Exception exception) when (exception is ArgumentException or JsonException or InvalidOperationException)
+            {
+                return Conflict<AqPinnedTargetAppearance>("The pinned appearance could not be read.");
+            }
+        }
+
+        return Success(new AqPinnedTargetAppearance(target.VersionNo, theme));
+    }
+
     public Task<Result<AqTargetSummary>> CreateTargetAsync(
         Guid campaignId, AqCreateTargetRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
@@ -304,18 +375,11 @@ public sealed partial class AqSurveyManagementService
             if (duplicate is not null)
                 return Conflict<AqTargetSummary>("The campaign already has a target for this presentation.");
 
-            var selectedPreset = request.PublicThemePreset switch
-            {
-                "standard" => FormDesignPreset.Standard,
-                "school" => FormDesignPreset.School,
-                "event" => FormDesignPreset.Event,
-                "business" => FormDesignPreset.Business,
-                _ => (FormDesignPreset?)null
-            };
-            if (request.PublicThemePreset is not null && selectedPreset is null)
+            var hasPreset = TryWireEnum(request.PublicThemePreset, out FormDesignPreset preset);
+            if (request.PublicThemePreset is not null && !hasPreset)
                 return Failure<AqTargetSummary>(new("ValidationFailed",
                     "Select a supported survey theme.", Target: "publicThemePreset"));
-            var design = selectedPreset is { } preset ? FormDesignSnapshot.Preset(preset) : null;
+            var design = hasPreset ? FormDesignSnapshot.Preset(preset) : null;
             var description = request.PublicDescriptionMarkdown;
 
             var target = SurveyTarget.Create(campaign, presentation, NewOpaqueToken());
@@ -379,10 +443,13 @@ public sealed partial class AqSurveyManagementService
             var desiredResultsStop = request.ResultsStopped ?? target.ResultsStopped;
             var affected = desiredResultsStop != target.ResultsStopped ? new[] { target.PresentationId } : [];
             var readers = await CaptureFeedbackAccessAsync(affected, token);
+            var recordStop = receptionStopNotices.Enabled && !target.ReceptionStopped && request.ReceptionStopped == true;
             target.Configure(request.ExpectedVersionNo, settings, start, end,
                 request.Enabled ?? target.IsEnabled, desiredResultsStop,
                 request.ResponseCapacity is { } capacity ? new SurveyResponseLimitChange(capacity.Limit) : null,
                 request.ReceptionStopped, request.RequiresConfirmation);
+            if (recordStop)
+                await RecordReceptionStopNoticeAsync(target, token);
             await AuditAsync(scope.Actor, "aq.target.settings.update", target.Id, token);
             await PublishFeedbackAccessChangesAsync(affected, readers, token);
             return Success(ToTarget(target, publication, settings));
@@ -450,6 +517,9 @@ public sealed partial class AqSurveyManagementService
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
 
+            if (draft?.ReadCustomTheme() is not null)
+                return Conflict<AqVersionSummary>("Remove the custom review proposal before publishing this target.");
+
             var now = clock.UtcNow;
             // Dormant branch compositions share the immutable component numbers without advancing the target.
             var latest = await store.ReadLatestAdditionalVersionNumberAsync(targetId, token);
@@ -461,7 +531,8 @@ public sealed partial class AqSurveyManagementService
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
-            if (!TryCarryPublishedDesign(target, publication, composition))
+            var preset = draft?.ReadPublicThemePreset();
+            if (!TryCarryPublishedDesign(target, publication, composition, preset))
                 return Conflict<AqVersionSummary>("The current published design could not be preserved.");
             store.Add(addition);
             store.Add(composition);
@@ -470,7 +541,7 @@ public sealed partial class AqSurveyManagementService
             draft?.AdvancePublicationRevision();
             var action = changeReason is not null ? "aq.target.questions.publish-unlinked" : "aq.target.questions.publish";
             await AuditQuestionVersionAsync(scope.Actor, action, addition.Id, targetId,
-                nextNumber, request.ExpectedDraftRevision, token);
+                nextNumber, request.ExpectedDraftRevision, token, preset);
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);
 
@@ -507,6 +578,17 @@ public sealed partial class AqSurveyManagementService
             return NotFound<(EventScope, SurveyCampaign)>();
         var scope = await RequireEventAsync(item.EventId, capability, token);
         return scope.IsSuccess ? Success((scope.Value!, item)) : Failure<(EventScope, SurveyCampaign)>(scope.ErrorDetail!);
+    }
+
+    public async Task<Result<FileImageCandidate>> ReadTargetDesignImageCandidateAsync(
+        Guid targetId, Guid fileObjectId, Guid versionId, CancellationToken cancellationToken)
+    {
+        var target = await RequireTargetAsync(targetId, Manage, cancellationToken);
+        if (!target.IsSuccess)
+            return Failure<FileImageCandidate>(target.ErrorDetail!);
+        var candidate = await fileActivity.ReadWorkspaceImageCandidateAsync(target.Value.Event.Project.WorkspaceId,
+            fileObjectId, versionId, cancellationToken);
+        return candidate.IsSuccess ? candidate : NotFound<FileImageCandidate>();
     }
 
     private async Task<Result<(EventScope Event, SurveyTarget Target)>> RequireTargetAsync(Guid id, string capability, CancellationToken token)

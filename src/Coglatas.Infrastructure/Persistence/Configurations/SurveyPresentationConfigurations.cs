@@ -61,6 +61,42 @@ public sealed class EventFeedbackSettingsConfiguration : IEntityTypeConfiguratio
     }
 }
 
+public sealed class SurveyEventAppearanceConfiguration : IEntityTypeConfiguration<SurveyEventAppearance>
+{
+    public void Configure(EntityTypeBuilder<SurveyEventAppearance> builder)
+    {
+        builder.ToTable("survey_event_appearances", table =>
+        {
+            table.HasCheckConstraint("CK_survey_event_appearances_revision", "\"Revision\" > 0");
+            table.HasCheckConstraint("CK_survey_event_appearances_tokens", "octet_length(\"TokensJson\") BETWEEN 2 AND 512");
+        });
+        builder.ConfigureEntity();
+        builder.Property(settings => settings.TokensJson).HasMaxLength(512).IsRequired();
+        builder.Property(settings => settings.Revision).IsConcurrencyToken();
+        builder.HasIndex(settings => new { settings.TenantId, settings.EventId }).IsUnique();
+        builder.HasOne<ActivityEvent>().WithMany().HasForeignKey(settings => new { settings.EventId, settings.TenantId })
+            .HasPrincipalKey(activityEvent => new { activityEvent.Id, activityEvent.TenantId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class SurveyWorkspaceAppearanceConfiguration : IEntityTypeConfiguration<SurveyWorkspaceAppearance>
+{
+    public void Configure(EntityTypeBuilder<SurveyWorkspaceAppearance> builder)
+    {
+        builder.ToTable("survey_workspace_appearances", table =>
+        {
+            table.HasCheckConstraint("CK_survey_workspace_appearances_revision", "\"Revision\" > 0");
+            table.HasCheckConstraint("CK_survey_workspace_appearances_tokens", "octet_length(\"TokensJson\") BETWEEN 2 AND 512");
+        });
+        builder.ConfigureEntity();
+        builder.Property(settings => settings.TokensJson).HasMaxLength(512).IsRequired();
+        builder.Property(settings => settings.Revision).IsConcurrencyToken();
+        builder.HasIndex(settings => new { settings.TenantId, settings.WorkspaceId }).IsUnique();
+        builder.HasOne<Workspace>().WithMany().HasForeignKey(settings => new { settings.WorkspaceId, settings.TenantId })
+            .HasPrincipalKey(workspace => new { workspace.Id, workspace.TenantId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class PresentationFeedbackSettingsConfiguration : IEntityTypeConfiguration<PresentationFeedbackSettings>
 {
     public void Configure(EntityTypeBuilder<PresentationFeedbackSettings> builder)

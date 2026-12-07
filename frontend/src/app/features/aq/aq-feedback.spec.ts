@@ -94,6 +94,8 @@ describe('AQ historical answer labels', () => {
                     });
                   }
                   return of({ items: [answerRow] });
+                case 'feedback/answers/answer-hidden/moderation-detail':
+                  return of({ body: 'Synthetic hidden original' });
                 case 'presentations/presentation/feedback-summary':
                   queriedFeedback(path, query);
                   if (summaryMode === 'revoked') {
@@ -119,6 +121,7 @@ describe('AQ historical answer labels', () => {
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
+                    unresolvedReportCount: 0,
                     items: [{ submission: answerRow, readerState: { observedRevision: 1, isRead: false } }],
                   });
                 default:
@@ -155,13 +158,136 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it('localizes presentation feedback without changing historical content or reloading protected reads', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const section = harness.routeNativeElement!.querySelector('section')!;
+      const requestCount = queriedFeedback.mock.calls.length;
+      expect(section.lang).toBe('en');
+      expect(section.querySelector('h1')?.textContent).toBe('Presentation feedback');
+      expect(section.textContent).toContain('Readable Yes');
+      expect(section.textContent).toContain('Published option label');
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(section.lang).toBe('ja');
+      expect(section.querySelector('h1')?.textContent).toBe('発表のフィードバック');
+      expect(section.textContent).toContain('Readable はい');
+      expect(section.textContent).toContain('Published option label');
+      expect(queriedFeedback).toHaveBeenCalledTimes(requestCount);
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
+  it('switches the review inbox locale without changing the response or read-state command', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/inbox');
+      const root = harness.routeNativeElement!;
+      const section = root.querySelector('section')!;
+      const text = () => section.textContent ?? '';
+      const readButton = () => section.querySelector<HTMLButtonElement>('li button')!;
+      expect(section.lang).toBe('en');
+      expect(text()).toContain('Review inbox');
+      expect(text()).toContain('Unread responses: 1');
+      expect(text()).toContain('Unresolved reports: 0');
+      expect(text()).toContain('Choice label unavailable');
+      expect(text()).toContain('Published option label');
+      expect([...section.querySelectorAll('li p')].map(row => row.textContent?.trim()))
+        .toEqual(expect.arrayContaining(['Yes', 'No']));
+      const time = section.querySelector('time')!;
+      expect(time.textContent).toBe(i18n.formatDateTime(answerRow.submittedAt, {
+        dateStyle: 'medium', timeStyle: 'medium',
+      }));
+      expect(readButton().textContent).toBe('Mark as read');
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(section.lang).toBe('ja');
+      expect(text()).toContain('レビュー受信箱');
+      expect(text()).toContain('Published option label');
+      expect(time.dateTime).toBe(answerRow.submittedAt);
+      expect(time.textContent).toBe(i18n.formatDateTime(answerRow.submittedAt, {
+        dateStyle: 'medium', timeStyle: 'medium',
+      }));
+      expect(readButton().textContent).toBe('既読にする');
+      expect(command).not.toHaveBeenCalled();
+      readButton().click();
+      expect(command).toHaveBeenCalledOnce();
+      expect(command).toHaveBeenCalledWith('PATCH', `feedback/submissions/${answerRow.id}/read-state`, {
+        isRead: true, observedRevision: 1,
+      });
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
+  it('localizes answer moderation without changing the selected answer or draft reason', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')]
+        .find(candidate => candidate.textContent?.trim() === text)!;
+
+      expect(root.textContent).not.toContain('Synthetic hidden original');
+      expect(button('View original with audit logging').lang).toBe('en');
+      button('View original with audit logging').click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('Synthetic hidden original');
+      expect(root.textContent).toContain('Showing the hidden original.');
+      button('Close original').click();
+
+      button('Restore answer').click();
+      harness.detectChanges();
+      const confirm = button('Confirm change');
+      const form = confirm.form!;
+      const reason = form.querySelector('textarea')!;
+      expect(form.lang).toBe('en');
+      expect(form.textContent).toContain('Reason for changing visibility');
+      reason.value = 'Reviewed synthetic answer';
+      reason.dispatchEvent(new Event('input'));
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(form.lang).toBe('ja');
+      expect(form.textContent).toContain('表示設定の変更理由');
+      expect(reason.value).toBe('Reviewed synthetic answer');
+      expect(command).not.toHaveBeenCalled();
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'feedback/answers/answer-hidden/visibility', {
+        expectedVersionNo: 2, action: 'restore', reason: 'Reviewed synthetic answer',
+      });
+      expect(root.textContent).toContain('回答の表示設定を更新しました。');
+
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(root.textContent).toContain('Answer visibility updated.');
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
   it.each(['csv', 'json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
     let filename = '';
     const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       filename = this.download;
     });
     try {
+      i18n.setLocale('ja');
       const harness = await RouterTestingHarness.create('/feedback/presentation');
       const root = harness.routeNativeElement!;
       const button = (label: string) => [...root.querySelectorAll('button')]
@@ -180,6 +306,7 @@ describe('AQ historical answer labels', () => {
     } finally {
       linkClick.mockRestore();
       createUrl.mockRestore();
+      i18n.setLocale(original);
     }
   });
 
@@ -311,21 +438,29 @@ describe('AQ moderation queue continuation', () => {
     openedAtUtc, report: { reportId: `report-${index}`, state: 'open', versionNo: 1 },
   });
   const read = vi.fn();
+  const command = vi.fn();
+  let invalidations: Subject<{ eventType: string; aggregateId: string }>;
+  let clearProtectedState: () => void;
 
   beforeEach(() => {
     read.mockReset();
+    command.mockReset();
+    invalidations = new Subject();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'feedback/:presentationId', component: AqFeedbackDetail }]),
         {
           provide: RealtimeFacade, useValue: {
-            registerProtectedStateClearer: () => () => undefined,
+            registerProtectedStateClearer: (_: string, clear: () => void) => {
+              clearProtectedState = clear;
+              return () => undefined;
+            },
             registerCatchUp: () => () => undefined,
-            durableEvents$: EMPTY,
+            durableEvents$: invalidations,
             initialSynchronizationSettled: () => true,
           },
         },
-        { provide: AqApi, useValue: { read } },
+        { provide: AqApi, useValue: { read, command } },
       ],
     });
   });
@@ -334,6 +469,68 @@ describe('AQ moderation queue continuation', () => {
     return Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
       .filter(button => button.textContent?.includes('通報を確認する'));
   }
+
+  it('creates a follow-up Task only on an explicit click and keeps report resolution available', async () => {
+    const entry = report(1);
+    const task = { projectId: 'project-id', taskId: 'task-id' };
+    let created = false;
+    let canReview = true;
+    read.mockImplementation((path: string) => {
+      if (path.endsWith('/feedback-reports')) return of({ items: [entry] });
+      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path === 'feedback/reports/report-1') {
+        if (!canReview) return throwError(() => new HttpErrorResponse({ status: 404 }));
+        return of({
+          report: { ...entry.report, versionNo: created ? 2 : 1 },
+          reason: 'Synthetic reason',
+          ...(created ? { followUpTask: task } : { canCreateFollowUpTask: true }),
+        });
+      }
+      return of({ items: [] });
+    });
+    command.mockImplementation(() => {
+      created = true;
+      return of({ report: { ...entry.report, versionNo: 2 }, followUpTask: task });
+    });
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    reviewButtons(root)[0].click();
+    harness.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+
+    const create = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(button =>
+      /タスクを作成|Create follow-up Task/.test(button.textContent ?? ''));
+    expect(create).toBeDefined();
+    create!.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'feedback/reports/report-1/follow-up-task',
+      { expectedVersionNo: 1 });
+    const taskLink = () => root.querySelector('a[href="/projects/project-id/tasks/task-id"]');
+    expect(taskLink()).not.toBeNull();
+    expect(root.querySelector('button[type="submit"]')?.textContent).toContain('処理結果を保存');
+
+    const invalidate = () => {
+      invalidations.next({ eventType: 'Feedback.PresentationInvalidated.v1', aggregateId: 'presentation' });
+      harness.detectChanges();
+    };
+    invalidate();
+    expect(taskLink()).not.toBeNull();
+
+    canReview = false;
+    invalidate();
+    expect(taskLink()).toBeNull();
+    expect(root.textContent).not.toContain('Synthetic reason');
+
+    canReview = true;
+    invalidate();
+    reviewButtons(root)[0].click();
+    harness.detectChanges();
+    expect(taskLink()).not.toBeNull();
+    clearProtectedState();
+    harness.detectChanges();
+    expect(taskLink()).toBeNull();
+  });
 
   it('continues authorized reports even when the current feedback page has no visible answers', async () => {
     const next = new Subject<{ items: ReturnType<typeof report>[] }>();

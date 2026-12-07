@@ -37,6 +37,7 @@ export type AqBuiltInTheme = keyof typeof aqBuiltInThemes;
     '[class.aq-themed]': 'resolved() !== null',
     '[style.background-color]': 'resolved()?.background',
     '[style.--coglatas-color-bg-surface]': 'resolved()?.background',
+    '[style.--coglatas-color-bg-surface-subtle]': 'resolved()?.background',
     '[style.--coglatas-color-bg-control]': 'resolved()?.background',
     '[style.--coglatas-color-action-primary]': 'resolved()?.actionBackground',
     '[style.--coglatas-color-action-primary-fill]': 'resolved()?.actionBackground',
