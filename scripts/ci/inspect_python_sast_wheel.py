@@ -50,6 +50,69 @@ def single_header(message, name: str) -> str:
     return str(values[0]).strip()
 
 
+def license_declaration(metadata, expected: str) -> tuple[str, str]:
+    """Support the exact upstream legacy declaration and modern SPDX metadata."""
+    expression = metadata.get_all("License-Expression", [])
+    legacy = metadata.get_all("License", [])
+    if expression and legacy:
+        raise ValueError("Ambiguous wheel license declaration")
+    field = "License-Expression" if expression else "License"
+    value = single_header(metadata, field)
+    if value != expected:
+        raise ValueError("Unexpected wheel license expression or legacy declaration")
+    return field, value
+
+
+def git_blob_sha1(data: bytes) -> str:
+    return hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data,
+                        usedforsecurity=False).hexdigest()
+
+
+def inspect_notices(archive: zipfile.ZipFile, names: set[str], dist: str,
+                    metadata, source_license: dict) -> dict:
+    """Allow either wheel notice layout, not missing or ambiguous license bytes."""
+    declared = [str(value) for value in metadata.get_all("License-File", [])]
+    if len(set(declared)) != len(declared):
+        raise ValueError("Duplicate declared license notice")
+    if "LICENSE" not in declared:
+        # Legacy wheels may bundle notices without declaring License-File.
+        declared.append("LICENSE")
+    # Retain evidence of other bundled notice-like files, even in legacy wheels.
+    prefix = dist + "/"
+    for member in sorted(names):
+        if not member.startswith(prefix):
+            continue
+        relative = member[len(prefix):]
+        if relative.startswith("licenses/"):
+            relative = relative[len("licenses/"):]
+        if (relative and "/" not in relative
+                and relative.upper().startswith(("LICENSE", "NOTICE", "COPYING", "AUTHORS"))
+                and relative not in declared):
+            declared.append(relative)
+    notices = {}
+    for relative in sorted(declared):
+        if (not relative or "\\" in relative or ":" in relative
+                or any(part in ("", ".", "..") for part in relative.split("/"))):
+            raise ValueError("Unsafe wheel notice path")
+        candidates = [member for member in (dist + "/licenses/" + relative, dist + "/" + relative)
+                      if member in names]
+        if len(candidates) != 1:
+            raise ValueError("Missing or ambiguous bundled license notice")
+        data = archive.read(candidates[0])
+        if not data:
+            raise ValueError("Empty bundled license notice")
+        notices[relative] = {"archivePath": candidates[0],
+                             "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+                             "gitBlobSha1": git_blob_sha1(data)}
+        if relative == "LICENSE":
+            if git_blob_sha1(data) != source_license["gitBlobSha1"]:
+                raise ValueError("Bundled LICENSE differs from publisher source")
+            license_text = data.decode("utf-8")
+            if "Apache License" not in license_text or "Version 2.0" not in license_text:
+                raise ValueError("Bundled license does not identify Apache 2.0")
+    return notices
+
+
 def inspect(path: Path, policy: dict) -> dict:
     spec = policy["wheel"]
     if path.name != spec["filename"] or path.is_symlink() or not path.is_file():
@@ -74,30 +137,12 @@ def inspect(path: Path, policy: dict) -> dict:
                              ("Requires-Python", policy["requiresPython"])):
             if single_header(metadata, field) != value:
                 raise ValueError("Wheel metadata identity mismatch: " + field)
-        expression = single_header(metadata, "License-Expression")
-        if expression != policy["licenseExpression"]:
-            raise ValueError("Unexpected wheel license expression")
+        metadata_version = single_header(metadata, "Metadata-Version")
+        declaration_field, expression = license_declaration(metadata, policy["licenseExpression"])
         wheel = BytesParser(policy=email_policy.default).parsebytes(archive.read(dist + "/WHEEL"))
         if single_header(wheel, "Root-Is-Purelib").lower() != "true" or wheel.get_all("Tag") != ["py3-none-any"]:
             raise ValueError("Unexpected wheel platform or interpreter tag")
-        notices = {}
-        for entry in metadata.get_all("License-File", []):
-            relative = str(entry)
-            if (not relative or "\\" in relative or ":" in relative
-                    or any(part in ("", ".", "..") for part in relative.split("/"))):
-                raise ValueError("Unsafe wheel notice path")
-            member = dist + "/licenses/" + relative
-            if member not in names or relative in notices:
-                raise ValueError("Missing or duplicate declared license notice")
-            data = archive.read(member)
-            if not data:
-                raise ValueError("Empty declared license notice")
-            notices[relative] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
-        if "LICENSE" not in notices:
-            raise ValueError("Expected bundled Apache license notice")
-        license_text = archive.read(dist + "/licenses/LICENSE").decode("utf-8")
-        if "Apache License" not in license_text or "Version 2.0" not in license_text:
-            raise ValueError("Bundled license does not identify Apache 2.0")
+        notices = inspect_notices(archive, names, dist, metadata, policy["sourceLicense"])
         entry_points = configparser.ConfigParser(interpolation=None, strict=True)
         entry_points.read_string(archive.read(dist + "/entry_points.txt").decode("utf-8"))
         groups = {name: len(entry_points[name]) for name in entry_points.sections()}
@@ -110,6 +155,8 @@ def inspect(path: Path, policy: dict) -> dict:
     return {"schemaVersion": 1, "status": "WHEEL_METADATA_INSPECTED",
             "name": policy["name"], "version": policy["version"],
             "wheelSha256": digest(path), "licenseExpression": expression,
+            "metadataVersion": metadata_version, "licenseDeclarationField": declaration_field,
+            "publisherLicenseBlobMatched": True,
             "requiresPython": policy["requiresPython"], "licenseNotices": notices,
             "declaredRequiresDist": requires, "declaredExtras": extras,
             "entryPointGroups": groups, "pluginLicensesReview": "PENDING",

@@ -218,3 +218,10 @@ without installing or executing it. Its exact release metadata and wheel
 digest are recorded in the candidate policy and license registry.
 This does not approve the license closure, enable the scanner, or
 establish replacement SAST coverage.
+
+The Bandit metadata-only candidate supports the fixed upstream legacy
+License header and both wheel notice layouts; it requires the bundled
+LICENSE bytes to match the audited publisher Git blob. Missing or
+ambiguous declarations/notices are refused. No install, execution or
+license-closure approval is implied. Repository retirement boundary
+checks include both YAML suffixes and local composite action manifests.

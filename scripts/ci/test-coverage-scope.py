@@ -54,12 +54,24 @@ class CoverageScopeTests(unittest.TestCase):
         self.assertEqual(policy["actions"]["github/codeql-action"]["path"], "upload-sarif")
         trust = json.loads((ROOT / "governance/workflow-trust-policy.json").read_text(encoding="utf-8"))
         self.assertFalse(any(item["workflow"] == ".github/workflows/codeql.yml" for item in trust["write_permissions"]))
-        for path in (ROOT / ".github/workflows").glob("*.yml"):
+        import re
+        workflows = ROOT / ".github/workflows"
+        actions = ROOT / ".github/actions"
+        candidates = sorted(set(workflows.glob("*.yml")) | set(workflows.glob("*.yaml"))
+                            | set(actions.rglob("action.yml")) | set(actions.rglob("action.yaml")))
+        self.assertGreater(len(candidates), 0)
+        allowed = "github/codeql-action/upload-sarif@" + policy["actions"]["github/codeql-action"]["sha"]
+        for path in candidates:
             source = path.read_text(encoding="utf-8")
+            lowered = source.lower()
             for forbidden in ("github/codeql-action/init", "github/codeql-action/analyze",
-                              "github/codeql-action/autobuild", "dotnet-sonarscanner"):
-                self.assertNotIn(forbidden, source, f"{path}: retired scanner reference")
-            self.assertNotIn("SONAR_TOKEN", source, f"{path}: retired analysis credentials")
+                              "github/codeql-action/autobuild", "dotnet-sonarscanner",
+                              "github/codeql-cli-binaries", "sonar_token"):
+                self.assertNotIn(forbidden, lowered, f"{path}: retired scanner reference")
+            # Restrict direct action references, including future subactions, to
+            # the reviewed upload-only pin. Historical artifact names are fine.
+            for match in re.finditer(r"(?i)github/codeql-action(?:/[^@\s'\"#]+)?@[^\s'\"#]+", source):
+                self.assertEqual(match.group(), allowed, f"{path}: non-upload or unpinned CodeQL action")
 
     def test_coverage_exclusions_are_limited_to_ci_test_code(self) -> None:
         properties = (ROOT / "governance/quality-analysis-scope.properties").read_text(encoding="utf-8")

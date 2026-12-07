@@ -486,3 +486,35 @@ synthetic refusal/positive tests. Full dependency closure, rules,
 notices, attestation and vulnerability review remain pending; no new
 scanner dependency is activated and no product source is scanned.
 Source: https://pypi.org/project/bandit/1.9.4/
+
+## Qualified runner coverage and legacy wheel license metadata
+
+At dee7f90e, the corrected runner diagnostic succeeded (run 47768949875,
+job 146460543960). Downloaded artifact 16036982680 matched the GitHub
+archive digest and its LCOV bytes matched the internal receipt digest.
+All 43 changed runner lines were mapped, 38 visited and five unvisited
+(88.37% mapped-only); no unclassified lines. The real absolute lint exit
+remained 1 on 159 inherited ceilings. The independent historical evidence
+is retained in `docs/quality/qsec-mig-runner-evidence-20261207.json`.
+It is not merged with the full-coverage receipt from another revision
+or treated as release admission. All 195 rule rows reconcile with zero
+increases; SDK product inventory, repeated-line shadow, publication,
+Actions static analysis and LegacyNameGuard passed.
+
+The pinned Bandit 1.9.4 wheel download and SHA-256 check succeeded, as
+did eight metadata reader tests. Actual metadata inspection stopped
+at missing License-Expression. The exact publisher commit's setup.cfg
+declares legacy license = Apache-2.0. Support the exact legacy License
+or modern SPDX License-Expression field, refusing missing/conflicting
+declarations. Accept modern or legacy notice placement, require the
+bundled LICENSE to match the audited publisher Git blob
+67db8588217f266eb561f75fae738656325deac9, and inventory declared and
+other recognized bundled notices. Seven additional regression cases
+(15 total). No new package installation, execution, product scan,
+dependency closure approval or rule license approval. Hosted verification
+is pending; exact wheel inspection still may find additional differences.
+
+Expand the retirement boundary regression to both workflow YAML suffixes,
+local composite action manifests and the exact existing upload-only
+CodeQL action pin. This is a repository-source check, not evidence of
+external GitHub Default Setup or Sonar Automatic Analysis shutdown.

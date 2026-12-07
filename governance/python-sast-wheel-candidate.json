@@ -18,6 +18,15 @@
   "constraints": [
     "Inspect exact wheel metadata, license notices and declared dependencies without installation, importing, executing, or scanning product source.",
     "Full transitive dependency and rule/plugin licensing, vulnerability review and synthetic qualification remain required before any activation.",
-    "No external service, rule download, source upload or product SAST admission."
-  ]
+    "No external service, rule download, source upload or product SAST admission.",
+    "Accept an exact legacy License header or exact SPDX License-Expression, never infer approval from missing metadata; require bundled LICENSE bytes to match the audited publisher Git blob."
+  ],
+  "sourceLicense": {
+    "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
+    "path": "LICENSE",
+    "gitBlobSha1": "67db8588217f266eb561f75fae738656325deac9",
+    "setupCfgBlobSha1": "fe4c747467cb4e83466bba4717fa8b7a54ca9bf0",
+    "legacyDeclaration": "Apache-2.0",
+    "source": "https://github.com/PyCQA/bandit/blob/92ae8b82fb422a639f0ed8d99e96cea769594e08/LICENSE"
+  }
 }

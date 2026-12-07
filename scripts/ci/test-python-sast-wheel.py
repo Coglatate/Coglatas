@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from inspect_python_sast_wheel import inspect
+from inspect_python_sast_wheel import inspect, git_blob_sha1
 
 DIST = "bandit-1.9.4.dist-info/"
 META = ("Metadata-Version: 2.4\nName: bandit\nVersion: 1.9.4\n"
@@ -26,7 +26,9 @@ class WheelTests(unittest.TestCase):
                                                   "[bandit.blacklists]\nfixture = bandit.fixture:check\n"}
         self.policy = {"schemaVersion": 1, "state": "INSPECTION_ONLY_NOT_APPROVED",
                        "name": "bandit", "version": "1.9.4", "licenseExpression": "Apache-2.0",
-                       "requiresPython": ">=3.10", "wheel": {"filename": self.path.name}}
+                       "requiresPython": ">=3.10", "wheel": {"filename": self.path.name},
+                       "sourceLicense": {"gitBlobSha1": git_blob_sha1(
+                           self.members[DIST + "licenses/LICENSE"].encode("utf-8"))}}
 
     def build(self):
         with zipfile.ZipFile(self.path, "w") as archive:
@@ -42,6 +44,53 @@ class WheelTests(unittest.TestCase):
         self.assertEqual(result["dependencyClosureReview"], "PENDING")
         self.assertEqual(result["licenseApproval"], "NOT_EVALUATED")
         self.assertEqual(result["declaredRequiresDist"], ["synthetic-dependency>=1"])
+
+    def test_exact_legacy_license_and_notice_layout(self):
+        self.members[DIST + "METADATA"] = META.replace("Metadata-Version: 2.4", "Metadata-Version: 2.1").replace(
+            "License-Expression:", "License:").replace("License-File: LICENSE\n", "")
+        self.members[DIST + "LICENSE"] = self.members.pop(DIST + "licenses/LICENSE")
+        self.build()
+        result = inspect(self.path, self.policy)
+        self.assertEqual(result["licenseDeclarationField"], "License")
+        self.assertEqual(result["metadataVersion"], "2.1")
+        self.assertTrue(result["publisherLicenseBlobMatched"])
+        self.assertEqual(result["licenseNotices"]["LICENSE"]["archivePath"], DIST + "LICENSE")
+
+    def test_legacy_declared_notice_layout(self):
+        self.members[DIST + "METADATA"] = META.replace("License-Expression:", "License:")
+        self.members[DIST + "LICENSE"] = self.members.pop(DIST + "licenses/LICENSE")
+        self.build()
+        self.assertEqual(inspect(self.path, self.policy)["licenseDeclarationField"], "License")
+
+    def test_no_license_header_refused(self):
+        self.members[DIST + "METADATA"] = META.replace("License-Expression: Apache-2.0\n", "")
+        self.build()
+        with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
+            inspect(self.path, self.policy)
+
+    def test_dual_license_declarations_refused(self):
+        self.members[DIST + "METADATA"] = META.replace("License-Expression:", "License: Apache-2.0\nLicense-Expression:")
+        self.build()
+        with self.assertRaisesRegex(ValueError, "Ambiguous wheel license"):
+            inspect(self.path, self.policy)
+
+    def test_same_heading_changed_license_bytes_refused(self):
+        self.members[DIST + "licenses/LICENSE"] += " changed terms"
+        self.build()
+        with self.assertRaisesRegex(ValueError, "differs from publisher"):
+            inspect(self.path, self.policy)
+
+    def test_ambiguous_notice_layout_refused(self):
+        self.members[DIST + "LICENSE"] = self.members[DIST + "licenses/LICENSE"]
+        self.build()
+        with self.assertRaisesRegex(ValueError, "ambiguous bundled"):
+            inspect(self.path, self.policy)
+
+    def test_legacy_additional_notice_is_inventoried(self):
+        self.members[DIST + "AUTHORS"] = "Synthetic authors"
+        self.build()
+        result = inspect(self.path, self.policy)
+        self.assertIn("AUTHORS", result["licenseNotices"])
 
     def test_digest_mismatch_refused(self):
         self.build()

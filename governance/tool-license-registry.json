@@ -75,12 +75,20 @@
       "purpose": "candidate Python security checks",
       "state": "candidate-review-pending",
       "version": "1.9.4",
-      "engineLicense": "Apache-2.0 (exact-release PyPI metadata; bundled notice inspection pending)",
+      "engineLicense": "Apache-2.0 (PyPI exact release and fixed upstream setup.cfg legacy License declaration; bundled notice match pending)",
       "source": "https://pypi.org/project/bandit/1.9.4/",
-      "pending": "Inspect exact wheel license and declared dependencies; independently review transitive closure, rules/plugins and notices, dependency vulnerabilities, then qualify synthetic controls and product scope only after approval.",
+      "pending": "CI wheel SHA-256 succeeded; accept the verified legacy metadata shape and compare bundled LICENSE against exact publisher Git blob. Review dependency closure, bundled plugins/notices, vulnerability and attestation evidence before approval; no scanner execution.",
       "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
       "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
-      "qualification": "Pinned wheel metadata inspection only; no installation or analyzer execution. PyPI displays Trusted Publishing provenance; independently verifying attestations remains pending."
+      "qualification": "Pinned wheel metadata inspection only; no installation or analyzer execution. PyPI displays Trusted Publishing provenance; independently verifying attestations remains pending.",
+      "sourceLicense": {
+        "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
+        "path": "LICENSE",
+        "gitBlobSha1": "67db8588217f266eb561f75fae738656325deac9",
+        "setupCfgBlobSha1": "fe4c747467cb4e83466bba4717fa8b7a54ca9bf0",
+        "legacyDeclaration": "Apache-2.0",
+        "source": "https://github.com/PyCQA/bandit/blob/92ae8b82fb422a639f0ed8d99e96cea769594e08/LICENSE"
+      }
     },
     {
       "id": "qodana-resharper",
