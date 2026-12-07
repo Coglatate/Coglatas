@@ -158,6 +158,31 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it('localizes presentation feedback without changing historical content or reloading protected reads', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const section = harness.routeNativeElement!.querySelector('section')!;
+      const requestCount = queriedFeedback.mock.calls.length;
+      expect(section.lang).toBe('en');
+      expect(section.querySelector('h1')?.textContent).toBe('Presentation feedback');
+      expect(section.textContent).toContain('Readable Yes');
+      expect(section.textContent).toContain('Published option label');
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(section.lang).toBe('ja');
+      expect(section.querySelector('h1')?.textContent).toBe('発表のフィードバック');
+      expect(section.textContent).toContain('Readable はい');
+      expect(section.textContent).toContain('Published option label');
+      expect(queriedFeedback).toHaveBeenCalledTimes(requestCount);
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
   it('switches the review inbox locale without changing the response or read-state command', async () => {
     const i18n = TestBed.inject(I18nService);
     const original = i18n.locale();
