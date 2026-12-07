@@ -11,6 +11,8 @@ on:
       - "governance/native-coverage-evidence.json"
       - "scripts/ci/inventory_changed_csharp_coverage.py"
       - "scripts/ci/test-native-changed-coverage.py"
+      - "scripts/ci/inventory_changed_native_lines.py"
+      - "scripts/ci/test-native-changed-lines.py"
       - "governance/sdk-security-inventory.json"
       - "scripts/ci/inventory_sdk_security.py"
       - "scripts/ci/test-inventory-sdk-security.py"
@@ -30,6 +32,8 @@ on:
       - "governance/native-coverage-evidence.json"
       - "scripts/ci/inventory_changed_csharp_coverage.py"
       - "scripts/ci/test-native-changed-coverage.py"
+      - "scripts/ci/inventory_changed_native_lines.py"
+      - "scripts/ci/test-native-changed-lines.py"
       - "governance/sdk-security-inventory.json"
       - "scripts/ci/inventory_sdk_security.py"
       - "scripts/ci/test-inventory-sdk-security.py"
@@ -116,6 +120,9 @@ jobs:
 
       - name: Test SDK product inventory parser
         run: python3 -B scripts/ci/test-inventory-sdk-security.py
+
+      - name: Test native Python and web changed-line inventory
+        run: python3 -B scripts/ci/test-native-changed-lines.py
 
       - name: Test changed C# coverage inventory controls
         run: python3 -B scripts/ci/test-native-changed-coverage.py

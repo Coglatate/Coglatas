@@ -1,6 +1,6 @@
 name: Independent Coverage Evidence (qualification)
 
-# Migration candidate: manual evidence only.
+# Migration candidate: manual evidence and temporary exact-branch qualification.
 # No external scanner or quality
 # service credentials. Do not treat this as an enforced quality gate until
 # QSEC-MIG-03/07/08 qualify the native evidence and required-check contracts.
@@ -9,9 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       base_sha:
-        description: Full reviewed ancestor SHA for changed C# inventory
+        description: Full reviewed ancestor SHA for changed-source inventory
         required: true
         type: string
+  # Temporary exact-branch qualification only; remove before Main merge.
+  push:
+    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]
 
 concurrency:
   group: independent-coverage-${{ github.ref }}
@@ -788,8 +791,16 @@ jobs:
 
       - name: Inventory native changed C# start-line coverage
         env:
-          QSEC_BASE_SHA: ${{ inputs.base_sha }}
+          QSEC_BASE_SHA: ${{ github.event_name == 'push' && 'fe9576cfe2544c9b0cf36a94897c842478148a8e' || inputs.base_sha }}
         run: python3 -B scripts/ci/inventory_changed_csharp_coverage.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-csharp.json
+
+      - name: Test native Python and web changed-line inventory
+        run: python3 -B scripts/ci/test-native-changed-lines.py
+
+      - name: Inventory native Python and web changed-line coverage
+        env:
+          QSEC_BASE_SHA: ${{ github.event_name == 'push' && 'fe9576cfe2544c9b0cf36a94897c842478148a8e' || inputs.base_sha }}
+        run: python3 -B scripts/ci/inventory_changed_native_lines.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-native-lines.json
 
       - name: Retain unified coverage evidence receipt
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -798,6 +809,7 @@ jobs:
           path: |
             artifacts/native-coverage-evidence/receipt.json
             artifacts/native-coverage-evidence/changed-csharp.json
+            artifacts/native-coverage-evidence/changed-native-lines.json
           if-no-files-found: error
           retention-days: 7
 

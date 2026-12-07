@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "scope": "Historical format inspection, not a current-head metric",
+  "sourceSha": "e2a3c5eecc2d37950b7755e78f5e0b0d4d781d4b",
+  "runId": 47641839263,
+  "verifiedArchiveMetadata": [
+    {
+      "id": 15984824132,
+      "name": "sonar-frontend-coverage",
+      "sha256": "f68bb1137a6bba1412cac1ff9aa1d20a72ad0f66e76d48b011d172e39a6f49dc",
+      "nativeFiles": 310,
+      "nativeLineRecords": 26049,
+      "summaryMismatchFiles": 0
+    },
+    {
+      "id": 15984399873,
+      "name": "sonar-node-coverage",
+      "sha256": "f852151b72283abff887fd20227bec743bb9f69cb0d494cb419d9a2b21773a18",
+      "nativeFiles": 56,
+      "nativeLineRecords": 7641,
+      "summaryMismatchFiles": 3
+    },
+    {
+      "id": 15984449973,
+      "name": "sonar-pilot-helper-coverage",
+      "sha256": "949a8bdae4ae3874683e7fd9909a1314b5f8c4426dd30882a71b86fcddbc379a",
+      "nativeFiles": 3,
+      "nativeLineRecords": 402,
+      "summaryMismatchFiles": 0
+    },
+    {
+      "id": 15984714058,
+      "name": "sonar-operational-coverage",
+      "sha256": "4031417e0807e1eddb20f87a94315fb7ab560a85c0870dc9f81f51352b158d68",
+      "originalFiles": 10,
+      "originalLineRecords": 2049,
+      "convertedFiles": 10,
+      "convertedLineRecords": 2049,
+      "visitStateDifferences": 0
+    },
+    {
+      "id": 15985464180,
+      "name": "sonar-dotnet-coverage",
+      "sha256": "d97a385da85beb58ce86b278e8ebb844e8a6b300c8dd00b6aac59550b0a2fbcb",
+      "pythonFiles": 86,
+      "pythonLineRecords": 15480
+    },
+    {
+      "id": 15985176021,
+      "name": "sonar-gcp-loopback-coverage",
+      "sha256": "3f2ffc9db7d7391784e79ee9746dab7f5340361eee205bd66f91111d48d67402",
+      "nativeFiles": 1,
+      "nativeLineRecords": 49
+    }
+  ],
+  "observations": {
+    "originalWebCohortsDisjoint": true,
+    "originalPythonCohortsDisjoint": true,
+    "operationalRepresentationsSameLineKeysAndVisitStates": true,
+    "nodeSummaryCountsDoNotMatchNativeDAInThreeFiles": true
+  },
+  "qualityStatus": "NOT_EVALUATED"
+}

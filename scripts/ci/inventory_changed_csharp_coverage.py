@@ -38,7 +38,8 @@ def production_path(value: str) -> bool:
             and "\\" not in value and ":" not in value)
 
 
-def changed_lines(root: Path, base: str, head: str) -> dict[str, set[int]]:
+def changed_lines(root: Path, base: str, head: str, *,
+                  include=production_path, pathspecs=("src",)) -> dict[str, set[int]]:
     if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (base, head)):
         raise ValueError("Expected full base/head commit SHAs")
     if git(root, "rev-parse", "HEAD").decode().strip() != head:
@@ -49,10 +50,10 @@ def changed_lines(root: Path, base: str, head: str) -> dict[str, set[int]]:
                       cwd=root, check=False).returncode:
         raise ValueError("Base must be an ancestor of head")
     names = git(root, "diff", "--no-renames", "--name-only", "-z",
-                "--diff-filter=ACMT", base, head, "--", "src").decode("utf-8")
+                "--diff-filter=ACMT", base, head, "--", *pathspecs).decode("utf-8")
     result = {}
     for name in names.split("\0"):
-        if not production_path(name):
+        if not include(name):
             continue
         source = root / name
         if any((root.joinpath(*name.split("/")[:index])).is_symlink()
@@ -67,7 +68,7 @@ def changed_lines(root: Path, base: str, head: str) -> dict[str, set[int]]:
         patch = git(root, "diff", "--no-renames", "--no-ext-diff", "--no-textconv",
                     "--no-color", "--unified=0", base, head, "--", name)
         if b"Binary files " in patch or b"GIT binary patch" in patch:
-            raise ValueError("Binary C# change cannot be measured")
+            raise ValueError("Binary source change cannot be measured")
         lines = set()
         for line in patch.split(b"\n"):
             if not line.startswith(b"@@"):

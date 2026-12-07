@@ -174,3 +174,12 @@ bound to the current run and native manifest. This is a limited inventory,
 not equivalent to the old scanner's executable-line/branch new-code
 coverage metric. Full multi-language mapping, denominator policy, approved
 thresholds and admission are still NOT_EVALUATED.
+
+Python and web changed-line inventories also use the existing coverage
+cohorts and same-run report identities. The historical source/coverage
+exclusions are interpreted with a narrowly defined Ant-style matcher.
+The original native LCOV DA and Python Cobertura class-line records
+are authoritative for this inventory; summary discrepancies are recorded.
+Operational converted reports never contribute a second count.
+Unclassified lines and non-supported file types prevent any claim of
+complete coverage. The proposed threshold remains NOT_EVALUATED.

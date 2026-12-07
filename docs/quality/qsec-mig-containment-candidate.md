@@ -294,3 +294,36 @@ control and identity/refusal controls. Manual coverage now requires a
 full reviewed base SHA. Actual next-run metric qualification is pending;
 the prior archive is historical, not current-head evidence. The proposed
 80% multi-language threshold is not enforced by this metric.
+
+## Multi-language native changed-line inventory candidate
+
+At cc6b0d07 all ten C# metric tests, eleven native evidence tests, 24
+SDK inventory tests and the five-project SDK product inventory passed.
+Publication diagnostics, Actions static analysis and LegacyNameGuard
+passed. Both frontend lint jobs still fail 159 inherited ceilings.
+
+Inspected actual historical Angular/Node/Pilot/operational LCOV and
+Python/GCP Cobertura archives from run 47641839263 and matched all six
+archive digests against the recorded GitHub metadata. The original
+web cohorts and Python cohorts were disjoint. Three Node LCOV file
+summaries disagreed with explicit DA records; use actual native DA
+rows and retain the disagreement count rather than inflate coverage.
+The operational converted and original reports had identical native
+line identities and visit states; never add their counts together.
+Archive metadata and counts are retained in
+`docs/quality/qsec-mig-native-line-format-evidence-20261207.json`.
+
+The candidate now inventories Python and web (JS/TS and Angular HTML)
+changed lines against the seven existing native report representations.
+It validates source bytes and line coordinates, rejects overlapping
+original cohorts, applies historical source/coverage exclusion patterns
+with explicit excluded counts, and binds all inputs to the same-run
+manifest. The operational converted representation is diagnostic only.
+Unmapped lines remain unclassified; no invented 100% or cross-language
+denominator. This covers supported source types, not all repository
+files, all executable lines or a qualified 80% new-code threshold.
+Sixteen additional tests cover native format, scope and overlap/refusal
+controls. A temporary exact-branch push trigger qualifies the full
+native workflow using the audited Main ancestor SHA. Remove this
+trigger before merge; ordinary dispatch still requires an explicit
+reviewed base SHA.
