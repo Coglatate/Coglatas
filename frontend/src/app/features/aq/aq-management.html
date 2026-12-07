@@ -1,3 +1,4 @@
+@let receptionCopy = receptionDateCopy();
 @let dateError = receptionWindowError();
 @let eventDateError = dateError?.scope === 'event' ? dateError : null;
 <section lang="ja" class="aq-page aq-management">
@@ -12,22 +13,22 @@
       (closed)="closeParticipantEditor()" (accessLost)="load(true)" (assignmentsSaved)="participantAssignmentsSaved()" />
   }
   @if (!busy() && !failed() && !data()) {
-    <h2>受付の初期設定</h2>
-    <form (submit)="initializeReception($event)">
-      <label>{{ copy.receptionStart }}
+    <h2 [attr.lang]="i18n.localeTag()">{{ receptionCopy.initialHeading }}</h2>
+    <form [attr.lang]="i18n.localeTag()" (submit)="initializeReception($event)">
+      <label>{{ receptionCopy.receptionStart }}
         <input type="text" required [value]="start()" (input)="start.set($any($event.target).value)"
           [attr.aria-invalid]="eventDateError?.start || null"
           [attr.aria-describedby]="eventDateError?.start ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'">
       </label>
-      <label>{{ copy.receptionEnd }}
+      <label>{{ receptionCopy.receptionEnd }}
         <input type="text" required [value]="end()" (input)="end.set($any($event.target).value)"
           [attr.aria-invalid]="eventDateError?.end || null"
           [attr.aria-describedby]="eventDateError?.end ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'">
       </label>
-      <label>公開プログラムの時間帯 <input type="text" required [value]="timeZone()" (input)="timeZone.set($any($event.target).value)"></label>
-      <p id="aq-initial-reception-hint">{{ copy.receptionWindowHint }}</p>
-      @if (eventDateError) { <p id="aq-initial-reception-error" role="alert">{{ copy.invalidReceptionWindow }}</p> }
-      <button type="submit">受付を設定</button>
+      <label>{{ receptionCopy.programTimeZone }} <input type="text" required [value]="timeZone()" (input)="timeZone.set($any($event.target).value)"></label>
+      <p id="aq-initial-reception-hint">{{ receptionCopy.receptionWindowHint }}</p>
+      @if (eventDateError) { <p id="aq-initial-reception-error" role="alert">{{ receptionCopy.invalidReceptionWindow }}</p> }
+      <button type="submit">{{ receptionCopy.initialSave }}</button>
     </form>
   }
   @if (data(); as event) {
@@ -97,22 +98,22 @@
         <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" kind="program" />
       </fieldset>
       <app-aq-reception-notice-toggle [eventId]="id" />
-      <form class="aq-panel aq-grid" data-testid="aq-event-reception-window"
+      <form class="aq-panel aq-grid" data-testid="aq-event-reception-window" [attr.lang]="i18n.localeTag()"
         (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
-        <h3>{{ copy.eventReceptionWindow }}</h3>
-        <p id="aq-event-reception-hint">{{ event.settings.timeZone }} · {{ copy.receptionWindowHint }}</p>
-        <label>{{ copy.receptionStart }}
+        <h3>{{ receptionCopy.eventReceptionWindow }}</h3>
+        <p id="aq-event-reception-hint">{{ event.settings.timeZone }} · {{ receptionCopy.receptionWindowHint }}</p>
+        <label>{{ receptionCopy.receptionStart }}
           <input #eventReceptionStart type="text" required [value]="formatReceptionTime(event.settings.startAt, event.settings.timeZone)"
             [attr.aria-invalid]="eventDateError?.start || null"
             [attr.aria-describedby]="eventDateError?.start ? 'aq-event-reception-hint aq-event-reception-error' : 'aq-event-reception-hint'">
         </label>
-        <label>{{ copy.receptionEnd }}
+        <label>{{ receptionCopy.receptionEnd }}
           <input #eventReceptionEnd type="text" required [value]="formatReceptionTime(event.settings.endAt, event.settings.timeZone)"
             [attr.aria-invalid]="eventDateError?.end || null"
             [attr.aria-describedby]="eventDateError?.end ? 'aq-event-reception-hint aq-event-reception-error' : 'aq-event-reception-hint'">
         </label>
-        @if (eventDateError) { <p id="aq-event-reception-error" role="alert">{{ copy.invalidReceptionWindow }}</p> }
-        <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
+        @if (eventDateError) { <p id="aq-event-reception-error" role="alert">{{ receptionCopy.invalidReceptionWindow }}</p> }
+        <button type="submit" [disabled]="busy()">{{ receptionCopy.saveReceptionWindow }}</button>
       </form>
       <form (submit)="saveProgramFields($event)">
         <fieldset [disabled]="busy()">
@@ -158,34 +159,43 @@
         <button type="button" data-testid="aq-presentation-grid-view" [attr.aria-pressed]="presentationView() === 'grid'"
           (click)="presentationView.set('grid')">{{ presentationCopy.presentationGridView }}</button>
       </div>
-      <ul class="aq-list" role="list" data-testid="aq-presentation-list"
-        [class.aq-presentation-grid]="presentationView() === 'grid' && presentationList().items().length > 0">
-        @for (row of presentationList().items(); track row.presentation.id) {
-          <li>
-            <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
-            @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
-            @if (row.presentation.startAt && row.presentation.endAt) {
-              <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
-                – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
-            }
-            <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
-              [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
-              (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
-            <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
-              [attr.aria-label]="presentationCopy.presentationDuplicate + ' · ' + row.presentation.title"
-              (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ presentationCopy.presentationDuplicate }}</button>
-            <button #participantTrigger type="button" data-testid="aq-assign-participants"
-              [disabled]="busy() || !projectId() || !!presentationEdit() || !!participantPresentation()"
-              [attr.lang]="i18n.localeTag()"
-              [attr.aria-label]="participantCopy.edit + ' · ' + row.presentation.title"
-              (click)="openParticipantEditor(row.presentation, participantTrigger)">{{ participantCopy.edit }}</button>
-          </li>
-        } @empty {
-          @if (!presentationList().loading() && !failed()) {
-            <li>{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</li>
-          }
+      @if (presentationView() === 'grid') {
+        @if (presentationGridRows().length || presentationList().loading()) {
+          <app-data-grid data-testid="aq-presentation-grid" [ariaLabel]="presentationCopy.presentations"
+            [rows]="presentationGridRows()" [columns]="presentationGridColumns()" [loading]="presentationList().loading()"
+            [stickyHeader]="true" [pagination]="false" [showPageLimit]="false" [rowHeight]="72" (actionInvoked)="handlePresentationGridAction($event)" />
+        } @else if (!failed()) {
+          <p role="status">{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</p>
         }
-      </ul>
+      } @else {
+        <ul class="aq-list" role="list" data-testid="aq-presentation-list">
+          @for (row of presentationList().items(); track row.presentation.id) {
+            <li>
+              <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
+              @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
+              @if (row.presentation.startAt && row.presentation.endAt) {
+                <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
+                  – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
+              }
+              <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
+                [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
+                (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
+              <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
+                [attr.aria-label]="presentationCopy.presentationDuplicate + ' · ' + row.presentation.title"
+                (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ presentationCopy.presentationDuplicate }}</button>
+              <button #participantTrigger type="button" data-testid="aq-assign-participants"
+                [disabled]="busy() || !projectId() || !!presentationEdit() || !!participantPresentation()"
+                [attr.lang]="i18n.localeTag()"
+                [attr.aria-label]="participantCopy.edit + ' · ' + row.presentation.title"
+                (click)="openParticipantEditor(row.presentation, participantTrigger)">{{ participantCopy.edit }}</button>
+            </li>
+          } @empty {
+            @if (!presentationList().loading() && !failed()) {
+              <li>{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</li>
+            }
+          }
+        </ul>
+      }
       @if (presentationList().nextCursor()) {
         <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentationList().loading()"
           (click)="loadMorePresentationResults()">{{ presentationCopy.morePresentations }}</button>
@@ -837,33 +847,73 @@
           <button type="button" data-testid="aq-more-targets" [disabled]="busy() || targets.loading()"
             (click)="loadMore(targets, targetsPath(campaignId()))">{{ copy.moreTargets }}</button>
         }
+        @if ((rolloutVersions().length && rolloutTargets().length) || rolloutSelectionPending()) {
+          <fieldset class="aq-panel aq-grid" [attr.lang]="i18n.localeTag()" [disabled]="busy()" data-testid="aq-common-rollout">
+            <legend>{{ rolloutCopy().title }}</legend>
+            <label>{{ rolloutCopy().version }}
+              <select data-testid="aq-rollout-version" (change)="selectRolloutVersion($any($event.target).value)">
+                <option value="" [selected]="!rolloutVersion()">{{ rolloutCopy().choose }}</option>
+                @for (version of rolloutVersions(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === rolloutVersion()">{{ version.versionNo }}</option>
+                }
+              </select>
+            </label>
+            @for (target of rolloutTargets(); track target.id) {
+              <label><input type="checkbox" [attr.data-testid]="'aq-rollout-target-' + target.id"
+                [checked]="rolloutTargetIds().includes(target.id)"
+                [disabled]="rolloutTargetIds().length >= rolloutTargetLimit && !rolloutTargetIds().includes(target.id)"
+                (change)="toggleRolloutTarget(target.id, $any($event.target).checked)"> {{ target.title }}</label>
+            }
+            @if (rolloutSelectionPending()) {
+              <p role="status" data-testid="aq-rollout-selection-pending">{{ rolloutCopy().pending }}</p>
+            }
+            @if (rolloutSelectionPending() || rolloutTargetIds().length || rolloutVersion()) {
+              <button type="button" data-testid="aq-rollout-clear" (click)="clearRolloutSelection()">{{ rolloutCopy().clear }}</button>
+            }
+            <button type="button" data-testid="aq-rollout-preview" [disabled]="!canReviewRollout()"
+              (click)="reviewRollout()">{{ rolloutCopy().preview }}</button>
+            @if (rolloutReview(); as review) {
+              <h3>{{ rolloutCopy().review }}</h3>
+              <ul class="aq-list">
+                @for (target of review.targets; track target.targetId) {
+                  <li>{{ target.presentationTitle }} · {{ target.currentCommonVersionNo }} → {{ review.commonVersionNo }}</li>
+                }
+              </ul>
+              <div class="aq-actions">
+                <button type="button" data-testid="aq-rollout-cancel" (click)="rolloutReview.set(null)">{{ rolloutCopy().cancel }}</button>
+                <button type="button" data-testid="aq-rollout-confirm" [disabled]="!canReviewRollout()"
+                  (click)="confirmRollout()">{{ rolloutCopy().confirm }}</button>
+              </div>
+            }
+          </fieldset>
+        }
         @if (selectedTarget()) {
           @for (target of targets.items(); track target.id) {
             @if (target.id === targetId()) {
               @let targetDateError = dateError?.scope === target.id ? dateError : null;
-              <form class="aq-panel aq-grid" data-testid="aq-target-reception-window"
+              <form class="aq-panel aq-grid" data-testid="aq-target-reception-window" [attr.lang]="i18n.localeTag()"
                 (submit)="saveReceptionWindow($event, target, targetReceptionStart.value, targetReceptionEnd.value)">
-                <h3>{{ copy.targetReceptionWindow }}</h3>
-                <p id="aq-target-reception-hint">{{ event.settings.timeZone }} · {{ copy.receptionWindowHint }} {{ copy.inheritedReceptionWindow }}</p>
-                <label>{{ copy.receptionStart }}
+                <h3>{{ receptionCopy.targetReceptionWindow }}</h3>
+                <p id="aq-target-reception-hint">{{ event.settings.timeZone }} · {{ receptionCopy.receptionWindowHint }} {{ receptionCopy.inheritedReceptionWindow }}</p>
+                <label>{{ receptionCopy.receptionStart }}
                   <input #targetReceptionStart type="text" [value]="formatReceptionTime(target.settings.startAt, event.settings.timeZone)"
                     [attr.aria-invalid]="targetDateError?.start || null"
                     [attr.aria-describedby]="targetDateError?.start ? 'aq-target-reception-hint aq-target-reception-error' : 'aq-target-reception-hint'">
                 </label>
-                <label>{{ copy.receptionEnd }}
+                <label>{{ receptionCopy.receptionEnd }}
                   <input #targetReceptionEnd type="text" [value]="formatReceptionTime(target.settings.endAt, event.settings.timeZone)"
                     [attr.aria-invalid]="targetDateError?.end || null"
                     [attr.aria-describedby]="targetDateError?.end ? 'aq-target-reception-hint aq-target-reception-error' : 'aq-target-reception-hint'">
                 </label>
                 @if (target.effectiveStartsAt && target.effectiveEndsAt) {
-                  <p>{{ copy.effectiveReceptionWindow }}
+                  <p>{{ receptionCopy.effectiveReceptionWindow }}
                     <time [attr.datetime]="target.effectiveStartsAt">{{ formatReceptionTime(target.effectiveStartsAt, event.settings.timeZone) }}</time>
                     — <time [attr.datetime]="target.effectiveEndsAt">{{ formatReceptionTime(target.effectiveEndsAt, event.settings.timeZone) }}</time>
                   </p>
                   <app-aq-reception-countdown [startsAt]="target.effectiveStartsAt" [endsAt]="target.effectiveEndsAt" />
                 }
-                @if (targetDateError) { <p id="aq-target-reception-error" role="alert">{{ copy.invalidReceptionWindow }}</p> }
-                <button type="submit" [disabled]="busy()">{{ copy.saveReceptionWindow }}</button>
+                @if (targetDateError) { <p id="aq-target-reception-error" role="alert">{{ receptionCopy.invalidReceptionWindow }}</p> }
+                <button type="submit" [disabled]="busy()">{{ receptionCopy.saveReceptionWindow }}</button>
               </form>
             }
             @if (target.id === targetId()) {

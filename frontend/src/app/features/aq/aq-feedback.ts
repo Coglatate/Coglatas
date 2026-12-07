@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -11,11 +10,12 @@ import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AQ_FEEDBACK_MODERATION_COPY, type AqFeedbackModerationStatus } from './aq-feedback-moderation-copy';
+import { AQ_FEEDBACK_HOME_COPY } from './aq-feedback-home-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
-import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
+import { AQ_FEEDBACK_DETAIL_COPY, type AqFeedbackDetailStatus } from './aq-feedback-detail-copy';
 
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
-type ActionMessage = string | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true }
+type ActionMessage = { detailStatus: AqFeedbackDetailStatus } | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true }
   | { moderationStatus: AqFeedbackModerationStatus };
 interface ActionCapabilities {
   report: boolean;
@@ -88,7 +88,7 @@ interface Comparison {
   };
 }
 
-function displayFeedbackAnswer(answer: FeedbackAnswer, copy = AQ_FEEDBACK_INBOX_COPY.ja): string {
+function displayFeedbackAnswer(answer: FeedbackAnswer, copy: (typeof AQ_FEEDBACK_INBOX_COPY)['ja' | 'en']): string {
   if (answer.choiceLabels) {
     return answer.choiceLabels.map(label => label || copy.unavailableChoiceLabel).join(copy.choiceSeparator);
   }
@@ -99,90 +99,80 @@ function displayFeedbackAnswer(answer: FeedbackAnswer, copy = AQ_FEEDBACK_INBOX_
   return String(value);
 }
 
-const relationLabels: Record<Relation, string> = {
-  own: '自分の発表',
-  assigned: '担当の発表',
-  granted: '招待された発表',
-  managed: '運営中の発表',
-};
-const invitationLabels: Record<Invitation['status'], string> = {
-  pending: '承認・同意待ち', active: '有効', declined: '辞退済み', revoked: '取り消し済み', expired: '期限切れ',
-};
-
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink],
   styleUrl: './aq-page.css',
   template: `
-    <section lang="ja" class="aq-page">
-      <h1>発表のフィードバック</h1>
-      <nav class="aq-actions" aria-label="発表の機能">
-        <a routerLink="/aq/feedback/inbox">レビュー受信箱</a>
-        <a routerLink="/aq/manage">発表イベントの運営</a>
+    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+      <h1>{{ copy.title }}</h1>
+      <nav class="aq-actions" [attr.aria-label]="copy.navigation">
+        <a routerLink="/aq/feedback/inbox">{{ copy.inbox }}</a>
+        <a routerLink="/aq/manage">{{ copy.manage }}</a>
       </nav>
-      @if (loading()) { <p role="status">読み込み中…</p> }
-      @if (failed()) { <p role="alert">一覧を読み込めませんでした。</p> }
-      <button type="button" (click)="load()">更新</button>
+      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
+      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
+      <button type="button" (click)="load()">{{ copy.refresh }}</button>
       @for (category of relations; track category) {
-        <h2>{{ relationLabels[category] }}</h2>
+        <h2>{{ copy.relations[category] }}</h2>
         <ul class="aq-list">
           @for (item of related(category); track item.presentation.id) {
             <li>
               <a [routerLink]="['/aq/feedback', item.presentation.id]">{{ item.presentation.title }}</a>
               @if (category === 'managed') {
-                <p><a [routerLink]="['/aq/manage', item.presentation.eventId]">発表イベントの運営</a></p>
+                <p><a [routerLink]="['/aq/manage', item.presentation.eventId]">{{ copy.manage }}</a></p>
               }
               @if (category === 'assigned' || category === 'managed') {
-                <button type="button" [disabled]="comparisonBusy()" (click)="loadComparison(item.presentation.eventId)">イベント内の集計比較</button>
+                <button type="button" [disabled]="comparisonBusy()" (click)="loadComparison(item.presentation.eventId)">{{ copy.comparison }}</button>
               }
             </li>
-          } @empty { <li>該当する発表はありません。</li> }
+          } @empty { <li>{{ copy.empty }}</li> }
         </ul>
       }
-      @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">発表をさらに表示</button> }
-      @if (comparisonBusy()) { <p role="status">比較結果を読み込み中…</p> }
-      @if (comparisonUnavailable()) { <p role="status">このイベントの集計比較は利用できません。</p> }
+      @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">{{ copy.more }}</button> }
+      @if (comparisonBusy()) { <p role="status">{{ copy.comparisonLoading }}</p> }
+      @if (comparisonUnavailable()) { <p role="status">{{ copy.comparisonUnavailable }}</p> }
       @if (comparison(); as comparisonData) {
-        <h2>イベント内の集計比較</h2>
+        <h2>{{ copy.comparison }}</h2>
         @for (cohort of comparisonData.cohorts; track cohort.cohortLabel) {
           <article class="aq-panel">
             <h3>{{ cohort.cohortLabel }}</h3>
             @for (cell of cohort.cells; track cell.fieldKey) {
-              @if (cell.suppressed) { <p>{{ cell.fieldKey }} · 集計非表示</p> }
+              @if (cell.suppressed) { <p>{{ cell.fieldKey }} · {{ copy.suppressed }}</p> }
               @else {
-                <p>{{ cell.fieldKey }} · 有効回答 {{ cell.sampleSize }}
-                  @if (cell.mean !== undefined) { · 平均 {{ cell.mean }} }
+                <p>{{ cell.fieldKey }} · {{ copy.validAnswers }} {{ cell.sampleSize === undefined ? '' : i18n.formatNumber(cell.sampleSize) }}
+                  @if (cell.mean !== undefined) { · {{ copy.mean }} {{ i18n.formatNumber(cell.mean, meanOptions) }} }
                 </p>
                 @for (choice of cell.distribution ?? []; track choice.optionKey) {
-                  <p>{{ choice.optionKey }} · {{ choice.responses }}件</p>
+                  <p>{{ choice.optionKey }} · {{ copy.choiceResponses(i18n.formatNumber(choice.responses)) }}</p>
                 }
               }
             }
           </article>
         }
       }
-      <h2>閲覧招待</h2>
-      @if (invitationFailure()) { <p role="alert">閲覧招待の操作を完了できませんでした。</p> }
+      <h2>{{ copy.invitations }}</h2>
+      @if (invitationFailure()) { <p role="alert">{{ copy.invitationFailed }}</p> }
       <ul class="aq-list">
         @for (invitation of invitations(); track invitation.id) {
           <li>
-            <p>{{ invitation.presentationLabel }} · {{ invitation.direction === 'received' ? '受け取った招待' : '送った招待' }} · {{ invitationLabels[invitation.status] }}</p>
+            <p>{{ invitation.presentationLabel }} · {{ invitation.direction === 'received' ? copy.received : copy.issued }} · {{ copy.invitationStatuses[invitation.status] }}</p>
             @if (invitation.expiresAt) {
-              <p><time [attr.datetime]="invitation.expiresAt">{{ invitation.expiresAt | date:'medium' }}</time></p>
+              <p><time [attr.datetime]="invitation.expiresAt">{{ i18n.formatDateTime(invitation.expiresAt, dateOptions) }}</time></p>
             }
             <div class="aq-actions">
               @if (invitation.direction === 'received' && invitation.status === 'pending') {
-                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'accept')">閲覧に同意する</button>
-                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'decline')">辞退</button>
+                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'accept')">{{ copy.accept }}</button>
+                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'decline')">{{ copy.decline }}</button>
               }
               @if (invitation.status === 'active' || (invitation.direction === 'issued' && invitation.status === 'pending')) {
-                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'revoke')">招待を取り消す</button>
+                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'revoke')">{{ copy.revoke }}</button>
               }
             </div>
           </li>
-        } @empty { <li>現在、表示できる招待はありません。</li> }
+        } @empty { <li>{{ copy.noInvitations }}</li> }
       </ul>
       @if (invitationMore()) {
-        <button type="button" [disabled]="invitationBusy()" (click)="loadInvitations(invitationMore())">招待をさらに表示</button>
+        <button type="button" [disabled]="invitationBusy()" (click)="loadInvitations(invitationMore())">{{ copy.moreInvitations }}</button>
       }
     </section>
   `,
@@ -190,8 +180,10 @@ const invitationLabels: Record<Invitation['status'], string> = {
 export class AqFeedbackHome {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly relationLabels = relationLabels;
-  protected readonly invitationLabels = invitationLabels;
+  protected readonly i18n = inject(I18nService);
+  protected readonly dateOptions: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
+  protected readonly meanOptions: Intl.NumberFormatOptions = { maximumSignificantDigits: 21 };
+  protected get copy() { return AQ_FEEDBACK_HOME_COPY[this.i18n.locale()]; }
   protected readonly relations: Relation[] = ['own', 'assigned', 'granted', 'managed'];
   protected readonly workspaces = signal<Workspace[]>([]);
   protected readonly invitations = signal<Invitation[]>([]);
@@ -307,24 +299,24 @@ export class AqFeedbackHome {
 }
 
 @Component({
-  imports: [RouterLink, DatePipe, AqQuestionSummaryCard],
+  imports: [RouterLink, AqQuestionSummaryCard],
   styleUrl: './aq-page.css',
   template: `
-    <section lang="ja" class="aq-page">
-      <a routerLink="/aq/feedback">発表一覧へ</a>
-      <h1>発表のフィードバック</h1>
-      <button type="button" (click)="load()">更新</button>
-      @if (loading()) { <p role="status">読み込み中…</p> }
-      @if (failed()) { <p role="alert">フィードバックを表示できません。</p> }
+    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+      <a routerLink="/aq/feedback">{{ copy.back }}</a>
+      <h1>{{ copy.title }}</h1>
+      <button type="button" (click)="load()">{{ copy.refresh }}</button>
+      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
+      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
       @if (summary(); as totals) {
-        <h2>集計</h2>
-        <p class="aq-response-total">回答数 {{ totals.responses }}</p>
+        <h2>{{ copy.summary }}</h2>
+        <p class="aq-response-total">{{ copy.responses }} {{ i18n.formatNumber(totals.responses) }}</p>
         <ul class="aq-list">
           @for (question of totals.questions; track question.fieldKey) {
             <li><app-aq-question-summary-card [question]="question" /></li>
           }
         </ul>
-        <h2>個別の回答</h2>
+        <h2>{{ copy.individual }}</h2>
         @if (questionFilters().length) {
           <label>
             {{ copy.feedbackQuestionFilter }}
@@ -343,12 +335,12 @@ export class AqFeedbackHome {
         <ul class="aq-list">
           @for (response of rows(); track response.id) {
             <li>
-              <time [attr.datetime]="response.submittedAt">{{ response.submittedAt | date:'medium' }}</time>
+              <time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time>
               @for (answer of response.answers; track answer.id) {
                 @if (answer.visibility === 'visible') {
                   <p><strong>{{ answer.label || copy.unavailableQuestionLabel }}</strong> {{ display(answer) }}</p>
                   @if (mayReport()) {
-                    <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">この回答を通報</button>
+                    <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">{{ copy.reportAnswer }}</button>
                   }
                 } @else if (answer.visibilityVersionNo) {
                   <p>{{ answer.label || copy.unavailableQuestionLabel }} · <span [attr.lang]="i18n.localeTag()">{{ moderationCopy.hidden }}</span></p>
@@ -364,16 +356,16 @@ export class AqFeedbackHome {
               }
             </li>
           } @empty {
-            @if (!loading()) { <li>表示できる回答はありません。</li> }
+            @if (!loading()) { <li>{{ copy.noAnswers }}</li> }
           }
         </ul>
-        @if (more()) { <button type="button" [disabled]="loading() || actionBusy()" (click)="load(more())">さらに表示</button> }
+        @if (more()) { <button type="button" [disabled]="loading() || actionBusy()" (click)="load(more())">{{ copy.moreAnswers }}</button> }
         @if (reportAnswer()) {
           <form class="aq-panel" (submit)="sendReport($event)">
-            <label>通報の理由 <textarea required [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea></label>
+            <label>{{ copy.reportReason }} <textarea required [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea></label>
             <div class="aq-actions">
-              <button type="submit" [disabled]="actionBusy()">通報する</button>
-              <button type="button" (click)="reportAnswer.set('')">キャンセル</button>
+              <button type="submit" [disabled]="actionBusy()">{{ copy.submitReport }}</button>
+              <button type="button" (click)="reportAnswer.set('')">{{ copy.cancel }}</button>
             </div>
           </form>
         }
@@ -395,26 +387,26 @@ export class AqFeedbackHome {
         }
         @if (actionFailed()) { <p role="alert" [attr.lang]="i18n.localeTag()">{{ exportCopy.actionFailed }}</p> }
         @if (capabilities()?.invite) {
-          <h2>閲覧招待</h2>
+          <h2>{{ copy.invitations }}</h2>
           @if (recipients().length) {
-            <label>招待する参加者
+            <label>{{ copy.recipient }}
               <select (change)="recipient.set($any($event.target).value)">
-                <option value="">選択してください</option>
+                <option value="">{{ copy.chooseRecipient }}</option>
                 @for (entry of recipients(); track entry.recipientRef) {
                   <option [value]="entry.recipientRef">{{ entry.label }}</option>
                 }
               </select>
             </label>
-            <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">承認待ちの招待を送る</button>
-          } @else { <p>招待できる参加者は表示されていません。</p> }
+            <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">{{ copy.sendInvitation }}</button>
+          } @else { <p>{{ copy.noRecipients }}</p> }
         }
         @if (reportQueueAvailable()) {
           <h2>{{ copy.openReports }}</h2>
           <ul class="aq-list">
             @for (entry of reportQueue(); track entry.report.reportId) {
               <li>
-                <time [attr.datetime]="entry.openedAtUtc">{{ entry.openedAtUtc | date:'medium' }}</time>
-                <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">通報を確認する</button>
+                <time [attr.datetime]="entry.openedAtUtc">{{ i18n.formatDateTime(entry.openedAtUtc, dateOptions) }}</time>
+                <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">{{ copy.reviewReport }}</button>
               </li>
             } @empty { <li>{{ copy.openReportsEmpty }}</li> }
           </ul>
@@ -434,14 +426,14 @@ export class AqFeedbackHome {
               </button>
             }
             <form class="aq-panel" (submit)="resolveReport($event, entry)">
-              <label>処理の理由 <textarea required [value]="resolutionReason()" (input)="resolutionReason.set($any($event.target).value)"></textarea></label>
-              <label>処理結果
+              <label>{{ copy.resolutionReason }} <textarea required [value]="resolutionReason()" (input)="resolutionReason.set($any($event.target).value)"></textarea></label>
+              <label>{{ copy.resolution }}
                 <select [value]="resolution()" (change)="resolution.set($any($event.target).value)">
-                  <option value="resolve">対応済みにする</option>
-                  <option value="dismiss">通報を却下する</option>
+                  <option value="resolve">{{ copy.resolve }}</option>
+                  <option value="dismiss">{{ copy.dismiss }}</option>
                 </select>
               </label>
-              <button type="submit" [disabled]="actionBusy()">処理結果を保存</button>
+              <button type="submit" [disabled]="actionBusy()">{{ copy.saveResolution }}</button>
             </form>
           }
         }
@@ -452,16 +444,16 @@ export class AqFeedbackHome {
           }
         }
         @if (capabilities()?.privateNote || capabilities()?.share) {
-          <h2>レビュー</h2>
+          <h2>{{ copy.review }}</h2>
           <form (submit)="writeNote($event)">
-            <label>コメント <textarea required [value]="noteBody()" (input)="noteBody.set($any($event.target).value)"></textarea></label>
-            <label>公開範囲
+            <label>{{ copy.comment }} <textarea required [value]="noteBody()" (input)="noteBody.set($any($event.target).value)"></textarea></label>
+            <label>{{ copy.audience }}
               <select (change)="noteKind.set($any($event.target).value)">
-                @if (capabilities()?.privateNote) { <option value="private-notes">自分の非公開メモ</option> }
-                @if (capabilities()?.share) { <option value="shared-feedback">発表者に共有する講評</option> }
+                @if (capabilities()?.privateNote) { <option value="private-notes">{{ copy.privateNote }}</option> }
+                @if (capabilities()?.share) { <option value="shared-feedback">{{ copy.share }}</option> }
               </select>
             </label>
-            <button type="submit" [disabled]="actionBusy()">保存</button>
+            <button type="submit" [disabled]="actionBusy()">{{ copy.save }}</button>
           </form>
           @for (note of privateNotes(); track $index) { <p class="aq-panel">{{ note.body }}</p> }
         }
@@ -483,7 +475,7 @@ export class AqFeedbackHome {
           </div>
         }
         @if (shared().length) {
-          <h2>共有された講評</h2>
+          <h2>{{ copy.sharedFeedback }}</h2>
           @for (item of shared(); track $index) {
             <p class="aq-panel">{{ item.body }}</p>
           }
@@ -496,11 +488,14 @@ export class AqFeedbackDetail {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);
-  protected readonly copy = AQ_WORKSPACE_COPY;
+  protected readonly dateOptions: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
+  protected get copy() { return AQ_FEEDBACK_DETAIL_COPY[this.i18n.locale()]; }
   protected get followUpCopy() { return FOLLOW_UP_COPY[this.i18n.locale()]; }
   protected get exportCopy() { return AQ_FEEDBACK_EXPORT_COPY[this.i18n.locale()]; }
   protected get moderationCopy() { return AQ_FEEDBACK_MODERATION_COPY[this.i18n.locale()]; }
-  protected readonly display = displayFeedbackAnswer;
+  protected display(answer: FeedbackAnswer): string {
+    return displayFeedbackAnswer(answer, AQ_FEEDBACK_INBOX_COPY[this.i18n.locale()]);
+  }
   protected readonly summary = signal<Summary | null>(null);
   protected readonly selectedQuestion = signal('');
   protected readonly questionFilters = computed(() => this.summary()?.questions.filter(question => question.labels?.length) ?? []);
@@ -534,11 +529,12 @@ export class AqFeedbackDetail {
   protected readonly noteKind = signal('private-notes');
   protected readonly actionBusy = signal(false);
   protected readonly actionFailed = signal(false);
-  private readonly actionResult = signal<ActionMessage>('');
+  private readonly actionResult = signal<ActionMessage | null>(null);
   protected readonly actionMessage = computed(() => {
     const result = this.actionResult();
-    if (typeof result === 'string') return result ? { text: result, language: 'ja' } : null;
+    if (!result) return null;
     const language = this.i18n.localeTag();
+    if ('detailStatus' in result) return { text: this.copy.status[result.detailStatus], language };
     if ('moderationStatus' in result) return { text: this.moderationCopy.status[result.moderationStatus], language };
     const text = 'exportStatus' in result ? this.exportCopy.status[result.exportStatus] : this.followUpCopy.created;
     return { text, language };
@@ -665,7 +661,7 @@ export class AqFeedbackDetail {
     const reason = this.reason().trim();
     if (!reason || !this.reportAnswer()) return;
     this.perform(this.api.command('POST', 'feedback/answers/' + aqSegment(this.reportAnswer()) + '/reports', { reason }),
-      '通報を受け付けました。', () => {
+      { detailStatus: 'reportSubmitted' }, () => {
         this.reportAnswer.set('');
         this.reason.set('');
       });
@@ -707,7 +703,7 @@ export class AqFeedbackDetail {
     const generation = this.reportQueueGeneration;
     this.perform(this.api.read<ReportDetail>(
       'feedback/reports/' + aqSegment(entry.report.reportId)),
-      '通報の内容を表示しています。', detail => {
+      { detailStatus: 'reportShown' }, detail => {
         if (generation !== this.reportQueueGeneration) return;
         if (detail.report.state !== 'open') {
           this.refreshReportQueue();
@@ -743,13 +739,13 @@ export class AqFeedbackDetail {
     if (!reason || entry.report.state !== 'open') return;
     this.perform(this.api.command('POST', 'feedback/reports/' + aqSegment(entry.report.reportId) + '/resolve', {
       expectedVersionNo: entry.report.versionNo, resolution: this.resolution(), reason,
-    }), '通報の処理結果を保存しました。', () => this.load(), this.handleModerationError);
+    }), { detailStatus: 'resolutionSaved' }, () => this.load(), this.handleModerationError);
   }
 
   protected invite(): void {
     if (!this.recipient()) return;
     this.perform(this.api.command('POST', this.presentationPath() + '/feedback-invitations', { recipientRef: this.recipient() }),
-      '承認待ちの招待を送信しました。', () => this.recipient.set(''));
+      { detailStatus: 'invitationSent' }, () => this.recipient.set(''));
   }
 
   protected writeNote(event: Event): void {
@@ -757,7 +753,7 @@ export class AqFeedbackDetail {
     const body = this.noteBody().trim();
     if (!body) return;
     this.perform(this.api.command('POST', this.presentationPath() + '/' + this.noteKind(), { body }),
-      'コメントを保存しました。', () => {
+      { detailStatus: 'noteSaved' }, () => {
         this.noteBody.set('');
         this.load();
       });

@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqManagement } from './aq-management';
 
@@ -22,7 +23,11 @@ describe('AqManagement reception initialization', () => {
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
         { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {}, registerProtectedStateClearer: () => () => {} } },
-        { provide: AuthSessionFacade, useValue: { csrfCacheKey: () => 'synthetic-organizer' } },
+        { provide: AuthSessionFacade, useValue: {
+          csrfCacheKey: () => 'synthetic-organizer',
+          currentUser: () => ({ userId: 'synthetic-organizer' }),
+          currentTenant: () => ({ tenantId: 'synthetic-tenant', isAvailable: true }),
+        } },
         { provide: CsrfTokenService, useValue: {
           ensureToken: () => of({ headerName: 'X-CSRF-TOKEN', token: 'synthetic-token' }),
         } },
@@ -78,6 +83,25 @@ describe('AqManagement reception initialization', () => {
     expect(end.getAttribute('aria-invalid')).toBeNull();
     expect(zone.getAttribute('aria-invalid')).toBeNull();
     http.expectNone({ method: 'PATCH', url: settingsPath });
+
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(form.lang).toBe('en');
+      expect(start.labels?.[0].textContent).toContain('Responses open');
+      expect(rejection.textContent).toContain('an end time after the start time');
+      expect(start.getAttribute('aria-describedby')).toBe('aq-initial-reception-hint ' + rejection.id);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(form.lang).toBe('ja');
+      expect(start.labels?.[0].textContent).toContain('受付開始');
+      expect(rejection.textContent).toContain('終了を開始より後');
+      http.expectNone({ method: 'PATCH', url: settingsPath });
+    } finally {
+      i18n.setLocale(originalLocale);
+    }
 
     enterValue(start, startAt);
     form.requestSubmit();

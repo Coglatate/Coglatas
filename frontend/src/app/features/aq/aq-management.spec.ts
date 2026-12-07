@@ -5,8 +5,10 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
+import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
 import { AqQrHistory } from './aq-qr-history';
@@ -94,6 +96,12 @@ describe('AqManagement workspace navigation', () => {
     control.value = value;
     control.dispatchEvent(new Event('change'));
     harness.detectChanges();
+  }
+
+  function presentationGrid(harness: RouterTestingHarness): AppDataGridComponent<{
+    id: string; versionNo: number; presentation: { id: string; title: string; venue?: string | null };
+  }> {
+    return harness.fixture.debugElement.query(By.directive(AppDataGridComponent)).componentInstance;
   }
 
   function more(harness: RouterTestingHarness, list: string): HTMLButtonElement | null {
@@ -523,6 +531,219 @@ describe('AqManagement workspace navigation', () => {
     expect(comparison.textContent).toContain('順序変更 First');
     expect(label.value).toBe('Edited label');
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('reviews the explicit rollout selection and confirms only the server-reviewed revisions', async () => {
+    const route = 'survey-campaigns/campaign/common-version-rollout';
+    read.mockImplementation(path => {
+      if (path === 'events/event/presentations') return of({ items: [
+        { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
+        { presentation: { id: 'other', title: 'Other presentation' }, versionNo: 1 },
+        { presentation: { id: 'omitted', title: 'Omitted presentation' }, versionNo: 1 },
+      ] });
+      if (path === 'survey-campaigns/campaign/targets') return of({ items: [
+        { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} },
+        { id: 'other', campaignId: 'campaign', presentationId: 'other', versionNo: 3, settings: {} },
+        { id: 'omitted', campaignId: 'campaign', presentationId: 'omitted', versionNo: 3, settings: {} },
+      ] });
+      return readDefault(path);
+    });
+    const targets = [
+      { targetId: 'other', targetVersionNo: 8, currentCommonVersionId: 'older-b',
+        currentCommonVersionNo: 1, presentationTitle: 'Other presentation' },
+      { targetId: 'target', targetVersionNo: 7, currentCommonVersionId: 'older-a',
+        currentCommonVersionNo: 2, presentationTitle: 'First presentation' },
+    ];
+    command.mockImplementation((_method, path) => path === route + '/preview'
+      ? of({ commonVersionId: 'version', commonVersionNo: 3, targets }) : of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const query = (id: string) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const click = (id: string) => {
+      query(id)!.click();
+      harness.detectChanges();
+    };
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-other');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', route + '/preview', {
+      commonVersionId: 'version', targetIds: ['other', 'target'],
+    });
+    expect(query('aq-common-rollout')!.textContent).toContain('Other presentation · 1 → 3');
+    click('aq-rollout-cancel');
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
+    click('aq-rollout-preview');
+    click('aq-rollout-confirm');
+    expect(command).toHaveBeenLastCalledWith('POST', route + '/confirm', { commonVersionId: 'version', targets: [
+      { targetId: 'other', targetVersionNo: 8, currentCommonVersionId: 'older-b' },
+      { targetId: 'target', targetVersionNo: 7, currentCommonVersionId: 'older-a' },
+    ] });
+    expect(query('aq-rollout-confirm')).toBeNull();
+  });
+
+  it('restores rollout choices only from currently authorized pages, without restoring the review', async () => {
+    const actor = signal({ userId: 'operator' });
+    TestBed.overrideProvider(AuthSessionFacade, { useValue: {
+      currentUser: actor,
+      currentTenant: () => ({ tenantId: 'tenant', isAvailable: true }),
+    } });
+    const storage = 'coglatas.aq.rollout-draft.v1';
+    const route = 'survey-campaigns/campaign/common-version-rollout';
+    const target = { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} };
+    const later = { id: 'later', campaignId: 'campaign', presentationId: 'later-presentation', versionNo: 4, settings: {} };
+    let laterAllowed = true;
+    const delayedVersions = new Subject<{ items: { id: string; versionNo: number; state: string }[] }>();
+    let delayVersions = false;
+    read.mockImplementation((path, params) => {
+      if (path === 'forms/form/versions' && delayVersions) return delayedVersions;
+      if (path === 'events/event/presentations') return of({ items: [
+        { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
+        { presentation: { id: 'later-presentation', title: 'Later presentation' }, versionNo: 1 },
+      ] });
+      if (path === 'survey-campaigns/campaign/targets') return params?.['cursor']
+        ? of({ items: laterAllowed ? [later] : [] }) : of({ items: [target], nextCursor: 'later-page' });
+      return readDefault(path);
+    });
+    const review = {
+      commonVersionId: 'version', commonVersionNo: 2, targets: [later, target].map(row => ({
+        targetId: row.id, targetVersionNo: row.versionNo, currentCommonVersionId: 'older', currentCommonVersionNo: 1,
+        presentationTitle: 'Protected title',
+      })),
+    };
+    command.mockReturnValue(of(review));
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      const query = <T extends HTMLElement>(id: string) =>
+        harness.routeNativeElement!.querySelector<T>(`[data-testid="${id}"]`);
+      const click = (id: string) => {
+        query(id)!.click();
+        harness.detectChanges();
+      };
+      select(harness, 'aq-campaign', 'campaign');
+      select(harness, 'aq-rollout-version', 'version');
+      click('aq-more-targets');
+      click('aq-rollout-target-later');
+      click('aq-rollout-target-target');
+      click('aq-rollout-preview');
+      expect(query('aq-rollout-confirm')).not.toBeNull();
+      expect(JSON.parse(sessionStorage.getItem(storage)!)).toEqual({
+        scope: JSON.stringify(['operator', 'tenant', 'event', 'campaign', 'form']),
+        versionId: 'version',
+        targetIds: ['later', 'target'],
+      });
+
+      await harness.navigateByUrl('/manage/other');
+      await harness.navigateByUrl('/manage/event');
+      delayVersions = true;
+      select(harness, 'aq-campaign', 'campaign');
+      expect(query<HTMLSelectElement>('aq-rollout-version')!.value).toBe('');
+      delayedVersions.next({ items: [{ id: 'version', versionNo: 2, state: 'published' }] });
+      delayedVersions.complete();
+      delayVersions = false;
+      harness.detectChanges();
+      expect(query<HTMLSelectElement>('aq-rollout-version')!.value).toBe('version');
+      expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(true);
+      expect(query('aq-rollout-target-later')).toBeNull();
+      expect(query('aq-rollout-confirm')).toBeNull();
+      expect(query('aq-rollout-selection-pending')).not.toBeNull();
+      expect(query<HTMLButtonElement>('aq-rollout-preview')!.disabled).toBe(true);
+      click('aq-more-targets');
+      expect(query<HTMLInputElement>('aq-rollout-target-later')!.checked).toBe(true);
+      expect(query('aq-rollout-selection-pending')).toBeNull();
+      expect(command).toHaveBeenCalledTimes(1);
+      click('aq-rollout-preview');
+      expect(command).toHaveBeenLastCalledWith('POST', route + '/preview', {
+        commonVersionId: 'version', targetIds: ['later', 'target'],
+      });
+
+      actor.set({ userId: 'other-operator' });
+      harness.detectChanges();
+      expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(false);
+      expect(query('aq-rollout-confirm')).toBeNull();
+
+      actor.set({ userId: 'operator' });
+      laterAllowed = false;
+      await harness.navigateByUrl('/manage/other');
+      await harness.navigateByUrl('/manage/event');
+      select(harness, 'aq-campaign', 'campaign');
+      click('aq-more-targets');
+      expect(query('aq-rollout-target-later')).toBeNull();
+      expect(query<HTMLButtonElement>('aq-rollout-preview')!.disabled).toBe(true);
+      click('aq-rollout-clear');
+      expect(sessionStorage.getItem(storage)).toBeNull();
+      expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(false);
+    } finally {
+      sessionStorage.removeItem(storage);
+    }
+  });
+
+  it('clears rollout review on scope loss and hides controls without the campaign form versions', async () => {
+    let allowed = true;
+    read.mockImplementation(path => path === 'forms/form/versions' && !allowed
+      ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+    const pending = new Subject();
+    command.mockReturnValue(pending);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const query = (id: string) => harness.routeNativeElement!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    query('aq-rollout-target-target')!.click();
+    harness.detectChanges();
+    query('aq-rollout-preview')!.click();
+    await harness.navigateByUrl('/manage/other');
+    pending.next({ commonVersionId: 'version', commonVersionNo: 2, targets: [
+      { targetId: 'target', targetVersionNo: 3, currentCommonVersionId: 'older', currentCommonVersionNo: 1 },
+    ] });
+    pending.complete();
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+
+    allowed = false;
+    await harness.navigateByUrl('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    expect(query('aq-common-rollout')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards rollout responses and errors from before an actor change', async () => {
+    const pending = new Subject();
+    command.mockReturnValue(pending);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const query = (id: string) => harness.routeNativeElement!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const click = (id: string) => {
+      query(id)!.click();
+      harness.detectChanges();
+    };
+    const review = { commonVersionId: 'version', commonVersionNo: 2, targets: [
+      { targetId: 'target', targetVersionNo: 3, currentCommonVersionId: 'older', currentCommonVersionNo: 1 },
+    ] };
+
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    clearSelectedQr();
+    pending.next(review);
+    pending.complete();
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect((query('aq-rollout-version') as HTMLSelectElement).value).toBe('');
+
+    const confirmation = new Subject();
+    command.mockReturnValueOnce(of(review)).mockReturnValueOnce(confirmation);
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    click('aq-rollout-confirm');
+    clearSelectedQr();
+    confirmation.error(new HttpErrorResponse({ status: 404 }));
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect(query('aq-campaign')).not.toBeNull();
+    expect(harness.routeNativeElement!.querySelector('[role=alert]')).toBeNull();
   });
 
   it('holds target editing until the version list and initial question version have both loaded', async () => {
@@ -1660,6 +1881,9 @@ describe('AqManagement workspace navigation', () => {
     const baseline = { presentation: { id: 'baseline-talk', title: 'Unfiltered presentation' }, versionNo: 1 };
     const poster = { presentation: { id: 'title-match', title: 'Poster session' }, versionNo: 1 };
     const venue = { presentation: { id: 'venue-match', title: 'Opening', venue: 'Poster venue' }, versionNo: 1 };
+    const firstPage = [poster, ...Array.from({ length: 24 }, (_, index) => ({
+      presentation: { id: 'matching-' + index, title: 'Poster ' + index }, versionNo: 1,
+    }))];
     const late = new Subject<{ items: typeof poster[] }>();
     let denied = false;
     read.mockImplementation((path, params) => {
@@ -1668,7 +1892,7 @@ describe('AqManagement workspace navigation', () => {
           if (denied) return throwError(() => new HttpErrorResponse({ status: 404 }));
           if (params?.['search'] === 'old') return late;
           if (params?.['cursor'] === 'poster-cursor') return of({ items: [venue] });
-          if (params?.['search'] === 'Poster') return of({ items: [poster], nextCursor: 'poster-cursor' });
+          if (params?.['search'] === 'Poster') return of({ items: firstPage, nextCursor: 'poster-cursor' });
           return of({ items: [baseline] });
         case 'events/event/survey-campaigns':
           return of({ items: [{ id: 'campaign', eventId: 'event', formDefinitionId: 'form', versionNo: 1 }] });
@@ -1683,7 +1907,7 @@ describe('AqManagement workspace navigation', () => {
     select(harness, 'aq-campaign', 'campaign');
     select(harness, 'aq-target', 'target');
     const root = harness.routeNativeElement!;
-    const rows = root.querySelector('[data-testid="aq-presentation-list"]')!;
+    const rows = () => root.querySelector('[data-testid="aq-presentation-list"]')!;
     const listView = root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-list-view"]')!;
     const gridView = root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-grid-view"]')!;
     const input = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-search"]')!;
@@ -1697,9 +1921,9 @@ describe('AqManagement workspace navigation', () => {
     search('old');
     search(' Poster ');
     expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster' });
-    expect(rows.textContent).toContain('Poster session');
-    expect(rows.textContent).not.toContain('Unfiltered presentation');
-    const posterLink = rows.querySelector<HTMLAnchorElement>('a')!;
+    expect(rows().textContent).toContain('Poster session');
+    expect(rows().textContent).not.toContain('Unfiltered presentation');
+    const posterLink = rows().querySelector<HTMLAnchorElement>('a')!;
     const calls = read.mock.calls.length;
     expect(listView.getAttribute('aria-pressed')).toBe('true');
     expect(gridView.getAttribute('aria-pressed')).toBe('false');
@@ -1709,29 +1933,35 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(gridView);
     expect(gridView.getAttribute('aria-pressed')).toBe('true');
     expect(listView.getAttribute('aria-pressed')).toBe('false');
-    expect(rows.classList.contains('aq-presentation-grid')).toBe(true);
-    expect(rows.querySelector('a')).toBe(posterLink);
+    expect(rows()).toBeNull();
+    const grid = presentationGrid(harness);
+    expect(grid.gridOptions.domLayout).toBe('normal');
+    expect(grid.pagination).toBe(false);
+    expect(root.querySelector('[data-testid="app-data-grid-page-limit"]')).toBeNull();
+    expect(grid.rows).toHaveLength(25);
+    expect(grid.rows[0].id).toBe(poster.presentation.id);
     expect(posterLink.getAttribute('href')).toBe('/aq/feedback/title-match');
     expect(read.mock.calls).toHaveLength(calls);
 
     more(harness, 'presentations')!.click();
     harness.detectChanges();
     expect(read).toHaveBeenCalledWith('events/event/presentations', { search: 'Poster', cursor: 'poster-cursor' });
-    expect(rows.textContent).toContain('Poster venue');
+    expect(grid.rows).toHaveLength(26);
+    expect(grid.rows.at(-1)?.presentation.venue).toBe('Poster venue');
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
     listView.click();
     harness.detectChanges();
-    expect(rows.classList.contains('aq-presentation-grid')).toBe(false);
-    expect(rows.textContent).toContain('Poster venue');
+    expect(root.querySelector('[data-testid="aq-presentation-grid"]')).toBeNull();
+    expect(rows().textContent).toContain('Poster venue');
     expect(more(harness, 'presentations')).toBeNull();
 
     late.next({ items: [{ presentation: { id: 'late', title: 'Late presentation' }, versionNo: 1 }] });
     late.complete();
     harness.detectChanges();
-    expect(rows.textContent).not.toContain('Late presentation');
+    expect(rows().textContent).not.toContain('Late presentation');
     root.querySelector<HTMLButtonElement>('[data-testid="aq-presentation-search-clear"]')!.click();
     harness.detectChanges();
-    expect(rows.textContent).toContain('Unfiltered presentation');
+    expect(rows().textContent).toContain('Unfiltered presentation');
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe('target');
 
     search('Poster');
@@ -2486,8 +2716,12 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     more(harness, 'presentations')!.click();
     harness.detectChanges();
-    const editButtons = root.querySelectorAll<HTMLButtonElement>('[data-testid="aq-edit-presentation"]');
-    editButtons[1].click();
+    const grid = presentationGrid(harness);
+    const selectedRow = grid.rows.find(row => row.id === 'later')!;
+    const schedule = () => grid.columns.find(column => column.colId === 'schedule')!.valueGetter!({ data: selectedRow });
+    const actions = () => grid.columns.find(column => column.colId === 'actions')!.actions!(selectedRow);
+    expect(actions().find(action => action.id === 'edit')?.disabled).toBe(false);
+    grid.actionInvoked.emit({ actionId: 'edit', row: selectedRow });
     harness.detectChanges();
 
     const title = root.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-title"]')!;
@@ -2498,8 +2732,7 @@ describe('AqManagement workspace navigation', () => {
     expect(venue.value).toBe('Second venue');
     const startInput = section.querySelector<HTMLInputElement>('[data-testid="aq-presentation-edit-start"]')!;
     const originalStart = startInput.value;
-    const calendarTime = section.querySelector('time')!;
-    const japaneseTime = calendarTime.textContent;
+    const japaneseTime = schedule();
     i18n.setLocale('en');
     harness.detectChanges();
     expect(section.lang).toBe('en');
@@ -2512,8 +2745,11 @@ describe('AqManagement workspace navigation', () => {
     expect(startInput.labels?.[0].textContent).toContain('Start (UTC)');
     expect(search.value).toBe('presentation');
     expect(startInput.value).toBe(originalStart);
-    expect(calendarTime.dateTime).toBe(initial.presentation.startAt);
-    expect(calendarTime.textContent).not.toBe(japaneseTime);
+    expect(schedule()).toBe([
+      i18n.formatDateTime(initial.presentation.startAt, { dateStyle: 'short', timeStyle: 'short' }),
+      i18n.formatDateTime(initial.presentation.endAt, { dateStyle: 'short', timeStyle: 'short' }),
+    ].join(' – '));
+    expect(schedule()).not.toBe(japaneseTime);
     title.value = 'Updated presentation';
     title.dispatchEvent(new Event('input'));
     venue.value = '';
@@ -2527,11 +2763,13 @@ describe('AqManagement workspace navigation', () => {
         startAt: initial.presentation.startAt, endAt: initial.presentation.endAt },
     });
     expect(root.querySelector('[data-testid="aq-presentation-edit-title"]')).toBeNull();
-    const titles = [...root.querySelectorAll('li > a')].map(anchor => anchor.textContent?.trim());
-    expect(titles).toEqual(expect.arrayContaining(['Synthetic presentation', 'Updated presentation']));
+    expect(grid.rows.map(row => row.presentation.title)).toEqual(['Synthetic presentation', 'Updated presentation']);
+    grid.actionInvoked.emit({ actionId: 'edit', row: selectedRow });
+    harness.detectChanges();
+    expect(root.querySelector('[data-testid="aq-presentation-edit-title"]')).toBeNull();
     expect(read.mock.calls.filter(([path, params]) => path === 'events/event/presentations'
       && params?.['search'] === 'presentation' && !params['cursor'])).toHaveLength(2);
-    expect(root.querySelector('[data-testid="aq-presentation-list"]')?.classList.contains('aq-presentation-grid')).toBe(true);
+    expect(root.querySelector('[data-testid="aq-presentation-grid"]')).not.toBeNull();
     expect(section.querySelector('[role=status]')?.textContent).toBe('Presentation changes saved.');
     i18n.setLocale('ja');
     harness.detectChanges();
