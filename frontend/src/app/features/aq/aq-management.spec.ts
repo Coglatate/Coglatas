@@ -588,7 +588,10 @@ describe('AqManagement workspace navigation', () => {
     const target = { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} };
     const later = { id: 'later', campaignId: 'campaign', presentationId: 'later-presentation', versionNo: 4, settings: {} };
     let laterAllowed = true;
+    const delayedVersions = new Subject<{ items: { id: string; versionNo: number; state: string }[] }>();
+    let delayVersions = false;
     read.mockImplementation((path, params) => {
+      if (path === 'forms/form/versions' && delayVersions) return delayedVersions;
       if (path === 'events/event/presentations') return of({ items: [
         { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
         { presentation: { id: 'later-presentation', title: 'Later presentation' }, versionNo: 1 },
@@ -627,7 +630,14 @@ describe('AqManagement workspace navigation', () => {
 
       await harness.navigateByUrl('/manage/other');
       await harness.navigateByUrl('/manage/event');
+      delayVersions = true;
       select(harness, 'aq-campaign', 'campaign');
+      expect(query<HTMLSelectElement>('aq-rollout-version')!.value).toBe('');
+      delayedVersions.next({ items: [{ id: 'version', versionNo: 2, state: 'published' }] });
+      delayedVersions.complete();
+      delayVersions = false;
+      harness.detectChanges();
+      expect(query<HTMLSelectElement>('aq-rollout-version')!.value).toBe('version');
       expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(true);
       expect(query('aq-rollout-target-later')).toBeNull();
       expect(query('aq-rollout-confirm')).toBeNull();

@@ -827,11 +827,10 @@
           <fieldset class="aq-panel aq-grid" [attr.lang]="i18n.localeTag()" [disabled]="busy()" data-testid="aq-common-rollout">
             <legend>{{ rolloutCopy().title }}</legend>
             <label>{{ rolloutCopy().version }}
-              <select data-testid="aq-rollout-version" [value]="rolloutVersion()"
-                (change)="selectRolloutVersion($any($event.target).value)">
-                <option value="">{{ rolloutCopy().choose }}</option>
+              <select data-testid="aq-rollout-version" (change)="selectRolloutVersion($any($event.target).value)">
+                <option value="" [selected]="!rolloutVersion()">{{ rolloutCopy().choose }}</option>
                 @for (version of rolloutVersions(); track version.id) {
-                  <option [value]="version.id">{{ version.versionNo }}</option>
+                  <option [value]="version.id" [selected]="version.id === rolloutVersion()">{{ version.versionNo }}</option>
                 }
               </select>
             </label>
