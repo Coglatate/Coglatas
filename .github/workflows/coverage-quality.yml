@@ -261,7 +261,8 @@ jobs:
             scripts/ci/test-report-frontend-lint-counts.py \
             scripts/ci/test-main-lint-control.py \
             scripts/ci/test-exact-line-duplication.py \
-            scripts/ci/test-quality-shadow.py; do
+            scripts/ci/test-quality-shadow.py \
+            scripts/ci/test-frontend-runner-coverage.py; do
             case "$control" in
               tests/ci/test_performance_db.py|\
               tests/ci/test_performance_db_candidate.py|\

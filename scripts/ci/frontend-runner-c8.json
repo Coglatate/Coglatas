@@ -1,0 +1,12 @@
+{
+  "include": [
+    "tools/frontend-inspections/run.mjs"
+  ],
+  "exclude": [
+    "**/node_modules/**"
+  ],
+  "exclude-after-remap": false,
+  "reporter": [
+    "lcovonly"
+  ]
+}

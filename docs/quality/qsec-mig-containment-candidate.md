@@ -421,3 +421,37 @@ The new evaluator and tests are included in the existing Python cohort.
 Coverage returns to manual dispatch to preserve the prior in-flight
 full run. The temporary QSEC diagnostic exercises duplication shadow
 comparison now; coverage shadow evaluation awaits a fresh complete run.
+
+## Expanded coverage and actual lint-runner measurement candidate
+
+The expanded native run 47758422732 at e51fd18b passed both jobs,
+4,701 backend and 2,361 Angular tests and both actual line inventories.
+Downloaded unified receipt 16034618282 matched the GitHub archive digest.
+The Python cohort increased to 94 source files; 678 of 1,112 mapped
+changed lines were visited, 434 not visited and 477 more changed lines
+unclassified (1,589 changed lines total). No missing-file evidence in
+the Python changed scope. All 43 changed web lines remained unmapped;
+no C# changes. Coverage is incomplete, not an 80% pass.
+
+The duplication shadow job at 2786b7e3 passed all thirteen comparison
+tests and actual shadow evaluation. Artifact 16032748933 archive digest
+matched GitHub; 2,839 Python and 43 JavaScript changed nonblank lines
+had zero exact repeated lines under this heuristic. Both historical
+receipts are recorded separately in
+`docs/quality/qsec-mig-expanded-evidence-20261207.json`.
+The current SDK inventory, Publication diagnostic, Actions static
+analysis and LegacyNameGuard passed; absolute frontend lint still fails
+159 inherited ceilings and the matched 195-rule delta has no increase.
+
+Capture original V8 ranges only for qualification of the actual existing
+frontend lint invocation, without changing its absolute ratchet exit code.
+Use the existing locked c8 converter with an exact one-file include
+configuration. Native UTF-16 spans, untransformed runner identity,
+committed source and converter hashes, actual lint summary and exit,
+converted LCOV line scope and changed-row counts must validate.
+The temporary raw V8 directory is not uploaded. Only the one-file LCOV
+and a bounded receipt are retained; the source runner is unchanged.
+Nine new refusal/positive tests qualify the consumer. This is a separate
+same-run frontend diagnostic, not yet merged into the native coverage
+workflow or treated as final-head multi-language coverage. No new
+external dependency, suppression or threshold activation.

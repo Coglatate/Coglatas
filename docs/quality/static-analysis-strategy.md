@@ -203,3 +203,11 @@ within their explicitly limited metric families, verifies count arithmetic
 and evidence identities, and reports incomplete or no-subject states
 without a quality/release PASS. It is not an approved threshold policy
 or a replacement required check.
+
+The actual frontend lint invocation also has a temporary exact-branch
+native V8 coverage diagnostic for its own runner. Preserve the absolute
+ratchet exit status, validate original source ranges and convert using
+the existing locked c8 version and exact one-file scope. Retain only
+the converted runner LCOV and aggregate receipt, not raw dependency
+coverage. Its independent run identity is not combined with the
+unified coverage manifest until a same-revision binding is qualified.

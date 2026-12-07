@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "scope": "Historical observations only, distinct run/revision identities; not admission",
+  "coverage": {
+    "sourceSha": "e51fd18be07963ca93cce95ed24f359d3fd0ae95",
+    "treeSha": "75ad0bf857972042abc8bd5a56b2ceceeb62a83d",
+    "baseSha": "8de7223c2476abdcb14f1069d62b6858b3fb5a8e",
+    "runId": "47758422732",
+    "attempt": "1",
+    "linuxJob": 146429207664,
+    "artifactId": 16034618282,
+    "archiveSha256": "e9f88c59434e510528a13ef13935adbab780cd56b3a16b356828ebb3c375bf11",
+    "manifestSha256": "db727ce898e3b6eebfdf6f9263cfeebb516edfbca3196ad05aa05991ba5d2060",
+    "archiveDigestVerified": true,
+    "backendTests": 4701,
+    "angularTests": 2361,
+    "python": {
+      "changedFiles": 10,
+      "changedLines": 1589,
+      "mappedChangedLines": 1112,
+      "visitedChangedLines": 678,
+      "unvisitedChangedLines": 434,
+      "unclassifiedChangedLines": 477,
+      "filesWithoutNativePoints": 0,
+      "visitedLineRatio": {
+        "numerator": 678,
+        "denominator": 1112
+      }
+    },
+    "web": {
+      "changedFiles": 1,
+      "changedLines": 43,
+      "mappedChangedLines": 0,
+      "visitedChangedLines": 0,
+      "unvisitedChangedLines": 0,
+      "unclassifiedChangedLines": 43,
+      "filesWithoutNativePoints": 1,
+      "visitedLineRatio": null
+    },
+    "csharp": {
+      "changedLines": 0,
+      "visitedStartLineRatio": null
+    },
+    "excludedChangedFiles": 13,
+    "excludedChangedLines": 1308,
+    "pythonNativeFiles": 94,
+    "pythonNativeLineRecords": 16592
+  },
+  "duplicationShadow": {
+    "sourceSha": "2786b7e3ae894f186f0d18f41b2b4904c8951bc7",
+    "treeSha": "9a23a1f3015cfb1de2fd8f911fca049ff1d15725",
+    "baseSha": "8de7223c2476abdcb14f1069d62b6858b3fb5a8e",
+    "runId": "47759137984",
+    "attempt": "1",
+    "jobId": 146429266908,
+    "artifactId": 16032748933,
+    "archiveSha256": "e8ee520ccf3b7e4753d59a933b0eb33b8c1a07aba0757ca64a25e38144bad1d3",
+    "archiveDigestVerified": true,
+    "policySha256": "0f49bd01b7e22bc39e344e6762e1b0c3bc6aeaa7c10f33ce719b74471e898163",
+    "status": "SHADOW_COMPARISON_COMPLETE",
+    "python": {
+      "changedNonblankLines": 2839,
+      "duplicatedChangedNonblankLines": 0,
+      "state": "AT_OR_BELOW_PROPOSAL_FOR_HEURISTIC"
+    },
+    "javascript": {
+      "changedNonblankLines": 43,
+      "duplicatedChangedNonblankLines": 0,
+      "state": "AT_OR_BELOW_PROPOSAL_FOR_HEURISTIC"
+    }
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

@@ -18,6 +18,9 @@ on:
       - "governance/quality-shadow-policy.json"
       - "scripts/ci/evaluate_quality_shadow.py"
       - "scripts/ci/test-quality-shadow.py"
+      - "scripts/ci/frontend-runner-c8.json"
+      - "scripts/ci/qualify_frontend_runner_coverage.py"
+      - "scripts/ci/test-frontend-runner-coverage.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -46,6 +49,9 @@ on:
       - "governance/quality-shadow-policy.json"
       - "scripts/ci/evaluate_quality_shadow.py"
       - "scripts/ci/test-quality-shadow.py"
+      - "scripts/ci/frontend-runner-c8.json"
+      - "scripts/ci/qualify_frontend_runner_coverage.py"
+      - "scripts/ci/test-frontend-runner-coverage.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -137,6 +143,9 @@ jobs:
 
       - name: Test exact Main lint control preparation
         run: python3 -B scripts/ci/test-main-lint-control.py
+
+      - name: Test actual lint-runner coverage validation
+        run: python3 -B scripts/ci/test-frontend-runner-coverage.py
 
       - name: Test shadow quality comparisons
         run: python3 -B scripts/ci/test-quality-shadow.py

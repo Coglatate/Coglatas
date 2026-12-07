@@ -64,11 +64,52 @@ jobs:
         run: python3 scripts/ci/test-report-frontend-lint-counts.py
 
       - name: Execute ESLint, Angular ESLint and Stylelint against the existing debt ceilings
-        run: npm run lint:frontend:enforce
+        env:
+          # Temporary exact-branch qualification only. Keep raw V8 private.
+          QSEC_CAPTURE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' }}
+        run: |
+          set -euo pipefail
+          if [[ "$QSEC_CAPTURE" != true ]]; then
+            npm run lint:frontend:enforce
+            exit
+          fi
+          mkdir -m 700 "$RUNNER_TEMP/qsec-lint-v8"
+          set +e
+          NODE_V8_COVERAGE="$RUNNER_TEMP/qsec-lint-v8" npm run lint:frontend:enforce
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$RUNNER_TEMP/qsec-lint-exit"
+          exit "$result"
 
       - name: Verify and report the complete native rule debt inventory
+        id: native-inventory
         if: always()
         run: python3 scripts/ci/report-frontend-lint-counts.py artifacts/frontend-inspections tools/frontend-inspections/baseline.json
+
+      - name: Qualify actual lint-runner native coverage
+        if: ${{ !cancelled() && steps.native-inventory.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-frontend-runner-coverage.py
+          npm ci --prefix scripts/ci/sonar-operational-coverage-tools --ignore-scripts --no-audit --no-fund --engine-strict
+          node scripts/ci/sonar-operational-coverage-tools/node_modules/c8/bin/c8.js report \
+            --config=scripts/ci/frontend-runner-c8.json \
+            --temp-directory="$RUNNER_TEMP/qsec-lint-v8" \
+            --reports-dir=artifacts/frontend-runner-coverage
+          python3 -B scripts/ci/qualify_frontend_runner_coverage.py --base 8de7223c2476abdcb14f1069d62b6858b3fb5a8e \
+            --raw "$RUNNER_TEMP/qsec-lint-v8" --exit-file "$RUNNER_TEMP/qsec-lint-exit" \
+            --output artifacts/frontend-runner-coverage/receipt.json
+
+      - name: Retain bounded runner coverage evidence
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-runner-coverage
+          path: |
+            artifacts/frontend-runner-coverage/lcov.info
+            artifacts/frontend-runner-coverage/receipt.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Retain actual inspection evidence
         if: always()

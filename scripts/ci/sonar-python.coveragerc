@@ -107,3 +107,4 @@ include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/run-main-lint-control.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inventory_exact_line_duplication.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/evaluate_quality_shadow.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/qualify_frontend_runner_coverage.py
