@@ -22,7 +22,11 @@ describe('AqManagement reception initialization', () => {
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
         { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {}, registerProtectedStateClearer: () => () => {} } },
-        { provide: AuthSessionFacade, useValue: { csrfCacheKey: () => 'synthetic-organizer' } },
+        { provide: AuthSessionFacade, useValue: {
+          csrfCacheKey: () => 'synthetic-organizer',
+          currentUser: () => ({ userId: 'synthetic-organizer' }),
+          currentTenant: () => ({ tenantId: 'synthetic-tenant', isAvailable: true }),
+        } },
         { provide: CsrfTokenService, useValue: {
           ensureToken: () => of({ headerName: 'X-CSRF-TOKEN', token: 'synthetic-token' }),
         } },

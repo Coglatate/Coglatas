@@ -313,6 +313,14 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> PreviewCommonVersionRollout(Guid campaignId, AqCommonVersionRolloutPreviewRequest request,
         CancellationToken ct) => Respond(await service.PreviewCommonVersionRolloutAsync(campaignId, request, ct));
 
+    [HttpPost("survey-campaigns/{campaignId:guid}/common-version-rollout/confirm")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqCommonVersionRolloutResult>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ConfirmCommonVersionRollout(Guid campaignId, AqCommonVersionRolloutConfirmRequest request,
+        CancellationToken ct) => Respond(await service.ConfirmCommonVersionRolloutAsync(campaignId, request, ct));
+
     [HttpPost("survey-campaigns/{campaignId:guid}/targets")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTargetSummary>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

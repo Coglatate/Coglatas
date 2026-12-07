@@ -5,6 +5,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
@@ -530,6 +531,219 @@ describe('AqManagement workspace navigation', () => {
     expect(comparison.textContent).toContain('順序変更 First');
     expect(label.value).toBe('Edited label');
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('reviews the explicit rollout selection and confirms only the server-reviewed revisions', async () => {
+    const route = 'survey-campaigns/campaign/common-version-rollout';
+    read.mockImplementation(path => {
+      if (path === 'events/event/presentations') return of({ items: [
+        { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
+        { presentation: { id: 'other', title: 'Other presentation' }, versionNo: 1 },
+        { presentation: { id: 'omitted', title: 'Omitted presentation' }, versionNo: 1 },
+      ] });
+      if (path === 'survey-campaigns/campaign/targets') return of({ items: [
+        { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} },
+        { id: 'other', campaignId: 'campaign', presentationId: 'other', versionNo: 3, settings: {} },
+        { id: 'omitted', campaignId: 'campaign', presentationId: 'omitted', versionNo: 3, settings: {} },
+      ] });
+      return readDefault(path);
+    });
+    const targets = [
+      { targetId: 'other', targetVersionNo: 8, currentCommonVersionId: 'older-b',
+        currentCommonVersionNo: 1, presentationTitle: 'Other presentation' },
+      { targetId: 'target', targetVersionNo: 7, currentCommonVersionId: 'older-a',
+        currentCommonVersionNo: 2, presentationTitle: 'First presentation' },
+    ];
+    command.mockImplementation((_method, path) => path === route + '/preview'
+      ? of({ commonVersionId: 'version', commonVersionNo: 3, targets }) : of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const query = (id: string) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const click = (id: string) => {
+      query(id)!.click();
+      harness.detectChanges();
+    };
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-other');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', route + '/preview', {
+      commonVersionId: 'version', targetIds: ['other', 'target'],
+    });
+    expect(query('aq-common-rollout')!.textContent).toContain('Other presentation · 1 → 3');
+    click('aq-rollout-cancel');
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
+    click('aq-rollout-preview');
+    click('aq-rollout-confirm');
+    expect(command).toHaveBeenLastCalledWith('POST', route + '/confirm', { commonVersionId: 'version', targets: [
+      { targetId: 'other', targetVersionNo: 8, currentCommonVersionId: 'older-b' },
+      { targetId: 'target', targetVersionNo: 7, currentCommonVersionId: 'older-a' },
+    ] });
+    expect(query('aq-rollout-confirm')).toBeNull();
+  });
+
+  it('restores rollout choices only from currently authorized pages, without restoring the review', async () => {
+    const actor = signal({ userId: 'operator' });
+    TestBed.overrideProvider(AuthSessionFacade, { useValue: {
+      currentUser: actor,
+      currentTenant: () => ({ tenantId: 'tenant', isAvailable: true }),
+    } });
+    const storage = 'coglatas.aq.rollout-draft.v1';
+    const route = 'survey-campaigns/campaign/common-version-rollout';
+    const target = { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} };
+    const later = { id: 'later', campaignId: 'campaign', presentationId: 'later-presentation', versionNo: 4, settings: {} };
+    let laterAllowed = true;
+    const delayedVersions = new Subject<{ items: { id: string; versionNo: number; state: string }[] }>();
+    let delayVersions = false;
+    read.mockImplementation((path, params) => {
+      if (path === 'forms/form/versions' && delayVersions) return delayedVersions;
+      if (path === 'events/event/presentations') return of({ items: [
+        { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
+        { presentation: { id: 'later-presentation', title: 'Later presentation' }, versionNo: 1 },
+      ] });
+      if (path === 'survey-campaigns/campaign/targets') return params?.['cursor']
+        ? of({ items: laterAllowed ? [later] : [] }) : of({ items: [target], nextCursor: 'later-page' });
+      return readDefault(path);
+    });
+    const review = {
+      commonVersionId: 'version', commonVersionNo: 2, targets: [later, target].map(row => ({
+        targetId: row.id, targetVersionNo: row.versionNo, currentCommonVersionId: 'older', currentCommonVersionNo: 1,
+        presentationTitle: 'Protected title',
+      })),
+    };
+    command.mockReturnValue(of(review));
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event');
+      const query = <T extends HTMLElement>(id: string) =>
+        harness.routeNativeElement!.querySelector<T>(`[data-testid="${id}"]`);
+      const click = (id: string) => {
+        query(id)!.click();
+        harness.detectChanges();
+      };
+      select(harness, 'aq-campaign', 'campaign');
+      select(harness, 'aq-rollout-version', 'version');
+      click('aq-more-targets');
+      click('aq-rollout-target-later');
+      click('aq-rollout-target-target');
+      click('aq-rollout-preview');
+      expect(query('aq-rollout-confirm')).not.toBeNull();
+      expect(JSON.parse(sessionStorage.getItem(storage)!)).toEqual({
+        scope: JSON.stringify(['operator', 'tenant', 'event', 'campaign', 'form']),
+        versionId: 'version',
+        targetIds: ['later', 'target'],
+      });
+
+      await harness.navigateByUrl('/manage/other');
+      await harness.navigateByUrl('/manage/event');
+      delayVersions = true;
+      select(harness, 'aq-campaign', 'campaign');
+      expect(query<HTMLSelectElement>('aq-rollout-version')!.value).toBe('');
+      delayedVersions.next({ items: [{ id: 'version', versionNo: 2, state: 'published' }] });
+      delayedVersions.complete();
+      delayVersions = false;
+      harness.detectChanges();
+      expect(query<HTMLSelectElement>('aq-rollout-version')!.value).toBe('version');
+      expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(true);
+      expect(query('aq-rollout-target-later')).toBeNull();
+      expect(query('aq-rollout-confirm')).toBeNull();
+      expect(query('aq-rollout-selection-pending')).not.toBeNull();
+      expect(query<HTMLButtonElement>('aq-rollout-preview')!.disabled).toBe(true);
+      click('aq-more-targets');
+      expect(query<HTMLInputElement>('aq-rollout-target-later')!.checked).toBe(true);
+      expect(query('aq-rollout-selection-pending')).toBeNull();
+      expect(command).toHaveBeenCalledTimes(1);
+      click('aq-rollout-preview');
+      expect(command).toHaveBeenLastCalledWith('POST', route + '/preview', {
+        commonVersionId: 'version', targetIds: ['later', 'target'],
+      });
+
+      actor.set({ userId: 'other-operator' });
+      harness.detectChanges();
+      expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(false);
+      expect(query('aq-rollout-confirm')).toBeNull();
+
+      actor.set({ userId: 'operator' });
+      laterAllowed = false;
+      await harness.navigateByUrl('/manage/other');
+      await harness.navigateByUrl('/manage/event');
+      select(harness, 'aq-campaign', 'campaign');
+      click('aq-more-targets');
+      expect(query('aq-rollout-target-later')).toBeNull();
+      expect(query<HTMLButtonElement>('aq-rollout-preview')!.disabled).toBe(true);
+      click('aq-rollout-clear');
+      expect(sessionStorage.getItem(storage)).toBeNull();
+      expect(query<HTMLInputElement>('aq-rollout-target-target')!.checked).toBe(false);
+    } finally {
+      sessionStorage.removeItem(storage);
+    }
+  });
+
+  it('clears rollout review on scope loss and hides controls without the campaign form versions', async () => {
+    let allowed = true;
+    read.mockImplementation(path => path === 'forms/form/versions' && !allowed
+      ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+    const pending = new Subject();
+    command.mockReturnValue(pending);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const query = (id: string) => harness.routeNativeElement!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    query('aq-rollout-target-target')!.click();
+    harness.detectChanges();
+    query('aq-rollout-preview')!.click();
+    await harness.navigateByUrl('/manage/other');
+    pending.next({ commonVersionId: 'version', commonVersionNo: 2, targets: [
+      { targetId: 'target', targetVersionNo: 3, currentCommonVersionId: 'older', currentCommonVersionNo: 1 },
+    ] });
+    pending.complete();
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+
+    allowed = false;
+    await harness.navigateByUrl('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    expect(query('aq-common-rollout')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards rollout responses and errors from before an actor change', async () => {
+    const pending = new Subject();
+    command.mockReturnValue(pending);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const query = (id: string) => harness.routeNativeElement!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const click = (id: string) => {
+      query(id)!.click();
+      harness.detectChanges();
+    };
+    const review = { commonVersionId: 'version', commonVersionNo: 2, targets: [
+      { targetId: 'target', targetVersionNo: 3, currentCommonVersionId: 'older', currentCommonVersionNo: 1 },
+    ] };
+
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    clearSelectedQr();
+    pending.next(review);
+    pending.complete();
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect((query('aq-rollout-version') as HTMLSelectElement).value).toBe('');
+
+    const confirmation = new Subject();
+    command.mockReturnValueOnce(of(review)).mockReturnValueOnce(confirmation);
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    click('aq-rollout-confirm');
+    clearSelectedQr();
+    confirmation.error(new HttpErrorResponse({ status: 404 }));
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect(query('aq-campaign')).not.toBeNull();
+    expect(harness.routeNativeElement!.querySelector('[role=alert]')).toBeNull();
   });
 
   it('holds target editing until the version list and initial question version have both loaded', async () => {
