@@ -98,3 +98,11 @@ include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/collect-environment.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/diagnostic_recovery.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/performance/announcement-diagnostic.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/verify_native_coverage_evidence.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inventory_changed_csharp_coverage.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inventory_changed_native_lines.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inventory_sdk_security.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/qualify-sdk-security-analyzers.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/report-frontend-lint-counts.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/run-main-lint-control.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inventory_exact_line_duplication.py

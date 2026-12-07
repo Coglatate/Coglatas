@@ -352,3 +352,42 @@ a new matched control are required before final admission.
 SDK product inventory, publication diagnostic, Actions static analysis and
 LegacyNameGuard succeeded at 6862032d. Frontend lint still fails the same
 159 inherited ceilings. No threshold or release admission is granted.
+
+## Native changed-line qualification, Main synchronization and duplicate inventory
+
+At e3c6e416, full independent coverage run 47749407214 passed both jobs,
+4,701 backend tests, 2,361 Angular tests, 13 C# and 16 multi-language
+metric tests, and both actual changed-line inventory steps. The downloaded
+unified receipt artifact 16031660369 matches GitHub's archive digest.
+The exact prior-revision aggregate is retained in
+`docs/quality/qsec-mig-changed-line-qualification-20261207.json`.
+Critically, the old scope had no mapped changed Python or web lines:
+1,421 Python and 43 web lines remain unclassified; no changed C# lines.
+No coverage percentage or threshold pass can be claimed. Three native
+Node summary mismatches remain; operational original/converted visit
+states agree. Existing SDK product inventory and publication diagnostics
+passed, while both absolute lint gates fail 159 inherited ceilings.
+
+The branch incorporates the exact six dependency manifest/lock blobs
+from Main 8de7223c2476abdcb14f1069d62b6858b3fb5a8e in a two-parent synchronization commit. The previous
+audited Main is retained as historical evidence only. The new Main lint
+control pins the new revision with the unchanged runner blob; the
+coverage branch qualification uses the same new ancestor. No production
+Main update or merge into Main is performed.
+
+Add eight explicit Python helper subjects to the existing pinned coverage
+cohort, executing their associated regression tests before native report
+generation, with an exact allowlist contract. This measures the migration
+logic rather than excluding it. Unexecuted CLI paths remain unvisited or
+unclassified; the JS inspection runner still needs an independent test
+cohort. Three tests qualify the real Git Main-control preparation.
+
+Start a dependency-free exact repeated-line inventory for C#, Python,
+JS, TS, HTML, CSS and SCSS. The diagnostic detects identical ten-line
+nonblank consecutive blocks after whitespace-edge trimming, rejects
+overlapping-only self matches, counts a union of physical lines and
+uses the unchanged historical duplication exclusion input. Per-language
+changed nonblank line counts and repeated-line counts are retained;
+no source excerpts or match identifiers are uploaded. This is a narrow
+lexical heuristic, not Sonar token-based duplication or a 3% enforcement
+gate. Ten synthetic tests and actual repository execution are pending.

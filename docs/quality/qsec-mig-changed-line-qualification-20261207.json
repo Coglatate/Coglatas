@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "sourceSha": "e3c6e416bc2c04cba0f50a478c6c93f26b71fece",
+  "treeSha": "648fe6fe8aa4defab29a4ecd82dd9d692fdbdbb7",
+  "baseSha": "fe9576cfe2544c9b0cf36a94897c842478148a8e",
+  "runId": 47749407214,
+  "attempt": "1",
+  "artifactId": 16031660369,
+  "archiveSha256": "7c8bf519cf35bc5b8cfa0253284bac72c66e472f33428011f6ee4355f41a23d7",
+  "archiveDigestVerified": true,
+  "manifestSha256": "bee9cb4ad56a439a9a6658bc309931884417f7fb3223119b9a242519c0d0f209",
+  "windowsJob": 146398542259,
+  "linuxJob": 146400697342,
+  "backendTests": 4701,
+  "angularTests": 2361,
+  "csharp": {
+    "status": "NO_CHANGED_CSHARP_LINES",
+    "changedLines": 0
+  },
+  "python": {
+    "changedFiles": 9,
+    "changedLines": 1421,
+    "mappedChangedLines": 0,
+    "unclassifiedChangedLines": 1421,
+    "filesWithoutNativePoints": 7,
+    "ratio": null
+  },
+  "web": {
+    "changedFiles": 1,
+    "changedLines": 43,
+    "mappedChangedLines": 0,
+    "unclassifiedChangedLines": 43,
+    "filesWithoutNativePoints": 1,
+    "ratio": null
+  },
+  "excludedChangedFiles": 11,
+  "excludedChangedLines": 1189,
+  "nodeSummaryMismatchFiles": 3,
+  "operationalCrosscheck": {
+    "originalOnlyLineRecords": 0,
+    "convertedOnlyLineRecords": 0,
+    "differentVisitStates": 0,
+    "countedAsAdditionalCohort": false
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

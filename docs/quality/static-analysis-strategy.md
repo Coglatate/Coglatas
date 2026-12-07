@@ -188,3 +188,12 @@ The changed-line parser distinguishes actual Git binary records from
 marker strings inside changed source text. Actual binary/NUL changes
 remain refused; partial native receipts are retained on metric failures
 without changing the failing job conclusion.
+
+The existing Python native cohort includes the migration's explicit
+helper files and regression controls. This reduces the observed
+unclassified changed-line gap without treating unexecuted CLI paths as
+covered. The exact repeated-line diagnostic uses identical consecutive
+nonblank physical line windows (ten lines), language-separated, with
+nonoverlapping occurrences and unique physical-line counts. It does not
+implement semantic or token-based clone detection, or the proposed 3%
+threshold. Both diagnostics require actual exact-head evidence.

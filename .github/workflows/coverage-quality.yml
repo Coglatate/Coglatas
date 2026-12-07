@@ -255,7 +255,15 @@ jobs:
             tests/ci/test_performance_public_digest.py \
             tests/ci/test_performance_runtime_compatibility.py \
             tests/ci/test_performance_diagnostic_recovery.py \
-            scripts/ci/test_av_mig_production_cli.py; do
+            scripts/ci/test_av_mig_production_cli.py \
+            scripts/ci/test-native-coverage-evidence.py \
+            scripts/ci/test-native-changed-coverage.py \
+            scripts/ci/test-native-changed-lines.py \
+            scripts/ci/test-inventory-sdk-security.py \
+            scripts/ci/test-qualify-sdk-security-analyzers.py \
+            scripts/ci/test-report-frontend-lint-counts.py \
+            scripts/ci/test-main-lint-control.py \
+            scripts/ci/test-exact-line-duplication.py; do
             case "$control" in
               tests/ci/test_performance_db.py|\
               tests/ci/test_performance_db_candidate.py|\
@@ -791,7 +799,7 @@ jobs:
 
       - name: Inventory native changed C# start-line coverage
         env:
-          QSEC_BASE_SHA: ${{ github.event_name == 'push' && 'fe9576cfe2544c9b0cf36a94897c842478148a8e' || inputs.base_sha }}
+          QSEC_BASE_SHA: ${{ github.event_name == 'push' && '8de7223c2476abdcb14f1069d62b6858b3fb5a8e' || inputs.base_sha }}
         run: python3 -B scripts/ci/inventory_changed_csharp_coverage.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-csharp.json
 
       - name: Test native Python and web changed-line inventory
@@ -799,7 +807,7 @@ jobs:
 
       - name: Inventory native Python and web changed-line coverage
         env:
-          QSEC_BASE_SHA: ${{ github.event_name == 'push' && 'fe9576cfe2544c9b0cf36a94897c842478148a8e' || inputs.base_sha }}
+          QSEC_BASE_SHA: ${{ github.event_name == 'push' && '8de7223c2476abdcb14f1069d62b6858b3fb5a8e' || inputs.base_sha }}
         run: python3 -B scripts/ci/inventory_changed_native_lines.py --base "$QSEC_BASE_SHA" --output artifacts/native-coverage-evidence/changed-native-lines.json
 
       - name: Retain unified coverage evidence receipt

@@ -258,6 +258,14 @@ class PythonProcessCoverageTests(unittest.TestCase):
         self.assertTrue(config.get_option('run:branch'))
         self.assertTrue(config.get_option('run:parallel'))
         self.assertEqual(set(config.get_option('run:include')), {
+            ROOT.as_posix() + '/scripts/ci/verify_native_coverage_evidence.py',
+            ROOT.as_posix() + '/scripts/ci/inventory_changed_csharp_coverage.py',
+            ROOT.as_posix() + '/scripts/ci/inventory_changed_native_lines.py',
+            ROOT.as_posix() + '/scripts/ci/inventory_sdk_security.py',
+            ROOT.as_posix() + '/scripts/ci/qualify-sdk-security-analyzers.py',
+            ROOT.as_posix() + '/scripts/ci/report-frontend-lint-counts.py',
+            ROOT.as_posix() + '/scripts/ci/run-main-lint-control.py',
+            ROOT.as_posix() + '/scripts/ci/inventory_exact_line_duplication.py',
             ROOT.as_posix() + '/scripts/ci/verify-sonar-dotnet-coverage.py',
             ROOT.as_posix() + '/scripts/ci/verify-sonar-windows-coverage.py',
             ROOT.as_posix() + '/scripts/ci/required_check_contract.py',
