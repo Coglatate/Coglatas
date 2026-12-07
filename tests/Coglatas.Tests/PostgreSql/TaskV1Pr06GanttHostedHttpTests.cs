@@ -310,6 +310,24 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
                 Assert.DoesNotContain("Npgsql", body, StringComparison.Ordinal);
             }
 
+            var progressPath = $"/api/tasks/{app.Graph.ScheduledTask.Id:D}/progress";
+            using (var invalidVersion = await manager.SendRawJsonAsync(
+                       HttpMethod.Patch, progressPath, """{"progressPercent":55,"expectedVersion":"invalid-version"}"""))
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, invalidVersion.StatusCode);
+                Assert.Equal("GANTT_INVALID_REQUEST", (await ReadSafeErrorAsync(invalidVersion)).Code);
+                Assert.DoesNotContain("invalid-version", await invalidVersion.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+
+            using (var staleProgress = await manager.SendJsonAsync(
+                       HttpMethod.Patch, progressPath, new TaskProgressUpdateRequest(55, baseline.Version + 1)))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, staleProgress.StatusCode);
+                Assert.Equal("GANTT_STALE_VERSION", (await ReadSafeErrorAsync(staleProgress)).Code);
+            }
+
+            Assert.Equal(baseline, await app.ReadTaskStateAsync(app.Graph.ScheduledTask.Id));
+
             using (var missingProgress = await manager.SendRawJsonAsync(
                        HttpMethod.Patch,
                        $"/api/tasks/{app.Graph.ScheduledTask.Id:D}/progress",
@@ -837,8 +855,7 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
                 .AddApplication()
                 .AddInfrastructure(builder.Configuration)
                 .AddWebServices(builder.Configuration);
-            var queryCounter = new HostedCommandCounter();
-            builder.Services.AddSingleton(queryCounter);
+            builder.Services.AddSingleton<HostedCommandCounter>();
             builder.Services.AddDbContext<AppDbContext>((services, options) =>
                 options.AddInterceptors(services.GetRequiredService<HostedCommandCounter>()));
             builder.Services.AddSingleton<IClock>(new FixedClock(now));
@@ -879,7 +896,7 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
                 fileStoragePath,
                 dataProtectionPath,
                 graph,
-                queryCounter);
+                app.Services.GetRequiredService<HostedCommandCounter>());
         }
 
         public void BeginQueryCapture() => _queryCounter.Begin();
@@ -1564,7 +1581,7 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
         string? Target,
         bool RedactionApplied);
 
-    private sealed class HostedCommandCounter : DbCommandInterceptor
+    private sealed class HostedCommandCounter(IHttpContextAccessor httpContextAccessor) : DbCommandInterceptor
     {
         private readonly Lock _sync = new();
         private readonly List<string> _commands = [];
@@ -1649,7 +1666,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
         {
             lock (_sync)
             {
-                if (_active)
+                // Background workers share the database but are outside the measured HTTP request.
+                if (_active && httpContextAccessor.HttpContext is not null)
                     _commands.Add(command.CommandText);
             }
         }
