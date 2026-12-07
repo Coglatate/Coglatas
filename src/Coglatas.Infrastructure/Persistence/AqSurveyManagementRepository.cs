@@ -134,13 +134,15 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         {
             return ConcurrentWrite<T>();
         }
-        catch (InvalidOperationException exception) when (exception.InnerException is DbUpdateException
+        catch (InvalidOperationException exception) when (exception.InnerException is
+            PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
+            or DbUpdateException
             {
                 InnerException: PostgresException
                     { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
             })
         {
-            // The provider's default execution strategy wraps transient save errors.
+            // The provider's execution strategy wraps conflicts from queries and saves.
             return ConcurrentWrite<T>();
         }
         catch (PostgresException exception) when (exception.SqlState is

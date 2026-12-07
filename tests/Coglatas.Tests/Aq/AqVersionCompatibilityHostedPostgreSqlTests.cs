@@ -1,9 +1,12 @@
 using System.Net;
 using System.Text.Json;
+using Coglatas.Application.Common;
+using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Microsoft.EntityFrameworkCore;
@@ -482,6 +485,36 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 Assert.Equal(targetId, data.GetProperty("targets").EnumerateArray().Single().GetProperty("targetId").GetGuid());
             }
         });
+
+    [PostgreSqlFact]
+    public Task SerializableSurveyReadsReturnConcurrentModificationWhenTheProviderWrapsTheConflict() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                await db.Database.ExecuteSqlRawAsync("""
+                    CREATE FUNCTION test_aq_survey_read_conflict(sql_state text) RETURNS integer LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'Synthetic survey read conflict' USING ERRCODE = sql_state;
+                    END;
+                    $$;
+                    """);
+                var repository = new AqSurveyManagementRepository(db, new CurrentTenantService());
+
+                foreach (var sqlState in new[] { PostgresErrorCodes.SerializationFailure, PostgresErrorCodes.DeadlockDetected })
+                {
+                    var result = await repository.WriteAsync(async cancellationToken =>
+                    {
+                        await db.Database.SqlQuery<int>($"SELECT test_aq_survey_read_conflict({sqlState})")
+                            .ToListAsync(cancellationToken);
+                        return Result<int>.Success(1);
+                    }, CancellationToken.None);
+
+                    Assert.False(result.IsSuccess);
+                    Assert.Equal("ConcurrentModification", result.ErrorDetail?.Code);
+                    Assert.Null(db.Database.CurrentTransaction);
+                }
+            });
 
     [PostgreSqlFact]
     public Task ReviewedIncompatibleCommonPublicationRequiresExplicitTargetReplacement() =>
@@ -1332,7 +1365,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     };
 
     private static async Task SeedAssignmentsAsync(AdmissionHost host, Project project, Presentation presentation,
-        Coglatas.Infrastructure.Persistence.AppDbContext db)
+        AppDbContext db)
     {
         var member = await db.WorkspaceMembers.SingleAsync(x => x.TenantId == project.TenantId &&
             x.WorkspaceId == project.WorkspaceId && x.UserId == host.Actor.Id);
