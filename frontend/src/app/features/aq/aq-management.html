@@ -3,7 +3,10 @@
   <h1>発表イベントの運営</h1>
   @if (busy()) { <p role="status">処理中…</p> }
   @if (failed() && (!data() || !presentationError())) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
-  @if (outcome()) { <p role="status">{{ outcome() }}</p> }
+  @if (outcome(); as message) {
+    @if (typeof message === 'string') { <p role="status">{{ message }}</p> }
+    @else { <p role="status" [attr.lang]="i18n.localeTag()">{{ qrExportCopy()[message.qrExport] }}</p> }
+  }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
   @if (participantPresentation(); as selected) {
     <app-aq-participant-editor [presentationId]="selected.id" [projectId]="selected.projectId" [title]="selected.title"
@@ -901,21 +904,21 @@
           <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
           <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" kind="target" />
         }
-        <div class="aq-actions">
-          <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('png')">QR画像 PNG</button>
-          <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('svg')">QR画像 SVG</button>
+        @let qrCopy = qrExportCopy();
+        <div class="aq-actions" [attr.lang]="i18n.localeTag()">
+          <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('png')">{{ qrCopy.image }} PNG</button>
+          <button type="button" [disabled]="busy() || !selectedTarget()" (click)="download('svg')">{{ qrCopy.image }} SVG</button>
         </div>
-        <div class="aq-actions">
-          <label>一括QRの印刷レイアウト
+        <div class="aq-actions" [attr.lang]="i18n.localeTag()">
+          <label>{{ qrCopy.batchLayout }}
             <select #batchPrintLayout [disabled]="busy()" data-testid="aq-batch-print-layout">
-              <option value="compact">A4 1ページに最大4件</option>
-              <option value="poster">A4 1ページに1件（大判QR）</option>
+              <option value="compact">{{ qrCopy.compact }}</option>
+              <option value="poster">{{ qrCopy.poster }}</option>
             </select>
           </label>
-          <button type="button" [disabled]="busy()" (click)="download('pdf', batchPrintLayout.value)">一括印刷用PDF</button>
+          <button type="button" [disabled]="busy()" (click)="download('pdf', batchPrintLayout.value)">{{ qrCopy.batchDownload }}</button>
         </div>
         @if (selectedQrTargets().length) {
-          @let qrCopy = selectedQrCopy();
           <fieldset class="aq-panel" [attr.lang]="i18n.localeTag()">
             <legend>{{ qrCopy.title }}</legend>
             <ng-template #selectedQrLabel let-presentation>

@@ -1891,24 +1891,39 @@ describe('AqManagement workspace navigation', () => {
     }
   });
 
-  it('downloads a campaign PDF in the selected layout without filtering by the selected target', async () => {
+  it('downloads a campaign PDF in the selected layout in either display language without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    i18n.setLocale('en');
     try {
       const harness = await RouterTestingHarness.create('/manage/event');
       select(harness, 'aq-campaign', 'campaign');
       select(harness, 'aq-target', 'target');
       const root = harness.routeNativeElement!;
       const layout = root.querySelector<HTMLSelectElement>('[data-testid="aq-batch-print-layout"]')!;
-      const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === '一括印刷用PDF')!;
+      const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Download batch QR PDF')!;
+      expect(layout.closest('label')?.textContent).toContain('Batch QR print layout');
+      expect(layout.options[1].textContent).toBe('One large QR code per A4 page');
+      expect(root.textContent).toContain('QR image PNG');
       expect(layout.value).toBe('compact');
       button.click();
       expect(download).toHaveBeenLastCalledWith('survey-campaigns/campaign/qr-export', { format: 'pdf' });
+      harness.detectChanges();
+      expect(root.querySelector('[role=status][lang=en]')?.textContent).toBe('Saved the QR file.');
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(button.textContent?.trim()).toBe('一括印刷用PDF');
+      expect(root.querySelector('[role=status][lang=ja]')?.textContent).toBe('QR資料を保存しました。');
+      expect(layout.options[1].textContent).toBe('A4 1ページに1件（大判QR）');
       layout.value = 'poster';
       button.click();
       expect(download).toHaveBeenLastCalledWith('survey-campaigns/campaign/qr-export', { format: 'pdf', layout: 'poster' });
       expect(click).toHaveBeenCalledTimes(2);
     } finally {
+      i18n.setLocale(originalLocale);
       click.mockRestore();
     }
   });
