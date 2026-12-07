@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(72, operations.Length);
+        Assert.Equal(73, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -56,6 +56,17 @@ public sealed class AqManagementOpenApiTests
         var noticeRequest = JsonSchema(root, noticeUpdate.GetProperty("requestBody"));
         Assert.True(noticeRequest.TryGetProperty("expectedVersionNo", out _));
         Assert.False(noticeRequest.TryGetProperty("userId", out _));
+
+        var rollout = paths.GetProperty("/api/v1/core/survey-campaigns/{campaignId}/common-version-rollout/preview")
+            .GetProperty("post");
+        var rolloutRequest = JsonSchema(root, rollout.GetProperty("requestBody"));
+        Assert.True(rolloutRequest.TryGetProperty("commonVersionId", out _));
+        Assert.True(rolloutRequest.TryGetProperty("targetIds", out _));
+        var rolloutResponses = rollout.GetProperty("responses");
+        var rolloutPreview = EnvelopeData(root, rolloutResponses, "200");
+        Assert.True(rolloutPreview.TryGetProperty("commonVersionNo", out _));
+        Assert.True(rolloutPreview.TryGetProperty("targets", out _));
+        Assert.True(JsonSchema(root, rolloutResponses.GetProperty("409")).TryGetProperty("error", out _));
 
         var forms = paths.GetProperty("/api/v1/core/forms");
         var create = forms.GetProperty("post").GetProperty("responses");
