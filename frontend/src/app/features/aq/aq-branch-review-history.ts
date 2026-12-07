@@ -171,7 +171,7 @@ const copy = {
             <p>{{ section.labelTranslations?.[i18n.locale()] ?? section.label }}</p>
           }
           @for (field of group.fields; track field.fieldKey; let index = $index) {
-            <app-aq-survey-question [field]="field" [index]="group.start + index" identifierPrefix="aq-branch-review"
+            <app-aq-survey-question [field]="field" [index]="group.start + index" [identifierPrefix]="questionIdentifierPrefix"
               [disabled]="pending()" [answer]="answers().get(field.fieldKey)" (answerChanged)="answer(field.fieldKey, $event)" />
           }
         }
@@ -197,6 +197,9 @@ const copy = {
   `,
 })
 export class AqBranchReviewHistory {
+  private static nextInstanceId = 0;
+
+  protected readonly questionIdentifierPrefix = `aq-branch-review-${AqBranchReviewHistory.nextInstanceId++}`;
   readonly formId = input.required<string>();
   readonly targetId = input<string>();
   readonly freezeRevision = input<number | null>(null);
