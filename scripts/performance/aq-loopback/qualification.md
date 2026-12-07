@@ -78,6 +78,16 @@ phase boundaries, artifact digests, diagnostics, comparison calculations and
 the reviewed functional evidence for each exact revision. Reestablish A/A after
 a material change to the control, fixture, harness or resource envelope.
 
+## Evidence outside the loopback comparison
+
+The loopback receipt covers the pinned diagnostic workload. Retain separate
+exact-candidate evidence for shared-peer behavior, last-slot races, retries,
+failure and recovery. Reuse the hosted PostgreSQL AQ rate-limiting, capacity,
+admission, and restore cases for their scoped correctness assertions. Record
+the results of a separate representative shared-network and recovery exercise
+before claiming environment qualification. A loopback result does not qualify
+a school workload or constitute release approval.
+
 [bounded]: https://github.com/Coglatate/Coglatas/pull/2637#issuecomment-7454821479
 [2394]: https://github.com/Coglatate/Coglatas/pull/2394
 [2525]: https://github.com/Coglatate/Coglatas/pull/2525
