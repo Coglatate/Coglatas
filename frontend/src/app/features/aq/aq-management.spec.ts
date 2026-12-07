@@ -2247,7 +2247,13 @@ describe('AqManagement workspace navigation', () => {
     expect(eventFields[0].value).toBe('2026-11-29T09:00:00+09:00');
     eventFields[0].value = '2026-11-29T09:00:00+08:00';
     eventForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
     expect(command).not.toHaveBeenCalled();
+    const eventError = eventForm.querySelector<HTMLElement>('[role=alert]')!;
+    expect(eventFields[0].getAttribute('aria-invalid')).toBe('true');
+    expect(eventFields[0].getAttribute('aria-describedby')).toBe('aq-event-reception-hint ' + eventError.id);
+    expect(eventFields[1].getAttribute('aria-invalid')).toBeNull();
+    expect(eventFields[1].getAttribute('aria-describedby')).toBe('aq-event-reception-hint');
 
     for (const value of ['campaign', 'target']) {
       const control = root.querySelector(`option[value="${value}"]`)!.parentElement as HTMLSelectElement;
@@ -2259,11 +2265,30 @@ describe('AqManagement workspace navigation', () => {
     const targetFields = targetForm.querySelectorAll('input');
     expect(targetFields[0].value).toBe('');
     expect(targetForm.querySelector('time')?.textContent).toContain('2026-11-29T09:00:00+09:00');
+    expect(targetFields[0].getAttribute('aria-invalid')).toBeNull();
+    targetFields[0].value = '2026-11-29T15:00:00+09:00';
+    targetFields[1].value = '2026-11-29T14:00:00+09:00';
+    targetForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    const targetError = targetForm.querySelector<HTMLElement>('[role=alert]')!;
+    expect(targetError.id).toBe('aq-target-reception-error');
+    for (const field of targetFields) {
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(field.getAttribute('aria-describedby')).toBe('aq-target-reception-hint ' + targetError.id);
+    }
+    expect(eventForm.querySelector('[role=alert]')).toBeNull();
+    expect(eventFields[0].getAttribute('aria-invalid')).toBeNull();
+
+    targetFields[0].value = '';
     targetFields[1].value = '2026-11-29T16:00:00+09:00';
     targetForm.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'survey-targets/target', {
       expectedVersionNo: 3, startAt: null, endAt: '2026-11-29T16:00:00+09:00',
     });
+    harness.detectChanges();
+    expect(root.querySelector('#aq-target-reception-error')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-target-reception-window"] input[aria-invalid]')).toBeNull();
   });
 
   it('persists explicit public-field choices and only lets an existing restricted name field be removed', async () => {

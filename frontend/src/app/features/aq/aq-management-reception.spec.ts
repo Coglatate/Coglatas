@@ -66,9 +66,20 @@ describe('AqManagement reception initialization', () => {
     const [start, end, zone] = inputs;
     const startAt = '2026-11-29T08:00:00+09:00';
     const endAt = '2026-11-29T09:30:00+09:00';
-    enterValue(start, startAt);
+    enterValue(start, 'invalid start');
     enterValue(end, endAt);
     enterValue(zone, 'Asia/Tokyo');
+    form.requestSubmit();
+    harness.detectChanges();
+    const rejection = form.querySelector<HTMLElement>('[role=alert]')!;
+    expect(rejection.id).toBe('aq-initial-reception-error');
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+    expect(start.getAttribute('aria-describedby')).toBe('aq-initial-reception-hint ' + rejection.id);
+    expect(end.getAttribute('aria-invalid')).toBeNull();
+    expect(zone.getAttribute('aria-invalid')).toBeNull();
+    http.expectNone({ method: 'PATCH', url: settingsPath });
+
+    enterValue(start, startAt);
     form.requestSubmit();
 
     const patch = http.expectOne({ method: 'PATCH', url: settingsPath });
