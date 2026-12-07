@@ -2754,7 +2754,7 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector('section.aq-page')?.getAttribute('lang')).toBe('ja');
     const rosterHeading = root.querySelector<HTMLElement>('#aq-management-roster')!;
     expect(rosterHeading.textContent).toBe('Import roster');
-    expect(rosterHeading.lang).toBe('en');
+    expect(rosterHeading.closest('[lang]')?.getAttribute('lang')).toBe('en');
     expect(search.labels?.[0].textContent).toContain('Presentation title or venue');
     expect(title.labels?.[0].textContent).toContain('Presentation title');
     expect(startInput.labels?.[0].textContent).toContain('Start (UTC)');
@@ -2790,7 +2790,7 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(section.querySelector('[role=status]')?.textContent).toBe('発表の変更を保存しました。');
     expect(rosterHeading.textContent).toBe('名簿の取り込み');
-    expect(rosterHeading.lang).toBe('ja');
+    expect(rosterHeading.closest('[lang]')?.getAttribute('lang')).toBe('ja');
     i18n.setLocale(initialLocale);
   });
 
@@ -2919,6 +2919,54 @@ describe('AqManagement workspace navigation', () => {
       harness.detectChanges();
       expect(harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')).toBeNull();
       expect(command).not.toHaveBeenCalled();
+    } finally {
+      i18n.setLocale(initialLocale);
+    }
+  });
+
+  it('localizes the roster preview and confirmation without changing the preview data', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const roster = harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')!;
+    const input = roster.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['synthetic roster'], 'roster.csv')] });
+    const i18n = TestBed.inject(I18nService);
+    const initialLocale = i18n.locale();
+    const chooseFile = () => {
+      input.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+
+    try {
+      i18n.setLocale('en');
+      command.mockReturnValueOnce(of({ diagnostics: [{ row: 2, code: 'InvalidRosterRow' }], proposedAssignments: [] }));
+      chooseFile();
+      expect(roster.querySelector('[aria-label="Import errors"]')?.textContent).toContain('Check the column count and values.');
+      expect(roster.querySelector('button')?.disabled).toBe(true);
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(roster.querySelector('[aria-label="取り込みエラー"]')?.textContent).toContain('2行目');
+      expect(roster.textContent).toContain('列の数や値を確認してください。');
+
+      command.mockReturnValueOnce(of({
+        previewRef: 'preview',
+        diagnostics: [],
+        proposedAssignments: [{ row: 2, presentationId: 'presentation', role: 'reviewer', personRef: 'synthetic-actor' }],
+        expectedSourceVersions: [{ presentationId: 'presentation', versionNo: 1 }],
+      }));
+      chooseFile();
+      expect(roster.querySelector('[aria-label="確認する割り当て"]')?.textContent).toContain('評価者');
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(roster.textContent).toContain('1 assignment to review');
+      expect(roster.querySelector('[aria-label="Assignments to confirm"]')?.textContent).toContain('Reviewer · synthetic-actor');
+      expect(roster.textContent).toContain('発表 A');
+      expect(roster.querySelector('button')?.textContent?.trim()).toBe('Confirm and import');
+      expect(roster.querySelector('button')?.disabled).toBe(false);
+      expect(command.mock.calls.map(([method, path]) => [method, path])).toEqual([
+        ['POST', 'events/event/presentations/import-preview'],
+        ['POST', 'events/event/presentations/import-preview'],
+      ]);
     } finally {
       i18n.setLocale(initialLocale);
     }
