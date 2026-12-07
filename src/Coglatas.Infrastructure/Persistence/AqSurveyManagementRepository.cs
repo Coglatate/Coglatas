@@ -129,19 +129,22 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             return Result<T>.Failure(new ApplicationErrorDetail("RowVersionConflict", "Reload the current record before updating it."));
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation })
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                or PostgresErrorCodes.UniqueViolation })
         {
             return ConcurrentWrite<T>();
         }
         catch (InvalidOperationException exception) when (exception.InnerException is DbUpdateException
             {
-                InnerException: PostgresException { SqlState: PostgresErrorCodes.SerializationFailure }
+                InnerException: PostgresException
+                    { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
             })
         {
             // The provider's default execution strategy wraps transient save errors.
             return ConcurrentWrite<T>();
         }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        catch (PostgresException exception) when (exception.SqlState is
+            PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         {
             return ConcurrentWrite<T>();
         }
