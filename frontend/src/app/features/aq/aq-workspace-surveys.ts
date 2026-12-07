@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -71,7 +71,7 @@ const copy = {
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
           </label>
           <label>{{ labels().template }}
-            <select [value]="templateVersion()" [disabled]="busy()" (change)="selectStandardTemplate($any($event.target).value)">
+            <select #templateControl [value]="templateVersion()" [disabled]="busy()" (change)="selectStandardTemplate($any($event.target).value)">
               <option value="">{{ labels().blank }}</option>
               <optgroup [label]="labels().standard">
                 <option [value]="presentationFeedbackTemplate">
@@ -155,6 +155,8 @@ export class AqWorkspaceSurveys {
   private readonly api = inject(AqApi);
   private readonly auth = inject(AuthSessionFacade);
   private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly templateControl = viewChild<ElementRef<HTMLSelectElement>>('templateControl');
   private readonly selection = inject(WorkspaceSelectionFacade).selection;
   private readonly routeWorkspace = toSignal(inject(ActivatedRoute).paramMap.pipe(
     map(params => params.get('workspaceId'))), { initialValue: null });
@@ -285,6 +287,10 @@ export class AqWorkspaceSurveys {
     this.selectedTemplate.set(template);
     this.templateVersion.set(template.versionId);
     this.closeTemplateLibrary();
+    const generation = this.templateGeneration;
+    afterNextRender(() => {
+      if (this.templateGeneration === generation) this.templateControl()?.nativeElement.focus();
+    }, { injector: this.injector });
   }
 
   protected selectLibraryVersion(template: TemplateSummary, version: TemplateVersionSummary): void {

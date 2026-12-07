@@ -116,13 +116,16 @@ describe('AQ workspace survey forms', () => {
     const fixture = render(read, command);
     const root = fixture.nativeElement as HTMLElement;
     const click = (label: string) => {
-      Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click();
+      const trigger = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!;
+      trigger.focus();
+      trigger.click();
       fixture.detectChanges();
     };
     click('Browse template library');
     click('Personal');
     expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: 'person' });
     click('Personal template');
+    expect(document.activeElement).toBe(root.querySelector('select'));
     const title = root.querySelector('input')!;
     title.value = 'Library copy';
     title.dispatchEvent(new Event('input'));
@@ -155,7 +158,9 @@ describe('AQ workspace survey forms', () => {
     const fixture = render(read, command);
     const root = fixture.nativeElement as HTMLElement;
     const click = (label: string) => {
-      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      const trigger = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!;
+      trigger.focus();
+      trigger.click();
       fixture.detectChanges();
     };
     click('Browse template library');
@@ -174,7 +179,9 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenLastCalledWith('survey-templates/tenant-template/versions', { cursor: 'older' });
     expect(root.textContent).toContain('Current Tenant template (version 2)');
     click('Original Tenant template (version 1)');
-    expect(root.querySelector('select')?.value).toBe('old-version');
+    const template = root.querySelector('select');
+    expect(template?.value).toBe('old-version');
+    expect(document.activeElement).toBe(template);
 
     const title = root.querySelector('input')!;
     title.value = 'Historical library copy';
