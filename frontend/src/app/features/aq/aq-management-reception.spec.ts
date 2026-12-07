@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqManagement } from './aq-management';
 
@@ -70,9 +71,39 @@ describe('AqManagement reception initialization', () => {
     const [start, end, zone] = inputs;
     const startAt = '2026-11-29T08:00:00+09:00';
     const endAt = '2026-11-29T09:30:00+09:00';
-    enterValue(start, startAt);
+    enterValue(start, 'invalid start');
     enterValue(end, endAt);
     enterValue(zone, 'Asia/Tokyo');
+    form.requestSubmit();
+    harness.detectChanges();
+    const rejection = form.querySelector<HTMLElement>('[role=alert]')!;
+    expect(rejection.id).toBe('aq-initial-reception-error');
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+    expect(start.getAttribute('aria-describedby')).toBe('aq-initial-reception-hint ' + rejection.id);
+    expect(end.getAttribute('aria-invalid')).toBeNull();
+    expect(zone.getAttribute('aria-invalid')).toBeNull();
+    http.expectNone({ method: 'PATCH', url: settingsPath });
+
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(form.lang).toBe('en');
+      expect(start.labels?.[0].textContent).toContain('Responses open');
+      expect(rejection.textContent).toContain('an end time after the start time');
+      expect(start.getAttribute('aria-describedby')).toBe('aq-initial-reception-hint ' + rejection.id);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(form.lang).toBe('ja');
+      expect(start.labels?.[0].textContent).toContain('受付開始');
+      expect(rejection.textContent).toContain('終了を開始より後');
+      http.expectNone({ method: 'PATCH', url: settingsPath });
+    } finally {
+      i18n.setLocale(originalLocale);
+    }
+
+    enterValue(start, startAt);
     form.requestSubmit();
 
     const patch = http.expectOne({ method: 'PATCH', url: settingsPath });
