@@ -2884,6 +2884,54 @@ describe('AqManagement workspace navigation', () => {
     }
   });
 
+  it('localizes the roster preview and confirmation without changing the preview data', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const roster = harness.routeNativeElement!.querySelector('[aria-labelledby="aq-management-roster"]')!;
+    const input = roster.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['synthetic roster'], 'roster.csv')] });
+    const i18n = TestBed.inject(I18nService);
+    const initialLocale = i18n.locale();
+    const chooseFile = () => {
+      input.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+
+    try {
+      i18n.setLocale('en');
+      command.mockReturnValueOnce(of({ diagnostics: [{ row: 2, code: 'InvalidRosterRow' }], proposedAssignments: [] }));
+      chooseFile();
+      expect(roster.querySelector('[aria-label="Import errors"]')?.textContent).toContain('Check the column count and values.');
+      expect(roster.querySelector('button')?.disabled).toBe(true);
+
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(roster.querySelector('[aria-label="取り込みエラー"]')?.textContent).toContain('2行目');
+      expect(roster.textContent).toContain('列の数や値を確認してください。');
+
+      command.mockReturnValueOnce(of({
+        previewRef: 'preview',
+        diagnostics: [],
+        proposedAssignments: [{ row: 2, presentationId: 'presentation', role: 'reviewer', personRef: 'synthetic-actor' }],
+        expectedSourceVersions: [{ presentationId: 'presentation', versionNo: 1 }],
+      }));
+      chooseFile();
+      expect(roster.querySelector('[aria-label="確認する割り当て"]')?.textContent).toContain('評価者');
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(roster.textContent).toContain('1 assignment to review');
+      expect(roster.querySelector('[aria-label="Assignments to confirm"]')?.textContent).toContain('Reviewer · synthetic-actor');
+      expect(roster.textContent).toContain('発表 A');
+      expect(roster.querySelector('button')?.textContent?.trim()).toBe('Confirm and import');
+      expect(roster.querySelector('button')?.disabled).toBe(false);
+      expect(command.mock.calls.map(([method, path]) => [method, path])).toEqual([
+        ['POST', 'events/event/presentations/import-preview'],
+        ['POST', 'events/event/presentations/import-preview'],
+      ]);
+    } finally {
+      i18n.setLocale(initialLocale);
+    }
+  });
+
   it('opens the selected presentation’s participant editor and clears it on event navigation', async () => {
     read.mockImplementation(path => {
       switch (path) {
