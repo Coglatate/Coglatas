@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -71,6 +71,58 @@ it('loads history lazily, freezes the exact revision and previews only the froze
   click('Preview frozen questions');
   expect(command).toHaveBeenLastCalledWith('POST', path + '/frozen/preview', { answers: [{ fieldKey: 'route', value: false }] });
   expect(root.querySelector('ol')?.textContent).toContain('Frozen yes or no');
+});
+
+it('keeps sample radio answers independent across open review panels', () => {
+  @Component({
+    imports: [AqBranchReviewHistory],
+    template: `
+      <app-aq-branch-review-history formId="form-a" />
+      <app-aq-branch-review-history formId="form-b" />
+    `,
+  })
+  class ReviewPanels {}
+
+  const secondPath = 'forms/form-b/branch-review-snapshots';
+  const read = vi.fn((request: string) => request.endsWith('/frozen')
+    ? of({ snapshot: frozen, fields })
+    : of({ items: [frozen], canFreeze: false }));
+  const command = vi.fn().mockReturnValue(of({ snapshotId: frozen.id, digest: frozen.digest, reachedFields: ['route'] }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: AqApi, useValue: { read, command } },
+    { provide: I18nService, useValue: { locale: signal('en'), localeTag: () => 'en-US' } },
+  ] });
+  const fixture = TestBed.createComponent(ReviewPanels);
+  fixture.detectChanges();
+  const panels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('details')];
+
+  for (const panel of panels) {
+    panel.open = true;
+    panel.dispatchEvent(new Event('toggle'));
+    fixture.detectChanges();
+    panel.querySelector<HTMLButtonElement>('li button')!.click();
+    fixture.detectChanges();
+  }
+
+  const yes = panels[0].querySelectorAll<HTMLInputElement>('input[type="radio"]')[0];
+  const no = panels[1].querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
+  yes.click();
+  fixture.detectChanges();
+  no.click();
+  fixture.detectChanges();
+
+  expect(yes.name).not.toBe(no.name);
+  expect(yes.checked).toBe(true);
+  expect(no.checked).toBe(true);
+
+  for (const panel of panels) {
+    const preview = [...panel.querySelectorAll('button')]
+      .find(button => button.textContent?.trim() === 'Preview frozen questions')!;
+    preview.click();
+    fixture.detectChanges();
+  }
+  expect(command).toHaveBeenNthCalledWith(1, 'POST', path + '/frozen/preview', { answers: [{ fieldKey: 'route', value: true }] });
+  expect(command).toHaveBeenNthCalledWith(2, 'POST', secondPath + '/frozen/preview', { answers: [{ fieldKey: 'route', value: false }] });
 });
 
 it('allows eligible readers to preview without freeze and discards a mismatched preview response', () => {
