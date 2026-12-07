@@ -503,6 +503,29 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Equal("_x005F_x0041__x0001_福😀", cells["B6"].Value);
     }
 
+    [Theory]
+    [InlineData("0.00000123456789012", "1.23456789012E-06", true)]
+    [InlineData("-0.00000123456789012345", "-1.23456789012345E-06", true)]
+    [InlineData("0.000001234567890123456", "1.234567890123456E-06", false)]
+    public void XlsxMedianUsesMantissaForSpreadsheetPrecision(string input, string expected, bool numeric)
+    {
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "score", "Score",
+            SurveyFieldType.Number, "[]", input, 1, false);
+        var result = Format(new("aggregate", ["numericMedian"]), Snapshot([submission], [answer]),
+            FeedbackExportFormat.Xlsx);
+
+        Assert.True(result.IsSuccess);
+        using var bytes = new MemoryStream(result.Value!.Content);
+        using var workbook = new ZipArchive(bytes);
+        using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var cell = Assert.Single(XDocument.Load(sheet).Descendants(x + "c"), element =>
+            element.Attribute("r")?.Value == "A2");
+        Assert.Equal(numeric ? null : "inlineStr", cell.Attribute("t")?.Value);
+        Assert.Equal(expected, numeric ? cell.Element(x + "v")?.Value : cell.Element(x + "is")?.Value);
+    }
+
     [Fact]
     public void XlsxRejectsCellsBeyondSpreadsheetBounds()
     {
