@@ -518,3 +518,40 @@ Expand the retirement boundary regression to both workflow YAML suffixes,
 local composite action manifests and the exact existing upload-only
 CodeQL action pin. This is a repository-source check, not evidence of
 external GitHub Default Setup or Sonar Automatic Analysis shutdown.
+
+## Exact Bandit root wheel verified; candidate dependency closure inspection
+
+At bff1d316, Bandit 1.9.4 root metadata inspection and 15 tests passed.
+Downloaded artifact 16038232595 and verified its ZIP digest. The wheel
+contains a legacy Apache-2.0 License declaration and a bundled LICENSE
+matching the audited publisher blob, with SHA-256
+09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b.
+It declares 42 plugins, two blacklist entry points, nine formatters and
+three console scripts. Direct Linux runtime dependencies without extras
+are PyYAML, stevedore and rich. Windows and optional extras are separate.
+The actual frontend runner diagnostic also reproduced 38/43 visited
+changed lines. Both lint gates still fail 159 inherited ceilings; 195
+matched rule rows showed no increases. SDK product inventory, shadow
+duplication, publication, static analysis and LegacyNameGuard passed.
+Historical receipts are summarized in
+`docs/quality/qsec-mig-bandit-wheel-evidence-20261207.json`.
+
+Next, use the existing pinned setup-python action and Python 3.13 on
+Linux x86_64 for a wheel-only, download-only candidate runtime closure.
+Existing pip resolves packages without installing them; sdist builds
+are prohibited, configuration is isolated from ambient pip settings,
+and exact root bytes are retained. Validate each resolved wheel's
+filename, interpreter tags, metadata, active dependency graph with
+markers/extras, official version-specific PyPI digest/size/URL and
+non-yanked state. Inspect actual license declarations, classifiers and
+recognized bundled notice digests without publishing long license
+texts or accepting missing evidence. Record exact candidate version/
+hash pins and the pip/packaging versions; the candidate is not an
+approved lock or a product dependency change. The pip-vendored
+packaging parser is used only for this diagnostic. Thirteen synthetic
+tests cover the graph, origins and metadata. Full notice review,
+dependency vulnerability/attestation evidence, plugin/rule review and
+synthetic scanner execution are still pending; no scanner installed.
+
+References: https://pip.pypa.io/en/stable/cli/pip_download/
+and https://packaging.python.org/en/latest/specifications/core-metadata/.

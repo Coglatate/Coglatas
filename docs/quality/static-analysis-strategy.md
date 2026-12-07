@@ -225,3 +225,11 @@ LICENSE bytes to match the audited publisher Git blob. Missing or
 ambiguous declarations/notices are refused. No install, execution or
 license-closure approval is implied. Repository retirement boundary
 checks include both YAML suffixes and local composite action manifests.
+
+The exact Bandit root wheel passed its license declaration and bundled
+publisher LICENSE checks. The next candidate closure inspection uses
+wheel-only pip download on Linux CPython 3.13 without optional root
+extras; it validates active dependency markers and exact public wheel
+hashes, and retains license metadata and notices for individual review.
+No package is installed or approved, no scanner is executed, and the
+resolved versions remain an unapproved candidate for a future lock.

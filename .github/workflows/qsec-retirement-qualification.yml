@@ -256,14 +256,22 @@ jobs:
           retention-days: 7
 
   python-sast-wheel-metadata:
-    name: Python SAST candidate wheel metadata only
+    name: Python SAST candidate wheel and dependency metadata only
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout exact retirement revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Select existing Python 3.13 qualification environment
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: "3.13"
+
+      - name: Test dependency closure and origin controls
+        run: python3 -B scripts/ci/test-python-sast-closure.py
 
       - name: Test wheel metadata inspection controls
         run: python3 -B scripts/ci/test-python-sast-wheel.py
@@ -284,10 +292,20 @@ jobs:
           --wheel "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl"
           --output artifacts/python-sast-wheel/receipt.json
 
+      - name: Resolve and inspect candidate wheel closure without installing it
+        run: >-
+          python3 -B scripts/ci/inventory_python_sast_closure.py
+          --wheel "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl"
+          --download-dir "$RUNNER_TEMP/qsec-python-wheel/closure"
+          --output artifacts/python-sast-wheel/closure.json
+
       - name: Retain public upstream metadata receipt
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: python-sast-wheel-metadata
-          path: artifacts/python-sast-wheel/receipt.json
+          path: |
+            artifacts/python-sast-wheel/receipt.json
+            artifacts/python-sast-wheel/closure.json
           if-no-files-found: error
           retention-days: 7

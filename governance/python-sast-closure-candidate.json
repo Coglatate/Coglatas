@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "status": "RESOLUTION_AND_METADATA_ONLY_NOT_APPROVED",
+  "root": {
+    "name": "bandit",
+    "version": "1.9.4",
+    "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+    "extras": []
+  },
+  "environment": {
+    "implementation": "CPython",
+    "pythonMajorMinor": "3.13",
+    "system": "Linux",
+    "machine": "x86_64"
+  },
+  "index": "https://pypi.org/simple",
+  "releaseMetadataOrigin": "https://pypi.org",
+  "wheelOrigin": "https://files.pythonhosted.org",
+  "maxWheels": 16,
+  "maxDownloadBytes": 67108864,
+  "policyNotes": [
+    "Resolve a candidate closure with existing runner pip, wheel-only, without installation; record exact filenames, versions, SHA-256, environment and pip/packaging version.",
+    "Independently match every downloaded wheel to public PyPI version-specific metadata; reject yanked or incompatible artifacts and re-evaluate active dependencies including markers and transitive extras.",
+    "Retain declared license metadata and bundled notice hashes for individual review. Missing or ambiguous evidence is pending, never accepted.",
+    "Do not commit wheel bytes or generated candidate pins as an approved installation lock. No scanner execution or release admission."
+  ]
+}

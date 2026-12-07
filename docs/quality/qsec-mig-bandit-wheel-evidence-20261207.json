@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "scope": "Historical metadata and runner evidence; not installation or quality admission",
+  "bandit": {
+    "artifactId": 16038232595,
+    "jobId": 146465992696,
+    "archiveSha256": "77074570f9cb9c5999ddb04d9992d06934f22365e2365e84702ffa714d6ea1c9",
+    "receiptSha256": "aec4fed1407dec8fbbe551dee84c7ca9fdc363d976f026759b53e74678f8db38",
+    "archiveDigestVerified": true,
+    "receipt": {
+      "schemaVersion": 1,
+      "attempt": "1",
+      "attestationReview": "PENDING",
+      "declaredExtras": [
+        "baseline",
+        "sarif",
+        "test",
+        "toml",
+        "yaml"
+      ],
+      "declaredRequiresDist": [
+        "GitPython>=3.1.30; extra == \"baseline\"",
+        "PyYAML; extra == \"yaml\"",
+        "PyYAML>=5.3.1",
+        "beautifulsoup4>=4.8.0; extra == \"test\"",
+        "colorama>=0.3.9; platform_system == \"Windows\"",
+        "coverage>=4.5.4; extra == \"test\"",
+        "fixtures>=3.0.0; extra == \"test\"",
+        "flake8>=4.0.0; extra == \"test\"",
+        "jschema-to-python>=1.2.3; extra == \"sarif\"",
+        "pylint==1.9.4; extra == \"test\"",
+        "rich",
+        "sarif-om>=1.0.4; extra == \"sarif\"",
+        "stestr>=2.5.0; extra == \"test\"",
+        "stevedore>=1.20.0",
+        "testscenarios>=0.5.0; extra == \"test\"",
+        "testtools>=2.3.0; extra == \"test\"",
+        "tomli>=1.1.0; python_version < \"3.11\" and extra == \"toml\""
+      ],
+      "dependencyClosureReview": "PENDING",
+      "entryPointGroups": {
+        "bandit.blacklists": 2,
+        "bandit.formatters": 9,
+        "bandit.plugins": 42,
+        "console_scripts": 3
+      },
+      "executed": false,
+      "installed": false,
+      "licenseApproval": "NOT_EVALUATED",
+      "licenseDeclarationField": "License",
+      "licenseExpression": "Apache-2.0",
+      "licenseNotices": {
+        "LICENSE": {
+          "archivePath": "bandit-1.9.4.dist-info/licenses/LICENSE",
+          "bytes": 10142,
+          "gitBlobSha1": "67db8588217f266eb561f75fae738656325deac9",
+          "sha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b"
+        }
+      },
+      "metadataVersion": "2.4",
+      "name": "bandit",
+      "pluginLicensesReview": "PENDING",
+      "policySha256": "f51f182e17a9d2f1810328769aa93b46023ff3d10f7e1c0bfeda16b2f66472ac",
+      "productSastStatus": "NOT_EVALUATED",
+      "publisherLicenseBlobMatched": true,
+      "releaseAdmission": "NOT_EVALUATED",
+      "requiresPython": ">=3.10",
+      "runId": "47770633191",
+      "sourceSha": "bff1d316575c5ca69e4441eeb1ec8e883921c550",
+      "status": "WHEEL_METADATA_INSPECTED",
+      "treeSha": "8c6620f4643849d34ab4981d83be810b6c1ec950",
+      "version": "1.9.4",
+      "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e"
+    }
+  },
+  "runner": {
+    "artifactId": 16038530726,
+    "jobId": 146465992002,
+    "runId": "47770633275",
+    "attempt": "1",
+    "sourceSha": "bff1d316575c5ca69e4441eeb1ec8e883921c550",
+    "treeSha": "8c6620f4643849d34ab4981d83be810b6c1ec950",
+    "baseSha": "8de7223c2476abdcb14f1069d62b6858b3fb5a8e",
+    "archiveSha256": "65810dded9770841515d0ec9a3a1d8e0ae25154212ad6161513159fcad3ffd69",
+    "receiptSha256": "ccf6433734f40c090f5448c3dcc650bfe40e778adce320dc620dcfd05addad76",
+    "lcovSha256": "0c74f98d8b8e15f4d1b1ee74d589d9888ed9237a068e76038af15532fb9cf985",
+    "archiveDigestVerified": true,
+    "changedLines": 43,
+    "mapped": 43,
+    "visited": 38,
+    "unvisited": 5,
+    "unclassified": 0,
+    "absoluteLintGate": "FAIL",
+    "qualityStatus": "NOT_EVALUATED",
+    "releaseAdmission": "NOT_EVALUATED"
+  }
+}

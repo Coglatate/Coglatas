@@ -109,3 +109,4 @@ include =
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/evaluate_quality_shadow.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/qualify_frontend_runner_coverage.py
     ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inspect_python_sast_wheel.py
+    ${SONAR_PYTHON_SOURCE_ROOT?}/scripts/ci/inventory_python_sast_closure.py

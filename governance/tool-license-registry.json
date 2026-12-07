@@ -75,9 +75,9 @@
       "purpose": "candidate Python security checks",
       "state": "candidate-review-pending",
       "version": "1.9.4",
-      "engineLicense": "Apache-2.0 (PyPI exact release and fixed upstream setup.cfg legacy License declaration; bundled notice match pending)",
+      "engineLicense": "Apache-2.0 (exact wheel legacy License declaration and bundled LICENSE match verified at bff1d316)",
       "source": "https://pypi.org/project/bandit/1.9.4/",
-      "pending": "CI wheel SHA-256 succeeded; accept the verified legacy metadata shape and compare bundled LICENSE against exact publisher Git blob. Review dependency closure, bundled plugins/notices, vulnerability and attestation evidence before approval; no scanner execution.",
+      "pending": "Inspect exact Linux CPython 3.13 runtime wheel closure without optional extras; review each notice, bundled plugins, transitive licenses, vulnerability and attestation evidence before approval or scanner execution.",
       "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
       "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
       "qualification": "Pinned wheel metadata inspection only; no installation or analyzer execution. PyPI displays Trusted Publishing provenance; independently verifying attestations remains pending.",
@@ -88,6 +88,16 @@
         "setupCfgBlobSha1": "fe4c747467cb4e83466bba4717fa8b7a54ca9bf0",
         "legacyDeclaration": "Apache-2.0",
         "source": "https://github.com/PyCQA/bandit/blob/92ae8b82fb422a639f0ed8d99e96cea769594e08/LICENSE"
+      },
+      "licenseEvidence": {
+        "sourceSha": "bff1d316575c5ca69e4441eeb1ec8e883921c550",
+        "runId": "47770633191",
+        "jobId": 146465992696,
+        "artifactId": 16038232595,
+        "archiveSha256": "77074570f9cb9c5999ddb04d9992d06934f22365e2365e84702ffa714d6ea1c9",
+        "receiptSha256": "aec4fed1407dec8fbbe551dee84c7ca9fdc363d976f026759b53e74678f8db38",
+        "licenseSha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b",
+        "publisherLicenseBlobMatched": true
       }
     },
     {
