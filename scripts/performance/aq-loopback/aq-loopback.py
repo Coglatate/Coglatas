@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import http.client
 from http.cookies import SimpleCookie
 import json
@@ -347,6 +348,7 @@ def measure(port, targets, guests, reviewer):
         return kind, index, state, (time.monotonic() - began) * 1000, value
 
     with ThreadPoolExecutor(max_workers=MAX_PENDING) as executor:
+        offers_started_utc = datetime.now(timezone.utc).isoformat()
         offered = time.monotonic()
         for kind, ordinal in scheduled_slots():
             completed = {job for job in pending if job.done()}
@@ -356,16 +358,20 @@ def measure(port, targets, guests, reviewer):
                 counts[kind]["client_not_started"] += 1
             else:
                 pending.add(executor.submit(request, kind, ordinal))
+        offers_completed_utc = datetime.now(timezone.utc).isoformat()
         while pending:
             completed, pending = wait(pending, return_when=FIRST_COMPLETED)
             record(completed)
+        drain_completed_utc = datetime.now(timezone.utc).isoformat()
     outcomes = {}
     for kind in ("submission", "summary"):
         timings = sorted(elapsed[kind])
         def percentile(p):
             return round(timings[math.ceil(len(timings) * p) - 1], 3) if timings else None
         outcomes[kind] = {"outcomes": dict(counts[kind]), "p95Ms": percentile(.95), "p99Ms": percentile(.99)}
-    return outcomes, accepted, received_by_target, duplicate_receipts, round(time.monotonic() - offered, 3)
+    phases = {"offersStartedUtc": offers_started_utc, "offersCompletedUtc": offers_completed_utc,
+              "drainCompletedUtc": drain_completed_utc}
+    return outcomes, accepted, received_by_target, duplicate_receipts, round(time.monotonic() - offered, 3), phases
 
 
 def reconcile(actor, campaign, targets, accepted):
@@ -456,6 +462,8 @@ def main():
     parser.add_argument("--arm", choices=("control", "2394", "2525", "2430"), default="control")
     parser.add_argument("--product-sha")
     parser.add_argument("--product-tree")
+    parser.add_argument("--application-artifact-sha256")
+    parser.add_argument("--fixture-artifact-sha256")
     parser.add_argument("--psql", type=Path)
     parser.add_argument("--postgres-database")
     parser.add_argument("--postgres-port", type=int)
@@ -463,6 +471,11 @@ def main():
     execution.add_argument("--execute-exclusive-fixture", action="store_true")
     execution.add_argument("--functional-smoke-exclusive", action="store_true")
     args = parser.parse_args()
+    artifact_hashes = (args.application_artifact_sha256, args.fixture_artifact_sha256)
+    if any(value is not None for value in artifact_hashes):
+        if not args.execute_exclusive_fixture or not all(
+                re.fullmatch(r"[0-9a-f]{64}", value or "") for value in artifact_hashes):
+            parser.error("Supply both lowercase artifact SHA-256 digests together with --execute-exclusive-fixture")
     database_options = (args.psql, args.postgres_database, args.postgres_port)
     if any(option is not None for option in database_options):
         if not (args.execute_exclusive_fixture or args.functional_smoke_exclusive) or not all(
@@ -492,6 +505,9 @@ def main():
         email = os.environ["COGLATAS_AQ_SYNTHETIC_EMAIL"]
         if tenant != "qr-browser-fixture" or email != "aq-qr-operator@example.test":
             raise ValueError("The configured identity does not match the known disposable fixture")
+        if args.execute_exclusive_fixture:
+            driver_sha256 = sha256(Path(__file__).read_bytes()).hexdigest()
+            setup_started_utc = datetime.now(timezone.utc).isoformat()
         actor = State(port, tenant)
         actor.prime_csrf()
         actor.call("POST", "/api/auth/login", 200, {
@@ -514,12 +530,17 @@ def main():
             return int(not report_durable_reconciliation(
                 read_durable_state(*database_options, campaign_id), targets, Counter({0: len(receipts)}), {0: receipts}))
         guests = guest_headers(port, GUEST_SESSIONS)
-        outcomes, accepted, received_by_target, duplicate_receipts, duration = measure(port, targets, guests, actor.headers())
+        outcomes, accepted, received_by_target, duplicate_receipts, duration, phases = measure(
+            port, targets, guests, actor.headers())
         criteria = {"submission": 2_000, "summary": 3_000}
         meets_latency = all(outcomes[kind]["p95Ms"] is not None and outcomes[kind]["p95Ms"] <= limit
                             for kind, limit in criteria.items())
         print(json.dumps({"event": "measurement", **plan, "productSha": args.product_sha,
                           "productTree": args.product_tree, "durationSeconds": duration,
+                          "provenance": {"driverSha256": driver_sha256,
+                                         "declaredApplicationArtifactSha256": args.application_artifact_sha256,
+                                         "declaredFixtureArtifactSha256": args.fixture_artifact_sha256},
+                          "phases": {"setupStartedUtc": setup_started_utc, **phases},
                           "postgresReconciliationEnabled": args.psql is not None, "outcomes": outcomes, "duplicateReceipts": duplicate_receipts,
                           "provisionalP95LimitsMs": criteria, "withinP95Limits": meets_latency}))
         comparison = reconcile(actor, campaign, targets, accepted)
@@ -528,6 +549,8 @@ def main():
         if args.psql is not None:
             durable_passed = report_durable_reconciliation(
                 read_durable_state(*database_options, campaign_id), targets, accepted, received_by_target)
+        print(json.dumps({"event": "reconciliation_completed",
+                          "completedUtc": datetime.now(timezone.utc).isoformat()}))
         return int(not (comparison["sameCounts"] and durable_passed and duplicate_receipts == 0 and meets_latency
                         and outcomes["submission"]["outcomes"].get("201") == SUBMISSIONS
                         and outcomes["summary"]["outcomes"].get("200") == SUMMARIES))

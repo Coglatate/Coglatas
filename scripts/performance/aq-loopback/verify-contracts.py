@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Offline verification for the AQ loopback runner. Opens no sockets."""
 from collections import Counter, defaultdict
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 import importlib.util
 from io import StringIO
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -137,6 +139,47 @@ with (patch.object(sys, "argv", smoke_args), patch.dict(os.environ, smoke_env),
         assert aq.main() == 2
     assert "AQ fixture contract failed (ValueError)" in failure.getvalue()
     smoke.assert_not_called()
+
+with (patch.object(aq, "scheduled_slots", return_value=iter(())),
+      patch.object(aq, "exchange", side_effect=AssertionError("Empty schedule opened a connection"))):
+    *_, phases = aq.measure(5100, [], [], {})
+    assert list(phases) == ["offersStartedUtc", "offersCompletedUtc", "drainCompletedUtc"]
+    assert list(phases.values()) == sorted(phases.values())
+
+timed_args = ["aq-loopback.py", "--execute-exclusive-fixture", "--product-sha", "a" * 40,
+              "--product-tree", "b" * 40, "--application-artifact-sha256", "c" * 64,
+              "--fixture-artifact-sha256", "d" * 64]
+timed_outcomes = {
+    "submission": {"p95Ms": 1, "outcomes": {"201": aq.SUBMISSIONS}},
+    "summary": {"p95Ms": 1, "outcomes": {"200": aq.SUMMARIES}},
+}
+with (patch.object(sys, "argv", timed_args), patch.dict(os.environ, smoke_env),
+      patch.object(aq, "State"), patch.object(aq, "guest_headers"),
+      patch.object(aq, "prepare", return_value=("/synthetic-campaigns/" + fixed_id, [synthetic_target])),
+      patch.object(aq, "measure", return_value=(timed_outcomes, Counter(), {}, 0, 1, phases)),
+      patch.object(aq, "reconcile", return_value={"sameCounts": True}),
+      redirect_stdout(StringIO()) as output):
+    assert aq.main() == 0
+    measurement, reconciliation, completed = map(json.loads, output.getvalue().splitlines())
+    assert measurement["productTree"] == "b" * 40
+    assert measurement["provenance"] == {
+        "driverSha256": sha256(module_path.read_bytes()).hexdigest(),
+        "declaredApplicationArtifactSha256": "c" * 64,
+        "declaredFixtureArtifactSha256": "d" * 64,
+    }
+    assert all(measurement["phases"][key] == value for key, value in phases.items())
+    assert reconciliation == {"event": "api_reconciliation", "sameCounts": True}
+    assert completed["event"] == "reconciliation_completed"
+    assert completed["completedUtc"] >= measurement["phases"]["setupStartedUtc"]
+
+with (patch.object(sys, "argv", timed_args[:-1] + ["fixture.zip"]),
+      patch.object(aq, "State", side_effect=AssertionError("Invalid digest opened a connection")),
+      redirect_stderr(StringIO())):
+    try:
+        aq.main()
+        raise AssertionError("An artifact path was accepted as a digest")
+    except SystemExit as error:
+        assert error.code == 2
 
 diagnostic_spec = importlib.util.spec_from_file_location("aq_diagnostic_offline", module_path.with_name("aq-diagnostic.py"))
 diagnostic = importlib.util.module_from_spec(diagnostic_spec)
