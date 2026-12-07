@@ -116,13 +116,16 @@ describe('AQ workspace survey forms', () => {
     const fixture = render(read, command);
     const root = fixture.nativeElement as HTMLElement;
     const click = (label: string) => {
-      Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click();
+      const trigger = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!;
+      trigger.focus();
+      trigger.click();
       fixture.detectChanges();
     };
     click('Browse template library');
     click('Personal');
     expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: 'person' });
     click('Personal template');
+    expect(document.activeElement).toBe(root.querySelector('select'));
     const title = root.querySelector('input')!;
     title.value = 'Library copy';
     title.dispatchEvent(new Event('input'));
@@ -155,7 +158,9 @@ describe('AQ workspace survey forms', () => {
     const fixture = render(read, command);
     const root = fixture.nativeElement as HTMLElement;
     const click = (label: string) => {
-      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      const trigger = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!;
+      trigger.focus();
+      trigger.click();
       fixture.detectChanges();
     };
     click('Browse template library');
@@ -174,7 +179,9 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenLastCalledWith('survey-templates/tenant-template/versions', { cursor: 'older' });
     expect(root.textContent).toContain('Current Tenant template (version 2)');
     click('Original Tenant template (version 1)');
-    expect(root.querySelector('select')?.value).toBe('old-version');
+    const template = root.querySelector('select');
+    expect(template?.value).toBe('old-version');
+    expect(document.activeElement).toBe(template);
 
     const title = root.querySelector('input')!;
     title.value = 'Historical library copy';
@@ -212,5 +219,81 @@ describe('AQ workspace survey forms', () => {
     expect(root.querySelector('select')?.value).toBe('');
     expect(root.textContent).not.toContain('Selected template');
     expect(root.querySelector('[role=alert]')?.textContent).toContain('Templates could not be loaded.');
+  });
+
+  it('shows retirement only for a Personal template and submits the reviewed revision after confirmation', () => {
+    const response = new Subject<{ id: string; revision: number }>();
+    const command = vi.fn().mockReturnValue(response);
+    const template = { id: 'template', scope: 'personal', title: 'My template', revision: 7, versionId: 'version' };
+    let retired = false;
+    const read = vi.fn().mockImplementation((path: string, query: { scopeType?: string }) => {
+      if (path !== 'survey-templates') return of({ items: [] });
+      return of({ items: query.scopeType === 'personal'
+        ? (retired ? [] : [template])
+        : [{ ...template, id: 'shared', scope: query.scopeType, title: 'Shared template' }] });
+    });
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const control = (label: string) => [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label);
+    const click = (label: string) => {
+      control(label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    expect(control('Retire')).toBeUndefined();
+    click('Tenant');
+    expect(control('Retire')).toBeUndefined();
+    click('Personal');
+    click('My template');
+    expect(root.querySelector('select')?.value).toBe('version');
+    click('Browse template library');
+    click('Retire');
+    expect(root.textContent).toContain('Reviewed revision 7');
+    expect(document.activeElement).toBe(control('Cancel retirement'));
+    expect(command).not.toHaveBeenCalled();
+    click('Cancel retirement');
+    expect(command).not.toHaveBeenCalled();
+
+    click('Retire');
+    click('Confirm retirement');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'survey-templates/template/retire', { expectedRevision: 7 });
+    expect(control('Confirm retirement')?.disabled).toBe(true);
+    retired = true;
+    response.next({ id: 'template', revision: 8 });
+    response.complete();
+    fixture.detectChanges();
+    expect(root.querySelector('select')?.value).toBe('');
+    expect(control('Retire')).toBeUndefined();
+    expect(root.textContent).toContain('Template retired.');
+    expect(document.activeElement).toBe(control('Browse template library'));
+  });
+
+  it('reloads a stale Personal template retirement without retrying the write', () => {
+    let revision = 4;
+    const command = vi.fn().mockImplementation(() => {
+      revision = 5;
+      return throwError(() => new HttpErrorResponse({ status: 409 }));
+    });
+    const read = vi.fn().mockImplementation((path: string, query: { scopeType?: string }) =>
+      of({ items: path === 'survey-templates' && query.scopeType === 'personal'
+        ? [{ id: 'template', scope: 'personal', title: 'My template', revision, versionId: 'version-' + revision }]
+        : [] }));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const click = (label: string) => {
+      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    click('Personal');
+    click('Retire');
+    click('Confirm retirement');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'survey-templates/template/retire', { expectedRevision: 4 });
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('The template changed.');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: 'person' });
+
+    click('Retire');
+    expect(root.textContent).toContain('Reviewed revision 5');
+    expect(command).toHaveBeenCalledTimes(1);
   });
 });
