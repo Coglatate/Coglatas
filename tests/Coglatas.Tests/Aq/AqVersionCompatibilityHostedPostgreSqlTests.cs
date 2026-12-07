@@ -503,7 +503,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
 
                 foreach (var sqlState in new[] { PostgresErrorCodes.SerializationFailure, PostgresErrorCodes.DeadlockDetected })
                 {
-                    var result = await repository.WriteAsync<int>(async cancellationToken =>
+                    var result = await repository.WriteAsync(async cancellationToken =>
                     {
                         await db.Database.SqlQuery<int>($"SELECT test_aq_survey_read_conflict({sqlState})")
                             .ToListAsync(cancellationToken);
@@ -1365,7 +1365,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
     };
 
     private static async Task SeedAssignmentsAsync(AdmissionHost host, Project project, Presentation presentation,
-        Coglatas.Infrastructure.Persistence.AppDbContext db)
+        AppDbContext db)
     {
         var member = await db.WorkspaceMembers.SingleAsync(x => x.TenantId == project.TenantId &&
             x.WorkspaceId == project.WorkspaceId && x.UserId == host.Actor.Id);
