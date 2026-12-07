@@ -43,9 +43,15 @@ import { reordered, restoreReorderFocus } from './aq-reorder';
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
 
+type ManagementOutcome = string | { qrExport: 'downloaded' | 'saved' };
+
 const SELECTED_QR_LIMIT = 100;
-const SELECTED_QR_COPY = {
+const QR_EXPORT_COPY = {
   ja: {
+    image: 'QR画像',
+    batchLayout: '一括QRの印刷レイアウト',
+    batchDownload: '一括印刷用PDF',
+    downloaded: 'QR資料を保存しました。',
     title: '選択した発表の QR PDF',
     review: '選択した発表を確認',
     confirm: '確認した QR PDF を保存',
@@ -57,6 +63,10 @@ const SELECTED_QR_COPY = {
     poster: 'A4 1ページに1件（大判QR）',
   },
   en: {
+    image: 'QR image',
+    batchLayout: 'Batch QR print layout',
+    batchDownload: 'Download batch QR PDF',
+    downloaded: 'Saved the QR file.',
     title: 'QR PDF for selected presentations',
     review: 'Review selected presentations',
     confirm: 'Save reviewed QR PDF',
@@ -461,7 +471,7 @@ export class AqManagement {
   protected readonly presentationResults = signal<PresentationResultsState>({ state: 'idle' });
   protected readonly selectedTarget = computed(() => this.targets.items().find(target => target.id === this.targetId()));
   protected readonly selectedQrLimit = SELECTED_QR_LIMIT;
-  protected readonly selectedQrCopy = computed(() => SELECTED_QR_COPY[this.i18n.locale()]);
+  protected readonly qrExportCopy = computed(() => QR_EXPORT_COPY[this.i18n.locale()]);
   protected readonly selectedQrIds = signal<readonly string[]>([]);
   protected readonly selectedQrReview = signal<SelectedQrReview | null>(null);
   protected readonly selectedQrTargets = computed(() => {
@@ -494,7 +504,7 @@ export class AqManagement {
   private rolloutGeneration = 0;
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
-  protected readonly outcome = signal('');
+  protected readonly outcome = signal<ManagementOutcome>('');
   protected readonly title = signal('');
   protected readonly venue = signal('');
   protected readonly start = signal('');
@@ -1491,7 +1501,7 @@ export class AqManagement {
     const params: Record<string, string> = format === 'pdf' ? { format } : { format, targetId };
     if (format === 'pdf' && layout === 'poster') params['layout'] = layout;
     this.act(this.api.download('survey-campaigns/' + aqSegment(campaign) + '/qr-export', params),
-      'QR資料を保存しました。', blob => this.saveQrBlob(blob, 'presentation-qr.' + format), false);
+      { qrExport: 'downloaded' }, blob => this.saveQrBlob(blob, 'presentation-qr.' + format), false);
   }
 
   protected selectQrTarget(id: string, checked: boolean): void {
@@ -1519,7 +1529,7 @@ export class AqManagement {
       '', blob => {
         if (generation !== this.selectedQrGeneration) return;
         this.saveQrBlob(blob, 'selected-presentation-qr.pdf');
-        this.outcome.set(this.selectedQrCopy().saved);
+        this.outcome.set({ qrExport: 'saved' });
       }, false, error => {
         if (generation === this.selectedQrGeneration && isAccessLost(error)) this.resetSelectedQr();
       });
@@ -2370,7 +2380,7 @@ export class AqManagement {
     return 'events/' + aqSegment(this.id);
   }
 
-  private act<T>(action: Observable<T>, message: string, done?: (result: T) => void, reload = true,
+  private act<T>(action: Observable<T>, message: ManagementOutcome, done?: (result: T) => void, reload = true,
                  onError?: (error: unknown) => void, isCurrent?: () => boolean): void {
     if (this.busy()) return;
     const generation = this.generation;
