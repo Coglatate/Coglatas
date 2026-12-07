@@ -3,13 +3,15 @@ import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/d
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
+import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
+import type { AppDataGridActionEvent, AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqParticipantEditor } from './aq-participant-editor';
@@ -150,6 +152,9 @@ interface ProgramReadiness {
 interface Presentation {
   presentation: { id: string; title: string; startAt: string; endAt: string; venue?: string | null };
   versionNo: number;
+}
+interface PresentationGridRow extends Presentation {
+  id: string;
 }
 interface PresentationResults {
   resultsStopped: boolean;
@@ -331,7 +336,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
   templateUrl: './aq-management.html',
 })
@@ -352,21 +357,48 @@ export class AqManagement {
 
   private readonly api = inject(AqApi);
   private readonly auth = inject(AuthSessionFacade);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly presentationEditTitle = viewChild<ElementRef<HTMLInputElement>>('presentationEditTitle');
   private readonly presentationHeading = viewChild<ElementRef<HTMLElement>>('presentationsHeading');
-  private presentationEditTrigger: HTMLButtonElement | null = null;
+  private presentationEditTrigger: HTMLElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
   private readonly presentationSearchResults = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
 
   protected readonly participantPresentation = signal<{ id: string; title: string; projectId: string } | null>(null);
-  private participantTrigger: HTMLButtonElement | null = null;
+  private participantTrigger: HTMLElement | null = null;
   protected readonly presentationSearchText = signal('');
   protected readonly presentationSearch = signal('');
   protected readonly presentationView = signal<'list' | 'grid'>('list');
   protected readonly presentationList = computed(() => this.presentationSearch() ? this.presentationSearchResults : this.presentations);
+  protected readonly presentationGridRows = computed<PresentationGridRow[]>(() =>
+    this.presentationList().items().map(row => ({ ...row, id: row.presentation.id })));
+  protected readonly presentationGridColumns = computed<readonly AppDataGridColumnDef<PresentationGridRow>[]>(() => {
+    const copy = this.presentationCopy;
+    const participantCopy = this.participantCopy;
+    const disabled = this.busy() || !!this.presentationEdit() || !!this.participantPresentation();
+    const canAssign = !!this.projectId();
+    return [
+      { colId: 'title', headerName: copy.presentationTitle, minWidth: 180, flex: 2, sortable: false,
+        valueGetter: ({ data }) => data?.presentation.title ?? '' },
+      { colId: 'venue', headerName: copy.presentationVenue, minWidth: 140, flex: 1, sortable: false,
+        valueGetter: ({ data }) => data?.presentation.venue ?? '' },
+      { colId: 'schedule', headerName: copy.presentationSchedule, minWidth: 240, flex: 2, sortable: false,
+        valueGetter: ({ data }) => {
+          if (!data?.presentation.startAt || !data.presentation.endAt) return '';
+          return [data.presentation.startAt, data.presentation.endAt].map(value => this.formatPresentationTime(value)).join(' – ');
+        } },
+      { colId: 'actions', headerName: copy.presentationActions, minWidth: 340, flex: 2, sortable: false,
+        actions: row => [
+          { id: 'open', label: copy.presentationOpenFeedback, row },
+          { id: 'edit', label: copy.presentationEdit, disabled, row },
+          { id: 'duplicate', label: copy.presentationDuplicate, disabled, row },
+          { id: 'participants', label: participantCopy.edit, disabled: disabled || !canAssign, row },
+        ] },
+    ];
+  });
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
   protected readonly targets = new ManagementList<Target>(item => item.id, () => {
     ++this.targetGeneration;
@@ -1088,10 +1120,23 @@ export class AqManagement {
     }, true, () => this.presentationFeedback.set('presentationFailed'));
   }
 
-  protected openParticipantEditor(presentation: Presentation['presentation'], trigger: HTMLButtonElement): void {
+  protected handlePresentationGridAction({ actionId, row, trigger }: AppDataGridActionEvent<PresentationGridRow>): void {
+    const current = this.presentationList().items().find(item => item.presentation.id === row.id
+      && item.versionNo === row.versionNo);
+    if (!current) return;
+    if (actionId === 'open') {
+      void this.router.navigate(['/aq/feedback', current.presentation.id]);
+      return;
+    }
+    if (this.busy() || this.presentationEdit() || this.participantPresentation()) return;
+    if (actionId === 'participants') this.openParticipantEditor(current.presentation, trigger);
+    if (actionId === 'edit' || actionId === 'duplicate') this.beginPresentationEdit(current, trigger, actionId);
+  }
+
+  protected openParticipantEditor(presentation: Presentation['presentation'], trigger?: HTMLElement): void {
     const projectId = this.projectId();
     if (!this.data() || !projectId || this.busy() || this.presentationEdit() || this.participantPresentation()) return;
-    this.participantTrigger = trigger;
+    this.participantTrigger = trigger ?? null;
     this.participantPresentation.set({ id: presentation.id, title: presentation.title, projectId });
   }
 
@@ -1112,7 +1157,7 @@ export class AqManagement {
     this.reloadPresentationLists(false);
   }
 
-  protected beginPresentationEdit(source: Presentation, trigger?: HTMLButtonElement, mode: PresentationEdit['mode'] = 'edit'): void {
+  protected beginPresentationEdit(source: Presentation, trigger?: HTMLElement, mode: PresentationEdit['mode'] = 'edit'): void {
     if (this.busy() || !utcDateTime(source.presentation.startAt) || !utcDateTime(source.presentation.endAt)) return;
     if (trigger) this.presentationEditTrigger = trigger;
     const { title, venue, startAt, endAt } = source.presentation;
