@@ -823,15 +823,14 @@
           <button type="button" data-testid="aq-more-targets" [disabled]="busy() || targets.loading()"
             (click)="loadMore(targets, targetsPath(campaignId()))">{{ copy.moreTargets }}</button>
         }
-        @if (rolloutVersions().length && rolloutTargets().length) {
+        @if ((rolloutVersions().length && rolloutTargets().length) || rolloutSelectionPending()) {
           <fieldset class="aq-panel aq-grid" [attr.lang]="i18n.localeTag()" [disabled]="busy()" data-testid="aq-common-rollout">
             <legend>{{ rolloutCopy().title }}</legend>
             <label>{{ rolloutCopy().version }}
-              <select data-testid="aq-rollout-version" [value]="rolloutVersion()"
-                (change)="selectRolloutVersion($any($event.target).value)">
-                <option value="">{{ rolloutCopy().choose }}</option>
+              <select data-testid="aq-rollout-version" (change)="selectRolloutVersion($any($event.target).value)">
+                <option value="" [selected]="!rolloutVersion()">{{ rolloutCopy().choose }}</option>
                 @for (version of rolloutVersions(); track version.id) {
-                  <option [value]="version.id">{{ version.versionNo }}</option>
+                  <option [value]="version.id" [selected]="version.id === rolloutVersion()">{{ version.versionNo }}</option>
                 }
               </select>
             </label>
@@ -840,6 +839,12 @@
                 [checked]="rolloutTargetIds().includes(target.id)"
                 [disabled]="rolloutTargetIds().length >= rolloutTargetLimit && !rolloutTargetIds().includes(target.id)"
                 (change)="toggleRolloutTarget(target.id, $any($event.target).checked)"> {{ target.title }}</label>
+            }
+            @if (rolloutSelectionPending()) {
+              <p role="status" data-testid="aq-rollout-selection-pending">{{ rolloutCopy().pending }}</p>
+            }
+            @if (rolloutSelectionPending() || rolloutTargetIds().length || rolloutVersion()) {
+              <button type="button" data-testid="aq-rollout-clear" (click)="clearRolloutSelection()">{{ rolloutCopy().clear }}</button>
             }
             <button type="button" data-testid="aq-rollout-preview" [disabled]="!canReviewRollout()"
               (click)="reviewRollout()">{{ rolloutCopy().preview }}</button>
