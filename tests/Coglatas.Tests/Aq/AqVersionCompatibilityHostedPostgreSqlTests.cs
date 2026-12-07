@@ -283,6 +283,45 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 await AssertNoRolloutChangesAsync(db);
             }
 
+            var conflictStages = new[]
+            {
+                (Table: "published_survey_schemas", Trigger: "CREATE TRIGGER test_aq_rollout_conflict BEFORE INSERT ON published_survey_schemas FOR EACH ROW"),
+                (Table: "audit_logs", Trigger: """
+                    CREATE CONSTRAINT TRIGGER test_aq_rollout_conflict
+                    AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                    WHEN (NEW."Action" = 'aq.target.common-version.publish')
+                    """),
+            };
+            foreach (var stage in conflictStages)
+            foreach (var sqlState in new[] { PostgresErrorCodes.SerializationFailure, PostgresErrorCodes.DeadlockDetected })
+            {
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, $"""
+                    CREATE FUNCTION test_aq_rollout_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'Synthetic rollout conflict' USING ERRCODE = '{sqlState}';
+                    END;
+                    $$;
+                    {stage.Trigger}
+                    EXECUTE FUNCTION test_aq_rollout_conflict();
+                    """);
+                try
+                {
+                    using var response = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
+                    var conflict = await ReadAsync(response, HttpStatusCode.Conflict);
+                    Assert.Equal("ConcurrentModification", conflict.GetProperty("error").GetProperty("code").GetString());
+                    Assert.DoesNotContain("Synthetic rollout conflict", conflict.GetRawText());
+                    Assert.DoesNotContain(sqlState, conflict.GetRawText());
+                    await AssertNoRolloutChangesAsync(db);
+                }
+                finally
+                {
+                    await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, $"""
+                        DROP TRIGGER test_aq_rollout_conflict ON {stage.Table};
+                        DROP FUNCTION test_aq_rollout_conflict();
+                        """);
+                }
+            }
+
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                 CREATE FUNCTION test_aq_rollout_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
@@ -308,41 +347,54 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                     """);
             }
 
-            // Allow both requests to read the reviewed state, but hold both at the first schema write.
-            await using var gate = new NpgsqlConnection(db.Database.GetConnectionString());
-            await gate.OpenAsync();
-            await using var gateTransaction = await gate.BeginTransactionAsync();
-            await using var lockSchemas = new NpgsqlCommand(
-                "LOCK TABLE published_survey_schemas IN SHARE MODE", gate, gateTransaction);
-            await lockSchemas.ExecuteNonQueryAsync();
-            var first = SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
-            var second = SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation);
-            var bothWriting = false;
-            try
+            async Task<HttpResponseMessage[]> ConfirmConcurrentlyAsync(
+                AqCommonVersionRolloutConfirmRequest firstRequest, AqCommonVersionRolloutConfirmRequest secondRequest)
             {
-                await using var waitingWriters = new NpgsqlCommand("""
-                    SELECT count(*) FROM pg_locks
-                    WHERE relation = 'published_survey_schemas'::regclass
-                        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                        AND mode = 'RowExclusiveLock' AND NOT granted
-                    """, gate, gateTransaction);
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                // Allow both requests to read the reviewed state before either can write a schema.
+                await using var gate = new NpgsqlConnection(db.Database.GetConnectionString());
+                await gate.OpenAsync();
+                await using var gateTransaction = await gate.BeginTransactionAsync();
+                await using var lockSchemas = new NpgsqlCommand(
+                    "LOCK TABLE published_survey_schemas IN SHARE MODE", gate, gateTransaction);
+                await lockSchemas.ExecuteNonQueryAsync();
+                var first = SendAsync(host.Client, HttpMethod.Post, confirmRoute, firstRequest);
+                var second = SendAsync(host.Client, HttpMethod.Post, confirmRoute, secondRequest);
+                var bothWriting = false;
+                try
                 {
-                    bothWriting = (long)(await waitingWriters.ExecuteScalarAsync())! == 2;
-                    if (bothWriting)
-                        break;
-                    await Task.Delay(20);
+                    await using var waitingWriters = new NpgsqlCommand("""
+                        SELECT count(*) FROM pg_locks
+                        WHERE relation = 'published_survey_schemas'::regclass
+                            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                            AND mode = 'RowExclusiveLock' AND NOT granted
+                        """, gate, gateTransaction);
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                    {
+                        bothWriting = (long)(await waitingWriters.ExecuteScalarAsync())! == 2;
+                        if (bothWriting)
+                            break;
+                        await Task.Delay(20);
+                    }
                 }
-            }
-            finally
-            {
-                await gateTransaction.RollbackAsync();
+                finally
+                {
+                    await gateTransaction.RollbackAsync();
+                }
+
+                var responses = await Task.WhenAll(first, second);
+                if (!bothWriting)
+                {
+                    foreach (var response in responses)
+                        response.Dispose();
+                    Assert.Fail("Both confirmations should reach the write together.");
+                }
+                return responses;
             }
 
-            using var firstResponse = await first;
-            using var secondResponse = await second;
-            Assert.True(bothWriting, "Both confirmations should reach the write together.");
+            var overlapping = await ConfirmConcurrentlyAsync(confirmation, confirmation);
+            using var firstResponse = overlapping[0];
+            using var secondResponse = overlapping[1];
             var committed = firstResponse.StatusCode == HttpStatusCode.OK ? firstResponse : secondResponse;
             var conflicted = firstResponse.StatusCode == HttpStatusCode.OK ? secondResponse : firstResponse;
             await ReadAsync(conflicted, HttpStatusCode.Conflict);
@@ -372,6 +424,63 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             using (var repeated = await SendAsync(host.Client, HttpMethod.Post, confirmRoute, confirmation))
                 await ReadAsync(repeated, HttpStatusCode.Conflict);
             Assert.Equal(beforeAudit + 2, await db.AuditLogs.CountAsync());
+
+            var disjoint = await AddTargetAsync("Disjoint presentation");
+            var disjointIds = new[] { omitted.Id, disjoint.Id };
+            var disjointBindings = bindings.Where(row => disjointIds.Contains(row.Id));
+            var disjointBefore = await disjointBindings.ToListAsync();
+            var disjointSchemasBefore = await db.Set<PublishedSurveySchema>().CountAsync();
+            var disjointAuditsBefore = await db.AuditLogs.CountAsync();
+            var disjointResponses = await ConfirmConcurrentlyAsync(
+                confirmation with { Targets = [new(omitted.Id, omitted.Revision, survey.Common.Id)] },
+                confirmation with { Targets = [new(disjoint.Id, disjoint.Revision, survey.Common.Id)] });
+            using var firstDisjointResponse = disjointResponses[0];
+            using var secondDisjointResponse = disjointResponses[1];
+            Assert.Contains(disjointResponses, response => response.StatusCode == HttpStatusCode.OK);
+            foreach (var (response, targetId) in disjointResponses.Zip(disjointIds))
+            {
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    await AssertExactDisjointResultAsync(response, targetId);
+                    continue;
+                }
+
+                // Serializable transactions can conflict on PostgreSQL predicate locks even for disjoint target IDs.
+                var conflict = await ReadAsync(response, HttpStatusCode.Conflict);
+                Assert.Equal("ConcurrentModification", conflict.GetProperty("error").GetProperty("code").GetString());
+                var previous = disjointBefore.Single(row => row.Id == targetId);
+                Assert.Equal(previous, await disjointBindings.SingleAsync(row => row.Id == targetId));
+                Assert.Equal(disjointSchemasBefore + 1, await db.Set<PublishedSurveySchema>().CountAsync());
+                Assert.Equal(disjointAuditsBefore + 1, await db.AuditLogs.CountAsync());
+
+                using var rereview = await SendAsync(host.Client, HttpMethod.Post, previewRoute,
+                    new { commonVersionId = nextId, targetIds = new[] { targetId } });
+                var row = (await ReadAsync(rereview, HttpStatusCode.OK)).GetProperty("data")
+                    .GetProperty("targets").EnumerateArray().Single();
+                Assert.Equal(targetId, row.GetProperty("targetId").GetGuid());
+                using var reviewedConfirmation = await SendAsync(host.Client, HttpMethod.Post, confirmRoute,
+                    confirmation with
+                    {
+                        Targets = [new(targetId, row.GetProperty("targetVersionNo").GetInt64(),
+                            row.GetProperty("currentCommonVersionId").GetGuid())],
+                    });
+                await AssertExactDisjointResultAsync(reviewedConfirmation, targetId);
+            }
+
+            Assert.Equal(disjointSchemasBefore + 2, await db.Set<PublishedSurveySchema>().CountAsync());
+            Assert.Equal(disjointAuditsBefore + 2, await db.AuditLogs.CountAsync());
+            foreach (var row in await disjointBindings.ToListAsync())
+            {
+                Assert.Equal(disjointBefore.Single(previous => previous.Id == row.Id).VersionNo + 1, row.VersionNo);
+                var schema = await db.Set<PublishedSurveySchema>().SingleAsync(item => item.Id == row.PublishedSchemaId);
+                Assert.Equal(nextId, schema.FormVersionId);
+            }
+
+            static async Task AssertExactDisjointResultAsync(HttpResponseMessage response, Guid targetId)
+            {
+                var data = (await ReadAsync(response, HttpStatusCode.OK)).GetProperty("data");
+                Assert.Equal(targetId, data.GetProperty("targets").EnumerateArray().Single().GetProperty("targetId").GetGuid());
+            }
         });
 
     [PostgreSqlFact]
