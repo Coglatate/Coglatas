@@ -11,7 +11,9 @@ from http.cookies import SimpleCookie
 import json
 import math
 import os
+from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
@@ -29,6 +31,48 @@ GUEST_SESSIONS = 20
 MAX_RESPONSE_BYTES = 1_000_000
 DEADLINE_SECONDS = 30
 MAX_PENDING = 128
+
+DURABLE_READBACK = """
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '5s';
+SELECT jsonb_build_object(
+  'campaignCounter', campaign."AcceptedResponseCount",
+  'targets', coalesce(jsonb_agg(jsonb_build_object(
+    'id', target."Id",
+    'counter', target."AcceptedResponseCount",
+    'submissions', durable.submissions,
+    'completeWrites', durable.complete_writes,
+    'receipts', durable.receipts
+  ) ORDER BY target."Id") FILTER (WHERE target."Id" IS NOT NULL), '[]'::jsonb)
+)
+FROM survey_campaigns AS campaign
+LEFT JOIN survey_targets AS target
+  ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
+LEFT JOIN LATERAL (
+  SELECT count(*) AS submissions,
+    count(*) FILTER (WHERE
+      submission."ResponseCapacityAccounted" AND submission."Status" = 'Submitted'
+      AND evidence.audit_count = 1 AND evidence.receipt_count = 1
+    ) AS complete_writes,
+    coalesce(jsonb_agg(evidence.receipt_id) FILTER (WHERE evidence.receipt_count = 1), '[]'::jsonb) AS receipts
+  FROM form_submissions AS submission
+  CROSS JOIN LATERAL (
+    SELECT
+      (SELECT count(*) FROM audit_logs AS audit
+       WHERE audit."TenantId" = submission."TenantId" AND audit."EntityId" = submission."Id"
+         AND audit."EntityType" = 'FormSubmission' AND audit."Action" = 'AqPublicSurveySubmitted') AS audit_count,
+      count(*) AS receipt_count,
+      min(receipt."ReceiptJson"::jsonb ->> 'RequestId') AS receipt_id
+    FROM submission_idempotency AS receipt
+    WHERE receipt."TenantId" = submission."TenantId" AND receipt."SurveyTargetId" = target."Id"
+      AND receipt."FormSubmissionId" = submission."Id"
+  ) AS evidence
+  WHERE submission."TenantId" = target."TenantId" AND submission."SurveyTargetId" = target."Id"
+) AS durable ON true
+WHERE campaign."Id" = :'campaign'::uuid
+GROUP BY campaign."Id";
+COMMIT;
+"""
 
 FIELDS = [
     {"fieldKey": "comment", "label": "Synthetic comment", "type": "text", "required": True},
@@ -265,6 +309,7 @@ def measure(port, targets, guests, reviewer):
     counts = defaultdict(Counter)
     accepted = Counter()
     receipts = set()
+    received_by_target = defaultdict(set)
     elapsed = defaultdict(list)
     pending = set()
     duplicate_receipts = 0
@@ -278,6 +323,7 @@ def measure(port, targets, guests, reviewer):
             if kind == "submission" and state == "201":
                 duplicate_receipts += int(value in receipts)
                 receipts.add(value)
+                received_by_target[index].add(value)
                 accepted[index] += 1
 
     def request(kind, ordinal):
@@ -319,7 +365,7 @@ def measure(port, targets, guests, reviewer):
         def percentile(p):
             return round(timings[math.ceil(len(timings) * p) - 1], 3) if timings else None
         outcomes[kind] = {"outcomes": dict(counts[kind]), "p95Ms": percentile(.95), "p99Ms": percentile(.99)}
-    return outcomes, accepted, duplicate_receipts, round(time.monotonic() - offered, 3)
+    return outcomes, accepted, received_by_target, duplicate_receipts, round(time.monotonic() - offered, 3)
 
 
 def reconcile(actor, campaign, targets, accepted):
@@ -339,6 +385,49 @@ def reconcile(actor, campaign, targets, accepted):
     return {"campaignCounter": int(campaign_counter), "targets": checks,
             "sameCounts": int(campaign_counter) == sum(accepted.values())
             and all(row["acknowledged"] == row["summary"] == row["counter"] for row in checks)}
+
+
+def validate_observer_target(database, port):
+    if not re.fullmatch(r"coglatas_aq_diagnostic_[0-9a-f]{32}", database):
+        raise ValueError("Expected a disposable AQ database name")
+    if not 1024 <= port <= 65535:
+        raise ValueError("Expected an explicit unprivileged PostgreSQL port")
+
+
+def postgres_connection(executable, database, port):
+    validate_observer_target(database, port)
+    environment = os.environ.copy()
+    for option in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS"):
+        environment.pop(option, None)
+    environment["PGCONNECT_TIMEOUT"] = "2"
+    command = [str(executable.resolve()), "-AtXw", "-q", "-v", "ON_ERROR_STOP=1",
+               "-h", "127.0.0.1", "-p", str(port), "-d", database]
+    return command, environment
+
+
+def read_durable_state(executable, database, port, campaign):
+    command, environment = postgres_connection(executable, database, port)
+    completed = subprocess.run(
+        [*command, "-v", "campaign=" + guid(campaign)], env=environment,
+        input=DURABLE_READBACK, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        check=True, timeout=10,
+    )
+    return json.loads(completed.stdout)
+
+
+def durable_reconciliation(snapshot, targets, accepted, received_by_target):
+    by_id = {row["id"]: row for row in snapshot["targets"]}
+    counts_match = set(by_id) == {target.target for target in targets} and len(by_id) == len(snapshot["targets"])
+    receipts_match = counts_match
+    if counts_match:
+        for index, target in enumerate(targets):
+            row = by_id[target.target]
+            count = accepted[index]
+            counts_match &= row["counter"] == row["submissions"] == row["completeWrites"] == count
+            receipts_match &= len(row["receipts"]) == count and set(row["receipts"]) == received_by_target[index]
+    return {"campaignCounter": snapshot["campaignCounter"], "targetCount": len(by_id),
+            "sameCounts": counts_match and snapshot["campaignCounter"] == sum(accepted.values()),
+            "sameReceipts": receipts_match}
 
 
 def smoke(actor, target, guest):
@@ -361,10 +450,17 @@ def main():
     parser.add_argument("--arm", choices=("control", "2394", "2525", "2430"), default="control")
     parser.add_argument("--product-sha")
     parser.add_argument("--product-tree")
+    parser.add_argument("--psql", type=Path)
+    parser.add_argument("--postgres-database")
+    parser.add_argument("--postgres-port", type=int)
     execution = parser.add_mutually_exclusive_group()
     execution.add_argument("--execute-exclusive-fixture", action="store_true")
     execution.add_argument("--functional-smoke-exclusive", action="store_true")
     args = parser.parse_args()
+    database_options = (args.psql, args.postgres_database, args.postgres_port)
+    if any(option is not None for option in database_options):
+        if not args.execute_exclusive_fixture or not all(option is not None for option in database_options):
+            parser.error("Supply all three PostgreSQL options together with --execute-exclusive-fixture")
     plan = {
         "arm": args.arm, "presentations": PRESENTATIONS,
         "submissionOffers": SUBMISSIONS, "submissionRatePerSecond": SUBMISSIONS_PER_SECOND,
@@ -380,6 +476,10 @@ def main():
             raise ValueError("Supply the exact built Product SHA and tree")
         if os.environ.get("AQ_MEASUREMENT_FIXTURE") != "fresh-exclusive-synthetic-loopback":
             raise ValueError("An exclusive fresh synthetic fixture is required")
+        if args.psql is not None:
+            validate_observer_target(args.postgres_database, args.postgres_port)
+            if not args.psql.is_file():
+                raise ValueError("Expected an existing psql executable")
         port = loopback_port(os.environ["COGLATAS_AQ_SYNTHETIC_ORIGIN"])
         tenant = os.environ["COGLATAS_AQ_SYNTHETIC_TENANT_SLUG"]
         email = os.environ["COGLATAS_AQ_SYNTHETIC_EMAIL"]
@@ -396,21 +496,33 @@ def main():
                                     guid(os.environ["COGLATAS_AQ_EVENT_PROJECT_ID"]), count)
         if args.functional_smoke_exclusive:
             return smoke(actor, targets[0], guest_headers(port, 1)[0])
+        campaign_id = campaign.rsplit("/", 1)[1]
+        if args.psql is not None:
+            initial = durable_reconciliation(read_durable_state(*database_options, campaign_id), targets,
+                                             Counter(), defaultdict(set))
+            if not (initial["sameCounts"] and initial["sameReceipts"]):
+                raise ValueError("PostgreSQL campaign did not match the empty synthetic fixture")
         guests = guest_headers(port, GUEST_SESSIONS)
-        outcomes, accepted, duplicate_receipts, duration = measure(port, targets, guests, actor.headers())
+        outcomes, accepted, received_by_target, duplicate_receipts, duration = measure(port, targets, guests, actor.headers())
         criteria = {"submission": 2_000, "summary": 3_000}
         meets_latency = all(outcomes[kind]["p95Ms"] is not None and outcomes[kind]["p95Ms"] <= limit
                             for kind, limit in criteria.items())
         print(json.dumps({"event": "measurement", **plan, "productSha": args.product_sha,
                           "productTree": args.product_tree, "durationSeconds": duration,
-                          "outcomes": outcomes, "duplicateReceipts": duplicate_receipts,
+                          "postgresReconciliationEnabled": args.psql is not None, "outcomes": outcomes, "duplicateReceipts": duplicate_receipts,
                           "provisionalP95LimitsMs": criteria, "withinP95Limits": meets_latency}))
         comparison = reconcile(actor, campaign, targets, accepted)
         print(json.dumps({"event": "api_reconciliation", **comparison}))
-        return int(not (comparison["sameCounts"] and duplicate_receipts == 0 and meets_latency
+        durable_passed = True
+        if args.psql is not None:
+            durable = durable_reconciliation(read_durable_state(*database_options, campaign_id), targets,
+                                             accepted, received_by_target)
+            print(json.dumps({"event": "postgres_reconciliation", **durable}))
+            durable_passed = durable["sameCounts"] and durable["sameReceipts"]
+        return int(not (comparison["sameCounts"] and durable_passed and duplicate_receipts == 0 and meets_latency
                         and outcomes["submission"]["outcomes"].get("201") == SUBMISSIONS
                         and outcomes["summary"]["outcomes"].get("200") == SUMMARIES))
-    except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException) as error:
+    except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError) as error:
         print(f"AQ fixture contract failed ({type(error).__name__}). Inspect local synthetic host diagnostics.", file=sys.stderr)
         return 2
 

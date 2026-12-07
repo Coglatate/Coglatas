@@ -182,24 +182,11 @@ WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type 
 """
 
 
-def validate_observer_target(database, port):
-    if not re.fullmatch(r"coglatas_aq_diagnostic_[0-9a-f]{32}", database):
-        raise ValueError("Expected a disposable AQ database name")
-    if not 1024 <= port <= 65535:
-        raise ValueError("Expected an explicit unprivileged PostgreSQL port")
-
-
 class PgObserver:
     def __init__(self, executable, database, port):
-        validate_observer_target(database, port)
-        environment = os.environ.copy()
-        for option in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS"):
-            environment.pop(option, None)
-        environment["PGCONNECT_TIMEOUT"] = "2"
+        command, environment = aq.postgres_connection(executable, database, port)
         self.process = subprocess.Popen(
-            [str(executable.resolve()), "-AtXw", "-q", "-v", "ON_ERROR_STOP=1",
-             "-h", "127.0.0.1", "-p", str(port), "-d", database],
-            env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            command, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
         self.selector = selectors.DefaultSelector()
         self.selector.register(self.process.stdout, selectors.EVENT_READ)
@@ -246,7 +233,7 @@ def activated(args):
     if tenant != "qr-browser-fixture" or email != "aq-qr-operator@example.test":
         raise ValueError("The configured identity does not match the known disposable fixture")
     if args.psql is not None:
-        validate_observer_target(args.postgres_database, args.postgres_port)
+        aq.validate_observer_target(args.postgres_database, args.postgres_port)
         if not args.psql.is_file() or args.postgres_output.exists():
             raise ValueError("Require an existing psql executable and a new sample file")
     port = aq.loopback_port(os.environ["COGLATAS_AQ_SYNTHETIC_ORIGIN"])

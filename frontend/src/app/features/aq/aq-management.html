@@ -604,22 +604,24 @@
             </li>
           } @empty { <li>編集する設問はありません。</li> }
         </ul>
-        <form (submit)="addField($event)">
-          <label>質問文 <input type="text" required [value]="questionLabel()" (input)="questionLabel.set($any($event.target).value)"></label>
-          <label>回答の種類
+        <form [attr.lang]="i18n.localeTag()" (submit)="addField($event)">
+          <label>{{ questionCreationCopy().label }} <input type="text" required [value]="questionLabel()"
+            (input)="questionLabel.set($any($event.target).value)"></label>
+          <label>{{ questionCreationCopy().type }}
             <select [value]="questionKind()" (change)="questionKind.set($any($event.target).value)">
-              <option value="text">自由記述</option><option value="number">数値</option><option value="scale">評価</option>
-              <option value="date">日付</option><option value="boolean">はい・いいえ</option>
-              <option value="singleChoice">単一選択</option><option value="multipleChoice">複数選択</option>
+              @for (kind of questionKinds; track kind) {
+                <option [value]="kind" [selected]="questionKind() === kind">{{ questionCreationCopy().types[kind] }}</option>
+              }
             </select>
           </label>
           @if (questionKind() === 'singleChoice' || questionKind() === 'multipleChoice') {
-            <label>選択肢（1行に1件）
+            <label>{{ questionCreationCopy().options }}
               <textarea required [value]="options()" (input)="options.set($any($event.target).value)"></textarea>
             </label>
           }
-          <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)"> 必須</label>
-          <button type="submit" [disabled]="busy()">設問を追加</button>
+          <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)">
+            {{ questionCreationCopy().required }}</label>
+          <button type="submit" [disabled]="busy()">{{ questionCreationCopy().add }}</button>
         </form>
         @if (editingKind() === 'common' && formId()) {
           <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
@@ -912,6 +914,51 @@
           </label>
           <button type="button" [disabled]="busy()" (click)="download('pdf', batchPrintLayout.value)">一括印刷用PDF</button>
         </div>
+        @if (selectedQrTargets().length) {
+          @let qrCopy = selectedQrCopy();
+          <fieldset class="aq-panel" [attr.lang]="i18n.localeTag()">
+            <legend>{{ qrCopy.title }}</legend>
+            <ng-template #selectedQrLabel let-presentation>
+              {{ presentation.title }}
+              @if (presentation.venue) { · {{ presentation.venue }} }
+              @if (presentation.startAt) {
+                · <time [attr.datetime]="presentation.startAt">{{ formatPresentationTime(presentation.startAt) }}</time>
+              }
+            </ng-template>
+            @if (selectedQrReview(); as review) {
+              <ul class="aq-list" data-testid="aq-selected-qr-review">
+                @for (entry of review.entries; track entry.target.id) {
+                  <li><ng-container [ngTemplateOutlet]="selectedQrLabel" [ngTemplateOutletContext]="{ $implicit: entry.presentation.presentation }" /></li>
+                }
+              </ul>
+              <p>{{ qrCopy[review.layout] }}</p>
+              @if (!selectedQrReviewIsCurrent()) { <p role="status">{{ qrCopy.changed }}</p> }
+              <button type="button" data-testid="aq-confirm-selected-qr"
+                [disabled]="busy() || targets.loading() || !selectedQrReviewIsCurrent()"
+                (click)="confirmSelectedQr()">{{ qrCopy.confirm }}</button>
+              <button type="button" data-testid="aq-cancel-selected-qr"
+                (click)="selectedQrReview.set(null)">{{ qrCopy.cancel }}</button>
+            } @else {
+              <ul class="aq-list">
+                @for (entry of selectedQrTargets(); track entry.target.id) {
+                  <li>
+                    <label>
+                      <input type="checkbox" data-testid="aq-selected-qr-target" [value]="entry.target.id"
+                        [checked]="selectedQrIds().includes(entry.target.id)"
+                        [disabled]="busy() || targets.loading() || (selectedQrIds().length >= selectedQrLimit && !selectedQrIds().includes(entry.target.id))"
+                        (change)="selectQrTarget(entry.target.id, $any($event.target).checked)">
+                      <ng-container [ngTemplateOutlet]="selectedQrLabel" [ngTemplateOutletContext]="{ $implicit: entry.presentation.presentation }" />
+                    </label>
+                  </li>
+                }
+              </ul>
+              @if (selectedQrIds().length >= selectedQrLimit) { <p role="status">{{ qrCopy.limit }}</p> }
+              <button type="button" data-testid="aq-review-selected-qr"
+                [disabled]="busy() || targets.loading() || !selectedQrIds().length"
+                (click)="reviewSelectedQr(batchPrintLayout.value)">{{ qrCopy.review }}</button>
+            }
+          </fieldset>
+        }
         <app-aq-qr-history [path]="campaignQrHistoryPath()" kind="batch" />
       }
     </section>

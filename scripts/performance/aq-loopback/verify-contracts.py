@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline verification for the AQ loopback runner. Opens no sockets."""
-from collections import Counter
+from collections import Counter, defaultdict
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -58,6 +58,28 @@ assert counts == {"submission": 10_000, "summary": 2_000}
 fixed_id = str(UUID(int=1))
 synthetic_target = aq.Target(fixed_id, fixed_id, "/api/v1/public/surveys/" + "a" * 64, "a" * 64, "b" * 64)
 assert {item["fieldKey"] for item in aq.payload(synthetic_target, 0)["answers"]} == aq.FIELD_KEYS
+
+received_by_target = defaultdict(set, {0: {"receipt-1", "receipt-2"}})
+durable_target = {"id": fixed_id, "counter": 2, "submissions": 2, "completeWrites": 2,
+                  "receipts": ["receipt-2", "receipt-1"]}
+snapshot = {"campaignCounter": 2, "targets": [durable_target]}
+assert aq.durable_reconciliation(snapshot, [synthetic_target], Counter({0: 2}), received_by_target) == {
+    "campaignCounter": 2, "targetCount": 1, "sameCounts": True, "sameReceipts": True,
+}
+for altered in ({"completeWrites": 1}, {"counter": 3}, {"submissions": 3}):
+    broken = {**snapshot, "targets": [{**durable_target, **altered}]}
+    assert not aq.durable_reconciliation(broken, [synthetic_target], Counter({0: 2}), received_by_target)["sameCounts"]
+for wrong_receipts in (["receipt-2", "receipt-2"], ["receipt-2", "unknown"], []):
+    broken = {**snapshot, "targets": [{**durable_target, "receipts": wrong_receipts}]}
+    assert not aq.durable_reconciliation(broken, [synthetic_target], Counter({0: 2}), received_by_target)["sameReceipts"]
+for wrong_targets in ([], [durable_target, durable_target]):
+    broken = {**snapshot, "targets": wrong_targets}
+    assert not aq.durable_reconciliation(broken, [synthetic_target], Counter({0: 2}), received_by_target)["sameCounts"]
+
+with patch.object(aq.subprocess, "run", side_effect=AssertionError("Invalid readback opened a session")):
+    reject(aq.read_durable_state, Path("psql"), "unrelated-database", 5432, fixed_id)
+    reject(aq.read_durable_state, Path("psql"), "coglatas_aq_diagnostic_" + "a" * 32, 5432, "'; SELECT 1;--")
+
 
 calls = []
 def exchange(port, method, path, headers, payload=None):

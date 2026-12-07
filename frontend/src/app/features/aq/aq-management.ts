@@ -40,6 +40,32 @@ import { reordered, restoreReorderFocus } from './aq-reorder';
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
   | 'presentationReloaded' | 'presentationInvalid' | 'presentationFailed';
 
+const SELECTED_QR_LIMIT = 100;
+const SELECTED_QR_COPY = {
+  ja: {
+    title: '選択した発表の QR PDF',
+    review: '選択した発表を確認',
+    confirm: '確認した QR PDF を保存',
+    cancel: '確認をキャンセル',
+    saved: '選択した発表の QR PDF を保存しました。',
+    limit: '一度に100件まで選択できます。',
+    changed: '対象の情報が変わりました。選択内容を確認し直してください。',
+    compact: 'A4 1ページに最大4件',
+    poster: 'A4 1ページに1件（大判QR）',
+  },
+  en: {
+    title: 'QR PDF for selected presentations',
+    review: 'Review selected presentations',
+    confirm: 'Save reviewed QR PDF',
+    cancel: 'Cancel review',
+    saved: 'Saved the QR PDF for the selected presentations.',
+    limit: 'Select up to 100 presentations at a time.',
+    changed: 'The selected targets have changed. Review your selection again.',
+    compact: 'Up to four per A4 page',
+    poster: 'One large QR code per A4 page',
+  },
+} as const;
+
 const TARGET_DESCRIPTION_COPY = {
   ja: {
     label: '回答者向けの公開説明文（任意）',
@@ -50,6 +76,28 @@ const TARGET_DESCRIPTION_COPY = {
     label: 'Public survey description (optional)',
     hint: 'Everyone who opens the survey can see this text. Leave out personal information.',
     invalid: 'Shorten the public survey description or remove invalid characters.',
+  },
+} as const;
+
+const QUESTION_CREATION_COPY = {
+  ja: {
+    label: '質問文',
+    type: '回答の種類',
+    options: '選択肢（1行に1件）',
+    required: AQ_WORKSPACE_COPY.required,
+    add: '設問を追加',
+    types: AQ_WORKSPACE_COPY.fieldTypes,
+  },
+  en: {
+    label: 'Question text',
+    type: 'Response type',
+    options: 'Choices (one per line)',
+    required: 'Required',
+    add: 'Add question',
+    types: {
+      text: 'Text', number: 'Number', scale: 'Scale', date: 'Date', boolean: 'Yes or no',
+      singleChoice: 'Single choice', multipleChoice: 'Multiple choice',
+    },
   },
 } as const;
 
@@ -110,6 +158,12 @@ interface Target {
   effectiveStartsAt?: string | null;
   effectiveEndsAt?: string | null;
   responseCapacity?: ResponseCapacity;
+}
+interface SelectedQrTarget { target: Target; presentation: Presentation }
+interface SelectedQrReview {
+  campaignId: string;
+  layout: 'compact' | 'poster';
+  entries: readonly SelectedQrTarget[];
 }
 interface FormSummary { id: string; title: string; versionNo: number }
 interface QuestionVersion { id: string; versionNo: number; state: string }
@@ -284,7 +338,10 @@ export class AqManagement {
   protected readonly presentationView = signal<'list' | 'grid'>('list');
   protected readonly presentationList = computed(() => this.presentationSearch() ? this.presentationSearchResults : this.presentations);
   protected readonly campaigns = new ManagementList<Campaign>(item => item.id, () => this.clearEventAccess());
-  protected readonly targets = new ManagementList<Target>(item => item.id, () => this.selectTarget(''));
+  protected readonly targets = new ManagementList<Target>(item => item.id, () => {
+    this.resetSelectedQr();
+    this.selectTarget('');
+  });
   protected readonly approvals = new ManagementList<Approval>(item => item.invitation.id);
   protected readonly preview = signal<Preview | null>(null);
   protected readonly programCode = signal('');
@@ -302,6 +359,37 @@ export class AqManagement {
   protected readonly resultPresentationId = signal('');
   protected readonly presentationResults = signal<PresentationResultsState>({ state: 'idle' });
   protected readonly selectedTarget = computed(() => this.targets.items().find(target => target.id === this.targetId()));
+  protected readonly selectedQrLimit = SELECTED_QR_LIMIT;
+  protected readonly selectedQrCopy = computed(() => SELECTED_QR_COPY[this.i18n.locale()]);
+  protected readonly selectedQrIds = signal<readonly string[]>([]);
+  protected readonly selectedQrReview = signal<SelectedQrReview | null>(null);
+  protected readonly selectedQrTargets = computed(() => {
+    const campaignId = this.campaignId();
+    if (!this.campaigns.items().some(campaign => campaign.id === campaignId && campaign.published)) return [];
+    const presentations = new Map(this.presentations.items().map(row => [row.presentation.id, row]));
+    return this.targets.items().flatMap(target => {
+      const presentation = presentations.get(target.presentationId);
+      return target.campaignId === campaignId && presentation ? [{ target, presentation }] : [];
+    });
+  });
+  private readonly selectedQrEntries = computed(() => {
+    const available = new Map(this.selectedQrTargets().map(entry => [entry.target.id, entry]));
+    return this.selectedQrIds().flatMap(id => {
+      const entry = available.get(id);
+      return entry ? [entry] : [];
+    });
+  });
+  protected readonly selectedQrReviewIsCurrent = computed(() => {
+    const review = this.selectedQrReview();
+    const current = this.selectedQrEntries();
+    return review !== null && review.campaignId === this.campaignId() &&
+      review.entries.length === current.length && current.length === this.selectedQrIds().length &&
+      current.every(({ target, presentation }, index) =>
+        target.id === review.entries[index].target.id && target.versionNo === review.entries[index].target.versionNo &&
+        presentation.presentation.id === review.entries[index].presentation.presentation.id &&
+        presentation.versionNo === review.entries[index].presentation.versionNo);
+  });
+  private selectedQrGeneration = 0;
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly outcome = signal('');
@@ -502,6 +590,8 @@ export class AqManagement {
   protected readonly invalidCorrection = computed(() =>
     this.compatibleCorrection() && (!this.versionReason().trim() || !this.correctionAvailable()));
   protected readonly questionLabel = signal('');
+  protected readonly questionKinds = Object.keys(AQ_WORKSPACE_COPY.fieldTypes) as SurveyField['type'][];
+  protected readonly questionCreationCopy = computed(() => QUESTION_CREATION_COPY[this.i18n.locale()]);
   protected readonly questionKind = signal<SurveyField['type']>('text');
   protected readonly options = signal('');
   protected readonly questionRequired = signal(false);
@@ -540,6 +630,8 @@ export class AqManagement {
     this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
     const realtime = inject(RealtimeFacade);
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));
+    this.destroyRef.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('aq-selected-qr'),
+      () => this.resetSelectedQr()));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
@@ -699,6 +791,7 @@ export class AqManagement {
   }
 
   private resetEventLists(): void {
+    this.resetSelectedQr();
     this.presentations.reset();
     this.presentationSearchResults.reset();
     this.campaigns.reset();
@@ -1023,6 +1116,7 @@ export class AqManagement {
   }
 
   private reloadPresentationLists(restoreFocus = true): void {
+    this.resetSelectedQr();
     this.presentations.loadFirst(this.api.read<Page<Presentation>>(this.eventPath() + '/presentations'),
       this.destroyRef, () => this.failed.set(true));
     if (this.data() && this.presentationSearch()) this.loadPresentationSearch();
@@ -1065,6 +1159,7 @@ export class AqManagement {
   }
 
   private reloadTargets(id: string): void {
+    this.resetSelectedQr();
     this.incompatibleTargetPublication.set(false);
     const generation = ++this.targetGeneration;
     const selected = this.targetId();
@@ -1121,6 +1216,43 @@ export class AqManagement {
     if (format === 'pdf' && layout === 'poster') params['layout'] = layout;
     this.act(this.api.download('survey-campaigns/' + aqSegment(campaign) + '/qr-export', params),
       'QR資料を保存しました。', blob => this.saveQrBlob(blob, 'presentation-qr.' + format), false);
+  }
+
+  protected selectQrTarget(id: string, checked: boolean): void {
+    if (this.busy() || this.targets.loading() || this.selectedQrReview() ||
+        !this.selectedQrTargets().some(entry => entry.target.id === id)) return;
+    const selected = this.selectedQrIds();
+    if (!checked) this.selectedQrIds.set(selected.filter(item => item !== id));
+    else if (!selected.includes(id) && selected.length < SELECTED_QR_LIMIT) this.selectedQrIds.set([...selected, id]);
+  }
+
+  protected reviewSelectedQr(layout: string): void {
+    const entries = this.selectedQrEntries();
+    if (this.busy() || this.targets.loading() || !entries.length || entries.length !== this.selectedQrIds().length ||
+        (layout !== 'compact' && layout !== 'poster')) return;
+    this.selectedQrReview.set({ campaignId: this.campaignId(), layout, entries });
+  }
+
+  protected confirmSelectedQr(): void {
+    const review = this.selectedQrReview();
+    if (!review || this.busy() || this.targets.loading() || !this.selectedQrReviewIsCurrent()) return;
+    const generation = this.selectedQrGeneration;
+    this.selectedQrReview.set(null);
+    const path = 'survey-campaigns/' + aqSegment(review.campaignId) + '/qr-export/selected';
+    this.act(this.api.download(path, { targetIds: review.entries.map(entry => entry.target.id), layout: review.layout }),
+      '', blob => {
+        if (generation !== this.selectedQrGeneration) return;
+        this.saveQrBlob(blob, 'selected-presentation-qr.pdf');
+        this.outcome.set(this.selectedQrCopy().saved);
+      }, false, error => {
+        if (generation === this.selectedQrGeneration && isAccessLost(error)) this.resetSelectedQr();
+      });
+  }
+
+  private resetSelectedQr(): void {
+    ++this.selectedQrGeneration;
+    this.selectedQrIds.set([]);
+    this.selectedQrReview.set(null);
   }
 
   private saveQrBlob(blob: Blob, fileName: string): void {
