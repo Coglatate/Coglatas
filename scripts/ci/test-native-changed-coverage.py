@@ -97,6 +97,59 @@ class ChangedCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "committed bytes"):
             changed_lines(self.root, base, head)
 
+    def test_binary_marker_in_source_is_not_git_binary_notice(self):
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Synthetic test")
+        src = self.root / "src"
+        src.mkdir()
+        a = src / "A.cs"
+        a.write_text("one\ntwo\n", encoding="utf-8")
+        self.git("add", "src")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD")
+        a.write_text("one\nBinary files are just source text\nGIT binary patch\n",
+                     encoding="utf-8")
+        self.git("add", "src")
+        self.git("commit", "-qm", "head")
+        self.assertEqual(changed_lines(self.root, base, self.git("rev-parse", "HEAD")),
+                         {"src/A.cs": {2, 3}})
+
+    def test_real_git_binary_notice_refused(self):
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Synthetic test")
+        src = self.root / "src"
+        src.mkdir()
+        a = src / "A.cs"
+        a.write_text("one\n", encoding="utf-8")
+        (self.root / ".gitattributes").write_text("*.cs -diff\n", encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD")
+        a.write_text("changed\n", encoding="utf-8")
+        self.git("add", "src")
+        self.git("commit", "-qm", "head")
+        with self.assertRaisesRegex(ValueError, "Binary source"):
+            changed_lines(self.root, base, self.git("rev-parse", "HEAD"))
+
+    def test_nul_containing_changed_source_refused(self):
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Synthetic test")
+        src = self.root / "src"
+        src.mkdir()
+        a = src / "A.cs"
+        a.write_text("one\n", encoding="utf-8")
+        self.git("add", "src")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD")
+        a.write_bytes(b"changed\0\n")
+        self.git("add", "src")
+        self.git("commit", "-qm", "head")
+        with self.assertRaisesRegex(ValueError, "NUL in changed source"):
+            changed_lines(self.root, base, self.git("rev-parse", "HEAD"))
+
     def prepare_receipts(self):
         sha, tree, run, attempt = "a" * 40, "b" * 40, "123", "1"
         native = self.root / NATIVE_RECEIPT

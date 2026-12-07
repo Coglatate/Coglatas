@@ -64,13 +64,19 @@ def changed_lines(root: Path, base: str, head: str, *,
             raise ValueError("Changed source differs from committed bytes")
         # Check UTF-8 text and count physical lines consistently with Git.
         raw.decode("utf-8-sig")
+        if b"\0" in raw:
+            raise ValueError("NUL in changed source")
         line_count = len(raw.split(b"\n")) - int(raw.endswith(b"\n")) if raw else 0
         patch = git(root, "diff", "--no-renames", "--no-ext-diff", "--no-textconv",
                     "--no-color", "--unified=0", base, head, "--", name)
-        if b"Binary files " in patch or b"GIT binary patch" in patch:
+        # Binary notices are unprefixed Git patch records. Source lines,
+        # including this parser's own strings, have +, - or space prefixes.
+        records = patch.split(b"\n")
+        if any(line.startswith(b"Binary files ") or line == b"GIT binary patch"
+               for line in records):
             raise ValueError("Binary source change cannot be measured")
         lines = set()
-        for line in patch.split(b"\n"):
+        for line in records:
             if not line.startswith(b"@@"):
                 continue
             match = HUNK.match(line)

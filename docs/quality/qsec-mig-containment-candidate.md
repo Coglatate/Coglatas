@@ -327,3 +327,28 @@ controls. A temporary exact-branch push trigger qualifies the full
 native workflow using the audited Main ancestor SHA. Remove this
 trigger before merge; ordinary dispatch still requires an explicit
 reviewed base SHA.
+
+## Native changed-line Git patch correction
+
+At 6862032d, the full native coverage run 47720338734 passed the Windows
+job, Linux .NET (4,701 tests), Angular (2,361 tests), native report/receipt
+verification, C# changed-line inventory and all 16 Python/web metric tests.
+The final Python/web actual-data inventory failed in the shared Git diff
+parser. The new tracked Python parser itself contains the binary-notice
+literals, so the original substring test could match its own source.
+The fix distinguishes unprefixed Git binary notices from prefixed source
+records and rejects actual binary changes and NUL-containing source.
+Three new real Git regression controls cover these cases. A fresh full run
+is required. Unified receipt upload also runs on failure, preserving
+partial evidence without changing the failed job conclusion.
+
+Main advanced from fe9576cfe2544c9b0cf36a94897c842478148a8e to 8de7223c2476abdcb14f1069d62b6858b3fb5a8e
+during preparation. Its six modified dependency manifest/lock paths do
+not overlap the candidate changes. The repair retains the original
+audited ancestor and its matched dependency controls; it does not claim
+qualification against the newly advanced Main. Main synchronization and
+a new matched control are required before final admission.
+
+SDK product inventory, publication diagnostic, Actions static analysis and
+LegacyNameGuard succeeded at 6862032d. Frontend lint still fails the same
+159 inherited ceilings. No threshold or release admission is granted.

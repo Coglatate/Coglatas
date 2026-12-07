@@ -183,3 +183,8 @@ are authoritative for this inventory; summary discrepancies are recorded.
 Operational converted reports never contribute a second count.
 Unclassified lines and non-supported file types prevent any claim of
 complete coverage. The proposed threshold remains NOT_EVALUATED.
+
+The changed-line parser distinguishes actual Git binary records from
+marker strings inside changed source text. Actual binary/NUL changes
+remain refused; partial native receipts are retained on metric failures
+without changing the failing job conclusion.
