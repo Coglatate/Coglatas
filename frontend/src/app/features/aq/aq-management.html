@@ -144,34 +144,43 @@
         <button type="button" data-testid="aq-presentation-grid-view" [attr.aria-pressed]="presentationView() === 'grid'"
           (click)="presentationView.set('grid')">{{ presentationCopy.presentationGridView }}</button>
       </div>
-      <ul class="aq-list" role="list" data-testid="aq-presentation-list"
-        [class.aq-presentation-grid]="presentationView() === 'grid' && presentationList().items().length > 0">
-        @for (row of presentationList().items(); track row.presentation.id) {
-          <li>
-            <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
-            @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
-            @if (row.presentation.startAt && row.presentation.endAt) {
-              <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
-                – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
-            }
-            <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
-              [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
-              (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
-            <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
-              [attr.aria-label]="presentationCopy.presentationDuplicate + ' · ' + row.presentation.title"
-              (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ presentationCopy.presentationDuplicate }}</button>
-            <button #participantTrigger type="button" data-testid="aq-assign-participants"
-              [disabled]="busy() || !projectId() || !!presentationEdit() || !!participantPresentation()"
-              [attr.lang]="i18n.localeTag()"
-              [attr.aria-label]="participantCopy.edit + ' · ' + row.presentation.title"
-              (click)="openParticipantEditor(row.presentation, participantTrigger)">{{ participantCopy.edit }}</button>
-          </li>
-        } @empty {
-          @if (!presentationList().loading() && !failed()) {
-            <li>{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</li>
-          }
+      @if (presentationView() === 'grid') {
+        @if (presentationGridRows().length || presentationList().loading()) {
+          <app-data-grid data-testid="aq-presentation-grid" [ariaLabel]="presentationCopy.presentations"
+            [rows]="presentationGridRows()" [columns]="presentationGridColumns()" [loading]="presentationList().loading()"
+            [stickyHeader]="true" [pagination]="false" [showPageLimit]="false" [rowHeight]="72" (actionInvoked)="handlePresentationGridAction($event)" />
+        } @else if (!failed()) {
+          <p role="status">{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</p>
         }
-      </ul>
+      } @else {
+        <ul class="aq-list" role="list" data-testid="aq-presentation-list">
+          @for (row of presentationList().items(); track row.presentation.id) {
+            <li>
+              <a class="aq-presentation-title" [routerLink]="['/aq/feedback', row.presentation.id]">{{ row.presentation.title }}</a>
+              @if (row.presentation.venue) { <p>{{ row.presentation.venue }}</p> }
+              @if (row.presentation.startAt && row.presentation.endAt) {
+                <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
+                  – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
+              }
+              <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
+                [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
+                (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
+              <button #duplicateTrigger type="button" data-testid="aq-duplicate-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
+                [attr.aria-label]="presentationCopy.presentationDuplicate + ' · ' + row.presentation.title"
+                (click)="beginPresentationEdit(row, duplicateTrigger, 'duplicate')">{{ presentationCopy.presentationDuplicate }}</button>
+              <button #participantTrigger type="button" data-testid="aq-assign-participants"
+                [disabled]="busy() || !projectId() || !!presentationEdit() || !!participantPresentation()"
+                [attr.lang]="i18n.localeTag()"
+                [attr.aria-label]="participantCopy.edit + ' · ' + row.presentation.title"
+                (click)="openParticipantEditor(row.presentation, participantTrigger)">{{ participantCopy.edit }}</button>
+            </li>
+          } @empty {
+            @if (!presentationList().loading() && !failed()) {
+              <li>{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</li>
+            }
+          }
+        </ul>
+      }
       @if (presentationList().nextCursor()) {
         <button type="button" data-testid="aq-more-presentations" [disabled]="busy() || presentationList().loading()"
           (click)="loadMorePresentationResults()">{{ presentationCopy.morePresentations }}</button>
