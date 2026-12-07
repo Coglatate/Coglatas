@@ -80,6 +80,7 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                 entry.EntityType.Equals("SecurityEvent", StringComparison.OrdinalIgnoreCase) ||
                 entry.Action is "aq.form.version.publish-unlinked" or
                     "aq.target.questions.publish-unlinked" or
+                    "aq.target.common-version.publish" or
                     "aq.target.common-version.publish-unlinked" or
                     "WorkspaceCreated" or
                     "ProjectCreated" or
