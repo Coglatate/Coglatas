@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, signal, untracked } fr
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
@@ -12,21 +13,34 @@ import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
 interface SurveySummary { id: string; title: string; versionNo?: number; canPublishFirstVersion?: boolean }
 type TemplateScope = 'personal' | 'workspace' | 'tenant';
-interface TemplateSummary { id: string; title: string; versionId: string }
+interface TemplateSummary { id: string; title: string; versionId: string; versionNo?: number }
+interface TemplateVersionSummary { id: string; title: string; versionNo: number }
+interface TemplateHistory { template: TemplateSummary; page: Page<TemplateVersionSummary> | null }
 interface TemplateSelection { templateId: string; templateVersionId: string; intentId: string }
+
+function isTemplateAccessLost(error: unknown): boolean {
+  const { httpStatus } = normalizeApiError(error);
+  return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+}
 
 const copy = {
   en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title',
     create: 'Create survey draft', template: 'Form template', blank: 'Blank form',
     standard: 'Standard templates', presentationFeedback: 'Presentation feedback', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
     browseTemplates: 'Browse template library', selectTemplate: 'Select template', templateEmpty: 'No templates in this scope.',
-    templateError: 'Templates could not be loaded.', scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
+    templateError: 'Templates could not be loaded.',
+    templateVersions: 'Versions', templateHistory: (title: string) => `Versions of ${title}`,
+    templateVersion: (title: string, version: number) => `${title} (version ${version})`,
+    templateVersionsEmpty: 'No template versions are available.', scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
     edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.', published: 'Survey version published.' },
   ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名',
     create: '下書きを作成', template: 'フォームのテンプレート', blank: '空のフォーム',
     standard: '標準テンプレート', presentationFeedback: '発表へのフィードバック', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
     browseTemplates: 'テンプレートライブラリを開く', selectTemplate: 'テンプレートを選択', templateEmpty: 'この範囲にはテンプレートがありません。',
-    templateError: 'テンプレートを読み込めませんでした。', scopes: { personal: '個人', workspace: 'ワークスペース', tenant: 'テナント' },
+    templateError: 'テンプレートを読み込めませんでした。',
+    templateVersions: '公開版', templateHistory: (title: string) => `${title}の公開版`,
+    templateVersion: (title: string, version: number) => `${title}（第${version}版）`,
+    templateVersionsEmpty: '利用できるテンプレートの公開版がありません。', scopes: { personal: '個人', workspace: 'ワークスペース', tenant: 'テナント' },
     edit: '下書きを編集', empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。', published: 'アンケートの版を公開しました。' },
 } as const;
 
@@ -65,7 +79,9 @@ const copy = {
                 </option>
               </optgroup>
               @if (selectedTemplate(); as selected) {
-                <option [value]="selected.versionId" selected>{{ selected.title }}</option>
+                <option [value]="selected.versionId" selected>
+                  {{ selected.versionNo ? labels().templateVersion(selected.title, selected.versionNo) : selected.title }}
+                </option>
               }
             </select>
           </label>
@@ -82,13 +98,37 @@ const copy = {
             @if (templatePage(); as templates) {
               <ul class="aq-list">
                 @for (template of templates.items; track template.id) {
-                  <li><button type="button" [attr.aria-label]="labels().selectTemplate + ' · ' + template.title"
-                    (click)="selectLibraryTemplate(template)">{{ template.title }}</button></li>
+                  <li class="aq-actions">
+                    <button type="button" [attr.aria-label]="labels().selectTemplate + ' · ' + template.title"
+                      (click)="selectLibraryTemplate(template)">{{ template.title }}</button>
+                    <button type="button" [attr.aria-label]="labels().templateHistory(template.title)"
+                      [attr.aria-expanded]="templateHistory()?.template.id === template.id"
+                      (click)="loadTemplateVersions(template)">{{ labels().templateVersions }}</button>
+                  </li>
                 } @empty { <li>{{ labels().templateEmpty }}</li> }
               </ul>
               @if (templates.nextCursor; as cursor) {
                 <button type="button" (click)="loadTemplates(templateScope(), cursor)">{{ labels().more }}</button>
               }
+            }
+            @if (templateHistory(); as history) {
+              <fieldset>
+                <legend>{{ labels().templateHistory(history.template.title) }}</legend>
+                @if (history.page; as versions) {
+                  <ul class="aq-list">
+                    @for (version of versions.items; track version.id) {
+                      <li><button type="button" (click)="selectLibraryVersion(history.template, version)">
+                        {{ labels().templateVersion(version.title, version.versionNo) }}
+                      </button></li>
+                    } @empty { <li>{{ labels().templateVersionsEmpty }}</li> }
+                  </ul>
+                  @if (versions.nextCursor; as cursor) {
+                    <button type="button" [disabled]="templateLoading()" (click)="loadTemplateVersions(history.template, cursor)">
+                      {{ labels().more }}
+                    </button>
+                  }
+                }
+              </fieldset>
             }
           }
           <button type="submit" [disabled]="busy()">{{ labels().create }}</button>
@@ -138,6 +178,7 @@ export class AqWorkspaceSurveys {
   protected readonly templateScopes: readonly TemplateScope[] = ['personal', 'workspace', 'tenant'];
   protected readonly templateScope = signal<TemplateScope>('workspace');
   protected readonly templatePage = signal<Page<TemplateSummary> | null>(null);
+  protected readonly templateHistory = signal<TemplateHistory | null>(null);
   protected readonly templateLoading = signal(false);
   protected readonly templateFailed = signal(false);
   private templateGeneration = 0;
@@ -161,6 +202,7 @@ export class AqWorkspaceSurveys {
       this.selectedTemplate.set(null);
       this.templateLibraryOpen.set(false);
       this.templatePage.set(null);
+      this.templateHistory.set(null);
       this.templateLoading.set(false);
       this.templateFailed.set(false);
       this.templateIntent = undefined;
@@ -225,8 +267,7 @@ export class AqWorkspaceSurveys {
           this.templateVersion.set('');
           this.selectedTemplate.set(null);
           this.templateIntent = undefined;
-          this.templateLibraryOpen.set(false);
-          this.templateGeneration++;
+          this.closeTemplateLibrary();
           this.created.set(true);
           this.busy.set(false);
           this.load();
@@ -243,14 +284,66 @@ export class AqWorkspaceSurveys {
   protected selectLibraryTemplate(template: TemplateSummary): void {
     this.selectedTemplate.set(template);
     this.templateVersion.set(template.versionId);
+    this.closeTemplateLibrary();
+  }
+
+  protected selectLibraryVersion(template: TemplateSummary, version: TemplateVersionSummary): void {
+    const history = this.templateHistory();
+    if (history?.template.id !== template.id || !history.page?.items.some(item => item.id === version.id)) return;
+    this.selectLibraryTemplate({ id: template.id, title: version.title, versionId: version.id, versionNo: version.versionNo });
+  }
+
+  private closeTemplateLibrary(): void {
     this.templateLibraryOpen.set(false);
+    this.templateHistory.set(null);
     this.templateGeneration++;
   }
 
   protected toggleTemplateLibrary(): void {
-    this.templateLibraryOpen.update(open => !open);
-    if (this.templateLibraryOpen()) this.loadTemplates(this.templateScope());
-    else this.templateGeneration++;
+    if (this.templateLibraryOpen()) this.closeTemplateLibrary();
+    else {
+      this.templateLibraryOpen.set(true);
+      this.loadTemplates(this.templateScope());
+    }
+  }
+
+  protected loadTemplateVersions(template: TemplateSummary, cursor?: string): void {
+    const workspace = this.scope();
+    if (!workspace || (cursor && this.templateLoading())
+      || !this.templatePage()?.items.some(item => item.id === template.id)) return;
+    const generation = ++this.templateGeneration;
+    const previous = this.templateHistory();
+    if (!cursor && previous?.template.id === template.id) {
+      this.templateHistory.set(null);
+      this.templateLoading.set(false);
+      return;
+    }
+    this.templateHistory.set({ template, page: cursor ? previous?.page ?? null : null });
+    this.templateFailed.set(false);
+    this.templateLoading.set(true);
+    this.api.read<Page<TemplateVersionSummary>>('survey-templates/' + aqSegment(template.id) + '/versions', cursor ? { cursor } : {})
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: result => {
+          if (generation !== this.templateGeneration || workspace !== this.scope()) return;
+          this.templateLoading.set(false);
+          this.templateHistory.set({ template, page: cursor
+            ? { ...result, items: [...(this.templateHistory()?.page?.items ?? []), ...result.items] } : result });
+        },
+        error: error => {
+          if (generation !== this.templateGeneration || workspace !== this.scope()) return;
+          this.templateLoading.set(false);
+          this.templateHistory.set(null);
+          this.templateFailed.set(true);
+          if (isTemplateAccessLost(error)) {
+            this.templatePage.update(page => page && ({ ...page, items: page.items.filter(item => item.id !== template.id) }));
+            if (this.selectedTemplate()?.id === template.id) {
+              this.selectedTemplate.set(null);
+              this.templateVersion.set('');
+              this.templateIntent = undefined;
+            }
+          }
+        },
+      });
   }
 
   protected loadTemplates(kind: TemplateScope, cursor?: string): void {
@@ -259,6 +352,7 @@ export class AqWorkspaceSurveys {
       ? this.auth.currentUser()?.userId : this.auth.currentTenant()?.tenantId;
     const generation = ++this.templateGeneration;
     this.templateScope.set(kind);
+    this.templateHistory.set(null);
     this.templateFailed.set(false);
     this.templateLoading.set(!!scopeId);
     if (!cursor) this.templatePage.set(null);

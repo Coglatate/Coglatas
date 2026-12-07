@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -131,5 +132,85 @@ describe('AQ workspace survey forms', () => {
       owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey', title: 'Library copy',
       template: { templateId: 'library-template', templateVersionId: 'pinned-version', intentId: expect.any(String) },
     });
+  });
+
+  it('uses an explicitly selected historical Tenant template version from a later cursor page', () => {
+    const personalVersions = new Subject<{ items: { id: string; title: string; versionNo: number }[] }>();
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const read = vi.fn().mockImplementation((path: string, query: { scopeType?: string; cursor?: string }) => {
+      if (path === 'survey-templates') {
+        if (query.scopeType === 'tenant') return of({
+          items: [{ id: 'tenant-template', versionId: 'new-version', title: 'Current Tenant template' }],
+        });
+        if (query.scopeType === 'personal') return of({
+          items: [{ id: 'personal-template', versionId: 'personal-version', title: 'Personal template' }],
+        });
+      }
+      if (path === 'survey-templates/personal-template/versions') return personalVersions;
+      if (path === 'survey-templates/tenant-template/versions') return query.cursor
+        ? of({ items: [{ id: 'old-version', title: 'Original Tenant template', versionNo: 1 }] })
+        : of({ items: [{ id: 'new-version', title: 'Current Tenant template', versionNo: 2 }], nextCursor: 'older' });
+      return of({ items: [] });
+    });
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const click = (label: string) => {
+      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    click('Personal');
+    click('Versions');
+    click('Tenant');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'tenant', scopeId: 'tenant' });
+    personalVersions.next({ items: [{ id: 'late-personal-version', title: 'Late Personal version', versionNo: 1 }] });
+    personalVersions.complete();
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Late Personal version');
+
+    click('Versions');
+    expect(read).toHaveBeenLastCalledWith('survey-templates/tenant-template/versions', {});
+    click('Load more');
+    expect(read).toHaveBeenLastCalledWith('survey-templates/tenant-template/versions', { cursor: 'older' });
+    expect(root.textContent).toContain('Current Tenant template (version 2)');
+    click('Original Tenant template (version 1)');
+    expect(root.querySelector('select')?.value).toBe('old-version');
+
+    const title = root.querySelector('input')!;
+    title.value = 'Historical library copy';
+    title.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey', title: 'Historical library copy',
+      template: { templateId: 'tenant-template', templateVersionId: 'old-version', intentId: expect.any(String) },
+    });
+  });
+
+  it('clears a selected template after its protected version catalog becomes inaccessible', () => {
+    let denied = false;
+    const read = vi.fn().mockImplementation((path: string) => {
+      if (path === 'survey-templates') return of({
+        items: [{ id: 'template', versionId: 'version', title: 'Selected template' }],
+      });
+      if (path === 'survey-templates/template/versions' && denied) {
+        return throwError(() => new HttpErrorResponse({ status: 404 }));
+      }
+      return of({ items: [] });
+    });
+    const fixture = render(read);
+    const root = fixture.nativeElement as HTMLElement;
+    const click = (label: string) => {
+      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    click('Selected template');
+    expect(root.querySelector('select')?.value).toBe('version');
+    click('Browse template library');
+    denied = true;
+    click('Versions');
+    expect(root.querySelector('select')?.value).toBe('');
+    expect(root.textContent).not.toContain('Selected template');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Templates could not be loaded.');
   });
 });
