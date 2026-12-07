@@ -351,7 +351,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 AqCommonVersionRolloutConfirmRequest firstRequest, AqCommonVersionRolloutConfirmRequest secondRequest)
             {
                 // Allow both requests to read the reviewed state before either can write a schema.
-                await using var gate = new NpgsqlConnection(db.Database.GetConnectionString());
+                await using var gate = new NpgsqlConnection(database);
                 await gate.OpenAsync();
                 await using var gateTransaction = await gate.BeginTransactionAsync();
                 await using var lockSchemas = new NpgsqlCommand(
