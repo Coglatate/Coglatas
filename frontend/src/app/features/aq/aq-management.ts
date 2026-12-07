@@ -139,6 +139,43 @@ const emptyRolloutDraft: RolloutDraft = { versionId: '', targetIds: [] };
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_AUTOSAVE_DELAY_MS = 650;
 
+const RECEPTION_DATE_COPY = {
+  ja: {
+    initialHeading: '受付の初期設定',
+    initialSave: '受付を設定',
+    programTimeZone: '公開プログラムの時間帯',
+    eventReceptionWindow: AQ_WORKSPACE_COPY.eventReceptionWindow,
+    targetReceptionWindow: AQ_WORKSPACE_COPY.targetReceptionWindow,
+    receptionStart: AQ_WORKSPACE_COPY.receptionStart,
+    receptionEnd: AQ_WORKSPACE_COPY.receptionEnd,
+    receptionWindowHint: AQ_WORKSPACE_COPY.receptionWindowHint,
+    inheritedReceptionWindow: AQ_WORKSPACE_COPY.inheritedReceptionWindow,
+    effectiveReceptionWindow: AQ_WORKSPACE_COPY.effectiveReceptionWindow,
+    invalidReceptionWindow: AQ_WORKSPACE_COPY.invalidReceptionWindow,
+    saveReceptionWindow: AQ_WORKSPACE_COPY.saveReceptionWindow,
+  },
+  en: {
+    initialHeading: 'Set up response collection',
+    initialSave: 'Set response window',
+    programTimeZone: 'Public program time zone',
+    eventReceptionWindow: 'Event response window',
+    targetReceptionWindow: 'Presentation response window',
+    receptionStart: 'Responses open',
+    receptionEnd: 'Responses close',
+    receptionWindowHint: 'Use UTC (Z) or an offset valid in the time zone (for example, 2026-11-29T09:00:00+09:00).',
+    inheritedReceptionWindow: 'Leave a field blank to use the event date and time.',
+    effectiveReceptionWindow: 'Effective response window',
+    invalidReceptionWindow: 'Enter dates with valid UTC offsets for the time zone and an end time after the start time.',
+    saveReceptionWindow: 'Save response window',
+  },
+} as const;
+
+interface ReceptionWindowError {
+  scope: string;
+  start: boolean;
+  end: boolean;
+}
+
 interface EventSettings {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
   accountBindingAllowed: boolean;
@@ -716,7 +753,8 @@ export class AqManagement {
   protected readonly versionReason = signal('');
   protected readonly timeZone = signal(Intl.DateTimeFormat().resolvedOptions().timeZone);
   protected readonly formatReceptionTime = formatReceptionTime;
-  protected readonly receptionWindowError = signal<string | null>(null);
+  protected readonly receptionDateCopy = computed(() => RECEPTION_DATE_COPY[this.i18n.locale()]);
+  protected readonly receptionWindowError = signal<ReceptionWindowError | null>(null);
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
   protected readonly durationDays = signal('30');
@@ -771,7 +809,6 @@ export class AqManagement {
       this.programFields.set(null);
       this.selectCampaign('');
       this.loadPresentationResults('');
-      this.receptionWindowError.set(null);
       this.load();
     });
   }
@@ -786,6 +823,7 @@ export class AqManagement {
     this.busy.set(true);
     this.failed.set(false);
     this.data.set(null);
+    this.receptionWindowError.set(null);
     this.programReadiness.set(null);
     this.resetEventLists();
     forkJoin({
@@ -924,6 +962,7 @@ export class AqManagement {
 
   private clearEventAccess(): void {
     this.resetRollout(true);
+    this.receptionWindowError.set(null);
     ++this.generation;
     this.closeParticipantEditor(false);
     this.cancelPresentationEdit();
@@ -948,11 +987,7 @@ export class AqManagement {
     const endAt = this.end().trim();
     const start = receptionInstant(startAt, zone);
     const end = receptionInstant(endAt, zone);
-    if (start === null || end === null || start >= end) {
-      this.receptionWindowError.set('event');
-      return;
-    }
-    this.receptionWindowError.set(null);
+    if (!this.validateReceptionWindow('event', start, end)) return;
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
       expectedVersionNo: 1, startAt, endAt,
       timeZone: zone, publicFields: ['title', 'time', 'venue', 'timeZone'],
@@ -969,16 +1004,23 @@ export class AqManagement {
     const zone = current.settings.timeZone;
     const startAt = startValue.trim() || null;
     const endAt = endValue.trim() || null;
-    const start = receptionInstant(startAt ?? formatReceptionTime(current.settings.startAt, zone), zone);
-    const end = receptionInstant(endAt ?? formatReceptionTime(current.settings.endAt, zone), zone);
-    if ((!target && (!startAt || !endAt)) || start === null || end === null || start >= end) {
-      this.receptionWindowError.set(target?.id ?? 'event');
-      return;
-    }
-    this.receptionWindowError.set(null);
+    const start = !target && !startAt ? null
+      : receptionInstant(startAt ?? formatReceptionTime(current.settings.startAt, zone), zone);
+    const end = !target && !endAt ? null
+      : receptionInstant(endAt ?? formatReceptionTime(current.settings.endAt, zone), zone);
+    if (!this.validateReceptionWindow(target?.id ?? 'event', start, end)) return;
     const path = target ? 'survey-targets/' + aqSegment(target.id) : this.eventPath() + '/feedback-settings';
     this.act(this.api.command('PATCH', path, { expectedVersionNo: target?.versionNo ?? current.versionNo, startAt, endAt }),
       this.copy.receptionWindowSaved);
+  }
+
+  private validateReceptionWindow(scope: string, start: bigint | null, end: bigint | null): boolean {
+    const invalidOrder = start !== null && end !== null && start >= end;
+    const invalidStart = start === null || invalidOrder;
+    const invalidEnd = end === null || invalidOrder;
+    const error = invalidStart || invalidEnd ? { scope, start: invalidStart, end: invalidEnd } : null;
+    this.receptionWindowError.set(error);
+    return error === null;
   }
 
   protected saveInvitationPolicy(event: Event): void {
@@ -1289,6 +1331,7 @@ export class AqManagement {
 
   protected selectTarget(id: string): void {
     if (id === this.targetId()) return;
+    if (this.receptionWindowError()?.scope === this.targetId()) this.receptionWindowError.set(null);
     this.targetId.set(id);
     if (this.editingKind() === 'target') this.editQuestions('common');
   }
