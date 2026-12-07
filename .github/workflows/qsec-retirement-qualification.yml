@@ -254,3 +254,40 @@ jobs:
             artifacts/exact-line-duplication/shadow.json
           if-no-files-found: error
           retention-days: 7
+
+  python-sast-wheel-metadata:
+    name: Python SAST candidate wheel metadata only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact retirement revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Test wheel metadata inspection controls
+        run: python3 -B scripts/ci/test-python-sast-wheel.py
+
+      - name: Download pinned public wheel for metadata inspection only
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/qsec-python-wheel"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 20 --max-time 90 \
+            'https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl' \
+            --output "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl"
+          printf '%s  %s\n' 'f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e' "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl" | sha256sum --check
+
+      - name: Inspect pinned wheel without installation or execution
+        run: >-
+          python3 -B scripts/ci/inspect_python_sast_wheel.py
+          --wheel "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl"
+          --output artifacts/python-sast-wheel/receipt.json
+
+      - name: Retain public upstream metadata receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: python-sast-wheel-metadata
+          path: artifacts/python-sast-wheel/receipt.json
+          if-no-files-found: error
+          retention-days: 7

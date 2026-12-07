@@ -44,6 +44,8 @@ jobs:
       - name: Checkout exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The retirement-only runner coverage diagnostic needs its audited ancestor.
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' && '0' || '1' }}
           persist-credentials: false
 
       - name: Set up repository frontend Node toolchain

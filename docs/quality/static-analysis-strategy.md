@@ -211,3 +211,10 @@ the existing locked c8 version and exact one-file scope. Retain only
 the converted runner LCOV and aggregate receipt, not raw dependency
 coverage. Its independent run identity is not combined with the
 unified coverage manifest until a same-revision binding is qualified.
+
+For Python SAST, a temporary qualification job inspects the pinned
+Bandit 1.9.4 wheel's license, dependency declarations and plugin inventory
+without installing or executing it. Its exact release metadata and wheel
+digest are recorded in the candidate policy and license registry.
+This does not approve the license closure, enable the scanner, or
+establish replacement SAST coverage.

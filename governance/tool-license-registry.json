@@ -74,10 +74,13 @@
       "id": "bandit",
       "purpose": "candidate Python security checks",
       "state": "candidate-review-pending",
-      "version": null,
-      "engineLicense": "Apache-2.0 (upstream main license, exact release not reviewed)",
-      "source": "https://github.com/PyCQA/bandit/blob/main/LICENSE",
-      "pending": "Pin release, dependencies and rules; validate scope and findings before activation."
+      "version": "1.9.4",
+      "engineLicense": "Apache-2.0 (exact-release PyPI metadata; bundled notice inspection pending)",
+      "source": "https://pypi.org/project/bandit/1.9.4/",
+      "pending": "Inspect exact wheel license and declared dependencies; independently review transitive closure, rules/plugins and notices, dependency vulnerabilities, then qualify synthetic controls and product scope only after approval.",
+      "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+      "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
+      "qualification": "Pinned wheel metadata inspection only; no installation or analyzer execution. PyPI displays Trusted Publishing provenance; independently verifying attestations remains pending."
     },
     {
       "id": "qodana-resharper",

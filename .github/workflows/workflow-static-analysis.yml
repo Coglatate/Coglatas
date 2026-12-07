@@ -21,6 +21,9 @@ on:
       - "scripts/ci/frontend-runner-c8.json"
       - "scripts/ci/qualify_frontend_runner_coverage.py"
       - "scripts/ci/test-frontend-runner-coverage.py"
+      - "governance/python-sast-wheel-candidate.json"
+      - "scripts/ci/inspect_python_sast_wheel.py"
+      - "scripts/ci/test-python-sast-wheel.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -52,6 +55,9 @@ on:
       - "scripts/ci/frontend-runner-c8.json"
       - "scripts/ci/qualify_frontend_runner_coverage.py"
       - "scripts/ci/test-frontend-runner-coverage.py"
+      - "governance/python-sast-wheel-candidate.json"
+      - "scripts/ci/inspect_python_sast_wheel.py"
+      - "scripts/ci/test-python-sast-wheel.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -143,6 +149,9 @@ jobs:
 
       - name: Test exact Main lint control preparation
         run: python3 -B scripts/ci/test-main-lint-control.py
+
+      - name: Test Python SAST wheel metadata inspection
+        run: python3 -B scripts/ci/test-python-sast-wheel.py
 
       - name: Test actual lint-runner coverage validation
         run: python3 -B scripts/ci/test-frontend-runner-coverage.py

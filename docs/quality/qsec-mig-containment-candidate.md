@@ -455,3 +455,34 @@ Nine new refusal/positive tests qualify the consumer. This is a separate
 same-run frontend diagnostic, not yet merged into the native coverage
 workflow or treated as final-head multi-language coverage. No new
 external dependency, suppression or threshold activation.
+
+## Actual lint-runner ancestor repair and Python SAST candidate inspection
+
+At 55a2510b, the actual lint run and its nine coverage controls completed,
+but final receipt generation failed because the shallow checkout lacked
+the pinned Main ancestor. The downloaded artifact 16036749525 matched its
+GitHub archive SHA-256 and contained only the converted LCOV: one runner
+subject, 252 line records (216 visited), 57 branch records (31 visited).
+This is partial evidence, not a qualified changed-line inventory. The
+retirement-only push now checks out complete history (string-valued fetch
+depth to avoid GitHub's falsy numeric zero). Other checkout behavior and
+the real failing ratchet exit are unchanged. Re-run at the new head.
+
+At that same revision SDK product inventory, repeated-line shadow,
+publication diagnostic, Actions static analysis and LegacyNameGuard
+passed. Lint still failed 159 inherited ceilings with 82,740 ESLint and
+3,445 Stylelint findings. No quality or release admission.
+
+For non-C# SAST, the candidate Bandit 1.9.4 exact PyPI release declares
+Apache-2.0 and Python >=3.10, published 2026-02-25. PyPI shows Trusted
+Publishing provenance from commit 92ae8b82fb422a639f0ed8d99e96cea769594e08.
+The local wheel fetch was unavailable; add a bounded HTTPS-only CI
+acquisition of the exact wheel and official SHA-256 for metadata
+inspection without installation, import or execution. The reader
+validates archive identity, names and size, metadata, declared bundled
+license notices, pure-Python wheel tag and declared plugin groups,
+and inventories all Requires-Dist / Provides-Extra fields. Eight
+synthetic refusal/positive tests. Full dependency closure, rules,
+notices, attestation and vulnerability review remain pending; no new
+scanner dependency is activated and no product source is scanned.
+Source: https://pypi.org/project/bandit/1.9.4/

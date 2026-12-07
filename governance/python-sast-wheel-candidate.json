@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "state": "INSPECTION_ONLY_NOT_APPROVED",
+  "name": "bandit",
+  "version": "1.9.4",
+  "licenseExpression": "Apache-2.0",
+  "requiresPython": ">=3.10",
+  "wheel": {
+    "filename": "bandit-1.9.4-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl",
+    "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e"
+  },
+  "publishedOn": "2026-02-25",
+  "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
+  "source": "https://pypi.org/project/bandit/1.9.4/",
+  "sourceRepository": "https://github.com/PyCQA/bandit",
+  "provenance": "PyPI displays verified Trusted Publishing attestation; independent attestation verification not completed",
+  "constraints": [
+    "Inspect exact wheel metadata, license notices and declared dependencies without installation, importing, executing, or scanning product source.",
+    "Full transitive dependency and rule/plugin licensing, vulnerability review and synthetic qualification remain required before any activation.",
+    "No external service, rule download, source upload or product SAST admission."
+  ]
+}
