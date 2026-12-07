@@ -87,7 +87,7 @@
     "body-parser": "2.4.0",
     "hono": "4.13.23",
     "postcss": "8.5.34",
-    "webpack-dev-server": "6.1.0",
+    "webpack-dev-server": "6.2.0",
     "less": "4.9.1",
     "@storybook/builder-webpack5": {
       "webpack-dev-middleware": "8.7.1"
