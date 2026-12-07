@@ -525,6 +525,123 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('reviews the explicit rollout selection and confirms only the server-reviewed revisions', async () => {
+    const route = 'survey-campaigns/campaign/common-version-rollout';
+    read.mockImplementation(path => {
+      if (path === 'events/event/presentations') return of({ items: [
+        { presentation: { id: 'presentation', title: 'First presentation' }, versionNo: 1 },
+        { presentation: { id: 'other', title: 'Other presentation' }, versionNo: 1 },
+        { presentation: { id: 'omitted', title: 'Omitted presentation' }, versionNo: 1 },
+      ] });
+      if (path === 'survey-campaigns/campaign/targets') return of({ items: [
+        { id: 'target', campaignId: 'campaign', presentationId: 'presentation', versionNo: 3, settings: {} },
+        { id: 'other', campaignId: 'campaign', presentationId: 'other', versionNo: 3, settings: {} },
+        { id: 'omitted', campaignId: 'campaign', presentationId: 'omitted', versionNo: 3, settings: {} },
+      ] });
+      return readDefault(path);
+    });
+    const targets = [
+      { targetId: 'other', targetVersionNo: 8, currentCommonVersionId: 'older-b',
+        currentCommonVersionNo: 1, presentationTitle: 'Other presentation' },
+      { targetId: 'target', targetVersionNo: 7, currentCommonVersionId: 'older-a',
+        currentCommonVersionNo: 2, presentationTitle: 'First presentation' },
+    ];
+    command.mockImplementation((_method, path) => path === route + '/preview'
+      ? of({ commonVersionId: 'version', commonVersionNo: 3, targets }) : of({}));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const query = (id: string) => root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const click = (id: string) => {
+      query(id)!.click();
+      harness.detectChanges();
+    };
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-other');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', route + '/preview', {
+      commonVersionId: 'version', targetIds: ['other', 'target'],
+    });
+    expect(query('aq-common-rollout')!.textContent).toContain('Other presentation · 1 → 3');
+    click('aq-rollout-cancel');
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
+    click('aq-rollout-preview');
+    click('aq-rollout-confirm');
+    expect(command).toHaveBeenLastCalledWith('POST', route + '/confirm', { commonVersionId: 'version', targets: [
+      { targetId: 'other', targetVersionNo: 8, currentCommonVersionId: 'older-b' },
+      { targetId: 'target', targetVersionNo: 7, currentCommonVersionId: 'older-a' },
+    ] });
+    expect(query('aq-rollout-confirm')).toBeNull();
+  });
+
+  it('clears rollout review on scope loss and hides controls without the campaign form versions', async () => {
+    let allowed = true;
+    read.mockImplementation(path => path === 'forms/form/versions' && !allowed
+      ? throwError(() => new HttpErrorResponse({ status: 404 })) : readDefault(path));
+    const pending = new Subject();
+    command.mockReturnValue(pending);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const query = (id: string) => harness.routeNativeElement!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    query('aq-rollout-target-target')!.click();
+    harness.detectChanges();
+    query('aq-rollout-preview')!.click();
+    await harness.navigateByUrl('/manage/other');
+    pending.next({ commonVersionId: 'version', commonVersionNo: 2, targets: [
+      { targetId: 'target', targetVersionNo: 3, currentCommonVersionId: 'older', currentCommonVersionNo: 1 },
+    ] });
+    pending.complete();
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+
+    allowed = false;
+    await harness.navigateByUrl('/manage/event');
+    select(harness, 'aq-campaign', 'campaign');
+    expect(query('aq-common-rollout')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards rollout responses and errors from before an actor change', async () => {
+    const pending = new Subject();
+    command.mockReturnValue(pending);
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const query = (id: string) => harness.routeNativeElement!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const click = (id: string) => {
+      query(id)!.click();
+      harness.detectChanges();
+    };
+    const review = { commonVersionId: 'version', commonVersionNo: 2, targets: [
+      { targetId: 'target', targetVersionNo: 3, currentCommonVersionId: 'older', currentCommonVersionNo: 1 },
+    ] };
+
+    select(harness, 'aq-campaign', 'campaign');
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    clearSelectedQr();
+    pending.next(review);
+    pending.complete();
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect((query('aq-rollout-version') as HTMLSelectElement).value).toBe('');
+
+    const confirmation = new Subject();
+    command.mockReturnValueOnce(of(review)).mockReturnValueOnce(confirmation);
+    select(harness, 'aq-rollout-version', 'version');
+    click('aq-rollout-target-target');
+    click('aq-rollout-preview');
+    click('aq-rollout-confirm');
+    clearSelectedQr();
+    confirmation.error(new HttpErrorResponse({ status: 404 }));
+    harness.detectChanges();
+    expect(query('aq-rollout-confirm')).toBeNull();
+    expect(query('aq-campaign')).not.toBeNull();
+    expect(harness.routeNativeElement!.querySelector('[role=alert]')).toBeNull();
+  });
+
   it('holds target editing until the version list and initial question version have both loaded', async () => {
     const versionsPath = 'survey-targets/target/question-set-versions';
     const versions = new Subject();
