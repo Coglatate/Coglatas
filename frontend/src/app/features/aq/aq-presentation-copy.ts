@@ -38,6 +38,21 @@ const ja = {
   rosterTemplateXlsx: 'XLSXテンプレートをダウンロード',
   rosterFile: '名簿ファイル',
   rosterFileInstructions: 'テンプレートを使い、UTF-8のCSVまたは文字列セルを使う1シートのXLSXをアップロードしてください。',
+  rosterPreviewCount: (count: number) => `確認待ちの割り当て ${count}件`,
+  rosterErrors: '取り込みエラー',
+  rosterRow: (row: number) => `${row}行目`,
+  rosterDuplicateAssignment: '同じ割り当てが重複しています。',
+  rosterInvalidRow: '列の数や値を確認してください。',
+  rosterInvalidPerson: '参加者の参照IDを確認してください。',
+  rosterPresentationUnavailable: 'この発表は取り込めません。',
+  rosterAssignmentUnavailable: 'この参加者は割り当てられません。',
+  rosterRowUnavailable: 'この行は取り込めません。',
+  rosterAssignmentsToConfirm: '確認する割り当て',
+  rosterPresenter: '発表者',
+  rosterReviewer: '評価者',
+  rosterPendingPresenter: '登録待ちの発表者',
+  rosterReplaceNotice: '取り込みを確定すると、ファイルに含まれる発表の割り当てが置き換わります。',
+  rosterConfirm: '内容を確認して取り込む',
 };
 
 const en: typeof ja = {
@@ -80,6 +95,21 @@ const en: typeof ja = {
   rosterTemplateXlsx: 'Download XLSX template',
   rosterFile: 'Roster file',
   rosterFileInstructions: 'Use a template and upload either a UTF-8 CSV or an XLSX workbook with one sheet and text cells.',
+  rosterPreviewCount: (count: number) => count === 1 ? '1 assignment to review' : `${count} assignments to review`,
+  rosterErrors: 'Import errors',
+  rosterRow: (row: number) => `Row ${row}`,
+  rosterDuplicateAssignment: 'This assignment is duplicated.',
+  rosterInvalidRow: 'Check the column count and values.',
+  rosterInvalidPerson: 'Check the participant reference ID.',
+  rosterPresentationUnavailable: 'This presentation cannot be imported.',
+  rosterAssignmentUnavailable: 'This participant cannot be assigned.',
+  rosterRowUnavailable: 'This row cannot be imported.',
+  rosterAssignmentsToConfirm: 'Assignments to confirm',
+  rosterPresenter: 'Presenter',
+  rosterReviewer: 'Reviewer',
+  rosterPendingPresenter: 'Pending presenter',
+  rosterReplaceNotice: 'Confirming the import replaces assignments for the presentations in the file.',
+  rosterConfirm: 'Confirm and import',
 };
 
 export const AQ_PRESENTATION_COPY = { ja, en };
