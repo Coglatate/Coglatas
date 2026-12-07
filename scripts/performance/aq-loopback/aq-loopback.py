@@ -430,6 +430,12 @@ def durable_reconciliation(snapshot, targets, accepted, received_by_target):
             "sameReceipts": receipts_match}
 
 
+def report_durable_reconciliation(snapshot, targets, accepted, received_by_target):
+    durable = durable_reconciliation(snapshot, targets, accepted, received_by_target)
+    print(json.dumps({"event": "postgres_reconciliation", **durable}))
+    return durable["sameCounts"] and durable["sameReceipts"]
+
+
 def smoke(actor, target, guest):
     receipts = set()
     observations = []
@@ -442,7 +448,7 @@ def smoke(actor, target, guest):
     if len(receipts) != 2 or observations != [1, 2]:
         raise ValueError("The functional fixture did not reconcile two receipts and summaries")
     print(json.dumps({"event": "functional_smoke", "submissions": 2, "summaryReadbacks": observations}))
-    return 0
+    return receipts
 
 
 def main():
@@ -459,8 +465,9 @@ def main():
     args = parser.parse_args()
     database_options = (args.psql, args.postgres_database, args.postgres_port)
     if any(option is not None for option in database_options):
-        if not args.execute_exclusive_fixture or not all(option is not None for option in database_options):
-            parser.error("Supply all three PostgreSQL options together with --execute-exclusive-fixture")
+        if not (args.execute_exclusive_fixture or args.functional_smoke_exclusive) or not all(
+                option is not None for option in database_options):
+            parser.error("Supply all three PostgreSQL options together with an explicit fixture execution mode")
     plan = {
         "arm": args.arm, "presentations": PRESENTATIONS,
         "submissionOffers": SUBMISSIONS, "submissionRatePerSecond": SUBMISSIONS_PER_SECOND,
@@ -494,14 +501,18 @@ def main():
         count = 1 if args.functional_smoke_exclusive else PRESENTATIONS
         campaign, targets = prepare(actor, guid(os.environ["COGLATAS_AQ_EVENT_ID"]),
                                     guid(os.environ["COGLATAS_AQ_EVENT_PROJECT_ID"]), count)
-        if args.functional_smoke_exclusive:
-            return smoke(actor, targets[0], guest_headers(port, 1)[0])
         campaign_id = campaign.rsplit("/", 1)[1]
         if args.psql is not None:
             initial = durable_reconciliation(read_durable_state(*database_options, campaign_id), targets,
                                              Counter(), defaultdict(set))
             if not (initial["sameCounts"] and initial["sameReceipts"]):
                 raise ValueError("PostgreSQL campaign did not match the empty synthetic fixture")
+        if args.functional_smoke_exclusive:
+            receipts = smoke(actor, targets[0], guest_headers(port, 1)[0])
+            if args.psql is None:
+                return 0
+            return int(not report_durable_reconciliation(
+                read_durable_state(*database_options, campaign_id), targets, Counter({0: len(receipts)}), {0: receipts}))
         guests = guest_headers(port, GUEST_SESSIONS)
         outcomes, accepted, received_by_target, duplicate_receipts, duration = measure(port, targets, guests, actor.headers())
         criteria = {"submission": 2_000, "summary": 3_000}
@@ -515,10 +526,8 @@ def main():
         print(json.dumps({"event": "api_reconciliation", **comparison}))
         durable_passed = True
         if args.psql is not None:
-            durable = durable_reconciliation(read_durable_state(*database_options, campaign_id), targets,
-                                             accepted, received_by_target)
-            print(json.dumps({"event": "postgres_reconciliation", **durable}))
-            durable_passed = durable["sameCounts"] and durable["sameReceipts"]
+            durable_passed = report_durable_reconciliation(
+                read_durable_state(*database_options, campaign_id), targets, accepted, received_by_target)
         return int(not (comparison["sameCounts"] and durable_passed and duplicate_receipts == 0 and meets_latency
                         and outcomes["submission"]["outcomes"].get("201") == SUBMISSIONS
                         and outcomes["summary"]["outcomes"].get("200") == SUMMARIES))

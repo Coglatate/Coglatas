@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 12),
-        (typeof(AqSurveyManagementController), 59),
+        (typeof(AqSurveyManagementController), 60),
         (typeof(FeedbackCsvController), 4),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -180,7 +180,7 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(qrOperation.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", qrOperation.GetProperty("policySource").GetString());
             }
-            foreach (var action in new[] { "preview" })
+            foreach (var action in new[] { "preview", "confirm" })
             {
                 var rollout = Assert.Single(protectedHttp, row =>
                     row.GetProperty("normalizedPath").GetString() ==

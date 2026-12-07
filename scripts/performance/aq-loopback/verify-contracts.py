@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Offline verification for the AQ loopback runner. Opens no sockets."""
 from collections import Counter, defaultdict
+from contextlib import redirect_stderr
 import importlib.util
+from io import StringIO
+import os
 from pathlib import Path
 import subprocess
 import sys
-from unittest.mock import patch
+from unittest.mock import call, patch
 from uuid import UUID
 
 module_path = Path(__file__).with_name("aq-loopback.py")
@@ -100,6 +103,40 @@ assert calls == ["/api/security/csrf-token", "/api/auth/login"]
 with patch.object(aq, "exchange", side_effect=AssertionError("Plan must never open a connection")):
     with patch.object(sys, "argv", ["aq-loopback.py"]):
         assert aq.main() == 0
+
+smoke_args = ["aq-loopback.py", "--functional-smoke-exclusive", "--product-sha", "a" * 40,
+              "--product-tree", "b" * 40, "--psql", sys.executable, "--postgres-database",
+              "coglatas_aq_diagnostic_" + "a" * 32, "--postgres-port", "5432"]
+smoke_env = {
+    "AQ_MEASUREMENT_FIXTURE": "fresh-exclusive-synthetic-loopback",
+    "COGLATAS_AQ_SYNTHETIC_ORIGIN": "http://127.0.0.1:5100",
+    "COGLATAS_AQ_SYNTHETIC_TENANT_SLUG": "qr-browser-fixture",
+    "COGLATAS_AQ_SYNTHETIC_EMAIL": "aq-qr-operator@example.test",
+    "COGLATAS_AQ_SYNTHETIC_PASSWORD": "synthetic",
+    "COGLATAS_AQ_EVENT_ID": fixed_id,
+    "COGLATAS_AQ_EVENT_PROJECT_ID": fixed_id,
+}
+empty = {"campaignCounter": 0, "targets": [
+    {**durable_target, "counter": 0, "submissions": 0, "completeWrites": 0, "receipts": []}
+]}
+with (patch.object(sys, "argv", smoke_args), patch.dict(os.environ, smoke_env),
+      patch.object(aq, "State") as state, patch.object(aq, "guest_headers", return_value=[{}]),
+      patch.object(aq, "prepare", return_value=("/synthetic-campaigns/" + fixed_id, [synthetic_target])) as setup,
+      patch.object(aq, "smoke", return_value=received_by_target[0]) as smoke,
+      patch.object(aq, "read_durable_state", side_effect=[empty, snapshot]) as readback,
+      patch.object(aq, "measure", side_effect=AssertionError("Smoke must never start timed workload"))):
+    assert aq.main() == 0
+    setup.assert_called_once_with(state.return_value, fixed_id, fixed_id, 1)
+    smoke.assert_called_once_with(state.return_value, synthetic_target, {})
+    assert readback.call_args_list == [call(Path(sys.executable), smoke_args[-3], 5432, fixed_id)] * 2
+    readback.side_effect = [empty, {**snapshot, "campaignCounter": 1}]
+    assert aq.main() == 1
+    smoke.reset_mock()
+    readback.side_effect = [snapshot]
+    with redirect_stderr(StringIO()) as failure:
+        assert aq.main() == 2
+    assert "AQ fixture contract failed (ValueError)" in failure.getvalue()
+    smoke.assert_not_called()
 
 diagnostic_spec = importlib.util.spec_from_file_location("aq_diagnostic_offline", module_path.with_name("aq-diagnostic.py"))
 diagnostic = importlib.util.module_from_spec(diagnostic_spec)
