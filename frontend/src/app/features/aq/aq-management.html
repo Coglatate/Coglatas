@@ -278,51 +278,51 @@
         <button type="submit" [disabled]="busy()">{{ presentationCopy.presentationCreate }}</button>
       </form>
     </section>
-    <section class="aq-management-section" aria-labelledby="aq-management-roster">
-      <h2 id="aq-management-roster" [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterImport }}</h2>
-      <p [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFileInstructions }}</p>
-      <div class="aq-actions" [attr.lang]="i18n.localeTag()">
+    <section class="aq-management-section" aria-labelledby="aq-management-roster" [attr.lang]="i18n.localeTag()">
+      <h2 id="aq-management-roster">{{ presentationCopy.rosterImport }}</h2>
+      <p>{{ presentationCopy.rosterFileInstructions }}</p>
+      <div class="aq-actions">
         <a href="aq-templates/presentation-roster.csv" download="presentation-roster.csv">{{ presentationCopy.rosterTemplateCsv }}</a>
         <a href="aq-templates/presentation-roster-ooxml.zip" download="presentation-roster.xlsx">{{ presentationCopy.rosterTemplateXlsx }}</a>
       </div>
-      <label [attr.lang]="i18n.localeTag()">{{ presentationCopy.rosterFile }}
+      <label>{{ presentationCopy.rosterFile }}
         <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="busy()" (change)="upload($event)">
       </label>
       @if (preview(); as result) {
-        <p>確認待ちの割り当て {{ result.proposedAssignments.length }}件</p>
+        <p>{{ presentationCopy.rosterPreviewCount(result.proposedAssignments.length) }}</p>
         @if (result.diagnostics.length) {
-          <ul class="aq-list" aria-label="取り込みエラー">
+          <ul class="aq-list" [attr.aria-label]="presentationCopy.rosterErrors">
             @for (diagnostic of result.diagnostics; track $index) {
               <li>
-                {{ diagnostic.row }}行目
+                {{ presentationCopy.rosterRow(diagnostic.row) }}
                 @switch (diagnostic.code) {
-                  @case ('DuplicateAssignment') { 同じ割り当てが重複しています。 }
-                  @case ('InvalidRosterRow') { 列の数や値を確認してください。 }
-                  @case ('InvalidPersonReference') { 参加者の参照IDを確認してください。 }
-                  @case ('PresentationUnavailable') { この発表は取り込めません。 }
-                  @case ('AssignmentUnavailable') { この参加者は割り当てられません。 }
-                  @default { この行は取り込めません。 }
+                  @case ('DuplicateAssignment') { {{ presentationCopy.rosterDuplicateAssignment }} }
+                  @case ('InvalidRosterRow') { {{ presentationCopy.rosterInvalidRow }} }
+                  @case ('InvalidPersonReference') { {{ presentationCopy.rosterInvalidPerson }} }
+                  @case ('PresentationUnavailable') { {{ presentationCopy.rosterPresentationUnavailable }} }
+                  @case ('AssignmentUnavailable') { {{ presentationCopy.rosterAssignmentUnavailable }} }
+                  @default { {{ presentationCopy.rosterRowUnavailable }} }
                 }
               </li>
             }
           </ul>
         }
         @if (result.proposedAssignments.length) {
-          <ul class="aq-list" aria-label="確認する割り当て">
+          <ul class="aq-list" [attr.aria-label]="presentationCopy.rosterAssignmentsToConfirm">
             @for (assignment of result.proposedAssignments; track assignment.row) {
               <li>
-                <p>{{ assignment.row }}行目 · {{ presentationTitle(assignment.presentationId) }} · {{ assignment.presentationId }}</p>
+                <p>{{ presentationCopy.rosterRow(assignment.row) }} · {{ presentationTitle(assignment.presentationId) }} · {{ assignment.presentationId }}</p>
                 @if (assignment.personRef) {
-                  <p>{{ assignment.role === 'presenter' ? '発表者' : '評価者' }} · {{ assignment.personRef }}</p>
+                  <p>{{ assignment.role === 'presenter' ? presentationCopy.rosterPresenter : presentationCopy.rosterReviewer }} · {{ assignment.personRef }}</p>
                 } @else {
-                  <p>登録待ちの発表者 · {{ assignment.pendingRosterRef }}</p>
+                  <p>{{ presentationCopy.rosterPendingPresenter }} · {{ assignment.pendingRosterRef }}</p>
                 }
               </li>
             }
           </ul>
         }
-        <p>取り込みを確定すると、CSVに含まれる発表の割り当てが置き換わります。</p>
-        <button type="button" [disabled]="busy() || !result.expectedSourceVersions?.length || !!result.diagnostics.length || !result.proposedAssignments.length" (click)="commitImport()">内容を確認して取り込む</button>
+        <p>{{ presentationCopy.rosterReplaceNotice }}</p>
+        <button type="button" [disabled]="busy() || !result.expectedSourceVersions?.length || !!result.diagnostics.length || !result.proposedAssignments.length" (click)="commitImport()">{{ presentationCopy.rosterConfirm }}</button>
       }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-questions">
