@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { MessagingApi } from '../messaging/messaging.api';
 import { AqApi } from './aq-api';
@@ -36,6 +37,7 @@ describe('AqQrShare', () => {
   });
 
   afterEach(() => {
+    localStorage.removeItem('coglatas.locale');
     if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
     else Reflect.deleteProperty(navigator, 'clipboard');
     if (shareDescriptor) Object.defineProperty(navigator, 'share', shareDescriptor);
@@ -69,6 +71,54 @@ describe('AqQrShare', () => {
     expect(root.textContent).toContain(value.title);
     expect(root.querySelector('dialog')?.textContent).toContain(value.title);
     expect(button(root, 'A4ポスター PDFを保存')).toBeTruthy();
+  });
+
+  it('localizes a loaded survey link and manual sharing feedback without reloading the link', async () => {
+    const value = share('a');
+    read.mockReturnValue(of(value));
+    const i18n = TestBed.inject(I18nService);
+    i18n.setLocale('en');
+    const root = await mount();
+    const urlField = root.querySelector<HTMLInputElement>('input[type=url]')!;
+    expect(root.getAttribute('lang')).toBe('en');
+    expect(root.querySelector('h3')?.textContent).toBe('Survey link and QR code');
+    expect(root.querySelector('img.qr-preview')?.getAttribute('alt')).toBe('Survey response page QR code');
+    expect(button(root, 'Save A4 poster PDF')).toBeTruthy();
+
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    const select = vi.spyOn(urlField, 'select');
+    button(root, 'Share using this device').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Device sharing is unavailable.');
+    expect(select).toHaveBeenCalled();
+
+    i18n.setLocale('ja');
+    fixture.detectChanges();
+    expect(root.getAttribute('lang')).toBe('ja');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('端末の共有機能を利用できません');
+    expect(urlField.value).toBe(value.surveyUrl);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the English program controls and distinguishes an unavailable program from a survey', async () => {
+    const url = 'https://example.test/app/aq/events/' + 'a'.repeat(64);
+    read.mockReturnValueOnce(of({ title: 'Program', programUrl: url, pngBase64: png }))
+      .mockReturnValueOnce(throwError(() => new Error('unavailable')));
+    TestBed.inject(I18nService).setLocale('en');
+    fixture = TestBed.createComponent(AqQrShare);
+    fixture.componentRef.setInput('eventId', 'event-a');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('h3')?.textContent).toBe('Program link and QR code');
+    expect(root.querySelector('img.qr-preview')?.getAttribute('alt')).toBe('Program QR code');
+    expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(url);
+    expect(root.querySelector('fieldset.qr-poster')).toBeNull();
+
+    button(root, 'Refresh sharing details').click();
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Could not load the public program link.');
+    expect(root.querySelector('input[type=url]')).toBeNull();
   });
 
   it('loads Event program links and discards stale snapshots after a revision or Event change', async () => {
