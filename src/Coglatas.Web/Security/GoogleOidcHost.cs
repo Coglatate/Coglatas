@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IdentityModel.Tokens.Jwt;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Infrastructure.Persistence;
@@ -10,7 +9,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 
@@ -92,6 +90,7 @@ internal static class GoogleOidcHost
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true,
                 RequireSignedTokens = true,
+                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
                 RequireExpirationTime = true,
                 ClockSkew = TimeSpan.FromMinutes(2)
             };
@@ -198,12 +197,8 @@ internal static class GoogleOidcHost
             return Task.CompletedTask;
         }
 
-        var encodedPayload = context.SecurityToken switch
-        {
-            JsonWebToken token => token.EncodedPayload,
-            JwtSecurityToken token => token.RawPayload,
-            _ => null
-        };
+        // The framework exposes the validated JwtSecurityToken on this event.
+        var encodedPayload = context.SecurityToken.RawPayload;
         if (string.IsNullOrWhiteSpace(encodedPayload) || encodedPayload.Length > 24000)
         {
             context.Fail("External authentication rejected.");
