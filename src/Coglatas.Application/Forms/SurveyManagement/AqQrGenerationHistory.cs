@@ -15,7 +15,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<AqManagementPage<AqQrGenerationHistoryItem>>> ReadProgramQrHistoryAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken token)
     {
-        var scope = await RequireEventAsync(eventId, Manage, token);
+        var scope = await RequireEventAsync(eventId, Manage, token, includeArchived: true);
         return scope.IsSuccess
             ? await ReadQrHistoryAsync(scope.Value!, nameof(ActivityEvent), eventId, cursor, pageSize, token)
             : Failure<AqManagementPage<AqQrGenerationHistoryItem>>(scope.ErrorDetail!);
@@ -24,7 +24,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<AqManagementPage<AqQrGenerationHistoryItem>>> ReadSurveyQrHistoryAsync(
         Guid campaignId, Guid? targetId, string? cursor, int pageSize, CancellationToken token)
     {
-        var scoped = await RequireCampaignAsync(campaignId, Manage, token);
+        var scoped = await RequireCampaignAsync(campaignId, Manage, token, includeArchived: true);
         if (!scoped.IsSuccess)
             return Failure<AqManagementPage<AqQrGenerationHistoryItem>>(scoped.ErrorDetail!);
 
