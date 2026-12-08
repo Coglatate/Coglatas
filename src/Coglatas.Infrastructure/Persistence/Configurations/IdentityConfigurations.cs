@@ -37,6 +37,9 @@ public sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
 
         builder.Property(session => session.SessionKeyHash).HasMaxLength(512).IsRequired();
         builder.Property(session => session.ExpiresAt).IsRequired();
+        builder.Property(session => session.FederatedIssuer).HasMaxLength(512).UseCollation("C");
+        builder.Property(session => session.FederatedSubject).HasMaxLength(255).UseCollation("C");
+        builder.HasIndex(session => session.FederatedConnectionId);
 
         builder.HasIndex(session => session.UserId);
         builder.HasIndex(session => session.ExpiresAt);
