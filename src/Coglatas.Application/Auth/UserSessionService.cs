@@ -9,7 +9,8 @@ public sealed class UserSessionService(
     ITenantRepository tenants,
     IAuditLogger auditLogger,
     IClock clock,
-    IUnitOfWork unitOfWork) : IUserSessionService
+    IUnitOfWork unitOfWork,
+    IFederatedIdentityRepository? federatedIdentities = null) : IUserSessionService
 {
     private static readonly TimeSpan LastSeenUpdateInterval = TimeSpan.FromMinutes(5);
 
@@ -45,6 +46,17 @@ public sealed class UserSessionService(
         if (!session.MatchesAccountGeneration())
         {
             return await FailAsync(userId, "SessionGenerationChanged", cancellationToken);
+        }
+
+        var hasFederatedBinding = session.FederatedConnectionId.HasValue ||
+            session.FederatedConnectionRevision.HasValue ||
+            session.FederatedIssuer is not null ||
+            session.FederatedSubject is not null;
+        if (hasFederatedBinding &&
+            (federatedIdentities is null ||
+             !await federatedIdentities.IsFederatedSessionCurrentAsync(sessionId, userId, cancellationToken)))
+        {
+            return await FailAsync(userId, "FederatedSessionAuthorityChanged", cancellationToken);
         }
 
         if (requireActiveTenantMembership && tenantId.HasValue)
