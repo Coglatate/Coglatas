@@ -75,6 +75,7 @@ internal static class GoogleOidcHost
             options.SaveTokens = false;
             options.GetClaimsFromUserInfoEndpoint = false;
             options.MapInboundClaims = false;
+            options.TokenHandler = new GoogleSignedIdTokenHandler();
             options.RemoteAuthenticationTimeout = ChallengeLifetime;
             options.ProtocolValidator.RequireNonce = true;
             options.PushedAuthorizationBehavior = PushedAuthorizationBehavior.Disable;
@@ -204,14 +205,16 @@ internal static class GoogleOidcHost
     {
         if (!settings.MatchesOrigin(context.Request) ||
             !TryReadBinding(context.Properties, settings, out var binding) ||
-            context.SecurityToken.SigningKey is null ||
-            !string.Equals(context.SecurityToken.Header.Alg, SecurityAlgorithms.RsaSha256, StringComparison.Ordinal))
+            !string.Equals(context.SecurityToken.Header.Alg, SecurityAlgorithms.RsaSha256, StringComparison.Ordinal) ||
+            string.IsNullOrEmpty(context.SecurityToken.RawSignature))
         {
             context.Fail("External authentication rejected.");
             return Task.CompletedTask;
         }
 
-        // The framework exposes the validated JwtSecurityToken on this event.
+        // The framework converts JsonWebToken into JwtSecurityToken without
+        // copying the validated SigningKey. The strict token handler has already
+        // required a validated RS256 signature before this event.
         var encodedPayload = context.SecurityToken.RawPayload;
         if (string.IsNullOrWhiteSpace(encodedPayload) || encodedPayload.Length > 24000)
         {
