@@ -1,0 +1,87 @@
+name: Google OIDC candidate validation (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-session-provenance-20261208']
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind validation to product candidate
+        run: |
+          test "$(git rev-parse HEAD^)" = '3ba68b49cd4bf3cbcd7f347240364d4b174db804'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/temporary-google-oidc-validation.yml'
+      - name: Restore and build
+        run: |
+          dotnet restore tests/Coglatas.Tests/Coglatas.Tests.csproj --locked-mode --disable-parallel --verbosity minimal
+          dotnet build tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Run auth and migrated PostgreSQL tests
+        run: >-
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --filter "FullyQualifiedName~Coglatas.Tests.Auth.AuthServiceTests|FullyQualifiedName~Coglatas.Tests.PostgreSql.FederatedIdentityPostgreSqlTests"
+          --logger "trx;LogFileName=federation.trx"
+          --results-directory artifacts/federation
+      - name: Reject missing or skipped integration cases
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('artifacts/federation/federation.trx').getroot()
+          definitions = {}
+          for test in root.findall('.//{*}UnitTest'):
+              method = test.find('{*}TestMethod')
+              if method is not None:
+                  definitions[test.attrib['id']] = method.attrib.get('className', '')
+          results = root.findall('.//{*}UnitTestResult')
+          postgres = [r for r in results if 'FederatedIdentityPostgreSqlTests' in definitions.get(r.attrib.get('testId'), '')]
+          auth = [r for r in results if definitions.get(r.attrib.get('testId'), '').endswith('.AuthServiceTests')]
+          assert len(postgres) == 8, ('unexpected PostgreSQL case count', len(postgres))
+          assert auth, 'No AuthService tests executed'
+          assert all(r.attrib.get('outcome') == 'Passed' for r in results), 'Missing or unsuccessful execution'
+          print(f'Auth: {len(auth)}; migrated PostgreSQL: {len(postgres)}; all passed')
+          PY
+      - name: Upload synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-validation
+          path: artifacts/federation/federation.trx
+          if-no-files-found: error
+          retention-days: 7
