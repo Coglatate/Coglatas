@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { finalize, take } from 'rxjs';
@@ -22,6 +23,7 @@ export class LoginPageComponent {
 
   readonly isSubmitting = signal(false);
   readonly googleSignIn = inject(GoogleSignInService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly isGoogleSubmitting = signal(false);
   private readonly googleFailed = signal(this.router.parseUrl(this.router.url).queryParams['external'] === 'failed');
   readonly googleError = computed(() => this.googleFailed() ? this.i18n.translate('login.googleFailure') : null);
@@ -46,7 +48,7 @@ export class LoginPageComponent {
     this.googleFailed.set(false);
     this.loginFailed.set(false);
     this.isGoogleSubmitting.set(true);
-    this.googleSignIn.begin().pipe(take(1)).subscribe({
+    this.googleSignIn.begin().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       error: () => {
         this.isGoogleSubmitting.set(false);
         this.googleFailed.set(true);
