@@ -204,7 +204,7 @@ public sealed class AuthService(
             // A verified email can change; it must not change identity ownership
             // or overwrite an existing account's address during a sign-in.
             user.LastLoginAt = clock.UtcNow;
-            var session = CreateSession(user);
+            var session = CreateSession(user, connection, key);
             await sessions.AddAsync(session, cancellationToken);
             await LogFederatedSuccessAsync(user.Id, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -259,7 +259,7 @@ public sealed class AuthService(
 
         // The same transaction owns the user, link, invite consumption,
         // membership, audit and existing database-backed session.
-        return await AcceptInviteForUserAsync(invite, newUser, cancellationToken);
+        return await AcceptInviteForUserAsync(invite, newUser, cancellationToken, connection, key);
     }
 
     private async Task<Result<LoginResponse>> RejectFederatedSignInAsync(
@@ -498,14 +498,15 @@ public sealed class AuthService(
     }
 
     private async Task<Result<LoginResponse>> AcceptInviteForUserAsync(
-        Invite invite, User user, CancellationToken cancellationToken)
+        Invite invite, User user, CancellationToken cancellationToken,
+        FederatedConnection? connection = null, FederatedIdentityKey? identityKey = null)
     {
         var now = clock.UtcNow;
         await EnsureTenantMembershipAsync(invite, user.Id, now, cancellationToken);
         await EnsureWorkspaceMembershipAsync(invite, user.Id, now, cancellationToken);
         invite.AcceptedAt = now;
 
-        var session = CreateSession(user);
+        var session = CreateSession(user, connection, identityKey);
         await sessions.AddAsync(session, cancellationToken);
         var acceptedMetadata = new Dictionary<string, object?>
         {
@@ -771,12 +772,21 @@ public sealed class AuthService(
             workspaceContext.Workspaces));
     }
 
-    private Session CreateSession(User user)
+    private Session CreateSession(User user, FederatedConnection? connection = null,
+        FederatedIdentityKey? identityKey = null)
     {
+        if ((connection is null) != (identityKey is null))
+        {
+            throw new InvalidOperationException("Federated session binding must be complete.");
+        }
         return new Session
         {
             UserId = user.Id,
             AccountGeneration = user.SessionGeneration,
+            FederatedConnectionId = connection?.Id,
+            FederatedConnectionRevision = connection?.Revision,
+            FederatedIssuer = identityKey?.Issuer,
+            FederatedSubject = identityKey?.Subject,
             SessionKeyHash = tokenHasher.HashToken(Guid.NewGuid().ToString("N")),
             ExpiresAt = clock.UtcNow.Add(SessionLifetime),
             LastSeenAt = clock.UtcNow
