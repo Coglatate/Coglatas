@@ -62,8 +62,14 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
 
             var manager = await app.LoginAsync(app.Graph.Manager, app.Graph.TenantA);
             var viewer = await app.LoginAsync(app.Graph.Viewer, app.Graph.TenantA);
-            app.BeginQueryCapture();
-            using var response = await manager.GetAsync($"/api/projects/{app.Graph.Project.Id:D}/gantt");
+            var snapshotPath = $"/api/projects/{app.Graph.Project.Id:D}/gantt";
+            var captureId = app.BeginQueryCapture();
+            var measuredRequest = manager.GetAsync(snapshotPath, captureId);
+            var unmeasuredRequest = viewer.GetAsync(snapshotPath);
+            await Task.WhenAll(measuredRequest, unmeasuredRequest);
+            using var response = await measuredRequest;
+            using var unmeasuredResponse = await unmeasuredRequest;
+            Assert.Equal(HttpStatusCode.OK, unmeasuredResponse.StatusCode);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             controls.Observe(response, route, "AUTHORIZED_SAME_SCOPE", HttpStatusCode.OK);
             var snapshot = await ReadJsonAsync<ProjectGanttResponse>(response);
@@ -315,15 +321,25 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
                        HttpMethod.Patch, progressPath, """{"progressPercent":55,"expectedVersion":"invalid-version"}"""))
             {
                 Assert.Equal(HttpStatusCode.BadRequest, invalidVersion.StatusCode);
-                Assert.Equal("GANTT_INVALID_REQUEST", (await ReadSafeErrorAsync(invalidVersion)).Code);
+                var error = await ReadSafeErrorAsync(invalidVersion);
+                Assert.Equal("GANTT_INVALID_REQUEST", error.Code);
+                Assert.Equal("The request body or parameters are invalid.", error.Message);
+                Assert.Null(error.Target);
                 Assert.DoesNotContain("invalid-version", await invalidVersion.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             }
 
+            Assert.Equal(baseline, await app.ReadTaskStateAsync(app.Graph.ScheduledTask.Id));
+
+            const int staleVersion = 987654321;
             using (var staleProgress = await manager.SendJsonAsync(
-                       HttpMethod.Patch, progressPath, new TaskProgressUpdateRequest(55, baseline.Version + 1)))
+                       HttpMethod.Patch, progressPath, new TaskProgressUpdateRequest(55, staleVersion)))
             {
                 Assert.Equal(HttpStatusCode.Conflict, staleProgress.StatusCode);
-                Assert.Equal("GANTT_STALE_VERSION", (await ReadSafeErrorAsync(staleProgress)).Code);
+                var error = await ReadSafeErrorAsync(staleProgress);
+                Assert.Equal("GANTT_STALE_VERSION", error.Code);
+                Assert.Equal("Work item has changed. Refetch and retry.", error.Message);
+                Assert.Null(error.Target);
+                Assert.DoesNotContain("987654321", await staleProgress.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             }
 
             Assert.Equal(baseline, await app.ReadTaskStateAsync(app.Graph.ScheduledTask.Id));
@@ -899,7 +915,7 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
                 app.Services.GetRequiredService<HostedCommandCounter>());
         }
 
-        public void BeginQueryCapture() => _queryCounter.Begin();
+        public string BeginQueryCapture() => _queryCounter.Begin();
 
         public IReadOnlyList<string> EndQueryCapture() => _queryCounter.End();
 
@@ -1477,8 +1493,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
                 throw new InvalidOperationException($"PR06 hosted login failed: {(int)response.StatusCode} {body}");
         }
 
-        public Task<HttpResponseMessage> GetAsync(string path) =>
-            SendAsync(HttpMethod.Get, path, null, includeCsrf: false);
+        public Task<HttpResponseMessage> GetAsync(string path, string? captureId = null) =>
+            SendAsync(HttpMethod.Get, path, null, includeCsrf: false, captureId: captureId);
 
         public Task<HttpResponseMessage> SendJsonAsync<T>(
             HttpMethod method,
@@ -1504,11 +1520,14 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
             HttpMethod method,
             string path,
             HttpContent? content,
-            bool includeCsrf)
+            bool includeCsrf,
+            string? captureId = null)
         {
             using var request = new HttpRequestMessage(method, path);
             request.Content = content;
             request.Headers.TryAddWithoutValidation("X-Tenant-Slug", tenantSlug);
+            if (captureId is not null)
+                request.Headers.Add(HostedCommandCounter.CaptureHeader, captureId);
             if (includeCsrf)
             {
                 request.Headers.TryAddWithoutValidation(
@@ -1583,16 +1602,19 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
 
     private sealed class HostedCommandCounter(IHttpContextAccessor httpContextAccessor) : DbCommandInterceptor
     {
+        public const string CaptureHeader = "X-Test-Gantt-Command-Capture";
+
         private readonly Lock _sync = new();
         private readonly List<string> _commands = [];
-        private bool _active;
+        private string? _captureId;
 
-        public void Begin()
+        public string Begin()
         {
             lock (_sync)
             {
                 _commands.Clear();
-                _active = true;
+                _captureId = Guid.NewGuid().ToString("N");
+                return _captureId;
             }
         }
 
@@ -1600,7 +1622,7 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
         {
             lock (_sync)
             {
-                _active = false;
+                _captureId = null;
                 return _commands.ToArray();
             }
         }
@@ -1666,8 +1688,8 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
         {
             lock (_sync)
             {
-                // Background workers share the database but are outside the measured HTTP request.
-                if (_active && httpContextAccessor.HttpContext is not null)
+                var headers = httpContextAccessor.HttpContext?.Request.Headers;
+                if (_captureId is not null && headers is not null && headers[CaptureHeader] == _captureId)
                     _commands.Add(command.CommandText);
             }
         }
