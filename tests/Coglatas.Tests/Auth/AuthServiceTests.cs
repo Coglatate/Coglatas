@@ -432,6 +432,218 @@ public sealed class AuthServiceTests
         Assert.Single(fixture.Sessions);
     }
 
+    [Fact]
+    public async Task FederatedInviteCreatesNoPasswordAndReusesCanonicalSessionAndMemberships()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        invite.Role = WorkspaceRole.Admin;
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+
+        var result = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+
+        Assert.True(result.IsSuccess, result.Error);
+        var user = Assert.Single(fixture.Users.Values);
+        Assert.Empty(user.PasswordHash);
+        Assert.Equal(SystemRole.User, user.SystemRole);
+        Assert.Equal(user.Id, result.Value!.UserId);
+        var session = Assert.Single(fixture.Sessions);
+        Assert.Equal(user.Id, session.UserId);
+        Assert.Equal(user.SessionGeneration, session.AccountGeneration);
+        Assert.Equal(session.Id, result.Value.SessionId);
+        var link = Assert.Single(fixture.FederatedIdentities.Links.Values);
+        Assert.Equal(user.Id, link.UserId);
+        Assert.Equal(new FederatedIdentityKey(FederatedIdentityAdmission.GoogleIssuer, identity.Subject), link.Key);
+        var membership = Assert.Single(fixture.TenantUsers);
+        Assert.Equal(invite.TenantId, membership.TenantId);
+        Assert.Equal(TenantUserRole.Member, membership.Role);
+        Assert.Equal(TenantUserStatus.Active, membership.Status);
+        var workspaceMember = Assert.Single(fixture.WorkspaceMembers);
+        Assert.Equal(invite.WorkspaceId, workspaceMember.WorkspaceId);
+        Assert.Equal(WorkspaceRole.Admin, workspaceMember.Role);
+        Assert.NotNull(invite.AcceptedAt);
+    }
+
+    [Fact]
+    public async Task FederatedReturningUserIsResolvedBySubjectEvenAfterEmailChange()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        var first = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+        Assert.True(first.IsSuccess, first.Error);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        var second = await fixture.Service.SignInFederatedAsync(identity with
+        {
+            Issuer = "accounts.google.com",
+            Email = "renamed@example.test"
+        });
+
+        Assert.True(second.IsSuccess, second.Error);
+        Assert.Equal(first.Value!.UserId, second.Value!.UserId);
+        Assert.Equal("student@example.test", Assert.Single(fixture.Users.Values).Email);
+        Assert.Single(fixture.FederatedIdentities.Links);
+        Assert.Equal(2, fixture.Sessions.Count);
+    }
+
+    [Fact]
+    public async Task FederatedInviteCannotAttachNewSubjectToExistingEmail()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        var existing = fixture.AddUser("student@example.test", "ExistingPassword123", UserStatus.Active);
+        var originalHash = existing.PasswordHash;
+
+        var result = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+
+        Assert.False(result.IsSuccess);
+        Assert.Single(fixture.Users);
+        Assert.Equal(originalHash, existing.PasswordHash);
+        Assert.Null(invite.AcceptedAt);
+        Assert.Empty(fixture.FederatedIdentities.Links);
+        Assert.Empty(fixture.Sessions);
+        Assert.Empty(fixture.TenantUsers);
+    }
+
+    [Theory]
+    [InlineData("missing-invite")]
+    [InlineData("wrong-tenant")]
+    [InlineData("wrong-invite-email")]
+    [InlineData("expired-invite")]
+    [InlineData("revoked-invite")]
+    [InlineData("used-invite")]
+    [InlineData("missing-domain")]
+    [InlineData("wrong-domain")]
+    [InlineData("wrong-client")]
+    [InlineData("wrong-presenter")]
+    [InlineData("wrong-issuer")]
+    [InlineData("unverified-email")]
+    [InlineData("empty-subject")]
+    [InlineData("disabled-connection")]
+    public async Task FederatedAdmissionDeniesInvalidClaimsAndInvitesWithoutWrites(string scenario)
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test",
+            scenario == "expired-invite" ? fixture.Clock.UtcNow.AddMinutes(-1) : fixture.Clock.UtcNow.AddHours(1),
+            acceptedAt: scenario == "used-invite" ? fixture.Clock.UtcNow : null,
+            revokedAt: scenario == "revoked-invite" ? fixture.Clock.UtcNow : null);
+        var connectionTenant = scenario == "wrong-tenant"
+            ? fixture.AddInvite("other-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1)).TenantId
+            : invite.TenantId;
+        var identity = fixture.AddGoogleConnection(connectionTenant, enabled: scenario != "disabled-connection");
+        identity = scenario switch
+        {
+            "wrong-invite-email" => identity with { Email = "other@example.test" },
+            "missing-domain" => identity with { HostedDomain = null },
+            "wrong-domain" => identity with { HostedDomain = "other.example.test" },
+            "wrong-client" => identity with { Audience = "another-client" },
+            "wrong-presenter" => identity with { AuthorizedParty = "another-client" },
+            "wrong-issuer" => identity with { Issuer = "https://other.example.test" },
+            "unverified-email" => identity with { EmailVerified = false },
+            "empty-subject" => identity with { Subject = "" },
+            _ => identity
+        };
+        var previousAcceptance = invite.AcceptedAt;
+
+        var result = await fixture.Service.SignInFederatedAsync(identity,
+            scenario == "missing-invite" ? null : "federated-invite");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(previousAcceptance, invite.AcceptedAt);
+        Assert.Empty(fixture.Users);
+        Assert.Empty(fixture.FederatedIdentities.Links);
+        Assert.Empty(fixture.Sessions);
+        Assert.Empty(fixture.TenantUsers);
+        Assert.Empty(fixture.WorkspaceMembers);
+    }
+
+    [Fact]
+    public async Task FederatedLoginDoesNotReactivateSuspendedMembershipOrAcceptAnotherInvite()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        var first = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+        Assert.True(first.IsSuccess, first.Error);
+
+        var repeated = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+        Assert.False(repeated.IsSuccess);
+
+        var membership = Assert.Single(fixture.TenantUsers);
+        membership.Status = TenantUserStatus.Suspended;
+        var result = await fixture.Service.SignInFederatedAsync(identity);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(TenantUserStatus.Suspended, membership.Status);
+        Assert.Single(fixture.Sessions);
+    }
+
+    [Fact]
+    public async Task FederatedLoginRequiresActiveAccountAndTargetTenantMembership()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        var first = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+        Assert.True(first.IsSuccess, first.Error);
+        var other = fixture.AddInvite("other-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var otherConnection = fixture.AddGoogleConnection(other.TenantId);
+
+        Assert.False((await fixture.Service.SignInFederatedAsync(otherConnection)).IsSuccess);
+        var user = Assert.Single(fixture.Users.Values);
+        user.DeletedAt = fixture.Clock.UtcNow;
+        Assert.False((await fixture.Service.SignInFederatedAsync(identity)).IsSuccess);
+        Assert.Single(fixture.Sessions);
+    }
+
+    [Fact]
+    public async Task ExternalOnlyAccountCannotAcquireLocalPasswordOrBeLockedOutByPasswordAttempts()
+    {
+        var fixture = AuthFixture.Create(new AuthSecurityOptions
+        {
+            LoginLockoutEnabled = true,
+            MaxFailedLoginAttempts = 1,
+            LoginLockoutDurationMinutes = 15
+        });
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        var first = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+        Assert.True(first.IsSuccess, first.Error);
+        var user = Assert.Single(fixture.Users.Values);
+
+        Assert.False((await fixture.Service.LoginAsync(new LoginRequest(user.Email, "AttemptedPassword123"))).IsSuccess);
+        fixture.CurrentUser.SetUser(user);
+        Assert.False((await fixture.Service.ChangePasswordAsync(new ChangePasswordRequest("", "AttemptedPassword123"))).IsSuccess);
+        var second = fixture.AddInvite("legacy-invite", user.Email, fixture.Clock.UtcNow.AddHours(1));
+        Assert.False((await fixture.Service.RegisterByInviteAsync(new RegisterByInviteRequest(
+            "legacy-invite", "Student", user.Email, "AttemptedPassword123"))).IsSuccess);
+
+        Assert.Empty(user.PasswordHash);
+        Assert.Equal(0, user.FailedLoginAttempts);
+        Assert.Null(user.LockoutEndAt);
+        Assert.Null(second.AcceptedAt);
+        Assert.Single(fixture.Sessions);
+        Assert.True((await fixture.Service.SignInFederatedAsync(identity)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task FederatedSubjectComparisonIsOrdinalAndDoesNotFallBackToEmail()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        Assert.True((await fixture.Service.SignInFederatedAsync(identity, "federated-invite")).IsSuccess);
+
+        Assert.False((await fixture.Service.SignInFederatedAsync(identity with
+        {
+            Subject = identity.Subject.ToUpperInvariant()
+        })).IsSuccess);
+        Assert.Single(fixture.Users);
+        Assert.Single(fixture.Sessions);
+    }
+
     private sealed class AuthFixture
     {
         private AuthFixture(AuthSecurityOptions? securityOptions)
@@ -450,9 +662,11 @@ public sealed class AuthServiceTests
                 CurrentUser,
                 Clock,
                 new FakeUnitOfWork(),
-                securityOptions ?? new AuthSecurityOptions());
+                securityOptions ?? new AuthSecurityOptions(),
+                FederatedIdentities);
         }
 
+        public FakeFederatedIdentityRepository FederatedIdentities { get; } = new();
         public Dictionary<Guid, User> Users { get; } = [];
         private Dictionary<string, Invite> Invites { get; } = [];
         private Dictionary<Guid, Tenant> Tenants { get; } = [];
@@ -468,6 +682,15 @@ public sealed class AuthServiceTests
         public AuthService Service { get; }
 
         public static AuthFixture Create(AuthSecurityOptions? securityOptions = null) => new(securityOptions);
+
+        public VerifiedOidcIdentity AddGoogleConnection(Guid tenantId, bool enabled = true)
+        {
+            var connection = new FederatedConnection(Guid.NewGuid(), tenantId,
+                FederatedIdentityAdmission.GoogleIssuer, "test-client", ["example.test"], enabled);
+            FederatedIdentities.Connections.Add(connection.Id, connection);
+            return new VerifiedOidcIdentity(connection.Id, connection.Issuer, "test-subject",
+                connection.ClientId, null, "example.test", "student@example.test", true, "Student");
+        }
 
         public User AddUser(string email, string password, UserStatus status)
         {
@@ -568,6 +791,24 @@ public sealed class AuthServiceTests
 
             Invites[invite.TokenHash] = invite;
             return invite;
+        }
+    }
+
+    private sealed class FakeFederatedIdentityRepository : IFederatedIdentityRepository
+    {
+        public Dictionary<Guid, FederatedConnection> Connections { get; } = [];
+        public Dictionary<FederatedIdentityKey, FederatedIdentityLink> Links { get; } = [];
+
+        public Task<FederatedConnection?> GetConnectionForUpdateAsync(Guid connectionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Connections.GetValueOrDefault(connectionId));
+
+        public Task<FederatedIdentityLink?> GetLinkForUpdateAsync(FederatedIdentityKey key, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Links.GetValueOrDefault(key));
+
+        public Task AddLinkAsync(FederatedIdentityLink link, CancellationToken cancellationToken = default)
+        {
+            Links.Add(link.Key, link);
+            return Task.CompletedTask;
         }
     }
 
