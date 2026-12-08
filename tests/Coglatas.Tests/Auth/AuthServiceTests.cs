@@ -450,6 +450,10 @@ public sealed class AuthServiceTests
         var session = Assert.Single(fixture.Sessions);
         Assert.Equal(user.Id, session.UserId);
         Assert.Equal(user.SessionGeneration, session.AccountGeneration);
+        Assert.Equal(identity.ConnectionId, session.FederatedConnectionId);
+        Assert.Equal(identity.ConnectionRevision, session.FederatedConnectionRevision);
+        Assert.Equal(FederatedIdentityAdmission.GoogleIssuer, session.FederatedIssuer);
+        Assert.Equal(identity.Subject, session.FederatedSubject);
         Assert.Equal(session.Id, result.Value.SessionId);
         var link = Assert.Single(fixture.FederatedIdentities.Links.Values);
         Assert.Equal(user.Id, link.UserId);
@@ -522,6 +526,8 @@ public sealed class AuthServiceTests
     [InlineData("unverified-email")]
     [InlineData("empty-subject")]
     [InlineData("disabled-connection")]
+    [InlineData("stale-revision")]
+    [InlineData("missing-revision")]
     public async Task FederatedAdmissionDeniesInvalidClaimsAndInvitesWithoutWrites(string scenario)
     {
         var fixture = AuthFixture.Create();
@@ -543,6 +549,8 @@ public sealed class AuthServiceTests
             "wrong-issuer" => identity with { Issuer = "https://other.example.test" },
             "unverified-email" => identity with { EmailVerified = false },
             "empty-subject" => identity with { Subject = "" },
+            "stale-revision" => identity with { ConnectionRevision = Guid.NewGuid() },
+            "missing-revision" => identity with { ConnectionRevision = Guid.Empty },
             _ => identity
         };
         var previousAcceptance = invite.AcceptedAt;
@@ -687,10 +695,10 @@ public sealed class AuthServiceTests
         public VerifiedOidcIdentity AddGoogleConnection(Guid tenantId, bool enabled = true)
         {
             var connection = new FederatedConnection(Guid.NewGuid(), tenantId,
-                FederatedIdentityAdmission.GoogleIssuer, "test-client", ["example.test"], enabled);
+                FederatedIdentityAdmission.GoogleIssuer, "test-client", ["example.test"], enabled, Guid.NewGuid());
             FederatedIdentities.Connections.Add(connection.Id, connection);
             return new VerifiedOidcIdentity(connection.Id, connection.Issuer, "test-subject",
-                connection.ClientId, null, "example.test", "student@example.test", true, "Student");
+                connection.ClientId, null, "example.test", "student@example.test", true, "Student", connection.Revision);
         }
 
         public User AddUser(string email, string password, UserStatus status)
@@ -804,6 +812,9 @@ public sealed class AuthServiceTests
             Task.FromResult(memberships.Any(item => item.TenantId == tenantId && item.UserId == userId && item.Status == TenantUserStatus.Active));
 
         public bool IsIdentityConflict(Exception exception) => false;
+
+        public Task<bool> IsFederatedSessionCurrentAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
 
         public Task<FederatedConnection?> GetConnectionForUpdateAsync(Guid connectionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Connections.GetValueOrDefault(connectionId));
