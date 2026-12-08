@@ -1,6 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { GoogleSignInService } from '../../../core/auth/google-sign-in.service';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { take } from 'rxjs';
 
@@ -27,6 +28,7 @@ export class InviteRegistrationPageComponent {
 
   readonly viewState = this.state.asReadonly();
   readonly googleSignIn = inject(GoogleSignInService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly isGoogleSubmitting = signal(false);
   private readonly googleFailed = signal(false);
   readonly googleError = computed(() => this.googleFailed() ? this.i18n.translate('login.googleFailure') : null);
@@ -62,7 +64,7 @@ export class InviteRegistrationPageComponent {
 
     this.googleFailed.set(false);
     this.isGoogleSubmitting.set(true);
-    this.googleSignIn.begin(this.inviteToken).pipe(take(1)).subscribe({
+    this.googleSignIn.begin(this.inviteToken).pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
       error: () => {
         this.isGoogleSubmitting.set(false);
         this.googleFailed.set(true);
