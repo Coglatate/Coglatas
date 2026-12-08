@@ -593,7 +593,7 @@ public sealed class AuthServiceTests
 
         Assert.False((await fixture.Service.SignInFederatedAsync(otherConnection)).IsSuccess);
         var user = Assert.Single(fixture.Users.Values);
-        user.DeletedAt = fixture.Clock.UtcNow;
+        user.MarkDeleted(fixture.Clock.UtcNow);
         Assert.False((await fixture.Service.SignInFederatedAsync(identity)).IsSuccess);
         Assert.Single(fixture.Sessions);
     }
