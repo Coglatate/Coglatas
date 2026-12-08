@@ -54,6 +54,10 @@ internal static class GoogleOidcHost
 
         var settings = new Settings(connectionId, clientId, secret, origin.GetLeftPart(UriPartial.Authority));
         authentication.Services.AddSingleton(settings);
+        // Remote framework diagnostic messages can include provider response
+        // details. Record generic rejections rather than provider payloads.
+        authentication.Services.AddLogging(logging =>
+            logging.AddFilter("Microsoft.AspNetCore.Authentication.OpenIdConnect", LogLevel.None));
         authentication.Services.AddScoped<IFederatedAuthService, AuthService>();
         authentication.AddOpenIdConnect(Scheme, options =>
         {
@@ -113,6 +117,12 @@ internal static class GoogleOidcHost
                     context.ProtocolMessage.SetParameter("access_type", "online");
                     return Task.CompletedTask;
                 },
+                OnMessageReceived = context =>
+                {
+                    if (!HttpMethods.IsGet(context.Request.Method) || !settings.MatchesOrigin(context.Request))
+                        context.Fail("External authentication rejected.");
+                    return Task.CompletedTask;
+                },
                 OnTokenValidated = context => ProjectTokenAsync(context, settings),
                 // OnTokenValidated is too early for provisioning: nonce and other
                 // protocol checks can still fail. Only the completed ticket can
@@ -121,6 +131,9 @@ internal static class GoogleOidcHost
                 OnRemoteFailure = context =>
                 {
                     context.HandleResponse();
+                    context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("Coglatas.Web.Security.GoogleOidc")
+                        .LogWarning("External authentication rejected.");
                     context.Response.Redirect(FailurePath);
                     return Task.CompletedTask;
                 }
@@ -191,7 +204,8 @@ internal static class GoogleOidcHost
     {
         if (!settings.MatchesOrigin(context.Request) ||
             !TryReadBinding(context.Properties, settings, out var binding) ||
-            context.SecurityToken.SigningKey is null)
+            context.SecurityToken.SigningKey is null ||
+            !string.Equals(context.SecurityToken.Header.Alg, SecurityAlgorithms.RsaSha256, StringComparison.Ordinal))
         {
             context.Fail("External authentication rejected.");
             return Task.CompletedTask;
