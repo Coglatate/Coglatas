@@ -12,7 +12,7 @@ using Npgsql;
 namespace Coglatas.Tests.PostgreSql;
 
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class FederatedIdentityPostgreSqlTests
+public sealed partial class FederatedIdentityPostgreSqlTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 8, 0, 0, 0, TimeSpan.Zero);
     private const string InviteEmail = "federated-user@example.test";
@@ -331,7 +331,7 @@ public sealed class FederatedIdentityPostgreSqlTests
         Assert.NotNull((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
     }
 
-    private static async Task<Graph> SeedAsync(string database, bool twoInvites = false)
+    private static async Task<Graph> SeedAsync(string database, bool twoInvites = false, DateTimeOffset? now = null)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var tenant = new Tenant
@@ -365,7 +365,7 @@ public sealed class FederatedIdentityPostgreSqlTests
             NormalizedEmail = InviteEmail.ToUpperInvariant(),
             TokenHash = new Sha256TokenHasher().HashToken(token),
             Role = WorkspaceRole.Admin,
-            ExpiresAt = Now.AddHours(1),
+            ExpiresAt = (now ?? Now).AddHours(1),
             InvitedByUserId = inviter.Id
         };
         var invite = CreateInvite(Token);
