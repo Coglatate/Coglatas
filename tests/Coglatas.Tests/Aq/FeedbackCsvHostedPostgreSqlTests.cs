@@ -137,6 +137,15 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
                        new FeedbackCsvRequest("detail", ["answerValue"])))
                 Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
 
+            using var summaryResponse = await host.Client.GetAsync($"/api/v1/core/presentations/{presentationId:D}/feedback-summary");
+            Assert.Equal(HttpStatusCode.OK, summaryResponse.StatusCode);
+            using var summary = JsonDocument.Parse(await summaryResponse.Content.ReadAsStringAsync());
+            var question = Assert.Single(summary.RootElement.GetProperty("data").GetProperty("questions").EnumerateArray());
+            var statistics = question.GetProperty("statistics");
+            Assert.Equal("rating", question.GetProperty("fieldKey").GetString());
+            Assert.Equal("17", statistics.GetProperty("median").GetString());
+            Assert.Equal(0, statistics.GetProperty("populationStandardDeviation").GetDouble());
+
             using var queued = await PostAsync(host.Client, requestRoute, "presenter-aggregate",
                 new FeedbackCsvRequest("aggregate", ["questionKey", "questionLabel", "responseCount", "eligibleDenominator",
                     "choiceKey", "choiceLabel", "choiceCount", "numericMean", "numericMedian", "numericModes",
@@ -161,12 +170,40 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             {
                 Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
                 using var json = JsonDocument.Parse(await downloaded.Content.ReadAsStringAsync());
-                var row = json.RootElement.GetProperty("rows")[0];
-                Assert.Equal(17, row.GetProperty("numericMedian").GetDecimal());
-                Assert.Equal(0, row.GetProperty("populationStdDev").GetDouble());
-                Assert.Equal(17, row.GetProperty("numericModes")[0].GetDecimal());
-                Assert.Equal(17, row.GetProperty("numericFrequencies")[0].GetProperty("value").GetDecimal());
-                Assert.Equal(1, row.GetProperty("numericFrequencies")[0].GetProperty("responses").GetInt32());
+                var row = Assert.Single(json.RootElement.GetProperty("rows").EnumerateArray());
+                Assert.Equal(statistics.GetProperty("mean").GetString(), row.GetProperty("numericMean").GetRawText());
+                Assert.Equal(statistics.GetProperty("median").GetString(), row.GetProperty("numericMedian").GetRawText());
+                Assert.Equal(statistics.GetProperty("lowerQuartile").GetString(), row.GetProperty("numericLowerQuartile").GetRawText());
+                Assert.Equal(statistics.GetProperty("upperQuartile").GetString(), row.GetProperty("numericUpperQuartile").GetRawText());
+                Assert.Equal(statistics.GetProperty("populationStandardDeviation").GetDouble(),
+                    row.GetProperty("populationStdDev").GetDouble());
+                var summaryMode = Assert.Single(statistics.GetProperty("modes").EnumerateArray());
+                var exportMode = Assert.Single(row.GetProperty("numericModes").EnumerateArray());
+                Assert.Equal(summaryMode.GetString(), exportMode.GetRawText());
+                var summaryFrequency = Assert.Single(statistics.GetProperty("frequencies").EnumerateArray());
+                var exportFrequency = Assert.Single(row.GetProperty("numericFrequencies").EnumerateArray());
+                Assert.Equal(summaryFrequency.GetProperty("value").GetString(), exportFrequency.GetProperty("value").GetRawText());
+                Assert.Equal(summaryFrequency.GetProperty("responses").GetInt32(), exportFrequency.GetProperty("responses").GetInt32());
+            }
+            using (var downloaded = await host.Client.GetAsync(delivery + "?format=xlsx"))
+            {
+                Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
+                Assert.Equal(XlsxMediaType, downloaded.Content.Headers.ContentType!.MediaType);
+                using var content = new MemoryStream(await downloaded.Content.ReadAsByteArrayAsync());
+                using var workbook = new ZipArchive(content);
+                using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+                XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+                var cells = XDocument.Load(sheet).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+                Assert.Equal("numericMedian", cells["I1"].Value);
+                Assert.Equal(statistics.GetProperty("median").GetString(), cells["I2"].Element(x + "v")?.Value);
+            }
+            using (var downloaded = await host.Client.GetAsync(delivery + "?format=pdf"))
+            {
+                Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
+                Assert.Equal("application/pdf", downloaded.Content.Headers.ContentType!.MediaType);
+                var pdfText = Encoding.ASCII.GetString(await downloaded.Content.ReadAsByteArrayAsync());
+                var encodedMedian = Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(statistics.GetProperty("median").GetString()!));
+                Assert.Contains($"<{encodedMedian}>", pdfText);
             }
 
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
@@ -181,6 +218,9 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             using var stoppedWorkbook = await host.Client.GetAsync(delivery + "?format=xlsx");
             Assert.Equal(HttpStatusCode.NotFound, stoppedWorkbook.StatusCode);
             Assert.NotEqual(XlsxMediaType, stoppedWorkbook.Content.Headers.ContentType?.MediaType);
+            using var stoppedPdf = await host.Client.GetAsync(delivery + "?format=pdf");
+            Assert.Equal(HttpStatusCode.NotFound, stoppedPdf.StatusCode);
+            Assert.NotEqual("application/pdf", stoppedPdf.Content.Headers.ContentType?.MediaType);
         });
 
     private static async Task<(Guid PresentationId, Guid AnswerId)> SeedAsync(
