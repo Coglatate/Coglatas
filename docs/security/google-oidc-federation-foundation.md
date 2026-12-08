@@ -1,6 +1,6 @@
 # Google OIDC federation foundation (draft implementation)
 
-Status: **Application candidate only; not enabled or release-qualified.**
+Status: **Application and PostgreSQL persistence candidate; not enabled or release-qualified.**
 
 ## Outcome and boundaries
 
@@ -13,11 +13,13 @@ issuer plus opaque, case-sensitive subject; email is neither a login key for
 federation nor sufficient authority to link an existing user.
 
 This change adds an internal adapter contract, Google-specific admission checks,
-a transactional Application use case, and regression tests. There is no public
-route, registered federation provider, database implementation, migration, UI
-button, new dependency or production activation in this slice. An unconfigured
-use case fails closed. Existing Cookie authentication, password accounts,
-authorization, and session revocation remain available.
+a transactional Application use case, and a PostgreSQL-specific persistence
+adapter and migration. There is no public route, registered federation provider,
+UI button, new dependency or production activation. The repository is deliberately
+not registered in production DI until the host and session lifecycle integration
+are qualified. An unconfigured use case fails closed. Existing Cookie
+authentication, password accounts, authorization, and session revocation remain
+available.
 
 ## First supported flow
 
@@ -83,10 +85,43 @@ credential-bearing users remain unchanged.
   it cannot silently match email. Define unlink/recovery and last-credential
   rules before enabling that flow.
 
+## Persistence candidate
+
+Migration `20261208100000_AddFederatedIdentityPersistence` creates two
+SQL-managed relations following the existing Task source-policy persistence
+precedent. No EF model snapshot alteration or credential seeding is needed.
+
+| Relation | Ownership | Key and constraints |
+| --- | --- | --- |
+| `federated_identity_connections` | Tenant-specific configuration | UUID, restrictive Tenant FK, exact issuer/client, nonempty domain allowlist, disabled by default |
+| `federated_identity_links` | Global external identity | C-collated issuer/subject primary key, deferred User FK, immutable ownership |
+
+The repository requires the caller-owned PostgreSQL transaction, locks current
+connection and active Tenant rows, acquires a namespaced transaction-scoped
+advisory lock even for a missing identity key, and locks the current active
+Tenant membership before returning-user session issuance. The deferred User FK
+allows the link and the EF-tracked new User to be committed together. Known
+identity/email uniqueness failures are denied after transaction rollback; no
+email-based linking is attempted. Unrelated persistence failures propagate.
+The application operation must not run inside an externally owned transaction.
+
+The down migration refuses to discard populated identity or configuration
+relations. Account-link reassignment and deletion are not exposed; a future
+reviewed unlink, privacy/retention, and recovery workflow must define lifecycle
+authority before enabling such mutations. The relation inventory changes are
+exact structural additions, not a product RLS or restricted-role approval.
+
+The added real-PostgreSQL test candidates cover same-subject first-use races,
+different-subject email collisions, transaction rollback on session-write failure,
+disabled connections, concurrent membership suspension, transaction enforcement,
+ordinal subject comparison, and database ownership guards. No test has been
+executed in the authoring runtime.
+
 ## Next integration slices
 
-1. Persist connection and global identity link; add EF migration and PostgreSQL
-   race/rollback tests, reconcile account/session provenance and revocation.
+1. Compile and execute the PostgreSQL candidate and complete the session
+   provenance, connection revision/disable, deprovisioning, revocation and
+   membership lifecycle integration before registering the repository in the host.
 2. Add the maintained ASP.NET Core OpenID Connect package matching the target
    framework with restored lockfiles and dependency review. Compose the handler
    with the existing cookie/session helpers. Keep tokens transient; request
@@ -117,8 +152,10 @@ candidate does not claim support for those providers.
 The added Application tests exercise invitation-backed creation without a
 password, role boundaries, subject lookup after email change, email collision,
 connection/claim/invite denials, tenant/account lifecycle and password rejection.
-They use test doubles and are not protocol or PostgreSQL evidence. Build,
-CI, migrated DB, browser and school-approved end-to-end checks remain open.
+The Application tests use test doubles and the new PostgreSQL integration tests
+require the real migration harness. Neither has been executed in this authoring
+runtime; authored tests are not evidence of passing behavior. Build, CI,
+migrated DB, browser and school-approved end-to-end checks remain open.
 No production secrets or actual school configuration belong in this repository.
 
 References:
