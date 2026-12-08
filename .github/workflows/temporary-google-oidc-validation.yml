@@ -41,13 +41,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           global-json-file: global.json
       - name: Bind validation to product candidate
         run: |
-          test "$(git rev-parse HEAD^)" = '3ba68b49cd4bf3cbcd7f347240364d4b174db804'
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/temporary-google-oidc-validation.yml'
+          candidate='3ba68b49cd4bf3cbcd7f347240364d4b174db804'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-validation.yml'
       - name: Restore and build
         run: |
           dotnet restore tests/Coglatas.Tests/Coglatas.Tests.csproj --locked-mode --disable-parallel --verbosity minimal
