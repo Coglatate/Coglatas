@@ -47,8 +47,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             if (HttpSecurityPolicy.IsRedirectStatusCode(context.Response.StatusCode) &&
                 headers.TryGetValue("Location", out var locations) &&
                 locations.Count > 0 &&
-                !HttpSecurityPolicy.IsApprovedRedirectLocation(context.Request, locations[0]) &&
-                !GoogleOidcHost.IsAllowedAuthorizationRedirect(context, locations[0]))
+                !HttpSecurityPolicy.IsApprovedRedirectLocation(context.Request, locations[0]))
             {
                 // Redirect targets are server-owned. A future endpoint that
                 // needs a cross-origin redirect must add an explicitly reviewed
