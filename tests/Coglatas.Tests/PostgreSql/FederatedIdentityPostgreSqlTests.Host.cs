@@ -178,9 +178,13 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         };
         start.Headers.Add(SecurityOptions.CsrfHeaderName, csrf.Token);
         using var response = await browser.SendAsync(start);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var target = response.Headers.Location;
-        Assert.NotNull(target);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+        Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? "", StringComparison.Ordinal);
+        var authorization = await response.Content.ReadFromJsonAsync<HostAuthorization>();
+        Assert.NotNull(authorization);
+        var target = new Uri(authorization.AuthorizationUrl, UriKind.Absolute);
         Assert.Equal(HostAuthorizeEndpoint, target.GetLeftPart(UriPartial.Path));
         var parameters = QueryHelpers.ParseQuery(target.Query);
         Assert.Equal("S256", parameters["code_challenge_method"].ToString());
@@ -205,6 +209,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
     private sealed record HostIdentity(Guid UserId, Guid SessionId, string Role);
     private sealed record HostChallenge(string Callback);
+    private sealed record HostAuthorization(string AuthorizationUrl);
 
     private sealed class OidcTestHost(WebApplication app, int port,
         X509Certificate2 certificate, SyntheticGoogleProvider provider) : IAsyncDisposable
