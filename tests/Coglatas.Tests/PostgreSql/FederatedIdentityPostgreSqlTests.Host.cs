@@ -57,6 +57,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
             await using var host = await OidcTestHost.CreateAsync(database, graph);
             using var browser = host.CreateBrowser();
+            Assert.True((await browser.GetFromJsonAsync<HostAvailability>("/host-test/google-availability"))!.Available);
 
             using (var missingCsrf = await browser.PostAsync(GoogleOidcHost.StartPath,
                 new FormUrlEncodedContent([new("inviteToken", Token)])))
@@ -92,6 +93,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                 UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id
                 """, ("id", graph.ConnectionId));
+            Assert.False((await browser.GetFromJsonAsync<HostAvailability>("/host-test/google-availability"))!.Available);
             using (var revoked = await browser.GetAsync("/api/auth/host-test"))
                 Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
 
@@ -210,6 +212,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private sealed record HostIdentity(Guid UserId, Guid SessionId, string Role);
     private sealed record HostChallenge(string Callback);
     private sealed record HostAuthorization(string AuthorizationUrl);
+    private sealed record HostAvailability(bool Available);
 
     private sealed class OidcTestHost(WebApplication app, int port,
         X509Certificate2 certificate, SyntheticGoogleProvider provider) : IAsyncDisposable
@@ -304,6 +307,11 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             GoogleOidcHost.Map(app, settings);
+            app.MapGet("/host-test/google-availability", async (HttpContext context,
+                ICurrentTenant tenant, IFederatedIdentityRepository identities, IUnitOfWork unitOfWork,
+                CancellationToken cancellationToken) => Results.Json(new HostAvailability(
+                    await GoogleOidcHost.IsAvailableAsync(context, settings, tenant,
+                        identities, unitOfWork, cancellationToken))));
             app.MapGet("/api/security/csrf-token", (HttpContext context, IAntiforgery antiforgery) =>
                 Results.Json(new CsrfTokenResponse(antiforgery.GetAndStoreTokens(context).RequestToken!, SecurityOptions.CsrfHeaderName)));
             app.MapGet("/api/auth/host-test", (HttpContext context) =>
