@@ -15,7 +15,7 @@ namespace Coglatas.Tests.PostgreSql;
 public sealed class FederatedIdentityPostgreSqlTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 8, 0, 0, 0, TimeSpan.Zero);
-    private const string Email = "federated-user@example.test";
+    private const string InviteEmail = "federated-user@example.test";
     private const string Token = "synthetic-invite-one";
     private const string SecondToken = "synthetic-invite-two";
     private const string Subject = "synthetic-subject";
@@ -44,7 +44,7 @@ public sealed class FederatedIdentityPostgreSqlTests
 
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(2, await verify.Sessions.CountAsync(session => session.UserId == userId));
-            Assert.Equal(Email, (await verify.Users.SingleAsync(user => user.Id == userId)).Email);
+            Assert.Equal(InviteEmail, (await verify.Users.SingleAsync(user => user.Id == userId)).Email);
             Assert.Equal(1L, await CountLinksAsync(database));
         });
 
@@ -64,7 +64,7 @@ public sealed class FederatedIdentityPostgreSqlTests
             var denial = Assert.Single(results, item => !item.IsSuccess);
             Assert.Equal("External sign-in is unavailable.", denial.Error);
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-            Assert.Equal(1, await verify.Users.CountAsync(user => user.NormalizedEmail == Email.ToUpperInvariant()));
+            Assert.Equal(1, await verify.Users.CountAsync(user => user.NormalizedEmail == InviteEmail.ToUpperInvariant()));
             Assert.Equal(1, await verify.Invites.CountAsync(invite => invite.AcceptedAt != null));
             Assert.Equal(1, await verify.Sessions.CountAsync(session => session.UserId == success.Value!.UserId));
             Assert.Equal(1L, await CountLinksAsync(database));
@@ -90,7 +90,7 @@ public sealed class FederatedIdentityPostgreSqlTests
                     scope.Service.SignInFederatedAsync(Identity(graph), Token));
 
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-            Assert.False(await verify.Users.AnyAsync(user => user.NormalizedEmail == Email.ToUpperInvariant()));
+            Assert.False(await verify.Users.AnyAsync(user => user.NormalizedEmail == InviteEmail.ToUpperInvariant()));
             Assert.Empty(await verify.Sessions.ToListAsync());
             Assert.Empty(await verify.TenantUsers.ToListAsync());
             Assert.Empty(await verify.WorkspaceMembers.ToListAsync());
@@ -304,7 +304,7 @@ public sealed class FederatedIdentityPostgreSqlTests
 
     private static VerifiedOidcIdentity Identity(Graph graph) =>
         new(graph.ConnectionId, FederatedIdentityAdmission.GoogleIssuer, Subject,
-            "synthetic-client", null, "example.test", Email, true, "Synthetic user", graph.Revision);
+            "synthetic-client", null, "example.test", InviteEmail, true, "Synthetic user", graph.Revision);
 
     private static async Task AssertCommittedAsync(string database, Graph graph, Guid userId)
     {
@@ -361,8 +361,8 @@ public sealed class FederatedIdentityPostgreSqlTests
         {
             TenantId = tenant.Id,
             WorkspaceId = workspace.Id,
-            Email = Email,
-            NormalizedEmail = Email.ToUpperInvariant(),
+            Email = InviteEmail,
+            NormalizedEmail = InviteEmail.ToUpperInvariant(),
             TokenHash = new Sha256TokenHasher().HashToken(token),
             Role = WorkspaceRole.Admin,
             ExpiresAt = Now.AddHours(1),
