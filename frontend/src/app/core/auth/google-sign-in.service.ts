@@ -13,7 +13,11 @@ export const GOOGLE_SIGN_IN_NAVIGATION = new InjectionToken<(url: string) => voi
     providedIn: 'root',
     factory: () => {
       const document = inject(DOCUMENT);
-      return (url) => document.location.assign(url);
+      return (url) => {
+        const location = document.defaultView?.location;
+        if (!location) throw new Error('Browser navigation is unavailable.');
+        location.assign(url);
+      };
     }
   }
 );
@@ -46,7 +50,8 @@ export class GoogleSignInService {
           }
         )),
         map((response) => {
-          const target = validateGoogleAuthorizationUrl(response.authorizationUrl, this.document.location.origin);
+          const origin = this.document.defaultView?.location.origin;
+          const target = origin ? validateGoogleAuthorizationUrl(response?.authorizationUrl, origin) : null;
           if (!target) {
             throw new Error('External sign-in is unavailable.');
           }
