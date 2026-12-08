@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Coglatas.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Coglatas.Application\Coglatas.Application.csproj" />
     <ProjectReference Include="..\Coglatas.Infrastructure\Coglatas.Infrastructure.csproj" />
   </ItemGroup>
