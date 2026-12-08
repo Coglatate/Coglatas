@@ -1,0 +1,131 @@
+name: Google OIDC host candidate validation (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-host-20261208']
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind isolated candidate and verify diagnostic privacy
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          candidate='18e552d75b54ac85b48bfabf6e7edf5e7c9e791d'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-host-validation.yml'
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+      - name: Generate dependency lock evidence for review
+        run: |
+          dotnet restore Coglatas.slnx --force-evaluate -p:RestoreLockedMode=false --disable-parallel --verbosity minimal
+          python3 - <<'PY'
+          import hashlib, json, pathlib, shutil, subprocess
+          paths = subprocess.check_output(['git','diff','--name-only','-z']).decode().strip('\0').split('\0')
+          assert paths and all(p.endswith('/packages.lock.json') for p in paths), paths
+          target = pathlib.Path('artifacts/google-oidc-locks')
+          target.mkdir(parents=True, exist_ok=True)
+          manifest = []
+          for name in paths:
+              source = pathlib.Path(name)
+              destination = target / 'locks' / source
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(source, destination)
+              manifest.append({'path': name, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
+          (target / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          (target / 'dependency-lock-diff.patch').write_bytes(subprocess.check_output(['git','diff','--','*packages.lock.json']))
+          print(json.dumps(manifest))
+          PY
+      - name: Upload generated locks and exact dependency diff
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-generated-locks
+          path: artifacts/google-oidc-locks
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify locked restore and build candidate
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          dotnet build tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Execute federation and historical-schema regressions
+        run: >-
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --filter "FullyQualifiedName~Coglatas.Tests.Auth.AuthServiceTests|FullyQualifiedName~Coglatas.Tests.Auth.GoogleOidcClaimProjectionTests|FullyQualifiedName~Coglatas.Tests.PostgreSql.FederatedIdentityPostgreSqlTests|FullyQualifiedName~SecurityArchitectureRlsRecoveryTests|FullyQualifiedName~SecurityArchitectureRlsOperationTests|FullyQualifiedName~SecurityArchitectureRlsSourceReferenceTests"
+          --logger "trx;LogFileName=federation-host.trx"
+          --results-directory artifacts/federation-host
+      - name: Reject false-green or absent test execution
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('artifacts/federation-host/federation-host.trx').getroot()
+          methods = {}
+          for t in root.findall('.//{*}UnitTest'):
+              method = t.find('{*}TestMethod')
+              if method is not None:
+                  methods[t.attrib['id']] = (method.attrib.get('className',''), method.attrib.get('name',''))
+          rows = root.findall('.//{*}UnitTestResult')
+          def selected(name):
+              return [r for r in rows if name in methods.get(r.attrib.get('testId'), ('',''))[0]]
+          assert len(selected('.AuthServiceTests')) == 47
+          assert len(selected('.FederatedIdentityPostgreSqlTests')) == 8
+          assert len(selected('.GoogleOidcClaimProjectionTests')) == 11
+          expected = [
+              'LiveRecoveryGuardsDetectMissingPoliciesBroadGrantsBypassAndPolicyWeakening',
+              'CommittedIncompleteRecoveryAndChangedRowsCannotMatchTheOriginalIdentity',
+              'FailedAllTablePreparationRollsBackEveryRowGuardPolicyGrantAndRole',
+              'SuccessfulPreparationAndFailedThenSuccessfulRecoveryPreserveAllMigratedDataAndNativeGuards',
+              'MigratedSourceRowsRequireRealPositiveControlsBeforeEveryDraftPolicyDenial',
+              'FreshMigratedCatalogueIndependentlyBindsEveryNativeSourceAndUnavailableDirectOperation',
+          ]
+          names = {methods.get(r.attrib.get('testId'), ('',''))[1] for r in rows}
+          for name in expected:
+              assert name in names, name
+          assert all(r.attrib.get('outcome') == 'Passed' for r in rows)
+          print(f'All {len(rows)} selected tests passed with no skipped cases')
+          PY
+      - name: Upload synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-host-validation
+          path: artifacts/federation-host/federation-host.trx
+          if-no-files-found: error
+          retention-days: 7
