@@ -23,7 +23,7 @@ public sealed class FederatedIdentityRepository(AppDbContext dbContext) : IFeder
         await using var command = CreateTransactionCommand();
         command.CommandText = """
             SELECT c."Id", c."TenantId", c."Issuer", c."ClientId",
-                   c."AllowedHostedDomains", c."Enabled"
+                   c."AllowedHostedDomains", c."Enabled", c."Revision"
             FROM federated_identity_connections c
             JOIN tenants t ON t."Id" = c."TenantId"
             WHERE c."Id" = @id AND t."Status" = 'Active' AND t."DeletedAt" IS NULL
@@ -35,7 +35,7 @@ public sealed class FederatedIdentityRepository(AppDbContext dbContext) : IFeder
 
         return new FederatedConnection(
             reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2),
-            reader.GetString(3), reader.GetFieldValue<string[]>(4), reader.GetBoolean(5));
+            reader.GetString(3), reader.GetFieldValue<string[]>(4), reader.GetBoolean(5), reader.GetGuid(6));
     }
 
     public async Task<FederatedIdentityLink?> GetLinkForUpdateAsync(
@@ -80,6 +80,54 @@ public sealed class FederatedIdentityRepository(AppDbContext dbContext) : IFeder
         AddParameter(command, "tenantId", tenantId);
         AddParameter(command, "userId", userId);
         return await command.ExecuteScalarAsync(cancellationToken) is int value && value == 1;
+    }
+
+    public async Task<bool> IsFederatedSessionCurrentAsync(
+        Guid sessionId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (!dbContext.Database.IsNpgsql()) return false;
+
+        // This read uses current persisted authority, independent of the request's
+        // selected Tenant and of EF's tracked account or membership snapshots.
+        var connection = dbContext.Database.GetDbConnection();
+        var openedHere = connection.State != ConnectionState.Open;
+        if (openedHere) await dbContext.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = dbContext.Database.CurrentTransaction?.GetDbTransaction();
+            command.CommandText = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM sessions s
+                    JOIN federated_identity_connections c
+                      ON c."Id" = s."FederatedConnectionId"
+                      AND c."Revision" = s."FederatedConnectionRevision"
+                      AND c."Issuer" = s."FederatedIssuer"
+                    JOIN federated_identity_links l
+                      ON l."Issuer" = s."FederatedIssuer"
+                      AND l."Subject" = s."FederatedSubject"
+                      AND l."UserId" = s."UserId"
+                    JOIN users u ON u."Id" = s."UserId"
+                    JOIN tenants t ON t."Id" = c."TenantId"
+                    JOIN tenant_users m ON m."TenantId" = t."Id" AND m."UserId" = u."Id"
+                    WHERE s."Id" = @sessionId AND s."UserId" = @userId
+                      AND s."RevokedAt" IS NULL
+                      AND s."AccountGeneration" = u."SessionGeneration"
+                      AND u."Status" = 'Active' AND u."DeletedAt" IS NULL
+                      AND c."Enabled"
+                      AND t."Status" = 'Active' AND t."DeletedAt" IS NULL
+                      AND m."Status" = 'Active'
+                )
+                """;
+            AddParameter(command, "sessionId", sessionId);
+            AddParameter(command, "userId", userId);
+            return await command.ExecuteScalarAsync(cancellationToken) is true;
+        }
+        finally
+        {
+            if (openedHere) await dbContext.Database.CloseConnectionAsync();
+        }
     }
 
     public bool IsIdentityConflict(Exception exception)
