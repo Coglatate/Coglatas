@@ -63,6 +63,8 @@ internal static class GoogleOidcHost
             options.ClientId = settings.ClientId;
             options.ClientSecret = settings.ClientSecret;
             options.CallbackPath = CallbackPath;
+            options.RemoteSignOutPath = PathString.Empty;
+            options.SignedOutCallbackPath = PathString.Empty;
             options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
             options.ResponseType = OpenIdConnectResponseType.Code;
             options.ResponseMode = OpenIdConnectResponseMode.Query;
