@@ -49,7 +49,7 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          candidate='5fdf76cdd85d86d91de6c25756796b622eaced91'
+          candidate='5ff4ce1d9ac06e3aeafc24eeafa0797ce1e20e95'
           git merge-base --is-ancestor "$candidate" HEAD
           test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-host-validation.yml'
           python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
@@ -70,7 +70,7 @@ jobs:
         run: >-
           dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
           --configuration Release --no-build --no-restore --disable-build-servers -m:1
-          --filter "FullyQualifiedName~Coglatas.Tests.Auth.AuthServiceTests|FullyQualifiedName~Coglatas.Tests.Auth.GoogleOidcClaimProjectionTests|FullyQualifiedName~Coglatas.Tests.PostgreSql.FederatedIdentityPostgreSqlTests|FullyQualifiedName~SecurityArchitectureRlsRecoveryTests|FullyQualifiedName~SecurityArchitectureRlsOperationTests|FullyQualifiedName~SecurityArchitectureRlsSourceReferenceTests"
+          --filter "FullyQualifiedName~Coglatas.Tests.Auth.AuthServiceTests|FullyQualifiedName~Coglatas.Tests.Auth.GoogleOidcClaimProjectionTests|FullyQualifiedName~Coglatas.Tests.Auth.GoogleSignedIdTokenHandlerTests|FullyQualifiedName~Coglatas.Tests.PostgreSql.FederatedIdentityPostgreSqlTests|FullyQualifiedName~SecurityArchitectureRlsRecoveryTests|FullyQualifiedName~SecurityArchitectureRlsOperationTests|FullyQualifiedName~SecurityArchitectureRlsSourceReferenceTests"
           --logger "trx;LogFileName=federation-host.trx"
           --results-directory artifacts/federation-host
       - name: Reject false-green or absent test execution
@@ -89,6 +89,7 @@ jobs:
           assert len(selected('.AuthServiceTests')) == 47
           assert len(selected('.FederatedIdentityPostgreSqlTests')) == 10
           assert len(selected('.GoogleOidcClaimProjectionTests')) == 11
+          assert len(selected('.GoogleSignedIdTokenHandlerTests')) == 4
           expected = [
               'HostedOidcCodeFlowIssuesCanonicalCookieAndRejectsReplayAndRevokedSession',
               'HostedOidcRejectsInvalidProtocolAndAdmissionWithoutProvisioning',
