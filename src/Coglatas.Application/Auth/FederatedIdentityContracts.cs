@@ -13,7 +13,8 @@ public sealed record FederatedConnection(
     string Issuer,
     string ClientId,
     IReadOnlyList<string> AllowedHostedDomains,
-    bool Enabled);
+    bool Enabled,
+    Guid Revision);
 
 /// <summary>
 /// Internal adapter input, not an HTTP request DTO. The OIDC handler must first
@@ -30,7 +31,8 @@ public sealed record VerifiedOidcIdentity(
     string? HostedDomain,
     string? Email,
     bool EmailVerified,
-    string? DisplayName);
+    string? DisplayName,
+    Guid ConnectionRevision);
 
 /// <summary>
 /// Provider-neutral global identity key. Subject is opaque and case-sensitive;
@@ -63,6 +65,9 @@ public interface IFederatedIdentityRepository
 
     /// <summary>Recognize only identity/email uniqueness conflicts, not unrelated database failures.</summary>
     bool IsIdentityConflict(Exception exception);
+
+    /// <summary>Read the current persisted connection, link, account and originating Tenant authority for a bound session.</summary>
+    Task<bool> IsFederatedSessionCurrentAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -93,6 +98,8 @@ public static class FederatedIdentityAdmission
             connection.Id == Guid.Empty ||
             connection.TenantId == Guid.Empty ||
             connection.Id != identity.ConnectionId ||
+            connection.Revision == Guid.Empty ||
+            connection.Revision != identity.ConnectionRevision ||
             !string.Equals(connection.Issuer, GoogleIssuer, StringComparison.Ordinal) ||
             !IsGoogleIssuer(identity.Issuer) ||
             string.IsNullOrWhiteSpace(connection.ClientId) ||
