@@ -1,0 +1,300 @@
+using Coglatas.Application.Auth;
+using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Common.Tenancy;
+using Coglatas.Domain.Entities;
+using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Audit;
+using Coglatas.Infrastructure.Persistence;
+using Coglatas.Infrastructure.Security;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Coglatas.Tests.PostgreSql;
+
+[Trait("Category", "PostgreSQLIntegration")]
+public sealed class FederatedIdentityPostgreSqlTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 8, 0, 0, 0, TimeSpan.Zero);
+    private const string Email = "federated-user@example.test";
+    private const string Token = "synthetic-invite-one";
+    private const string SecondToken = "synthetic-invite-two";
+    private const string Subject = "synthetic-subject";
+
+    [PostgreSqlFact]
+    public Task ConcurrentFirstUseOfSameSubjectCommitsOneAccountAndSession() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+            await using var first = CreateScope(database, graph.Tenant);
+            await using var second = CreateScope(database, graph.Tenant);
+
+            var results = await Task.WhenAll(
+                first.Service.SignInFederatedAsync(identity, Token),
+                second.Service.SignInFederatedAsync(identity, Token)).WaitAsync(TimeSpan.FromSeconds(30));
+            var success = Assert.Single(results, item => item.IsSuccess);
+            Assert.Single(results, item => !item.IsSuccess);
+            var userId = success.Value!.UserId;
+
+            await AssertCommittedAsync(database, graph, userId);
+            await using var returning = CreateScope(database, graph.Tenant);
+            var result = await returning.Service.SignInFederatedAsync(identity with { Email = "renamed@example.test" });
+            Assert.True(result.IsSuccess, result.Error);
+            Assert.Equal(userId, result.Value!.UserId);
+
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(2, await verify.Sessions.CountAsync(session => session.UserId == userId));
+            Assert.Equal(Email, (await verify.Users.SingleAsync(user => user.Id == userId)).Email);
+            Assert.Equal(1L, await CountLinksAsync(database));
+        });
+
+    [PostgreSqlFact]
+    public Task DifferentSubjectsCompetingForSameEmailNeverLinkToEachOther() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database, twoInvites: true);
+            await using var first = CreateScope(database, graph.Tenant);
+            await using var second = CreateScope(database, graph.Tenant);
+            var results = await Task.WhenAll(
+                first.Service.SignInFederatedAsync(Identity(graph), Token),
+                second.Service.SignInFederatedAsync(Identity(graph) with { Subject = "other-subject" }, SecondToken))
+                .WaitAsync(TimeSpan.FromSeconds(30));
+
+            var success = Assert.Single(results, item => item.IsSuccess);
+            var denial = Assert.Single(results, item => !item.IsSuccess);
+            Assert.Equal("External sign-in is unavailable.", denial.Error);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(1, await verify.Users.CountAsync(user => user.NormalizedEmail == Email.ToUpperInvariant()));
+            Assert.Equal(1, await verify.Invites.CountAsync(invite => invite.AcceptedAt != null));
+            Assert.Equal(1, await verify.Sessions.CountAsync(session => session.UserId == success.Value!.UserId));
+            Assert.Equal(1L, await CountLinksAsync(database));
+            Assert.Equal(success.Value!.UserId, await PostgreSqlMigrationTestDatabase.ScalarAsync<Guid>(
+                database, """SELECT "UserId" FROM federated_identity_links"""));
+        });
+
+    [PostgreSqlFact]
+    public Task FailedSessionWriteRollsBackUserLinkMembershipAndInvite() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                CREATE FUNCTION reject_synthetic_federated_session() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'Synthetic session persistence failure'; END;
+                $$ LANGUAGE plpgsql;
+                CREATE TRIGGER reject_synthetic_federated_session BEFORE INSERT ON sessions
+                FOR EACH ROW EXECUTE FUNCTION reject_synthetic_federated_session();
+                """);
+
+            await using (var scope = CreateScope(database, graph.Tenant))
+                await Assert.ThrowsAsync<DbUpdateException>(() =>
+                    scope.Service.SignInFederatedAsync(Identity(graph), Token));
+
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.False(await verify.Users.AnyAsync(user => user.NormalizedEmail == Email.ToUpperInvariant()));
+            Assert.Empty(await verify.Sessions.ToListAsync());
+            Assert.Empty(await verify.TenantUsers.ToListAsync());
+            Assert.Empty(await verify.WorkspaceMembers.ToListAsync());
+            Assert.Null((await verify.Invites.SingleAsync(invite => invite.Id == graph.Invite.Id)).AcceptedAt);
+            Assert.Equal(0L, await CountLinksAsync(database));
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                DROP TRIGGER reject_synthetic_federated_session ON sessions;
+                DROP FUNCTION reject_synthetic_federated_session();
+                """);
+            await using var retry = CreateScope(database, graph.Tenant);
+            var result = await retry.Service.SignInFederatedAsync(Identity(graph), Token);
+            Assert.True(result.IsSuccess, result.Error);
+            await AssertCommittedAsync(database, graph, result.Value!.UserId);
+        });
+
+    [PostgreSqlFact]
+    public Task DisabledConnectionAndSuspendedMembershipDenyReturningSignIn() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+            await using (var first = CreateScope(database, graph.Tenant))
+                Assert.True((await first.Service.SignInFederatedAsync(identity, Token)).IsSuccess);
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id
+                """, ("id", graph.ConnectionId));
+            await using (var disabled = CreateScope(database, graph.Tenant))
+                Assert.False((await disabled.Service.SignInFederatedAsync(identity)).IsSuccess);
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id
+                """, ("id", graph.ConnectionId));
+            await using var admin = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            await using var transaction = await admin.Database.BeginTransactionAsync();
+            var membership = await admin.TenantUsers.SingleAsync();
+            membership.Status = TenantUserStatus.Suspended;
+            await admin.SaveChangesAsync();
+
+            await using var returning = CreateScope(database, graph.Tenant);
+            var login = returning.Service.SignInFederatedAsync(identity);
+            var beforeCommit = await Task.WhenAny(login, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            Assert.NotSame(login, beforeCommit);
+            await transaction.CommitAsync();
+
+            Assert.False((await login.WaitAsync(TimeSpan.FromSeconds(15))).IsSuccess);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Single(await verify.Sessions.ToListAsync());
+            Assert.Equal(TenantUserStatus.Suspended, (await verify.TenantUsers.SingleAsync()).Status);
+        });
+
+    [PostgreSqlFact]
+    public Task LinkOwnershipIsImmutableAndRepositoryRequiresTransaction() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+            await using (var scope = CreateScope(database, graph.Tenant))
+            {
+                var repository = new FederatedIdentityRepository(scope.Context);
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    repository.GetConnectionForUpdateAsync(graph.ConnectionId));
+                Assert.True((await scope.Service.SignInFederatedAsync(identity, Token)).IsSuccess);
+            }
+
+            var error = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    UPDATE federated_identity_links SET "UserId"=@userId
+                    """, ("userId", graph.Inviter.Id)));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+            var deletion = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """DELETE FROM federated_identity_links"""));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, deletion.SqlState);
+
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var repositoryWithTransaction = new FederatedIdentityRepository(verify);
+            await using var transaction = await verify.Database.BeginTransactionAsync();
+            var key = new FederatedIdentityKey(FederatedIdentityAdmission.GoogleIssuer, Subject);
+            Assert.NotNull(await repositoryWithTransaction.GetLinkForUpdateAsync(key));
+            Assert.Null(await repositoryWithTransaction.GetLinkForUpdateAsync(key with { Subject = Subject.ToUpperInvariant() }));
+            await transaction.RollbackAsync();
+        });
+
+    private static Task WithDatabase(Func<string, Task> scenario) =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), scenario);
+
+    private static Task<long> CountLinksAsync(string database) =>
+        PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, "SELECT count(*) FROM federated_identity_links");
+
+    private static VerifiedOidcIdentity Identity(Graph graph) =>
+        new(graph.ConnectionId, FederatedIdentityAdmission.GoogleIssuer, Subject,
+            "synthetic-client", null, "example.test", Email, true, "Synthetic user");
+
+    private static async Task AssertCommittedAsync(string database, Graph graph, Guid userId)
+    {
+        await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var user = await verify.Users.SingleAsync(item => item.Id == userId);
+        Assert.Empty(user.PasswordHash);
+        Assert.Equal(SystemRole.User, user.SystemRole);
+        Assert.Equal(userId, await PostgreSqlMigrationTestDatabase.ScalarAsync<Guid>(database,
+            """SELECT "UserId" FROM federated_identity_links"""));
+        var membership = await verify.TenantUsers.SingleAsync(item => item.UserId == userId);
+        Assert.Equal(graph.Tenant.Id, membership.TenantId);
+        Assert.Equal(TenantUserRole.Member, membership.Role);
+        Assert.Equal(TenantUserStatus.Active, membership.Status);
+        var workspace = await verify.WorkspaceMembers.SingleAsync(item => item.UserId == userId);
+        Assert.Equal(graph.Invite.WorkspaceId, workspace.WorkspaceId);
+        Assert.Equal(WorkspaceRole.Admin, workspace.Role);
+        Assert.Equal(MembershipStatus.Active, workspace.Status);
+        var session = await verify.Sessions.SingleAsync(item => item.UserId == userId);
+        Assert.Equal(user.SessionGeneration, session.AccountGeneration);
+        Assert.NotNull((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
+    }
+
+    private static async Task<Graph> SeedAsync(string database, bool twoInvites = false)
+    {
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var tenant = new Tenant
+        {
+            Name = "Synthetic federation tenant",
+            DisplayName = "Synthetic federation tenant",
+            Slug = "federation-" + Guid.NewGuid().ToString("N"),
+            Status = TenantStatus.Active
+        };
+        var inviter = new User
+        {
+            DisplayName = "Synthetic inviter",
+            Email = "inviter@example.test",
+            NormalizedEmail = "INVITER@EXAMPLE.TEST",
+            PasswordHash = new Pbkdf2PasswordHasher().HashPassword("SyntheticInviterPassword123"),
+            Status = UserStatus.Active
+        };
+        var workspace = new Workspace
+        {
+            TenantId = tenant.Id,
+            Name = "Synthetic workspace",
+            Slug = "workspace-" + Guid.NewGuid().ToString("N"),
+            Status = WorkspaceStatus.Active,
+            CreatedByUserId = inviter.Id
+        };
+        Invite CreateInvite(string token) => new()
+        {
+            TenantId = tenant.Id,
+            WorkspaceId = workspace.Id,
+            Email = Email,
+            NormalizedEmail = Email.ToUpperInvariant(),
+            TokenHash = new Sha256TokenHasher().HashToken(token),
+            Role = WorkspaceRole.Admin,
+            ExpiresAt = Now.AddHours(1),
+            InvitedByUserId = inviter.Id
+        };
+        var invite = CreateInvite(Token);
+        db.AddRange(tenant, inviter, workspace, invite);
+        if (twoInvites) db.Invites.Add(CreateInvite(SecondToken));
+        await db.SaveChangesAsync();
+
+        var connectionId = Guid.NewGuid();
+        await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+            INSERT INTO federated_identity_connections
+                ("Id", "TenantId", "Issuer", "ClientId", "AllowedHostedDomains", "Enabled")
+            VALUES (@id, @tenant, @issuer, 'synthetic-client', ARRAY['example.test'], true)
+            """, ("id", connectionId), ("tenant", tenant.Id), ("issuer", FederatedIdentityAdmission.GoogleIssuer));
+        return new Graph(tenant, inviter, invite, connectionId);
+    }
+
+    private static Scope CreateScope(string database, Tenant tenant)
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetTenant(tenant.Id, tenant.Slug);
+        var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options, currentTenant);
+        var user = new AnonymousCurrentUser();
+        var clock = new FixedClock();
+        var sessions = new SessionRepository(context);
+        var tenants = new TenantRepository(context);
+        var audit = new DbAuditLogger(context, clock, user, currentTenant);
+        var unitOfWork = new EfUnitOfWork(context);
+        var service = new AuthService(new UserRepository(context), new InviteRepository(context), tenants,
+            new WorkspaceRepository(context), sessions,
+            new UserSessionService(sessions, tenants, audit, clock, unitOfWork),
+            new Pbkdf2PasswordHasher(), new Sha256TokenHasher(), audit,
+            user, clock, unitOfWork, new AuthSecurityOptions(), new FederatedIdentityRepository(context));
+        return new Scope(context, service);
+    }
+
+    private sealed record Graph(Tenant Tenant, User Inviter, Invite Invite, Guid ConnectionId);
+
+    private sealed record Scope(AppDbContext Context, AuthService Service) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Context.DisposeAsync();
+    }
+
+    private sealed class FixedClock : IClock
+    {
+        public DateTimeOffset UtcNow => Now;
+    }
+
+    private sealed class AnonymousCurrentUser : ICurrentUser
+    {
+        public Guid? UserId => null;
+        public Guid? SessionId => null;
+        public string? Email => null;
+        public SystemRole? SystemRole => null;
+        public bool IsAuthenticated => false;
+    }
+}
