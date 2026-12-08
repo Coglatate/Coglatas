@@ -132,19 +132,30 @@ public sealed class AuthService(
 
     // Only a trusted server-side OIDC adapter may invoke this use case.
     // No HTTP endpoint or DI registration is introduced by the foundation slice.
-    public Task<Result<LoginResponse>> SignInFederatedAsync(
+    public async Task<Result<LoginResponse>> SignInFederatedAsync(
         VerifiedOidcIdentity identity,
         string? inviteToken = null,
         CancellationToken cancellationToken = default)
     {
-        if (federatedIdentities is null)
+        if (federatedIdentities is not { } repository)
         {
-            return Task.FromResult(Result<LoginResponse>.Failure(GenericFederatedError));
+            return Result<LoginResponse>.Failure(GenericFederatedError);
         }
 
-        return unitOfWork.ExecuteInTransactionAsync(
-            token => SignInFederatedCoreAsync(federatedIdentities, identity, inviteToken, token),
-            cancellationToken);
+        try
+        {
+            // The host must enter this operation without an ambient transaction.
+            // The unit of work owns rollback before a uniqueness denial is returned.
+            return await unitOfWork.ExecuteInTransactionAsync(
+                token => SignInFederatedCoreAsync(repository, identity, inviteToken, token),
+                cancellationToken);
+        }
+        catch (Exception exception) when (repository.IsIdentityConflict(exception))
+        {
+            // A concurrent legacy registration or another identity may have won
+            // the global email constraint. Do not resolve or link its account.
+            return Result<LoginResponse>.Failure(GenericFederatedError);
+        }
     }
 
     private async Task<Result<LoginResponse>> SignInFederatedCoreAsync(
@@ -184,11 +195,8 @@ public sealed class AuthService(
                 return await RejectFederatedSignInAsync("AccountUnavailable", cancellationToken);
             }
 
-            var membership = await tenants.GetTenantUserAsync(connection.TenantId, user.Id, cancellationToken);
-            if (membership is null ||
-                membership.TenantId != connection.TenantId ||
-                membership.UserId != user.Id ||
-                membership.Status != TenantUserStatus.Active)
+            if (!await repository.HasActiveTenantMembershipForUpdateAsync(
+                connection.TenantId, user.Id, cancellationToken))
             {
                 return await RejectFederatedSignInAsync("MembershipUnavailable", cancellationToken);
             }
