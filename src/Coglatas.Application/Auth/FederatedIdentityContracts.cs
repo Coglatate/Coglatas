@@ -56,6 +56,13 @@ public interface IFederatedIdentityRepository
         FederatedIdentityKey key, CancellationToken cancellationToken = default);
 
     Task AddLinkAsync(FederatedIdentityLink link, CancellationToken cancellationToken = default);
+
+    /// <summary>Lock the exact current active membership until session issuance completes.</summary>
+    Task<bool> HasActiveTenantMembershipForUpdateAsync(
+        Guid tenantId, Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Recognize only identity/email uniqueness conflicts, not unrelated database failures.</summary>
+    bool IsIdentityConflict(Exception exception);
 }
 
 /// <summary>
