@@ -59,6 +59,25 @@ for kind, ordinal in aq.scheduled_slots(lambda: clock[0], sleep):
         assert clock[0] - last[kind] >= (0.05 if kind == "submission" else 0.25) - 1e-10
     last[kind] = clock[0]
 assert counts == {"submission": 10_000, "summary": 2_000}
+assert abs(last["submission"] - 499.95) < 1e-8
+assert abs(last["summary"] - 499.75) < 1e-8
+
+# A blocked generator stretches the schedule without issuing a catch-up burst.
+clock[0] = 0.0
+counts.clear()
+last.clear()
+for kind, ordinal in aq.scheduled_slots(lambda: clock[0], sleep):
+    assert ordinal == counts[kind]
+    counts[kind] += 1
+    if kind in last:
+        interval = 0.05 if kind == "submission" else 0.25
+        assert clock[0] - last[kind] >= interval - 1e-10
+    last[kind] = clock[0]
+    if kind == "submission" and ordinal == 10:
+        clock[0] += 1.0
+assert counts == {"submission": 10_000, "summary": 2_000}
+assert last["submission"] > 500.0
+assert last["summary"] > 500.0
 
 fixed_id = str(UUID(int=1))
 synthetic_target = aq.Target(fixed_id, fixed_id, "/api/v1/public/surveys/" + "a" * 64, "a" * 64, "b" * 64)
@@ -103,8 +122,14 @@ with patch.object(aq, "exchange", exchange):
     assert "actor=signed-in" in actor.headers()["Cookie"]
 assert calls == ["/api/security/csrf-token", "/api/auth/login"]
 with patch.object(aq, "exchange", side_effect=AssertionError("Plan must never open a connection")):
-    with patch.object(sys, "argv", ["aq-loopback.py"]):
+    with patch.object(sys, "argv", ["aq-loopback.py"]), redirect_stdout(StringIO()) as plan_output:
         assert aq.main() == 0
+assert json.loads(plan_output.getvalue()) == {
+    "event": "plan", "arm": "control", "presentations": 100,
+    "submissionOffers": 10_000, "submissionRatePerSecond": 20,
+    "summaryOffers": 2_000, "summaryRatePerSecond": 4, "guestSessions": 20,
+    "requestDeadlineSeconds": 30, "maximumPending": 128,
+}
 
 smoke_args = ["aq-loopback.py", "--functional-smoke-exclusive", "--product-sha", "a" * 40,
               "--product-tree", "b" * 40, "--psql", sys.executable, "--postgres-database",

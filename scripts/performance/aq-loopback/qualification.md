@@ -4,6 +4,21 @@ This protocol governs evidence for the four independent AQ treatments. Keep the
 workload and provisional latency gates from `aq-loopback.py`. Record the
 candidate and resource choices before measured execution.
 
+## Preparation and environment
+
+During feature implementation, run the network-free `verify-contracts.py` and
+`verify-phase-receipt.py` checks. Use the separate untimed, disposable fixture
+smoke for API and PostgreSQL reconciliation. Start timed A/A and treatment runs
+only after the approved feature implementation milestone is complete.
+
+CircleCI is the selected future timed environment, subject to an eligible
+no-cost public-project offering. Verify current plan and license eligibility
+before provisioning. Record the exact executor image and resource classes for
+the generator, Product, and PostgreSQL. Verify actual CPU, memory, storage and
+I/O allocations and isolation in every arm. If the executor cannot support the
+original workload under matched, verifiable conditions, keep performance
+qualification pending. Use public Product source and synthetic fixtures only.
+
 ## Run admission
 
 - Use an exclusive synthetic environment or equivalent isolation with reserved
@@ -48,12 +63,26 @@ passes, record each stream's largest qualifying paired absolute p95 difference
 as its repeatability margin, in milliseconds. A repeatable workload failure
 permits comparative diagnosis and yields no workload acceptance credit.
 
+For each pair and stream, compute the percentage-point difference as
+`100 × abs(successes_A − successes_B) / planned_offers`. Use the original
+10,000 or 2,000 offers as the denominator, including missed offers. Compute
+the latency difference as `abs(p95_A − p95_B)` and the tolerance as
+`0.10 × (p95_A + p95_B) / 2`. Read p95 and p99 from the recorded stream over
+all completed attempts, including failures. Missing percentiles prevent a
+repeatability decision. Retain the receipt precision for the calculations.
+
 ## Independent comparisons
 
 For each PR, run one control–treatment pair and one treatment–control pair.
 Use the same control source and settings for #2394, #2525 and #2430. Qualify
 the disabled #2435 binary with its own A/A because its same-binary control
 includes the Test-only route. Preserve one reviewed feature delta at a time.
+
+The baseline loopback CLI labels cover #2394, #2525, and #2430. For #2435,
+retain the exact candidate-specific Test-only harness and document the queue
+flag state for each arm. Verify route selection and the disabled default in the
+untimed preflight. The baseline CLI's `--arm` label alone does not switch the
+queue flag or prove route selection.
 
 | Candidate | Sole treatment delta | Separate verification |
 | --- | --- | --- |
@@ -69,6 +98,12 @@ in either order, and the other stream's p95 stays within its A/A margin of the
 matched control. Report per-arm p99 and outcome counts. Use the full workload
 gate and durable correctness requirements to determine qualification independently
 of the comparative result.
+
+For example, valid, passing A/A pairs with submission p95s of 1,000/1,040 and
+1,020/1,050 ms establish a submission margin of 40 ms. Treatment improvements
+of 50 and 40 ms in opposite orders fail the improvement criterion because
+both orderings must exceed the margin. An arm can still meet the absolute
+latency and durable-write gates.
 
 Reconcile acknowledged receipts with API summaries, campaign counters, all
 per-target counters, durable PostgreSQL submission rows and one matching audit
