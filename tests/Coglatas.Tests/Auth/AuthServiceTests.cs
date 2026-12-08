@@ -649,6 +649,7 @@ public sealed class AuthServiceTests
         private AuthFixture(AuthSecurityOptions? securityOptions)
         {
             CurrentUser = new FakeCurrentUser();
+            FederatedIdentities = new FakeFederatedIdentityRepository(TenantUsers);
             Service = new AuthService(
                 new FakeUserRepository(Users),
                 new FakeInviteRepository(Invites),
@@ -666,7 +667,7 @@ public sealed class AuthServiceTests
                 FederatedIdentities);
         }
 
-        public FakeFederatedIdentityRepository FederatedIdentities { get; } = new();
+        public FakeFederatedIdentityRepository FederatedIdentities { get; }
         public Dictionary<Guid, User> Users { get; } = [];
         private Dictionary<string, Invite> Invites { get; } = [];
         private Dictionary<Guid, Tenant> Tenants { get; } = [];
@@ -794,10 +795,15 @@ public sealed class AuthServiceTests
         }
     }
 
-    private sealed class FakeFederatedIdentityRepository : IFederatedIdentityRepository
+    private sealed class FakeFederatedIdentityRepository(List<TenantUser> memberships) : IFederatedIdentityRepository
     {
         public Dictionary<Guid, FederatedConnection> Connections { get; } = [];
         public Dictionary<FederatedIdentityKey, FederatedIdentityLink> Links { get; } = [];
+
+        public Task<bool> HasActiveTenantMembershipForUpdateAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(memberships.Any(item => item.TenantId == tenantId && item.UserId == userId && item.Status == TenantUserStatus.Active));
+
+        public bool IsIdentityConflict(Exception exception) => false;
 
         public Task<FederatedConnection?> GetConnectionForUpdateAsync(Guid connectionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Connections.GetValueOrDefault(connectionId));
