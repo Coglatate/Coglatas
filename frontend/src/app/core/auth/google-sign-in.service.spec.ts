@@ -16,7 +16,7 @@ describe('GoogleSignInService', () => {
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search = new URLSearchParams({
       client_id: 'synthetic-client',
-      redirect_uri: document.location.origin + '/api/auth/google/callback',
+      redirect_uri: window.location.origin + '/api/auth/google/callback',
       response_type: 'code',
       code_challenge_method: 'S256',
       state: 'synthetic-state',
