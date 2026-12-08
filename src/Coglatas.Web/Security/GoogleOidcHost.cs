@@ -179,13 +179,9 @@ internal static class GoogleOidcHost
             (inviteValues.Count == 1 && (string.IsNullOrWhiteSpace(inviteValues[0]) || inviteValues[0]!.Length > 512)))
             return Results.BadRequest();
 
-        var connection = await unitOfWork.ExecuteInTransactionAsync(
-            token => identities.GetConnectionForUpdateAsync(settings.ConnectionId, token), cancellationToken);
-        if (connection is null || !connection.Enabled || connection.Revision == Guid.Empty ||
-            connection.TenantId != tenant.TenantId || connection.Id != settings.ConnectionId ||
-            !string.Equals(connection.Issuer, FederatedIdentityAdmission.GoogleIssuer, StringComparison.Ordinal) ||
-            !string.Equals(connection.ClientId, settings.ClientId, StringComparison.Ordinal) ||
-            connection.AllowedHostedDomains is not { Count: > 0 })
+        var connection = await GetEligibleConnectionAsync(context, settings, tenant,
+            identities, unitOfWork, cancellationToken);
+        if (connection is null)
             return Results.NotFound();
 
         var properties = new AuthenticationProperties { RedirectUri = "/app/" };
@@ -198,7 +194,46 @@ internal static class GoogleOidcHost
         if (inviteValues.Count == 1) properties.Items[InviteKey] = inviteValues[0];
 
         context.Items[ChallengeMarker] = settings;
-        return Results.Challenge(properties, [Scheme]);
+        // The standard handler owns protected state and correlation cookies.
+        // Return only its exact approved Location to the same-origin SPA.
+        // This avoids weakening the existing form-action CSP.
+        await context.ChallengeAsync(Scheme, properties);
+        if (context.Response.HasStarted)
+            return Results.Empty;
+
+        var locations = context.Response.Headers.Location;
+        var approved = context.Response.StatusCode == StatusCodes.Status302Found &&
+            locations.Count == 1 && IsAllowedAuthorizationRedirect(context, locations[0]);
+        var authorizationUrl = approved ? locations[0] : null;
+        context.Response.Headers.Remove("Location");
+        if (authorizationUrl is null)
+            return Results.BadRequest();
+        context.Response.StatusCode = StatusCodes.Status200OK;
+        return Results.Json(new { authorizationUrl });
+    }
+
+    internal static async Task<bool> IsAvailableAsync(HttpContext context, Settings? settings,
+        ICurrentTenant tenant, IFederatedIdentityRepository identities, IUnitOfWork unitOfWork,
+        CancellationToken cancellationToken) =>
+        await GetEligibleConnectionAsync(context, settings, tenant, identities, unitOfWork, cancellationToken) is not null;
+
+    private static async Task<FederatedConnection?> GetEligibleConnectionAsync(
+        HttpContext context, Settings? settings, ICurrentTenant tenant,
+        IFederatedIdentityRepository identities, IUnitOfWork unitOfWork, CancellationToken cancellationToken)
+    {
+        if (settings is null || !settings.MatchesOrigin(context.Request) ||
+            !tenant.IsAvailable || tenant.IsPlatformScope ||
+            context.User.Identity?.IsAuthenticated == true)
+            return null;
+
+        var connection = await unitOfWork.ExecuteInTransactionAsync(
+            token => identities.GetConnectionForUpdateAsync(settings.ConnectionId, token), cancellationToken);
+        return connection is { Enabled: true } && connection.Revision != Guid.Empty &&
+            connection.TenantId == tenant.TenantId && connection.Id == settings.ConnectionId &&
+            string.Equals(connection.Issuer, FederatedIdentityAdmission.GoogleIssuer, StringComparison.Ordinal) &&
+            string.Equals(connection.ClientId, settings.ClientId, StringComparison.Ordinal) &&
+            connection.AllowedHostedDomains is { Count: > 0 }
+            ? connection : null;
     }
 
     private static Task ProjectTokenAsync(TokenValidatedContext context, Settings settings)
