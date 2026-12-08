@@ -221,9 +221,11 @@ internal static class GoogleOidcHost
         HttpContext context, Settings? settings, ICurrentTenant tenant,
         IFederatedIdentityRepository identities, IUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
+        // The runtime flag describes connection availability, not the
+        // current user's authentication state. A subsequent SPA logout can
+        // still offer Google sign-in; StartAsync rejects authenticated callers.
         if (settings is null || !settings.MatchesOrigin(context.Request) ||
-            !tenant.IsAvailable || tenant.IsPlatformScope ||
-            context.User.Identity?.IsAuthenticated == true)
+            !tenant.IsAvailable || tenant.IsPlatformScope)
             return null;
 
         var connection = await unitOfWork.ExecuteInTransactionAsync(
