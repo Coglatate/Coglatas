@@ -1,4 +1,5 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { GoogleSignInService } from '../../../core/auth/google-sign-in.service';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { take } from 'rxjs';
@@ -25,6 +26,10 @@ export class InviteRegistrationPageComponent {
   private readonly state = signal<InviteRegistrationViewModel>(initialState(this.inviteToken));
 
   readonly viewState = this.state.asReadonly();
+  readonly googleSignIn = inject(GoogleSignInService);
+  readonly isGoogleSubmitting = signal(false);
+  private readonly googleFailed = signal(false);
+  readonly googleError = computed(() => this.googleFailed() ? this.i18n.translate('login.googleFailure') : null);
   readonly canShowForm = computed(() => ['valid', 'registrationFailure'].includes(this.state().status));
 
   constructor() {
@@ -48,9 +53,26 @@ export class InviteRegistrationPageComponent {
     void this.router.navigateByUrl(urlTree, { replaceUrl: true });
   }
 
+  startGoogleRegistration(): void {
+    const currentState = this.state();
+    if (!this.googleSignIn.available() || !this.inviteToken || !this.canShowForm() ||
+        currentState.submitDisabled || !currentState.email || this.isGoogleSubmitting()) {
+      return;
+    }
+
+    this.googleFailed.set(false);
+    this.isGoogleSubmitting.set(true);
+    this.googleSignIn.begin(this.inviteToken).pipe(take(1)).subscribe({
+      error: () => {
+        this.isGoogleSubmitting.set(false);
+        this.googleFailed.set(true);
+      }
+    });
+  }
+
   submitRegistration(model: InviteRegistrationFormSubmit): void {
     const currentState = this.state();
-    if (!this.inviteToken || currentState.submitDisabled || !currentState.email) {
+    if (!this.inviteToken || currentState.submitDisabled || !currentState.email || this.isGoogleSubmitting()) {
       return;
     }
 
