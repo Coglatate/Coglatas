@@ -1,5 +1,6 @@
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
+using Coglatas.Web.Security;
 
 namespace Coglatas.Web.Middleware;
 
@@ -37,10 +38,17 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
                 headers["Expires"] = "0";
             }
 
+            if (context.Request.Path == GoogleOidcHost.StartPath ||
+                context.Request.Path == GoogleOidcHost.CallbackPath)
+            {
+                headers["Referrer-Policy"] = "no-referrer";
+            }
+
             if (HttpSecurityPolicy.IsRedirectStatusCode(context.Response.StatusCode) &&
                 headers.TryGetValue("Location", out var locations) &&
                 locations.Count > 0 &&
-                !HttpSecurityPolicy.IsApprovedRedirectLocation(context.Request, locations[0]))
+                !HttpSecurityPolicy.IsApprovedRedirectLocation(context.Request, locations[0]) &&
+                !GoogleOidcHost.IsAllowedAuthorizationRedirect(context, locations[0]))
             {
                 // Redirect targets are server-owned. A future endpoint that
                 // needs a cross-origin redirect must add an explicitly reviewed

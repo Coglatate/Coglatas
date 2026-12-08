@@ -1,4 +1,5 @@
 using Coglatas.Application;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Domain.Enums;
@@ -56,7 +57,7 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
         .PersistKeysToFileSystem(new DirectoryInfo(keysDirectory));
 }
 
-builder.Services
+var authentication = builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -64,6 +65,8 @@ builder.Services
         HttpSecurityPolicy.ConfigureAuthenticationCookie(options, security);
         options.EventsType = typeof(DbSessionCookieAuthenticationEvents);
     });
+
+var googleOidc = GoogleOidcHost.Configure(authentication, builder.Configuration);
 
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR();
@@ -289,6 +292,7 @@ if (browserSmokeResponseGateEnabled)
 }
 
 app.MapControllers();
+GoogleOidcHost.Map(app, googleOidc);
 if (browserSmokeResponseGateEnabled)
 {
     BrowserSmokeAuthorizationOutboxProbe.MapEndpoint(app, app.Environment.EnvironmentName, browserSmokeResponseGateEnabled);
