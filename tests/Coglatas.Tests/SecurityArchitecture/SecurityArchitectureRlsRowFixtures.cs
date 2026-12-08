@@ -209,7 +209,11 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             && !(historicalForms && (row, property.Name) is
                 (FormResponse, nameof(FormResponse.MaskRespondent)) or
                 (User, nameof(User.SessionGeneration)) or
-                (Session, nameof(Session.AccountGeneration)))).ToArray();
+                (Session, nameof(Session.AccountGeneration)) or
+                (Session, nameof(Session.FederatedConnectionId)) or
+                (Session, nameof(Session.FederatedConnectionRevision)) or
+                (Session, nameof(Session.FederatedIssuer)) or
+                (Session, nameof(Session.FederatedSubject)))).ToArray();
         var sql = "INSERT INTO public.\"" + table.Name + "\" (" +
             string.Join(",", properties.Select(property => "\"" + property.GetColumnName(table) + "\"")) + ") VALUES (" +
             string.Join(",", properties.Select((_, i) => "@p" + i)) + ")";
