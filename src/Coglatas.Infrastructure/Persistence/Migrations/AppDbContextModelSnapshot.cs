@@ -6027,6 +6027,22 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("FederatedConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FederatedConnectionRevision")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FederatedIssuer")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .UseCollation("C");
+
+                    b.Property<string>("FederatedSubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .UseCollation("C");
+
                     b.Property<DateTimeOffset?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -6049,6 +6065,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedAt");
 
                     b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("FederatedConnectionId");
 
                     b.HasIndex("RevokedAt");
 
