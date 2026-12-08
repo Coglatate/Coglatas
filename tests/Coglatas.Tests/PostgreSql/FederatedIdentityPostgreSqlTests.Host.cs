@@ -161,7 +161,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.UserId);
         Assert.NotEqual(Guid.Empty, result.SessionId);
-        Assert.Equal("User", result.Role);
+        Assert.Equal(Coglatas.Domain.Enums.SystemRole.User.ToString(), result.Role);
         return result.UserId;
     }
 
