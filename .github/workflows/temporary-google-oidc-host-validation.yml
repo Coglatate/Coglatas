@@ -1,8 +1,8 @@
-name: Google OIDC host candidate validation (temporary)
+name: Google OIDC HTTPS and persistence qualification (temporary)
 
 on:
   push:
-    branches: ['verification/google-oidc-host-20261208']
+    branches: ['verification/google-oidc-host-qualification-20261208']
 
 permissions:
   contents: read
@@ -49,41 +49,23 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          candidate='18e552d75b54ac85b48bfabf6e7edf5e7c9e791d'
+          candidate='5fdf76cdd85d86d91de6c25756796b622eaced91'
           git merge-base --is-ancestor "$candidate" HEAD
           test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-host-validation.yml'
           python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
-      - name: Generate dependency lock evidence for review
-        run: |
-          dotnet restore Coglatas.slnx --force-evaluate -p:RestoreLockedMode=false --disable-parallel --verbosity minimal
-          python3 - <<'PY'
-          import hashlib, json, pathlib, shutil, subprocess
-          paths = subprocess.check_output(['git','diff','--name-only','-z']).decode().strip('\0').split('\0')
-          assert paths and all(p.endswith('/packages.lock.json') for p in paths), paths
-          target = pathlib.Path('artifacts/google-oidc-locks')
-          target.mkdir(parents=True, exist_ok=True)
-          manifest = []
-          for name in paths:
-              source = pathlib.Path(name)
-              destination = target / 'locks' / source
-              destination.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(source, destination)
-              manifest.append({'path': name, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
-          (target / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-          (target / 'dependency-lock-diff.patch').write_bytes(subprocess.check_output(['git','diff','--','*packages.lock.json']))
-          print(json.dumps(manifest))
-          PY
-      - name: Upload generated locks and exact dependency diff
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: google-oidc-generated-locks
-          path: artifacts/google-oidc-locks
-          if-no-files-found: error
-          retention-days: 7
-      - name: Verify locked restore and build candidate
+      - name: Restore exact artifact-verified dependency locks
         run: |
           dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
-          dotnet build tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-restore --disable-build-servers -m:1
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Build exact host qualification candidate
+        run: |
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Execute architecture boundaries
+        run: >-
+          dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --logger "trx;LogFileName=architecture.trx"
+          --results-directory artifacts/federation-host
       - name: Execute federation and historical-schema regressions
         run: >-
           dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
@@ -105,9 +87,11 @@ jobs:
           def selected(name):
               return [r for r in rows if name in methods.get(r.attrib.get('testId'), ('',''))[0]]
           assert len(selected('.AuthServiceTests')) == 47
-          assert len(selected('.FederatedIdentityPostgreSqlTests')) == 8
+          assert len(selected('.FederatedIdentityPostgreSqlTests')) == 10
           assert len(selected('.GoogleOidcClaimProjectionTests')) == 11
           expected = [
+              'HostedOidcCodeFlowIssuesCanonicalCookieAndRejectsReplayAndRevokedSession',
+              'HostedOidcRejectsInvalidProtocolAndAdmissionWithoutProvisioning',
               'LiveRecoveryGuardsDetectMissingPoliciesBroadGrantsBypassAndPolicyWeakening',
               'CommittedIncompleteRecoveryAndChangedRowsCannotMatchTheOriginalIdentity',
               'FailedAllTablePreparationRollsBackEveryRowGuardPolicyGrantAndRole',
@@ -126,6 +110,6 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: google-oidc-host-validation
-          path: artifacts/federation-host/federation-host.trx
+          path: artifacts/federation-host/*.trx
           if-no-files-found: error
           retention-days: 7
