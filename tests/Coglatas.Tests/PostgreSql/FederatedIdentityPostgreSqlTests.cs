@@ -178,6 +178,119 @@ public sealed class FederatedIdentityPostgreSqlTests
             await transaction.RollbackAsync();
         });
 
+    [PostgreSqlFact]
+    public Task ConnectionRevisionRotationRejectsOldChallengeAndSessionsWithoutDisruptingLocalLogin() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+            Guid userId;
+            Guid sessionId;
+            Guid localSessionId;
+            await using (var first = CreateScope(database, graph.Tenant))
+            {
+                var result = await first.Service.SignInFederatedAsync(identity, Token);
+                Assert.True(result.IsSuccess, result.Error);
+                userId = result.Value!.UserId;
+                sessionId = result.Value.SessionId;
+                var local = await first.Service.LoginAsync(new LoginRequest(graph.Inviter.Email, "SyntheticInviterPassword123"));
+                Assert.True(local.IsSuccess, local.Error);
+                localSessionId = local.Value!.SessionId;
+            }
+
+            await using (var check = CreateScope(database, graph.Tenant))
+            {
+                Assert.True((await check.Sessions.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+                Assert.False((await check.WithoutFederation.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+                Assert.True((await check.Sessions.ValidateSessionAsync(graph.Inviter.Id, localSessionId, null, false)).IsValid);
+            }
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id
+                """, ("id", graph.ConnectionId));
+            await using (var disabled = CreateScope(database, graph.Tenant))
+            {
+                Assert.False((await disabled.Sessions.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+            }
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id
+                """, ("id", graph.ConnectionId));
+            var revision = await ReadRevisionAsync(database, graph.ConnectionId);
+            Assert.NotEqual(identity.ConnectionRevision, revision);
+
+            await using var enabled = CreateScope(database, graph.Tenant);
+            Assert.False((await enabled.Service.SignInFederatedAsync(identity)).IsSuccess);
+            Assert.False((await enabled.Sessions.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+            Assert.True((await enabled.Sessions.ValidateSessionAsync(graph.Inviter.Id, localSessionId, null, false)).IsValid);
+            var refreshed = await enabled.Service.SignInFederatedAsync(identity with { ConnectionRevision = revision });
+            Assert.True(refreshed.IsSuccess, refreshed.Error);
+            Assert.Equal(userId, refreshed.Value!.UserId);
+            Assert.True((await enabled.Sessions.ValidateSessionAsync(userId, refreshed.Value.SessionId, null, false)).IsValid);
+        });
+
+    [PostgreSqlFact]
+    public Task MembershipSuspensionPermanentlyRevokesFederatedSessionEvenAfterReactivation() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+            Guid userId;
+            Guid sessionId;
+            await using (var first = CreateScope(database, graph.Tenant))
+            {
+                var result = await first.Service.SignInFederatedAsync(identity, Token);
+                Assert.True(result.IsSuccess, result.Error);
+                userId = result.Value!.UserId;
+                sessionId = result.Value.SessionId;
+            }
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE tenant_users SET "Status"='Suspended'
+                WHERE "TenantId"=@tenant AND "UserId"=@user
+                """, ("tenant", graph.Tenant.Id), ("user", userId));
+            await using (var suspended = CreateScope(database, graph.Tenant))
+            {
+                Assert.False((await suspended.Sessions.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+                var old = await suspended.Context.Sessions.SingleAsync(item => item.Id == sessionId);
+                Assert.NotNull(old.RevokedAt);
+            }
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE tenant_users SET "Status"='Active'
+                WHERE "TenantId"=@tenant AND "UserId"=@user
+                """, ("tenant", graph.Tenant.Id), ("user", userId));
+
+            await using var restored = CreateScope(database, graph.Tenant);
+            Assert.False((await restored.Sessions.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+            var newLogin = await restored.Service.SignInFederatedAsync(identity);
+            Assert.True(newLogin.IsSuccess, newLogin.Error);
+            Assert.True((await restored.Sessions.ValidateSessionAsync(userId, newLogin.Value!.SessionId, null, false)).IsValid);
+        });
+
+    [PostgreSqlFact]
+    public Task TenantDeletionAndRestoreCannotReviveExistingFederatedSessions() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            Guid userId;
+            Guid sessionId;
+            await using (var first = CreateScope(database, graph.Tenant))
+            {
+                var result = await first.Service.SignInFederatedAsync(Identity(graph), Token);
+                Assert.True(result.IsSuccess, result.Error);
+                userId = result.Value!.UserId;
+                sessionId = result.Value.SessionId;
+            }
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE tenants SET "DeletedAt"=CURRENT_TIMESTAMP WHERE "Id"=@id
+                """, ("id", graph.Tenant.Id));
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE tenants SET "DeletedAt"=NULL WHERE "Id"=@id
+                """, ("id", graph.Tenant.Id));
+            await using var restored = CreateScope(database, graph.Tenant);
+            Assert.False((await restored.Sessions.ValidateSessionAsync(userId, sessionId, null, false)).IsValid);
+            Assert.NotNull((await restored.Context.Sessions.SingleAsync(item => item.Id == sessionId)).RevokedAt);
+        });
+
     private static Task WithDatabase(Func<string, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), scenario);
@@ -281,17 +394,20 @@ public sealed class FederatedIdentityPostgreSqlTests
         var tenants = new TenantRepository(context);
         var audit = new DbAuditLogger(context, clock, user, currentTenant);
         var unitOfWork = new EfUnitOfWork(context);
+        var federation = new FederatedIdentityRepository(context);
+        var sessionService = new UserSessionService(sessions, tenants, audit, clock, unitOfWork, federation);
+        var withoutFederation = new UserSessionService(sessions, tenants, audit, clock, unitOfWork);
         var service = new AuthService(new UserRepository(context), new InviteRepository(context), tenants,
-            new WorkspaceRepository(context), sessions,
-            new UserSessionService(sessions, tenants, audit, clock, unitOfWork),
+            new WorkspaceRepository(context), sessions, sessionService,
             new Pbkdf2PasswordHasher(), new Sha256TokenHasher(), audit,
-            user, clock, unitOfWork, new AuthSecurityOptions(), new FederatedIdentityRepository(context));
-        return new Scope(context, service);
+            user, clock, unitOfWork, new AuthSecurityOptions(), federation);
+        return new Scope(context, service, sessionService, withoutFederation);
     }
 
     private sealed record Graph(Tenant Tenant, User Inviter, Invite Invite, Guid ConnectionId, Guid Revision);
 
-    private sealed record Scope(AppDbContext Context, AuthService Service) : IAsyncDisposable
+    private sealed record Scope(AppDbContext Context, AuthService Service,
+        UserSessionService Sessions, UserSessionService WithoutFederation) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Context.DisposeAsync();
     }
