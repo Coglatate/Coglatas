@@ -314,15 +314,23 @@ if (browserSmokeResponseGateEnabled)
 // Runtime flags are loaded as a same-origin external script so the Angular
 // bootstrap remains compatible with the production CSP (script-src 'self').
 app.MapGet("/api/ui/runtime-config.js", async (
+    HttpContext context,
     IFeatureFlagService featureFlags,
+    ICurrentTenant tenant,
+    IFederatedIdentityRepository identities,
+    IUnitOfWork unitOfWork,
     CancellationToken cancellationToken) =>
 {
     var flags = new Dictionary<string, bool>(StringComparer.Ordinal)
     {
         ["realtime.signalR"] = await featureFlags.IsEnabledAsync(FeatureKeys.RealtimeSignalR, cancellationToken),
         ["tasks.kanbanV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.KanbanV1, cancellationToken),
-        ["tasks.ganttV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.GanttV1, cancellationToken)
+        ["tasks.ganttV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.GanttV1, cancellationToken),
+        ["authentication.google"] = await GoogleOidcHost.IsAvailableAsync(
+            context, googleOidc, tenant, identities, unitOfWork, cancellationToken)
     };
+    // This presentation hint is tenant- and session-dependent.
+    context.Response.Headers.CacheControl = "no-store";
     return Results.Text(
         $"window.__COGLATAS_FEATURE_FLAGS__ = {JsonSerializer.Serialize(flags)};",
         "text/javascript; charset=utf-8");
