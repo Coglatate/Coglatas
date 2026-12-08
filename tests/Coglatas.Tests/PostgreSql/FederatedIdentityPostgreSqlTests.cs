@@ -125,6 +125,9 @@ public sealed class FederatedIdentityPostgreSqlTests
             await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                 UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id
                 """, ("id", graph.ConnectionId));
+            var currentRevision = await ReadRevisionAsync(database, graph.ConnectionId);
+            Assert.NotEqual(graph.Revision, currentRevision);
+            identity = identity with { ConnectionRevision = currentRevision };
             await using var admin = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             await using var transaction = await admin.Database.BeginTransactionAsync();
             var membership = await admin.TenantUsers.SingleAsync();
@@ -182,9 +185,13 @@ public sealed class FederatedIdentityPostgreSqlTests
     private static Task<long> CountLinksAsync(string database) =>
         PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, "SELECT count(*) FROM federated_identity_links");
 
+    private static Task<Guid> ReadRevisionAsync(string database, Guid connectionId) =>
+        PostgreSqlMigrationTestDatabase.ScalarAsync<Guid>(database,
+            """SELECT "Revision" FROM federated_identity_connections WHERE "Id"=@id""", ("id", connectionId));
+
     private static VerifiedOidcIdentity Identity(Graph graph) =>
         new(graph.ConnectionId, FederatedIdentityAdmission.GoogleIssuer, Subject,
-            "synthetic-client", null, "example.test", Email, true, "Synthetic user");
+            "synthetic-client", null, "example.test", Email, true, "Synthetic user", graph.Revision);
 
     private static async Task AssertCommittedAsync(string database, Graph graph, Guid userId)
     {
@@ -204,6 +211,10 @@ public sealed class FederatedIdentityPostgreSqlTests
         Assert.Equal(MembershipStatus.Active, workspace.Status);
         var session = await verify.Sessions.SingleAsync(item => item.UserId == userId);
         Assert.Equal(user.SessionGeneration, session.AccountGeneration);
+        Assert.Equal(graph.ConnectionId, session.FederatedConnectionId);
+        Assert.Equal(graph.Revision, session.FederatedConnectionRevision);
+        Assert.Equal(FederatedIdentityAdmission.GoogleIssuer, session.FederatedIssuer);
+        Assert.Equal(Subject, session.FederatedSubject);
         Assert.NotNull((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
     }
 
@@ -255,7 +266,8 @@ public sealed class FederatedIdentityPostgreSqlTests
                 ("Id", "TenantId", "Issuer", "ClientId", "AllowedHostedDomains", "Enabled")
             VALUES (@id, @tenant, @issuer, 'synthetic-client', ARRAY['example.test'], true)
             """, ("id", connectionId), ("tenant", tenant.Id), ("issuer", FederatedIdentityAdmission.GoogleIssuer));
-        return new Graph(tenant, inviter, invite, connectionId);
+        var revision = await ReadRevisionAsync(database, connectionId);
+        return new Graph(tenant, inviter, invite, connectionId, revision);
     }
 
     private static Scope CreateScope(string database, Tenant tenant)
@@ -277,7 +289,7 @@ public sealed class FederatedIdentityPostgreSqlTests
         return new Scope(context, service);
     }
 
-    private sealed record Graph(Tenant Tenant, User Inviter, Invite Invite, Guid ConnectionId);
+    private sealed record Graph(Tenant Tenant, User Inviter, Invite Invite, Guid ConnectionId, Guid Revision);
 
     private sealed record Scope(AppDbContext Context, AuthService Service) : IAsyncDisposable
     {
