@@ -14,7 +14,7 @@ federation nor sufficient authority to link an existing user.
 
 This change adds an internal adapter contract, Google-specific admission checks,
 a transactional Application use case, and a PostgreSQL-specific persistence
-adapter and migration. There is no public route, registered federation provider,
+adapter, migrations and session provenance validation. There is no public route, registered federation provider,
 UI button, new dependency or production activation. The repository is deliberately
 not registered in production DI until the host and session lifecycle integration
 are qualified. An unconfigured use case fails closed. Existing Cookie
@@ -30,8 +30,8 @@ available.
    signature/JWKS, issuer, audience, expiry, nonce, state and browser correlation
    validation. It rejects ambiguous/duplicate claims or multi-audience tokens;
    when present, authorized party must identify the exact client. Challenge
-   state binds the selected connection and an optional short-lived invite
-   reference to the browser. Claims are not accepted in a JSON request.
+   state binds the selected connection ID and current revision and an optional
+   short-lived invite reference to the browser. Claims are not accepted in a JSON request.
 3. The application reads current connection configuration, checks the exact
    Google issuer/client/verified hosted-domain/verified email, and resolves
    the global external identity by issuer and subject.
@@ -89,7 +89,7 @@ credential-bearing users remain unchanged.
 
 Migration `20261208100000_AddFederatedIdentityPersistence` creates two
 SQL-managed relations following the existing Task source-policy persistence
-precedent. No EF model snapshot alteration or credential seeding is needed.
+precedent. That migration does not modify the EF model snapshot or seed credentials.
 
 | Relation | Ownership | Key and constraints |
 | --- | --- | --- |
@@ -117,11 +117,41 @@ disabled connections, concurrent membership suspension, transaction enforcement,
 ordinal subject comparison, and database ownership guards. No test has been
 executed in the authoring runtime.
 
+## Session provenance and revocation candidate
+
+Migration `20261208110000_BindFederatedSessionsToConnectionRevision` adds nullable
+session provenance fields and a connection revision. The EF model and snapshot
+describe the four session fields and connection index; SQL owns the relational
+integrity and lifecycle guards. The session foreign keys bind the connection and
+the exact external identity owner. All fields must be absent for a local session
+or complete for a federated session.
+
+- Successful JIT and returning sign-in bind the new session to the admitted
+  connection ID, revision, issuer and subject.
+- Changing connection policy (including disabling/re-enabling it, client ID,
+  issuer or hosted domains) rotates the revision. An old challenge or session
+  cannot regain validity when the connection is re-enabled.
+- The session validator reads current connection, external identity, user and
+  originating Tenant membership authority, even on a request without a selected
+  Tenant. An absent federation repository denies a bound session.
+- PostgreSQL revokes sessions on loss of the originating active membership or
+  active Tenant, so reactivation does not resurrect old sessions. Local password
+  sessions remain subject to their existing policies.
+- The migration refuses destructive downgrade while bound sessions survive.
+  This is not a production recovery runbook.
+
+These checks are local authority checks, not Google account lifecycle
+notifications: detecting a Google-side suspension without local changes requires
+a separately approved directory lifecycle integration or bounded reauthentication
+policy. No refresh/access/ID tokens are stored. A real HTTP adapter, production
+registration and browser evidence are still required before activation.
+
 ## Next integration slices
 
-1. Compile and execute the PostgreSQL candidate and complete the session
-   provenance, connection revision/disable, deprovisioning, revocation and
-   membership lifecycle integration before registering the repository in the host.
+1. Compile and execute the PostgreSQL candidate, including session provenance,
+   connection revision/disable, membership lifecycle and unchanged local login.
+   Qualify provider-side deprovisioning and HTTP/runtime integration before
+   registering and enabling the repository in the host.
 2. Add the maintained ASP.NET Core OpenID Connect package matching the target
    framework with restored lockfiles and dependency review. Compose the handler
    with the existing cookie/session helpers. Keep tokens transient; request
@@ -153,8 +183,11 @@ The added Application tests exercise invitation-backed creation without a
 password, role boundaries, subject lookup after email change, email collision,
 connection/claim/invite denials, tenant/account lifecycle and password rejection.
 The Application tests use test doubles and the new PostgreSQL integration tests
-require the real migration harness. Neither has been executed in this authoring
-runtime; authored tests are not evidence of passing behavior. Build, CI,
+require the real migration harness. Additional cases exercise old challenges,
+connection revision changes, membership/Tenant restoration and missing
+repository rejection. Authored tests are not evidence of passing behavior.
+Dedicated validation workflow changes belong only on a verification branch,
+not in the product PR. Build, CI,
 migrated DB, browser and school-approved end-to-end checks remain open.
 No production secrets or actual school configuration belong in this repository.
 
