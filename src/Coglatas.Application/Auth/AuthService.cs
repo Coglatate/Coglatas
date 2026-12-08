@@ -19,11 +19,13 @@ public sealed class AuthService(
     ICurrentUser currentUser,
     IClock clock,
     IUnitOfWork unitOfWork,
-    AuthSecurityOptions securityOptions) : IAuthService
+    AuthSecurityOptions securityOptions,
+    IFederatedIdentityRepository? federatedIdentities = null) : IAuthService, IFederatedAuthService
 {
     private const int MinimumPasswordLength = 8;
     private const string GenericLoginError = "Invalid email or password.";
     private const string GenericInviteError = "Invite is invalid or expired.";
+    private const string GenericFederatedError = "External sign-in is unavailable.";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
     private static volatile string? _placeholderPasswordHash;
 
@@ -61,6 +63,14 @@ public sealed class AuthService(
         if (user is not null &&
             (!await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(user, cancellationToken) ||
              !string.Equals(user.NormalizedEmail, normalizedEmail, StringComparison.Ordinal)))
+        {
+            user = null;
+        }
+
+        // An empty hash denotes the absence of a local credential, not a password.
+        // In particular, an external-only user must not be locked out by attempts
+        // against a password they have never had.
+        if (user is not null && string.IsNullOrWhiteSpace(user.PasswordHash))
         {
             user = null;
         }
@@ -118,6 +128,151 @@ public sealed class AuthService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, session, cancellationToken));
+    }
+
+    // Only a trusted server-side OIDC adapter may invoke this use case.
+    // No HTTP endpoint or DI registration is introduced by the foundation slice.
+    public Task<Result<LoginResponse>> SignInFederatedAsync(
+        VerifiedOidcIdentity identity,
+        string? inviteToken = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (federatedIdentities is null)
+        {
+            return Task.FromResult(Result<LoginResponse>.Failure(GenericFederatedError));
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync(
+            token => SignInFederatedCoreAsync(federatedIdentities, identity, inviteToken, token),
+            cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> SignInFederatedCoreAsync(
+        IFederatedIdentityRepository repository,
+        VerifiedOidcIdentity identity,
+        string? inviteToken,
+        CancellationToken cancellationToken)
+    {
+        var connection = await repository.GetConnectionForUpdateAsync(identity.ConnectionId, cancellationToken);
+        var key = connection is null ? null : FederatedIdentityAdmission.ResolveGoogleKey(connection, identity);
+        if (connection is null || key is null)
+        {
+            return await RejectFederatedSignInAsync("ConnectionOrClaimsRejected", cancellationToken);
+        }
+
+        var tenant = await tenants.GetTenantAsync(connection.TenantId, cancellationToken);
+        if (tenant is null || tenant.DeletedAt.HasValue || tenant.Status != TenantStatus.Active)
+        {
+            return await RejectFederatedSignInAsync("TenantUnavailable", cancellationToken);
+        }
+
+        var link = await repository.GetLinkForUpdateAsync(key, cancellationToken);
+        if (link is not null)
+        {
+            // Additional tenant membership and linking an existing local account
+            // are distinct, explicitly authenticated operations, not JIT login.
+            if (link.Key != key || inviteToken is not null)
+            {
+                return await RejectFederatedSignInAsync("LinkOrInviteRejected", cancellationToken);
+            }
+
+            var user = await users.GetByIdAsync(link.UserId, cancellationToken);
+            if (user is null ||
+                !await unitOfWork.LockCurrentAccountForSessionIssuanceAsync(user, cancellationToken) ||
+                !CanUserLogin(user) || user.SystemRole != SystemRole.User || IsLockedOut(user))
+            {
+                return await RejectFederatedSignInAsync("AccountUnavailable", cancellationToken);
+            }
+
+            var membership = await tenants.GetTenantUserAsync(connection.TenantId, user.Id, cancellationToken);
+            if (membership is null ||
+                membership.TenantId != connection.TenantId ||
+                membership.UserId != user.Id ||
+                membership.Status != TenantUserStatus.Active)
+            {
+                return await RejectFederatedSignInAsync("MembershipUnavailable", cancellationToken);
+            }
+
+            // A verified email can change; it must not change identity ownership
+            // or overwrite an existing account's address during a sign-in.
+            user.LastLoginAt = clock.UtcNow;
+            var session = CreateSession(user);
+            await sessions.AddAsync(session, cancellationToken);
+            await LogFederatedSuccessAsync(user.Id, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, session, cancellationToken));
+        }
+
+        if (string.IsNullOrWhiteSpace(inviteToken))
+        {
+            return await RejectFederatedSignInAsync("InviteRequired", cancellationToken);
+        }
+
+        var inviteResult = await GetUsableInviteAsync(inviteToken, forUpdate: true, cancellationToken);
+        var invite = inviteResult.Value;
+        var normalizedEmail = NormalizeEmail(identity.Email!);
+        if (!inviteResult.IsSuccess || invite is null ||
+            invite.TenantId != connection.TenantId ||
+            !string.Equals(invite.NormalizedEmail, normalizedEmail, StringComparison.Ordinal))
+        {
+            return await RejectFederatedSignInAsync("InviteRejected", cancellationToken);
+        }
+
+        var scope = await GetInviteScopeAsync(invite, cancellationToken);
+        if (!scope.IsSuccess)
+        {
+            return await RejectFederatedSignInAsync("InviteScopeUnavailable", cancellationToken);
+        }
+
+        // The unique normalized-email constraint is an additional collision
+        // guard, not permission to bind an existing user to a new subject.
+        if (await users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken) is not null)
+        {
+            return await RejectFederatedSignInAsync("ExistingAccountRequiresLinking", cancellationToken);
+        }
+
+        var name = identity.DisplayName?.Trim();
+        var newUser = new User
+        {
+            DisplayName = name is { Length: > 0 and <= 120 } ? name : "User",
+            Email = invite.Email.Trim(),
+            NormalizedEmail = normalizedEmail,
+            PasswordHash = string.Empty,
+            SystemRole = SystemRole.User,
+            Status = UserStatus.Active,
+            LastLoginAt = clock.UtcNow
+        };
+        await users.AddAsync(newUser, cancellationToken);
+        await repository.AddLinkAsync(new FederatedIdentityLink(key, newUser.Id), cancellationToken);
+        await auditLogger.LogAsync(
+            new AuditLogEntry(newUser.Id, "FederatedIdentityLinked", "User", newUser.Id, "External identity linked."),
+            cancellationToken);
+        await LogFederatedSuccessAsync(newUser.Id, cancellationToken);
+
+        // The same transaction owns the user, link, invite consumption,
+        // membership, audit and existing database-backed session.
+        return await AcceptInviteForUserAsync(invite, newUser, cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> RejectFederatedSignInAsync(
+        string reason, CancellationToken cancellationToken)
+    {
+        var metadata = new Dictionary<string, object?> { ["reason"] = reason };
+        await auditLogger.LogSecurityAsync("FederatedLoginDenied", "External sign-in denied.",
+            metadata, SecurityEventSeverity.Warning, cancellationToken);
+        await auditLogger.LogAsync(new AuditLogEntry(null, "FederatedLoginDenied", "User", null,
+            "External sign-in denied.", Metadata: metadata), cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result<LoginResponse>.Failure(GenericFederatedError);
+    }
+
+    private async Task LogFederatedSuccessAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var metadata = new Dictionary<string, object?> { ["userId"] = userId };
+        await auditLogger.LogAsync(new AuditLogEntry(userId, "FederatedLoginSuccess", "User", userId,
+            "External sign-in succeeded."), cancellationToken);
+        await auditLogger.LogSecurityAsync("FederatedLoginSuccess", "External sign-in succeeded.",
+            metadata, cancellationToken: cancellationToken);
     }
 
     public async Task<Result<LoginResponse>> RegisterByInviteAsync(RegisterByInviteRequest request, CancellationToken cancellationToken = default)
@@ -258,6 +413,11 @@ public sealed class AuthService(
 
         if (existingUser is not null)
         {
+            if (string.IsNullOrWhiteSpace(existingUser.PasswordHash))
+            {
+                return await RejectInviteAcceptanceAsync(GenericInviteError, "InvalidCredentials", invite, cancellationToken);
+            }
+
             NormalizeExpiredLockout(existingUser);
             if (IsLockedOut(existingUser))
             {
@@ -326,6 +486,12 @@ public sealed class AuthService(
             user = existingUser;
         }
 
+        return await AcceptInviteForUserAsync(invite, user, cancellationToken);
+    }
+
+    private async Task<Result<LoginResponse>> AcceptInviteForUserAsync(
+        Invite invite, User user, CancellationToken cancellationToken)
+    {
         var now = clock.UtcNow;
         await EnsureTenantMembershipAsync(invite, user.Id, now, cancellationToken);
         await EnsureWorkspaceMembershipAsync(invite, user.Id, now, cancellationToken);
@@ -556,7 +722,8 @@ public sealed class AuthService(
             return Result.Failure("Authentication is required.");
         }
 
-        if (!passwordHasher.VerifyPassword(user.PasswordHash, request.CurrentPassword))
+        if (string.IsNullOrWhiteSpace(user.PasswordHash) ||
+            !passwordHasher.VerifyPassword(user.PasswordHash, request.CurrentPassword))
         {
             return Result.Failure("Current password is incorrect.");
         }
