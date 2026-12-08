@@ -12,7 +12,7 @@ public sealed record FederatedConnection(
     Guid TenantId,
     string Issuer,
     string ClientId,
-    IReadOnlyList<string> AllowedHostedDomains,
+    IReadOnlyList<string>? AllowedHostedDomains,
     bool Enabled,
     Guid Revision);
 
@@ -136,7 +136,6 @@ public static class FederatedIdentityAdmission
         }
 
         return MailAddress.TryCreate(email, out var parsed) &&
-            parsed is not null &&
             string.Equals(parsed.Address, email, StringComparison.OrdinalIgnoreCase);
     }
 }
