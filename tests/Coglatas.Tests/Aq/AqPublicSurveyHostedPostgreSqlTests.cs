@@ -541,7 +541,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         return (await requests, observed);
     }
 
-    private static async Task<bool> ObservePostgreSqlWaitersAsync(string database, int blockerId, Task requests, int minimumWaiters = 2)
+    internal static async Task<bool> ObservePostgreSqlWaitersAsync(string database, int blockerId, Task requests, int minimumWaiters = 2)
     {
         var started = TimeProvider.System.GetTimestamp();
         while (!requests.IsCompleted && TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(10))

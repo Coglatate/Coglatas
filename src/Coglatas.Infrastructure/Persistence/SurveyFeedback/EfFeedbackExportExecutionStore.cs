@@ -10,8 +10,8 @@ namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 /// <summary>
 /// Stores a pre-completion execution checkpoint on the existing immutable
 /// request. No tenant bypass, request creation, worker registration or Ready
-/// transition is provided. Each mutation is one version-conditioned database
-/// update; competing transitions cannot consume the same version twice.
+/// transition is provided. Mutations lock the request before evaluating clock
+/// boundaries and use a version-conditioned update to fence stale callers.
 /// </summary>
 public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, IClock clock)
     : IFeedbackExportExecutionStore
@@ -22,16 +22,11 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
         return row is null ? null : Restore(row);
     }
 
-    public async Task<SurveyFeedbackExportExecution?> TryQueueAsync(
-        FeedbackExportExecutionKey key, CancellationToken token)
-    {
-        var row = await LoadAsync(key, token);
-        var now = CurrentTime();
-        if (row is null || row.VersionNo is not null || row.Request.ExpiresAtUtc <= now)
-            return null;
-
-        return await PersistAsync(key, null, SurveyFeedbackExportExecution.Queue(row.Request, now), token);
-    }
+    public Task<SurveyFeedbackExportExecution?> TryQueueAsync(
+        FeedbackExportExecutionKey key, CancellationToken token) =>
+        MutateAsync(key, null, (row, now) => row.Request.ExpiresAtUtc > now
+            ? SurveyFeedbackExportExecution.Queue(row.Request, now)
+            : null, token);
 
     public Task<SurveyFeedbackExportExecution?> TryClaimAsync(FeedbackExportExecutionKey key, long expectedVersion,
         TimeSpan lease, CancellationToken token) =>
@@ -61,16 +56,35 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
         CancellationToken token) =>
         AdvanceAsync(key, expectedVersion, (state, now) => state.TryExpire(now), token);
 
-    private async Task<SurveyFeedbackExportExecution?> AdvanceAsync(FeedbackExportExecutionKey key,
+    private Task<SurveyFeedbackExportExecution?> AdvanceAsync(FeedbackExportExecutionKey key,
         long expectedVersion, Func<SurveyFeedbackExportExecution, DateTimeOffset, SurveyFeedbackExportExecution?> transition,
+        CancellationToken token) =>
+        MutateAsync(key, expectedVersion, (row, now) => Restore(row) is { } current
+            ? transition(current, now)
+            : null, token);
+
+    private async Task<SurveyFeedbackExportExecution?> MutateAsync(FeedbackExportExecutionKey key,
+        long? expectedVersion, Func<StoredCheckpoint, DateTimeOffset, SurveyFeedbackExportExecution?> transition,
         CancellationToken token)
     {
-        var current = await ReadAsync(key, token);
-        if (current is null || current.VersionNo != expectedVersion)
+        token.ThrowIfCancellationRequested();
+        if (!IsCurrentScope(key))
             return null;
 
-        var next = transition(current, CurrentTime());
-        return next is null ? null : await PersistAsync(key, expectedVersion, next, token);
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(token)
+            : null;
+        var row = await LoadAsync(key, token, lockForUpdate: true);
+        if (row is null || row.VersionNo != expectedVersion)
+            return null;
+
+        // A writer may have held the row past the claim or request deadline.
+        // Sample the clock only after PostgreSQL has granted the row lock.
+        var next = transition(row, CurrentTime());
+        var persisted = next is null ? null : await PersistAsync(key, expectedVersion, next, token);
+        if (persisted is not null && transaction is not null)
+            await transaction.CommitAsync(token);
+        return persisted;
     }
 
     private async Task<SurveyFeedbackExportExecution?> PersistAsync(FeedbackExportExecutionKey key,
@@ -95,24 +109,35 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
         return affected == 1 ? next : null;
     }
 
-    private async Task<StoredCheckpoint?> LoadAsync(FeedbackExportExecutionKey key, CancellationToken token)
+    private async Task<StoredCheckpoint?> LoadAsync(FeedbackExportExecutionKey key, CancellationToken token,
+        bool lockForUpdate = false)
     {
         token.ThrowIfCancellationRequested();
         if (!IsCurrentScope(key))
             return null;
 
-        return await Scoped(key).AsNoTracking().Select(row => new StoredCheckpoint(row,
+        return await Scoped(key, lockForUpdate).AsNoTracking().Select(row => new StoredCheckpoint(row,
                 EF.Property<int?>(row, StateColumn), EF.Property<long?>(row, VersionColumn),
                 EF.Property<int?>(row, AttemptColumn), EF.Property<Guid?>(row, ClaimColumn),
                 EF.Property<DateTimeOffset?>(row, LeaseColumn), EF.Property<DateTimeOffset?>(row, TransitionColumn)))
             .SingleOrDefaultAsync(token);
     }
 
-    private IQueryable<SurveyFeedbackExportRequest> Scoped(FeedbackExportExecutionKey key) =>
-        dbContext.Set<SurveyFeedbackExportRequest>().Where(row =>
+    private IQueryable<SurveyFeedbackExportRequest> Scoped(FeedbackExportExecutionKey key, bool lockForUpdate = false)
+    {
+        var requests = dbContext.Set<SurveyFeedbackExportRequest>();
+        var source = lockForUpdate
+            ? requests.FromSql($"""
+                SELECT * FROM survey_feedback_export_requests
+                WHERE "Id" = {key.ExportRequestId} AND "TenantId" = {key.TenantId} AND "RequesterId" = {key.RequesterId}
+                FOR UPDATE
+                """)
+            : requests;
+        return source.Where(row =>
             row.Id == key.ExportRequestId && row.TenantId == key.TenantId && row.RequesterId == key.RequesterId &&
             dbContext.Tenants.Any(tenant => tenant.Id == row.TenantId &&
                 tenant.Status == TenantStatus.Active && tenant.DeletedAt == null));
+    }
 
     private bool IsCurrentScope(FeedbackExportExecutionKey key) =>
         key.TenantId != Guid.Empty && key.RequesterId != Guid.Empty && key.ExportRequestId != Guid.Empty &&

@@ -100,6 +100,42 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task RenewalWaitingOnTheRequestLockCannotReviveAnExpiredClaim() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            var clock = new TestClock();
+            await using var db = CreateTenantContext(database, key.TenantId);
+            var store = new EfFeedbackExportExecutionStore(db, clock);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(
+                await store.TryQueueAsync(key, CancellationToken.None));
+            var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await store.TryClaimAsync(
+                key, queued.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+
+            await using var blocker = new NpgsqlConnection(database);
+            await blocker.OpenAsync();
+            await using var transaction = await blocker.BeginTransactionAsync();
+            await using var hold = new NpgsqlCommand("""
+                SELECT "Id" FROM survey_feedback_export_requests WHERE "Id" = @id FOR UPDATE
+                """, blocker, transaction);
+            hold.Parameters.AddWithValue("id", key.ExportRequestId);
+            Assert.Equal(key.ExportRequestId, Assert.IsType<Guid>(await hold.ExecuteScalarAsync()));
+
+            var renewal = store.TryRenewAsync(key, claimed.VersionNo, claimed.ClaimToken!.Value,
+                TimeSpan.FromMinutes(5), CancellationToken.None);
+            var sawWaiter = await AqPublicSurveyHostedPostgreSqlTests.ObservePostgreSqlWaitersAsync(
+                database, blocker.ProcessID, renewal, minimumWaiters: 1);
+            clock.UtcNow = claimed.ClaimExpiresAtUtc!.Value;
+            await transaction.CommitAsync();
+
+            Assert.Null(await renewal);
+            Assert.True(sawWaiter);
+            var persisted = Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(claimed.VersionNo, persisted.VersionNo);
+            Assert.Equal(claimed.ClaimExpiresAtUtc, persisted.ClaimExpiresAtUtc);
+        });
+
+    [PostgreSqlFact]
     public Task ScopeBoundariesAndExactExpiryRejectInvalidTransitions() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
