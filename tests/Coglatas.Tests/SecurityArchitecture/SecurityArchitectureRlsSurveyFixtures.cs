@@ -35,6 +35,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyCommonBranchGraphVersion),
         typeof(SurveyEventAppearance),
         typeof(SurveyEventReceptionNoticeSequence),
+        typeof(SurveyFeedbackExportArtifactReservation),
         typeof(SurveyFeedbackExportGrant),
         typeof(SurveyFeedbackExportRequest),
         typeof(SurveyProgramEntry),
@@ -56,7 +57,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         IReadOnlyList<Entity> Rows, SurveyTarget PublishedTarget, User FeedbackRecipient);
 
     private static SurveySourceRows CreateSurveySourceRows(
-        Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts)
+        Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts, bool hasArtifactReservations)
     {
         var project = (Project)rows["projects"];
         var user = (User)rows["users"];
@@ -121,7 +122,27 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         publishedTarget.CreatedAt = target.CreatedAt;
         var draft = SurveyQuestionDraft.Create(definition);
         draft.ReplaceQuestions([field]);
-        return new SurveySourceRows(hasQuestionDrafts ? [.. entities, draft] : entities, publishedTarget, recipient);
+        var sourceRows = new List<Entity>(entities);
+        if (hasQuestionDrafts)
+            sourceRows.Add(draft);
+        if (hasArtifactReservations)
+        {
+            // One canonical relation probe, not a complete package. The export
+            // execution tests separately verify atomic four-format reservation.
+            var export = entities.OfType<SurveyFeedbackExportRequest>().Single();
+            var now = submission.SubmittedAtUtc;
+            var claim = SurveyFeedbackExportExecution.Queue(export, now)
+                .TryClaim(now, TimeSpan.FromMinutes(1))
+                ?? throw new InvalidOperationException("The synthetic export claim could not be acquired.");
+            var claimToken = claim.ClaimToken!.Value;
+            var manifests = Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format =>
+                new SurveyFeedbackExportArtifactManifest(tenant, export.Id, claimToken, format,
+                    Guid.NewGuid(), 100, SurveyDigest(tenant, "artifact-" + format), export.SourceDigest)).ToArray();
+            var reserved = SurveyFeedbackExportArtifactReservation.TryReserve(claim, claimToken, now, manifests)
+                ?? throw new InvalidOperationException("The synthetic export reservations are invalid.");
+            sourceRows.Add(reserved.Single(item => item.Format == SurveyFeedbackExportArtifactFormat.Csv));
+        }
+        return new SurveySourceRows(sourceRows, publishedTarget, recipient);
     }
 
     private static IReadOnlyList<AuditableEntity> CreateFeedbackSourceRows(Guid tenant, ActivityEvent activityEvent,
