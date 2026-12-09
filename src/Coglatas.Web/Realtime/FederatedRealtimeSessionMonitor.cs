@@ -12,7 +12,8 @@ public sealed class FederatedRealtimeSessionMonitor(
     IServiceScopeFactory scopes,
     IClock clock,
     IOptions<RealtimeOptions> options,
-    ILogger<FederatedRealtimeSessionMonitor> logger) : BackgroundService
+    ILogger<FederatedRealtimeSessionMonitor> logger,
+    TimeProvider? monotonicTime = null) : BackgroundService
 {
     // Provisional pilot bounds, deliberately not unbounded tenant configuration.
     internal const int Capacity = 128;
@@ -23,6 +24,7 @@ public sealed class FederatedRealtimeSessionMonitor(
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MaximumObservationAge = TimeSpan.FromSeconds(60);
 
+    private readonly TimeProvider _monotonicTime = monotonicTime ?? TimeProvider.System;
     private readonly Lock _sync = new();
     private readonly Dictionary<string, Entry> _connections = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _readSlots = new(MaximumConcurrentReads, MaximumConcurrentReads);
@@ -40,7 +42,7 @@ public sealed class FederatedRealtimeSessionMonitor(
     {
         if (!Enabled) return true;
 
-        var observedAt = Environment.TickCount64;
+        var observedAt = _monotonicTime.GetTimestamp();
         var observation = await InspectAsync(identity, tenantSlug, disconnected);
         if (observation is null || !observation.Validation.IsValid || disconnected.IsCancellationRequested)
             return false;
@@ -79,8 +81,9 @@ public sealed class FederatedRealtimeSessionMonitor(
     // taking another connection's observation slot. No per-connection timer.
     internal async Task SweepAsync(CancellationToken stoppingToken)
     {
+        if (!Enabled) return;
         var now = clock.UtcNow;
-        var timestamp = Environment.TickCount64;
+        var timestamp = _monotonicTime.GetTimestamp();
         List<Entry> expired = [];
         Entry[] due;
         lock (_sync)
@@ -94,7 +97,7 @@ public sealed class FederatedRealtimeSessionMonitor(
                 }
 
                 if (entry.ExpiresAt <= now ||
-                    timestamp - entry.ObservedAt >= MaximumObservationAge.TotalMilliseconds)
+                    _monotonicTime.GetElapsedTime(entry.ObservedAt, timestamp) >= MaximumObservationAge)
                 {
                     _connections.Remove(entry.ConnectionId);
                     expired.Add(entry);
@@ -102,7 +105,7 @@ public sealed class FederatedRealtimeSessionMonitor(
             }
 
             due = _connections.Values
-                .Where(entry => timestamp - entry.ObservedAt >= RefreshInterval.TotalMilliseconds)
+                .Where(entry => _monotonicTime.GetElapsedTime(entry.ObservedAt, timestamp) >= RefreshInterval)
                 .OrderBy(entry => entry.ObservedAt)
                 .Take(BatchSize)
                 .ToArray();
@@ -117,7 +120,7 @@ public sealed class FederatedRealtimeSessionMonitor(
         }, async (entry, token) =>
         {
             if (entry.Disconnected.IsCancellationRequested) return;
-            var observedAt = Environment.TickCount64;
+            var observedAt = _monotonicTime.GetTimestamp();
             var observation = await InspectAsync(entry.Identity, entry.TenantSlug, token);
             if (observation is null || !observation.Validation.IsValid || !observation.IsFederated ||
                 observation.ExpiresAt != entry.ExpiresAt ||
