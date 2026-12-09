@@ -91,12 +91,12 @@ public sealed class FeedbackExportArtifactRendererTests
         AssertRejected(fixture.Render(scope: fixture.Scope with { ResultsStopped = true }), "CapabilityDenied");
         foreach (var context in new[]
         {
-            Context(fixture.Request, actor: Guid.NewGuid()),
-            Context(fixture.Request, tenant: Guid.NewGuid()),
-            Context(fixture.Request, purpose: RedactionPurpose.NormalOperation),
-            Context(fixture.Request, module: "Other"),
-            Context(fixture.Request, state: RedactionAuthorizationState.Denied),
-            Context(fixture.Request, state: RedactionAuthorizationState.Unknown)
+            CreateContext(fixture.Request, actor: Guid.NewGuid()),
+            CreateContext(fixture.Request, tenant: Guid.NewGuid()),
+            CreateContext(fixture.Request, purpose: RedactionPurpose.NormalOperation),
+            CreateContext(fixture.Request, module: "Other"),
+            CreateContext(fixture.Request, state: RedactionAuthorizationState.Denied),
+            CreateContext(fixture.Request, state: RedactionAuthorizationState.Unknown)
         })
             AssertRejected(fixture.Render(context: context), "CapabilityDenied");
     }
@@ -119,7 +119,7 @@ public sealed class FeedbackExportArtifactRendererTests
     {
         var fixture = CreateFixture("detail", answer: new string('a', 32_768));
         var csv = FeedbackCsvFormatter.Format(fixture.Selection, fixture.Source,
-            new CanonicalRedactionService(), fixture.Context, FeedbackExportFormat.Csv);
+            new CanonicalRedactionService(), fixture.Context);
         Assert.True(csv.IsSuccess);
         AssertRejected(fixture.Render(), "ExportTooLarge");
         Assert.Empty(fixture.Execution.Artifacts);
@@ -163,7 +163,7 @@ public sealed class FeedbackExportArtifactRendererTests
         Assert.Equal(code, result.ErrorDetail!.Code);
     }
 
-    private static AuthorizationContext Context(SurveyFeedbackExportRequest request,
+    private static AuthorizationContext CreateContext(SurveyFeedbackExportRequest request,
         Guid? actor = null, Guid? tenant = null, string module = "SurveyFeedback",
         RedactionPurpose purpose = RedactionPurpose.ExportBuild,
         RedactionAuthorizationState state = RedactionAuthorizationState.Allowed) =>
