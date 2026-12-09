@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ErrorHandler, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject, Subscription } from 'rxjs';
@@ -1527,6 +1529,128 @@ describe('RealtimeFacade', () => {
     auth.setMockSession(activeSession());
     await settle();
   }
+});
+
+describe('RealtimeFacade terminal session revalidation', () => {
+  let facade: RealtimeFacade;
+  let transport: FakeRealtimeTransport;
+  let auth: AuthSessionFacade;
+  let http: HttpTestingController;
+  let workspace: ActiveWorkspaceFacade;
+  let notifications: NotificationOpenContextService;
+
+  beforeEach(async () => {
+    transport = new FakeRealtimeTransport();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(),
+        { provide: COGLATAS_AUTH_SESSION_MOCK, useValue: activeSession() },
+        { provide: COGLATAS_REALTIME_TRANSPORT, useValue: transport },
+      ],
+    });
+    auth = TestBed.inject(AuthSessionFacade);
+    http = TestBed.inject(HttpTestingController);
+    workspace = TestBed.inject(ActiveWorkspaceFacade);
+    notifications = TestBed.inject(NotificationOpenContextService);
+    TestBed.inject(FrontendFeatureFlagsService).setForTesting({ 'realtime.signalR': true });
+    facade = TestBed.inject(RealtimeFacade);
+    await waitForConnection(facade);
+    expect(facade.connectionState()).toBe('Connected');
+    workspace.setActiveWorkspace(ACTIVE_WORKSPACE);
+    notifications.setDigestWorkspace(RESOURCE_ID);
+  });
+
+  afterEach(() => {
+    http.verify();
+    TestBed.resetTestingModule();
+  });
+
+  it('clears protected state only after an authoritative anonymous session response', async () => {
+    const clear = vi.fn();
+    const received: DurableRealtimeEvent[] = [];
+    facade.registerProtectedStateClearer('terminal-expiry', clear);
+    const subscription = facade.durableEvents$.subscribe(value => received.push(value));
+    facade.registerSubscription('expired-resource', { subscriptionType: 'project', resourceId: RESOURCE_ID });
+    await settle();
+    transport.statuses.next('closed');
+    const request = http.expectOne('/api/auth/status');
+    expect(request.request.withCredentials).toBe(true);
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(workspace.activeWorkspace()).toEqual(ACTIVE_WORKSPACE);
+    transport.events.next(event());
+    expect(received).toEqual([]);
+    request.flush({ isAuthenticated: false, user: null });
+    await settle();
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(auth.currentUser()).toBeNull();
+    expect(workspace.activeWorkspace()).toBeNull();
+    expect(notifications.digestWorkspaceId()).toBeNull();
+    expect(clear).toHaveBeenCalledWith('session');
+    expect(facade.connectionState()).toBe('Degraded');
+    const oldProjectSubscriptions = transport.subscribed.filter(item => item.subscriptionType === 'project').length;
+    auth.setMockSession(activeSession());
+    await waitForConnection(facade);
+    expect(facade.connectionState()).toBe('Connected');
+    expect(transport.subscribed.filter(item => item.subscriptionType === 'project')).toHaveLength(oldProjectSubscriptions);
+    subscription.unsubscribe();
+  });
+
+  it('clears the session when the canonical status endpoint returns 401', async () => {
+    transport.statuses.next('closed');
+    http.expectOne('/api/auth/status').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(workspace.activeWorkspace()).toBeNull();
+    expect(facade.connectionState()).toBe('Degraded');
+  });
+
+  it('preserves authenticated HTTP state when only realtime transport fails', async () => {
+    const revision = facade.authorizationRevision();
+    const clear = vi.fn();
+    facade.registerProtectedStateClearer('terminal-network-loss', clear);
+    const starts = transport.startCalls;
+    transport.statuses.next('closed');
+    const request = http.expectOne('/api/auth/status');
+    await settle();
+    expect(transport.startCalls).toBe(starts);
+    expect(facade.connectionState()).toBe('Degraded');
+    request.flush({ isAuthenticated: true, user: activeSession().currentUser });
+    await settle();
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(workspace.activeWorkspace()).toEqual(ACTIVE_WORKSPACE);
+    expect(notifications.digestWorkspaceId()).toBe(RESOURCE_ID);
+    expect(clear).not.toHaveBeenCalled();
+    expect(facade.authorizationRevision()).toBe(revision);
+    expect(facade.connectionState()).toBe('Degraded');
+    expect(transport.startCalls).toBe(starts);
+  });
+
+  it('preserves the current session on a transient status endpoint failure', async () => {
+    const starts = transport.startCalls;
+    transport.statuses.next('closed');
+    http.expectOne('/api/auth/status').flush({}, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(workspace.activeWorkspace()).toEqual(ACTIVE_WORKSPACE);
+    expect(facade.connectionState()).toBe('Degraded');
+    expect(transport.startCalls).toBe(starts);
+  });
+
+  it('does not apply a delayed terminal-close result to a newer session boundary', async () => {
+    transport.statuses.next('closed');
+    const old = http.expectOne('/api/auth/status');
+    auth.logoutLocally();
+    await settle();
+    const fresh = activeSession();
+    auth.setMockSession({ ...fresh, currentUser: { ...fresh.currentUser!, userId: '66666666-6666-4666-8666-666666666666' } });
+    await waitForConnection(facade);
+    expect(facade.connectionState()).toBe('Connected');
+    old.flush({ isAuthenticated: false, user: null });
+    await settle();
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(auth.currentUser()?.userId).toBe('66666666-6666-4666-8666-666666666666');
+    expect(facade.connectionState()).toBe('Connected');
+  });
 });
 
 function activeSession(tenantId = TENANT_ID): AuthSessionSnapshot {
