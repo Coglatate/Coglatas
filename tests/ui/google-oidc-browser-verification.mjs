@@ -181,8 +181,14 @@ async function observeChromiumWebSocket(context, page) {
     // Classify the local error, never publish its URL, headers or full text.
     const error = event.errorMessage ?? '';
     const category = /ERR_CERT_|ERR_SSL_|certificate/i.test(error) ? 'certificate'
-      : /ERR_CONNECTION_|ERR_PROXY_|ERR_TUNNEL_|ERR_NAME_NOT_RESOLVED/i.test(error) ? 'transport' : 'other';
+      : /ERR_CONNECTION_|ERR_PROXY_|ERR_TUNNEL_|ERR_NAME_NOT_RESOLVED/i.test(error) ? 'transport'
+      : /ERR_BLOCKED_BY_CLIENT|ERR_ABORTED/i.test(error) ? 'intercepted'
+      : /ERR_INVALID_ARGUMENT|ERR_INVALID_RESPONSE|ERR_HTTP2_PROTOCOL_ERROR/i.test(error) ? 'protocol'
+      : /content security policy|violates.*directive/i.test(error) ? 'csp' : 'other';
     diagnostic('chromium-ws-' + category + '-error');
+    const status = /Unexpected response code:\s*(\d{3})\b/i.exec(error);
+    if (status && Number(status[1]) >= 100 && Number(status[1]) <= 599)
+      diagnostic('chromium-ws-error-http-' + status[1]);
   });
   await session.send('Network.enable');
 }
@@ -205,10 +211,18 @@ async function runRealtimeJourney(browser) {
     // library from Angular's other realtime consumers. No direct hub bypass.
     // The Angular login completion can trigger another navigation after /me.
     // A distinct document in the same cookie context avoids racing that navigation.
+    await loginPage.close();
+    // The provider interception has completed. Chromium's transport should
+    // now use its native network stack without Playwright HTTP interception.
+    // Only the isolated fixture host is resolvable in this launch; the new
+    // document has self-only script/connect CSP and no external resources.
+    if (engine === 'chromium') {
+      await fixture.context.unrouteAll({ behavior: 'wait' });
+      diagnostic('chromium-http-interception-ended');
+    }
     const page = await fixture.context.newPage();
     observe(page);
     if (engine === 'chromium') await observeChromiumWebSocket(fixture.context, page);
-    await loginPage.close();
     stage('realtime-page-created');
     page.on('response', response => {
       const url = new URL(response.url());
@@ -340,7 +354,11 @@ async function run() {
     // process. No global certificate-error flag or production change.
     assert.match(tlsFixtureFingerprint, /^[A-Za-z0-9+/]{43}=$/);
     assert.equal(Buffer.from(tlsFixtureFingerprint, 'base64').length, 32);
-    launchOptions.args = ['--ignore-certificate-errors-spki-list=' + tlsFixtureFingerprint];
+    launchOptions.args = [
+      '--ignore-certificate-errors-spki-list=' + tlsFixtureFingerprint,
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP portal.example.test 127.0.0.1, MAP accounts.google.com 127.0.0.1, MAP * ~NOTFOUND'
+    ];
   } else {
     assert.equal(tlsFixtureFingerprint, '');
   }
