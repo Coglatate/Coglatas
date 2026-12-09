@@ -56,8 +56,12 @@ does not replace administrator policy, age-based access rules or consent.
   authority. Existing password accounts require a separate approved account
   linking procedure; do not resolve collisions by matching email.
 - [ ] Define who handles a school-account suspension or departure, and the
-  local membership/session revocation procedure. Agree a bounded reauthentication
-  policy. Verify long-lived realtime authorization separately.
+  local membership/session revocation procedure. Approve or revise the candidate
+  one-hour absolute federated session deadline and non-sliding cookie policy
+  before activation; ordinary password sessions remain eight hours.
+  The persisted realtime authority tests passed; physical socket termination,
+  live event delivery and provider-side suspension propagation still need
+  independent qualification.
 - [ ] Review application, reverse-proxy, CDN and observability logging. Redact
   authorization codes, state, invite tokens, cookies, credentials and identity
   payloads. The application redaction tests do not qualify external log sinks.
