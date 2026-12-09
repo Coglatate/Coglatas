@@ -92,7 +92,7 @@ public sealed class RealtimeWebSocketCsrfBoundaryTests
             context.Response.StatusCode);
     }
 
-    private sealed class OtherHub : Hub;
+    private sealed class OtherHub : Hub { }
 
     private sealed class ExtendedConnectFixture(bool extended, string protocol) : IHttpExtendedConnectFeature
     {
