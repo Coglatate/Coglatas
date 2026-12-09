@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_QUALIFICATION_ONLY",
+  "sourceSha": "54b31cdc6aafc48309acb18af1c2285333932e2c",
+  "treeSha": "f5ed1f7f2ff65dea8315b50e656fd2e6ec19d93d",
+  "baseSha": "a173af80574fb8da4ff7802d7fc8ae492c3a96d1",
+  "coverage": {
+    "runId": "48291027852",
+    "attempt": "1",
+    "event": "push",
+    "workflowConclusion": "failure",
+    "windowsJob": {
+      "id": 148258225842,
+      "conclusion": "success",
+      "passedTests": 160
+    },
+    "linuxJob": {
+      "id": 148262558499,
+      "conclusion": "failure",
+      "backendTests": 4701,
+      "backendFailed": 0,
+      "backendSkipped": 0,
+      "angularTests": 2361,
+      "angularTestFiles": 176,
+      "reportRepresentations": 10,
+      "receipts": 6,
+      "manifestBinding": "success",
+      "changedCsharpInventory": "NO_CHANGED_CSHARP_LINES",
+      "changedNativeInventory": "success",
+      "shadowEvaluation": "success",
+      "artifactRetention": "success",
+      "failedStep": "Propagate actual absolute lint result after all evidence retention",
+      "eslintExceededRuleCeilings": 147,
+      "stylelintExceededRuleCeilings": 12
+    },
+    "artifacts": [
+      {
+        "id": 16281615789,
+        "name": "native-coverage-evidence",
+        "sizeBytes": 5024,
+        "githubReportedArchiveSha256": "baff0c87b0d3e23d4bcab00b62bab58835bf289e021a7a7898e0b08528597070"
+      },
+      {
+        "id": 16279484999,
+        "name": "same-run-frontend-runner-coverage",
+        "sizeBytes": 6152,
+        "githubReportedArchiveSha256": "89cccc58e9388c84377ee55fbb02f6a8afaf4034333b58a749cbe1276564158f"
+      },
+      {
+        "id": 16281755683,
+        "name": "sonar-dotnet-coverage",
+        "sizeBytes": 38779791,
+        "githubReportedArchiveSha256": "754dee5bbd915e693803738284193b447dd4fe679d5e31fcb1c6b78eeda54071"
+      }
+    ]
+  },
+  "qualification": {
+    "runId": "48291028097",
+    "conclusion": "failure",
+    "pythonMetadata": "success",
+    "sdkSecurity": "success",
+    "publication": "success",
+    "repeatedLineShadow": "success",
+    "exactMainLint": "failure",
+    "eslintExceededRuleCeilings": 147,
+    "stylelintExceededRuleCeilings": 12
+  },
+  "frontendLint": {
+    "runId": "48291027899",
+    "conclusion": "failure"
+  },
+  "actionsStaticAnalysis": {
+    "runId": "48291027848",
+    "conclusion": "success"
+  },
+  "legacyNameGuard": {
+    "runId": "48291027909",
+    "conclusion": "success"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED",
+  "releaseHold": "RELEASE_NO_GO",
+  "limitations": [
+    "GitHub run, job, decoded log and artifact metadata were reviewed; artifact archive bytes and internal counts have not been independently replayed for this checkpoint.",
+    "GitHub-reported archive digests are not independently computed hashes.",
+    "No threshold approval, Python/JS/TS replacement SAST execution or complete license clearance is implied.",
+    "This evidence belongs to the listed source/tree/base and attempt, not to the subsequent workflow cleanup revision."
+  ]
+}
