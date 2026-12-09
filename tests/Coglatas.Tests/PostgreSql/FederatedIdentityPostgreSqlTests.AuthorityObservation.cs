@@ -84,8 +84,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var beforeExpiry = await CaptureAuthorityObservationStateAsync(database);
             await using (var expired = CreateScope(database, graph.Tenant, Now.AddHours(1)))
             {
-                AssertDeniedObservation(await expired.Sessions.InspectAsync(issued.UserId, issued.SessionId, graph.Tenant.Id),
-                    "SessionExpired");
+                Assert.Equal(new SessionAuthorityObservation(SessionValidationResult.Failure("SessionExpired")),
+                    await expired.Sessions.InspectAsync(issued.UserId, issued.SessionId, graph.Tenant.Id));
                 Assert.False(expired.Context.ChangeTracker.HasChanges());
             }
             AssertAuthorityObservationUnchanged(beforeExpiry, await CaptureAuthorityObservationStateAsync(database));
@@ -97,8 +97,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var beforeRevisionCheck = await CaptureAuthorityObservationStateAsync(database);
             await using (var revised = CreateScope(database, graph.Tenant, Now.AddMinutes(10)))
             {
-                AssertDeniedObservation(await revised.Sessions.InspectAsync(issued.UserId, issued.SessionId, graph.Tenant.Id),
-                    "FederatedSessionAuthorityChanged");
+                Assert.Equal(new SessionAuthorityObservation(SessionValidationResult.Failure("FederatedSessionAuthorityChanged")),
+                    await revised.Sessions.InspectAsync(issued.UserId, issued.SessionId, graph.Tenant.Id));
                 Assert.False(revised.Context.ChangeTracker.HasChanges());
             }
             AssertAuthorityObservationUnchanged(beforeRevisionCheck, await CaptureAuthorityObservationStateAsync(database));
@@ -112,7 +112,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 Assert.Equal("FederatedSessionAuthorityChanged", denied.FailureReason);
             }
             var afterRequest = await CaptureAuthorityObservationStateAsync(database);
-            Assert.Equal(beforeRevisionCheck.Sessions, afterRequest.Sessions);
+            AssertSessionRowsUnchanged(beforeRevisionCheck.Sessions, afterRequest.Sessions);
             Assert.True(afterRequest.AuditCount > beforeRevisionCheck.AuditCount);
             Assert.True(afterRequest.SecurityCount > beforeRevisionCheck.SecurityCount);
         });
@@ -133,27 +133,18 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var before = await CaptureAuthorityObservationStateAsync(database);
             await using (var scope = CreateScope(database, graph.Tenant, Now.AddMinutes(10)))
             {
-                AssertDeniedObservation(await scope.Sessions.InspectAsync(graph.Inviter.Id, issued.SessionId, graph.Tenant.Id),
-                    "SessionNotFound");
-                AssertDeniedObservation(await scope.Sessions.InspectAsync(issued.UserId, Guid.NewGuid(), graph.Tenant.Id),
-                    "SessionNotFound");
-                AssertDeniedObservation(await scope.Sessions.InspectAsync(issued.UserId, issued.SessionId, Guid.NewGuid()),
-                    "TenantMembershipInactive");
-                AssertDeniedObservation(await scope.WithoutFederation.InspectAsync(issued.UserId, issued.SessionId, graph.Tenant.Id),
-                    "FederatedSessionAuthorityChanged");
+                Assert.Equal(new SessionAuthorityObservation(SessionValidationResult.Failure("SessionNotFound")),
+                    await scope.Sessions.InspectAsync(graph.Inviter.Id, issued.SessionId, graph.Tenant.Id));
+                Assert.Equal(new SessionAuthorityObservation(SessionValidationResult.Failure("SessionNotFound")),
+                    await scope.Sessions.InspectAsync(issued.UserId, Guid.NewGuid(), graph.Tenant.Id));
+                Assert.Equal(new SessionAuthorityObservation(SessionValidationResult.Failure("TenantMembershipInactive")),
+                    await scope.Sessions.InspectAsync(issued.UserId, issued.SessionId, Guid.NewGuid()));
+                Assert.Equal(new SessionAuthorityObservation(SessionValidationResult.Failure("FederatedSessionAuthorityChanged")),
+                    await scope.WithoutFederation.InspectAsync(issued.UserId, issued.SessionId, graph.Tenant.Id));
                 Assert.False(scope.Context.ChangeTracker.HasChanges());
             }
             AssertAuthorityObservationUnchanged(before, await CaptureAuthorityObservationStateAsync(database));
         });
-
-    private static void AssertDeniedObservation(SessionAuthorityObservation observation, string reason)
-    {
-        Assert.False(observation.Validation.IsValid);
-        Assert.Equal(reason, observation.Validation.FailureReason);
-        Assert.Null(observation.Validation.CurrentSystemRole);
-        Assert.Null(observation.ExpiresAt);
-        Assert.False(observation.IsFederated);
-    }
 
     private static async Task<AuthorityObservationState> CaptureAuthorityObservationStateAsync(string database)
     {
@@ -167,9 +158,22 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
     private static void AssertAuthorityObservationUnchanged(AuthorityObservationState before, AuthorityObservationState after)
     {
-        Assert.Equal(before.Sessions, after.Sessions);
+        AssertSessionRowsUnchanged(before.Sessions, after.Sessions);
         Assert.Equal(before.AuditCount, after.AuditCount);
         Assert.Equal(before.SecurityCount, after.SecurityCount);
+    }
+
+    private static void AssertSessionRowsUnchanged(
+        AuthoritySessionState[] before, AuthoritySessionState[] after)
+    {
+        Assert.Equal(before.Length, after.Length);
+        for (var index = 0; index < before.Length; index++)
+        {
+            Assert.Equal(before[index].Id, after[index].Id);
+            Assert.Equal(before[index].LastSeenAt, after[index].LastSeenAt);
+            Assert.Equal(before[index].ExpiresAt, after[index].ExpiresAt);
+            Assert.Equal(before[index].RevokedAt, after[index].RevokedAt);
+        }
     }
 
     private sealed record AuthoritySessionState(Guid Id, DateTimeOffset? LastSeenAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt);
