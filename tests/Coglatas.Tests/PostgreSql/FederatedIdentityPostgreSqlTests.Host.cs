@@ -369,7 +369,14 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 options.Backchannel = backchannel;
             });
 
+            if (browser is not null && realtimeClock is not null)
+                services.AddSingleton<BrowserRealtimeTrace>();
+
             var app = builder.Build();
+            var realtimeTrace = browser is not null && realtimeClock is not null
+                ? app.Services.GetRequiredService<BrowserRealtimeTrace>() : null;
+            if (realtimeTrace is not null)
+                app.Use(realtimeTrace.ObserveIngressAsync);
             app.UseMiddleware<SecurityHeadersMiddleware>();
             if (browser is not null)
             {
@@ -385,6 +392,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             if (realtimeClock is not null)
                 app.UseMiddleware<RealtimeOriginMiddleware>();
             app.UseAuthentication();
+            if (realtimeTrace is not null)
+                app.Use(realtimeTrace.ObservePrincipalAsync);
             app.UseRateLimiter();
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
