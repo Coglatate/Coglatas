@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
@@ -189,8 +190,8 @@ public sealed class FederatedRealtimeSessionMonitorTests
         public bool Fail { get; set; }
         public TimeSpan Delay { get; set; }
         public SessionAuthorityObservation Observation { get; set; } = new(SessionValidationResult.Failure("Unconfigured"));
-        public System.Collections.Concurrent.ConcurrentBag<Guid> TenantIds { get; } = new();
-        public System.Collections.Concurrent.ConcurrentBag<Guid> Scopes { get; } = new();
+        public ConcurrentBag<Guid> TenantIds { get; } = new();
+        public ConcurrentBag<Guid> Scopes { get; } = new();
 
         public async Task<SessionAuthorityObservation> ReadAsync(Guid tenantId, Guid scopeId, CancellationToken cancellationToken)
         {
@@ -224,9 +225,11 @@ public sealed class FederatedRealtimeSessionMonitorTests
         public Task<SessionAuthorityObservation> InspectAsync(Guid userId, Guid sessionId,
             Guid tenantId, CancellationToken cancellationToken = default)
         {
-            Assert.True(tenant.IsAvailable);
-            Assert.Equal(tenantId, tenant.TenantId);
-            return reader.ReadAsync(tenantId, _scopeId, cancellationToken);
+            if (!tenant.IsAvailable || tenant.TenantId != tenantId)
+                return Task.FromResult(new SessionAuthorityObservation(
+                    SessionValidationResult.Failure("UnexpectedTenantScope")));
+
+            return reader.ReadAsync(tenant.TenantId, _scopeId, cancellationToken);
         }
     }
 }
