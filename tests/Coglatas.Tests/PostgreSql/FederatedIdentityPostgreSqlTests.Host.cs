@@ -225,6 +225,15 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         public SyntheticGoogleProvider Provider { get; } = provider;
         public IServiceProvider Services => app.Services;
 
+        // A public fingerprint of this host's ephemeral TLS key. The isolated
+        // Chromium process must not receive a general certificate-error waiver.
+        public string TlsFixtureFingerprint()
+        {
+            using var key = certificate.GetRSAPublicKey()
+                ?? throw new InvalidOperationException("Missing fixture TLS public key.");
+            return Convert.ToBase64String(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+        }
+
         private static X509Certificate2 CreateCertificate()
         {
             using var tlsKey = RSA.Create(2048);
