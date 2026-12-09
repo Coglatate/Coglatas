@@ -1608,8 +1608,13 @@ describe('RealtimeFacade terminal session revalidation', () => {
     const revision = facade.authorizationRevision();
     const clear = vi.fn();
     facade.registerProtectedStateClearer('terminal-network-loss', clear);
+    const starts = transport.startCalls;
     transport.statuses.next('closed');
-    http.expectOne('/api/auth/status').flush({ isAuthenticated: true, user: activeSession().currentUser });
+    const request = http.expectOne('/api/auth/status');
+    await settle();
+    expect(transport.startCalls).toBe(starts);
+    expect(facade.connectionState()).toBe('Degraded');
+    request.flush({ isAuthenticated: true, user: activeSession().currentUser });
     await settle();
     expect(auth.isAuthenticated()).toBe(true);
     expect(workspace.activeWorkspace()).toEqual(ACTIVE_WORKSPACE);
@@ -1617,15 +1622,18 @@ describe('RealtimeFacade terminal session revalidation', () => {
     expect(clear).not.toHaveBeenCalled();
     expect(facade.authorizationRevision()).toBe(revision);
     expect(facade.connectionState()).toBe('Degraded');
+    expect(transport.startCalls).toBe(starts);
   });
 
   it('preserves the current session on a transient status endpoint failure', async () => {
+    const starts = transport.startCalls;
     transport.statuses.next('closed');
     http.expectOne('/api/auth/status').flush({}, { status: 503, statusText: 'Unavailable' });
     await settle();
     expect(auth.isAuthenticated()).toBe(true);
     expect(workspace.activeWorkspace()).toEqual(ACTIVE_WORKSPACE);
     expect(facade.connectionState()).toBe('Degraded');
+    expect(transport.startCalls).toBe(starts);
   });
 
   it('does not apply a delayed terminal-close result to a newer session boundary', async () => {
