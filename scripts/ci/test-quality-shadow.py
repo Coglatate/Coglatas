@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 """Shadow quality comparison: unknown evidence never implies admission."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
-from evaluate_quality_shadow import coverage_comparison, duplication_comparison, require_identity
+from evaluate_quality_shadow import (
+    coverage_comparison, duplication_comparison, require_identity, require_policy,
+    evaluate_coverage, evaluate_duplication, POLICY, NATIVE_POLICY, SCOPE, CS, WEB, DUP,
+    MANIFEST, REPORT, COHORTS, FAMILIES,
+)
+from verify_native_coverage_evidence import digest
 
 
 def row(total, mapped, hits):
@@ -94,6 +103,196 @@ class ShadowTests(unittest.TestCase):
                    "releaseAdmission": "NOT_EVALUATED"}
         with self.assertRaisesRegex(ValueError, "admission"):
             require_identity(receipt, {"sourceSha": "a"})
+
+
+class ShadowReceiptTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.policy = {"schemaVersion": 1, "mode": "SHADOW_ONLY", "admission": "NOT_EVALUATED",
+                       "coverage": {"proposedPercent": 80},
+                       "duplication": {"proposedPercent": 3, "windowLines": 10}}
+        self.native = {"qualityThresholds": {
+            "changedCodeCoverage": {"state": "NOT_EVALUATED", "proposedPercent": 80},
+            "changedCodeDuplication": {"state": "NOT_EVALUATED", "proposedPercent": 3}}}
+        self.write(POLICY, self.policy)
+        self.write(NATIVE_POLICY, self.native)
+        scope = self.root / SCOPE
+        scope.parent.mkdir(parents=True, exist_ok=True)
+        scope.write_text("source.encoding=UTF-8\n", encoding="utf-8")
+        self.git("init", "-q")
+        self.git("config", "user.name", "Synthetic test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "core.autocrlf", "false")
+        self.git("add", ".")
+        self.git("-c", "commit.gpgsign=false", "commit", "-qm", "synthetic policy")
+        base = self.git("rev-parse", "HEAD")
+        self.git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "synthetic candidate")
+        self.identity = {"baseSha": base, "sourceSha": self.git("rev-parse", "HEAD"),
+                         "treeSha": self.git("rev-parse", "HEAD^{tree}"),
+                         "runId": "123", "attempt": "1"}
+        self.common = {"schemaVersion": 1, **self.identity, "qualityStatus": "NOT_EVALUATED",
+                       "releaseAdmission": "NOT_EVALUATED"}
+        entries = [("dotnet-linux", REPORT)] + [(k, v[1]) for k, v in COHORTS.items()]
+        reports = []
+        for key, path in entries:
+            p = self.root / path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("synthetic " + key, encoding="utf-8")
+            reports.append({"id": key, "path": path, "sha256": digest(p)})
+        self.manifest = {**self.common, "status": "EVIDENCE_COMPLETE",
+                         "policySha256": digest(self.root / NATIVE_POLICY), "reports": reports}
+        self.manifest.pop("baseSha")
+        self.cs = {**self.common, "metric": "LINUX_OPENCOVER_CHANGED_SEQUENCE_POINT_START_LINES",
+                   "status": "INVENTORY_COMPLETE", "changedFiles": 1, "changedLines": 10,
+                   "mappedStartLines": 10, "visitedStartLines": 8, "unvisitedStartLines": 2,
+                   "fullyVisitedStartLines": 8, "partiallyVisitedStartLines": 0,
+                   "unclassifiedChangedLines": 0, "filesWithoutNativePoints": 0,
+                   "visitedStartLineRatio": {"numerator": 8, "denominator": 10},
+                   "reportSha256": reports[0]["sha256"]}
+        self.web = {**self.common, "metric": "NATIVE_CHANGED_LINE_INVENTORY",
+                    "status": "INVENTORY_COMPLETE",
+                    "scopeSha256": digest(self.root / SCOPE),
+                    "families": {"python": row(10, 8, 8), "web": row(10, 10, 7)},
+                    "reportSha256": {r["id"]: r["sha256"] for r in reports[1:]}}
+        self.duplication = {**self.common, "metric": "EXACT_REPEATED_NONBLANK_PHYSICAL_LINES",
+                            "status": "INVENTORY_COMPLETE", "windowLines": 10,
+                            "scopeSha256": digest(self.root / SCOPE),
+                            "families": {family: dup(100, 3) for family in set(FAMILIES.values())}}
+        self.save_coverage()
+        self.write(DUP, self.duplication)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def write(self, relative, data):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def save_coverage(self):
+        self.write(MANIFEST, self.manifest)
+        for relative, receipt in ((CS, self.cs), (WEB, self.web)):
+            receipt["manifestSha256"] = digest(self.root / MANIFEST)
+            self.write(relative, receipt)
+
+    def coverage(self):
+        return evaluate_coverage(self.root, self.identity, 80)
+
+    def duplication_eval(self):
+        return evaluate_duplication(self.root, self.identity, 3)
+
+    def test_committed_policy_identity_and_thresholds(self):
+        policy, sha = require_policy(self.root, self.identity["sourceSha"])
+        self.assertEqual(policy, self.policy)
+        self.assertEqual(sha, digest(self.root / POLICY))
+
+    def test_modified_shadow_and_native_policy_refused(self):
+        self.write(POLICY, {**self.policy, "admission": "PASS"})
+        with self.assertRaisesRegex(ValueError, "Shadow policy differs"):
+            require_policy(self.root, self.identity["sourceSha"])
+        self.write(POLICY, self.policy)
+        self.write(NATIVE_POLICY, {"qualityThresholds": {}})
+        with self.assertRaisesRegex(ValueError, "Native policy differs"):
+            require_policy(self.root, self.identity["sourceSha"])
+
+    def test_committed_unapproved_policy_refused(self):
+        self.policy["coverage"]["proposedPercent"] = 79
+        self.write(POLICY, self.policy)
+        self.git("add", POLICY)
+        self.git("-c", "commit.gpgsign=false", "commit", "-qm", "unapproved synthetic policy")
+        with self.assertRaisesRegex(ValueError, "Unapproved shadow policy"):
+            require_policy(self.root, self.git("rev-parse", "HEAD"))
+
+    def test_bound_native_families_keep_independent_denominators(self):
+        values, inputs = self.coverage()
+        self.assertEqual(values["csharp"]["state"], "MEETS_PROPOSAL_FOR_NATIVE_METRIC")
+        self.assertEqual(values["python"]["state"], "INCOMPLETE")
+        self.assertEqual(values["web"]["state"], "BELOW_PROPOSAL_FOR_NATIVE_METRIC")
+        self.assertEqual(values["python"]["unclassifiedLines"], 2)
+        self.assertEqual(inputs, {key: digest(self.root / path) for key, path in
+                                  (("manifest", MANIFEST), ("csharp", CS), ("web", WEB))})
+
+    def test_incomplete_native_manifest_refused(self):
+        self.manifest["status"] = "INCOMPLETE"
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Incomplete native manifest"):
+            self.coverage()
+
+    def test_native_policy_digest_mismatch_refused(self):
+        self.manifest["policySha256"] = "0" * 64
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Native policy digest mismatch"):
+            self.coverage()
+
+    def test_stale_attempt_and_wrong_base_refused(self):
+        for key, value in (("attempt", "2"), ("baseSha", "a" * 40)):
+            old = self.web[key]
+            self.web[key] = value
+            self.save_coverage()
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Evidence revision"):
+                self.coverage()
+            self.web[key] = old
+
+    def test_invalid_inventory_status_refused(self):
+        self.cs["status"] = "PASS"
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Invalid changed-line inventory"):
+            self.coverage()
+
+    def test_manifest_binding_mismatch_refused(self):
+        self.web["manifestSha256"] = "0" * 64
+        self.write(WEB, self.web)
+        with self.assertRaisesRegex(ValueError, "manifest binding mismatch"):
+            self.coverage()
+
+    def test_duplicate_manifest_report_refused(self):
+        self.manifest["reports"].append(self.manifest["reports"][0])
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Duplicate manifest report"):
+            self.coverage()
+
+    def test_wrong_csharp_and_web_report_identity_refused(self):
+        old = self.cs["reportSha256"]
+        self.cs["reportSha256"] = "0" * 64
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "C# report identity"):
+            self.coverage()
+        self.cs["reportSha256"] = old
+        self.web["reportSha256"]["python"] = "0" * 64
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Multi-language report identity"):
+            self.coverage()
+
+    def test_wrong_native_scope_and_missing_family_refused(self):
+        old = self.web["scopeSha256"]
+        self.web["scopeSha256"] = "0" * 64
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Scope digest mismatch"):
+            self.coverage()
+        self.web["scopeSha256"] = old
+        del self.web["families"]["python"]
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "Missing native language family"):
+            self.coverage()
+
+    def test_duplication_receipt_bound_and_per_family(self):
+        values, inputs = self.duplication_eval()
+        self.assertEqual(set(values), set(FAMILIES.values()))
+        self.assertTrue(all(value["state"] == "AT_OR_BELOW_PROPOSAL_FOR_HEURISTIC"
+                            for value in values.values()))
+        self.assertEqual(inputs, {"duplication": digest(self.root / DUP)})
+
+    def test_invalid_duplication_scope_window_or_family_refused(self):
+        for key, value in (("windowLines", 9), ("scopeSha256", "0" * 64),
+                           ("families", {}), ("status", "PASS")):
+            old = self.duplication[key]
+            self.duplication[key] = value
+            self.write(DUP, self.duplication)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Invalid repeated-line"):
+                self.duplication_eval()
+            self.duplication[key] = old
 
 
 if __name__ == "__main__":

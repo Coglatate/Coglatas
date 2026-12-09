@@ -3,9 +3,15 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import inventory_sdk_security as inventory
 
 from inventory_sdk_security import (aggregate_sarif, descriptor_suppression_state,
                                     require_sdk_analyzers, load_json)
@@ -197,6 +203,240 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             require_sdk_analyzers(["/tmp/example.dll", "/tmp/example.dll"],
                                   Path("/tmp"), {"example.dll": {}})
+
+
+class InventoryExecutionTests(unittest.TestCase):
+    """Real local Git/file checks with a synthetic compiler output producer.
+
+    The fake build supplies only test records; this does not qualify a real SDK
+    or a product scan. The existing hosted SDK qualification stays independent.
+    """
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.root = self.home / "repo"
+        self.root.mkdir()
+        self.sdk = self.home / "dotnet" / "sdk" / "11.0.100"
+        self.sdk.mkdir(parents=True)
+        self.analyzer = self.write(self.sdk / "analyzers" / "example.dll", b"synthetic analyzer")
+        notice = self.write(self.sdk.parent.parent / "LICENSE.txt", b"synthetic notice")
+        projects = []
+        self.sources = {}
+        for index in range(5):
+            name = f"Fixture{index}"
+            relative = f"src/{name}/{name}.csproj"
+            project = self.write(self.root / relative, b"<Project />\n")
+            self.sources[relative] = self.write(project.parent / "Example.cs", b"class Example {}\n")
+            projects.append(relative)
+        self.extra_source = self.write(self.root / "src/Uncompiled.cs", b"class Uncompiled {}\n")
+        self.write(self.root / "Coglatas.slnx", (
+            "<Solution>" + "".join(f'<Project Path="{p}" />' for p in projects) +
+            '<Project Path="tests/Other.csproj" /></Solution>\n').encode())
+        self.write(self.root / "global.json", b'{"sdk":{"version":"11.0.100"}}\n')
+        self.git("init", "-q")
+        self.git("config", "user.name", "Synthetic test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "core.autocrlf", "false")
+        self.git("add", ".")
+        self.git("-c", "commit.gpgsign=false", "commit", "-qm", "synthetic source")
+        self.sha = self.git("rev-parse", "HEAD")
+        expected = {
+            "rule": "CA5394",
+            "distributionNotices": {"LICENSE.txt": inventory.digest(notice)},
+            "evaluatedSdkAnalyzers": {
+                self.analyzer.name: {"path": "analyzers/example.dll",
+                                     "sha256": inventory.digest(self.analyzer)}
+            },
+        }
+        self.policy = {
+            "schemaVersion": 1, "status": "INVENTORY_ONLY", "sdkVersion": "11.0.100",
+            "targetFramework": "net11.0", "projects": projects,
+            "analysisProperties": {"EnableNETAnalyzers": "true", "AnalysisModeSecurity": "All",
+                                   "RunAnalyzers": "true", "RunAnalyzersDuringBuild": "true"},
+            "syntheticControl": expected,
+        }
+        self.control = {**copy.deepcopy(expected), "sourceSha": self.sha,
+                        "runId": "123", "attempt": "1", "sdkVersion": "11.0.100",
+                        "status": "SYNTHETIC_CONTROL_PASS"}
+        self.calls = []
+        self.build_fault = None
+        for context in (
+            patch.object(inventory, "ROOT", self.root),
+            patch.dict(os.environ, {"GITHUB_SHA": self.sha, "GITHUB_RUN_ID": "123",
+                                    "GITHUB_RUN_ATTEMPT": "1"}),
+            patch.object(inventory, "installed_sdk", return_value=self.sdk),
+            patch.object(inventory, "run_private", side_effect=self.fake_build),
+        ):
+            context.start()
+            self.addCleanup(context.stop)
+
+    @staticmethod
+    def write(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def fake_build(self, args, log, phase):
+        self.calls.append((phase, list(args)))
+        log.write_bytes(("synthetic " + phase).encode())
+        if phase != "Build":
+            return
+        private = log.parent
+        for relative, source in self.sources.items():
+            stem = Path(relative).stem
+            prefix = private / stem
+            prefix.with_suffix(".profile").write_text(
+                "\n".join([str(self.root / relative), "net11.0", "true", "All", "true", "true"]) + "\n",
+                encoding="utf-8")
+            prefix.with_suffix(".analyzers").write_text(str(self.analyzer) + "\n", encoding="utf-8")
+            prefix.with_suffix(".compile").write_text(str(source) + "\n", encoding="utf-8")
+            prefix.with_suffix(".sarif").write_text(json.dumps(GOOD), encoding="utf-8")
+        first = private / Path(self.policy["projects"][0]).stem
+        if self.build_fault == "missing":
+            first.with_suffix(".compile").unlink()
+        elif self.build_fault == "profile":
+            first.with_suffix(".profile").write_text("unexpected profile\n", encoding="utf-8")
+        elif self.build_fault == "analyzer":
+            first.with_suffix(".analyzers").write_text("/tmp/unrelated.dll\n", encoding="utf-8")
+        elif self.build_fault == "compile":
+            generated = self.write(self.root / "generated.cs", b"class Generated {}\n")
+            first.with_suffix(".compile").write_text(str(generated) + "\n", encoding="utf-8")
+        elif self.build_fault == "dirty":
+            self.extra_source.write_bytes(b"class Changed {}\n")
+
+    def execute(self):
+        return inventory.qualify(self.policy, self.control)
+
+    def test_five_project_inventory_and_uncompiled_source_accounting(self):
+        result = self.execute()
+        self.assertEqual([phase for phase, _ in self.calls], ["Restore", "Build"])
+        build = self.calls[1][1]
+        self.assertIn("--no-restore", build)
+        self.assertIn("-p:AnalysisModeSecurity=All", build)
+        self.assertEqual(result["sourceSha"], self.sha)
+        self.assertEqual(result["treeSha"], self.git("rev-parse", "HEAD^{tree}"))
+        self.assertEqual(result["trackedSourceCsFiles"], 6)
+        self.assertEqual(result["trackedCompiledCsFiles"], 5)
+        self.assertEqual(result["trackedCsFilesNotInCompileInputs"], 1)
+        self.assertEqual(len(result["projects"]), 5)
+        self.assertTrue(all(p["trackedCompiledFiles"] == 1 and p["diagnostics"] == 1
+                            for p in result["projects"]))
+        self.assertEqual(result["qualityStatus"], "NOT_EVALUATED")
+        self.assertEqual(result["releaseAdmission"], "NOT_EVALUATED")
+        self.assertNotIn("private example", json.dumps(result))
+        self.assertNotIn(str(self.home), json.dumps(result))
+
+    def test_wrong_source_and_run_refused_before_build(self):
+        for env, message in (({"GITHUB_SHA": "a" * 40}, "Wrong source"),
+                             ({"GITHUB_RUN_ATTEMPT": "0"}, "Invalid run")):
+            with self.subTest(env=env), patch.dict(os.environ, env):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_invalid_policy_and_project_scope_refused(self):
+        self.policy["status"] = "APPROVED"
+        with self.assertRaisesRegex(ValueError, "Invalid inventory policy"):
+            self.execute()
+        self.policy["status"] = "INVENTORY_ONLY"
+        self.policy["projects"].pop()
+        with self.assertRaisesRegex(ValueError, "source-project scope"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_dirty_source_refused_before_build(self):
+        self.extra_source.write_bytes(b"class Changed {}\n")
+        with self.assertRaisesRegex(ValueError, "Tracked source is not clean"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_repository_sdk_pin_change_refused(self):
+        self.policy["sdkVersion"] = "other"
+        with self.assertRaisesRegex(ValueError, "Repository SDK changed"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_stale_control_receipt_refused(self):
+        self.control["attempt"] = "2"
+        with self.assertRaisesRegex(ValueError, "Current-run synthetic control"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_control_analyzer_identity_change_refused(self):
+        self.control["evaluatedSdkAnalyzers"] = {}
+        with self.assertRaisesRegex(ValueError, "qualified distribution"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_installed_notice_digest_change_refused(self):
+        (self.sdk.parent.parent / "LICENSE.txt").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "notice digest mismatch"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_unreviewed_analysis_profile_refused(self):
+        self.policy["analysisProperties"]["RunAnalyzers"] = "false"
+        with self.assertRaisesRegex(ValueError, "Unexpected analysis profile"):
+            self.execute()
+        self.assertEqual(self.calls, [])
+
+    def test_missing_project_evidence_refused(self):
+        self.build_fault = "missing"
+        with self.assertRaisesRegex(ValueError, "Missing project compile evidence"):
+            self.execute()
+
+    def test_unexpected_effective_profile_refused(self):
+        self.build_fault = "profile"
+        with self.assertRaisesRegex(ValueError, "Effective project analysis profile"):
+            self.execute()
+
+    def test_unexpected_analyzer_list_refused(self):
+        self.build_fault = "analyzer"
+        with self.assertRaisesRegex(ValueError, "Missing or ambiguous required analyzer"):
+            self.execute()
+
+    def test_compile_input_without_tracked_sources_refused(self):
+        self.build_fault = "compile"
+        with self.assertRaisesRegex(ValueError, "No tracked C# sources"):
+            self.execute()
+
+    def test_build_changes_to_tracked_sources_refused(self):
+        self.build_fault = "dirty"
+        with self.assertRaisesRegex(ValueError, "Build modified tracked"):
+            self.execute()
+
+
+class PrivateProcessTests(unittest.TestCase):
+    def test_private_process_success_and_empty_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "capture.log"
+            with patch.object(inventory, "ROOT", root):
+                inventory.run_private([sys.executable, "-c", "print('synthetic')"], log, "Restore")
+                self.assertIn(b"synthetic", log.read_bytes())
+                with self.assertRaisesRegex(ValueError, "produced no log"):
+                    inventory.run_private([sys.executable, "-c", "pass"], log, "Restore")
+
+    def test_private_process_exit_does_not_expose_raw_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(inventory, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, r"Build failed \(exit 7\)") as caught:
+                    inventory.run_private([sys.executable, "-c", "print('private fixture'); raise SystemExit(7)"],
+                                          root / "capture.log", "Build")
+                self.assertNotIn("private fixture", str(caught.exception))
+
+    def test_private_process_reported_analyzer_failure_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(inventory, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "loading/execution failure"):
+                    inventory.run_private([sys.executable, "-c", "print('warning AD0001: synthetic')"],
+                                          root / "capture.log", "Build")
 
 
 if __name__ == "__main__":
