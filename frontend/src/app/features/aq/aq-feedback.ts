@@ -71,6 +71,8 @@ const FOLLOW_UP_COPY = {
 interface Recipient { recipientRef: string; label: string }
 interface ExportRequest { exportRequestId: string }
 type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
+type ExportMode = 'aggregate' | 'detail';
+interface PreparedExport { id: string; mode: ExportMode }
 interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' | 'revoked' }
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface Comparison {
@@ -539,7 +541,11 @@ export class AqFeedbackDetail {
     const text = 'exportStatus' in result ? this.exportCopy.status[result.exportStatus] : this.followUpCopy.created;
     return { text, language };
   });
-  protected readonly exportId = signal('');
+  private readonly preparedExport = signal<PreparedExport | null>(null);
+  protected readonly exportId = computed(() => {
+    const prepared = this.preparedExport();
+    return prepared && this.canExport(prepared.mode) ? prepared.id : '';
+  });
   private generation = 0;
   private id = '';
 
@@ -551,13 +557,16 @@ export class AqFeedbackDetail {
     ).subscribe(id => {
       this.id = id;
       this.selectedQuestion.set('');
-      this.exportId.set('');
+      this.clearExport();
       this.load();
     });
     bindFeedbackRefresh(
       () => this.load(undefined, { restoreReport: this.reportUnderReview() }),
       () => this.id,
-      () => this.load(),
+      () => {
+        this.clearExport();
+        this.load();
+      },
     );
   }
 
@@ -615,6 +624,7 @@ export class AqFeedbackDetail {
         error: () => {
           if (generation !== this.generation) return;
           this.clear();
+          this.clearExport();
           this.selectedQuestion.set('');
           this.loading.set(false);
           this.failed.set(true);
@@ -759,20 +769,30 @@ export class AqFeedbackDetail {
       });
   }
 
-  protected requestExport(mode: 'aggregate' | 'detail'): void {
+  protected requestExport(mode: ExportMode): void {
+    if (this.actionBusy() || !this.canExport(mode)) return;
+    this.clearExport();
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
+    if (mode === 'aggregate' && this.summary()?.questions.some(question => question.statistics)) {
+      columns.push('eligibleDenominator', 'numericMean', 'numericMedian', 'numericModes',
+        'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
+    }
     this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
       mode, columns,
-    }, createCryptographicUuid()), { exportStatus: 'requested' }, result => this.exportId.set(result.exportRequestId));
+    }, createCryptographicUuid()), { exportStatus: 'requested' }, result => {
+      this.preparedExport.set({ id: result.exportRequestId, mode });
+    });
   }
 
   protected receiveExport(format: ExportFormat): void {
-    const path = 'presentation-feedback-exports/' + aqSegment(this.exportId());
+    const exportId = this.exportId();
+    if (!exportId || this.actionBusy()) return;
+    const path = 'presentation-feedback-exports/' + aqSegment(exportId);
     this.perform(this.api.read<ExportStatus>(path), { exportStatus: 'checked' }, result => {
       if (result.state !== 'ready') {
-        this.actionResult.set({
-          exportStatus: result.state === 'queued' || result.state === 'building' ? 'preparing' : 'unavailable',
-        });
+        const preparing = result.state === 'queued' || result.state === 'building';
+        if (!preparing) this.clearExport();
+        this.actionResult.set({ exportStatus: preparing ? 'preparing' : 'unavailable' });
         return;
       }
       this.perform(this.api.command<{ grantId: string }>(
@@ -786,10 +806,26 @@ export class AqFeedbackDetail {
               link.download = 'presentation-feedback.' + format;
               link.click();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
-            });
-        });
-    });
+            }, this.handleExportError);
+        }, this.handleExportError);
+    }, this.handleExportError);
   }
+
+  private canExport(mode: ExportMode): boolean {
+    const capabilities = this.capabilities();
+    return mode === 'aggregate' ? capabilities?.exportAggregate === true : capabilities?.exportDetail === true;
+  }
+
+  private clearExport(): void {
+    this.preparedExport.set(null);
+    const result = this.actionResult();
+    if (result && 'exportStatus' in result) this.actionResult.set(null);
+  }
+
+  private readonly handleExportError = (error: unknown): void => {
+    const { httpStatus } = normalizeApiError(error);
+    if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404 || httpStatus === 410) this.clearExport();
+  };
 
   private presentationPath(): string {
     return 'presentations/' + aqSegment(this.id);
@@ -819,11 +855,15 @@ export class AqFeedbackDetail {
 
   private loadActions(generation: number): void {
     this.api.read<Page<Workspace>>('me/presentation-feedback', { pageSize: '100' }).pipe(
-      catchError(() => EMPTY), takeUntilDestroyed(this.destroyRef),
+      catchError(() => {
+        if (this.generation === generation && !this.failed()) this.clearExport();
+        return EMPTY;
+      }), takeUntilDestroyed(this.destroyRef),
     ).subscribe(page => {
       if (this.generation !== generation || this.failed()) return;
       const capabilities = page.items.find(item => item.presentation.id === this.id)?.capabilities;
       this.capabilities.set(capabilities);
+      if (this.preparedExport() && !this.exportId()) this.clearExport();
       this.noteKind.set(capabilities?.privateNote ? 'private-notes' : 'shared-feedback');
       if (capabilities?.invite) {
         this.api.read<Page<Recipient>>(this.presentationPath() + '/feedback-invitation-recipients')
