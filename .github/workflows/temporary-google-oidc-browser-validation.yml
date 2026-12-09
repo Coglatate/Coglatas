@@ -86,7 +86,6 @@ jobs:
         env:
           COGLATAS_OIDC_BROWSER_ROOT: ${{ github.workspace }}
           NO_PROXY: portal.example.test,127.0.0.1,localhost
-          no_proxy: portal.example.test,127.0.0.1,localhost
         run: >-
           dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
           --configuration Release --no-build --no-restore --disable-build-servers -m:1
