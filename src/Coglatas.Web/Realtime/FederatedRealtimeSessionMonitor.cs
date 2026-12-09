@@ -1,5 +1,6 @@
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Domain.Enums;
 using Microsoft.Extensions.Options;
 
 namespace Coglatas.Web.Realtime;
@@ -203,14 +204,14 @@ public sealed class FederatedRealtimeSessionMonitor(
 
     private sealed class Entry(
         string connectionId, HubAuthorizationContext identity, string tenantSlug,
-        DateTimeOffset expiresAt, Coglatas.Domain.Enums.SystemRole? systemRole,
+        DateTimeOffset expiresAt, SystemRole? systemRole,
         Action abort, CancellationToken disconnected, long observedAt)
     {
         public string ConnectionId { get; } = connectionId;
         public HubAuthorizationContext Identity { get; } = identity;
         public string TenantSlug { get; } = tenantSlug;
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
-        public Coglatas.Domain.Enums.SystemRole? SystemRole { get; } = systemRole;
+        public SystemRole? SystemRole { get; } = systemRole;
         public Action Abort { get; } = abort;
         public CancellationToken Disconnected { get; } = disconnected;
         public long ObservedAt { get; set; } = observedAt;
