@@ -91,7 +91,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "stage:realtime-connected" or "stage:realtime-positive" or
             "stage:realtime-revoked" or "stage:realtime-closed" or
             "stage:facade-page-loaded" or "stage:facade-connected" or "stage:facade-positive" or
-            "stage:facade-revoked" or "stage:facade-status-observed" or "stage:facade-cleared" or
+            "stage:facade-revoked" or "stage:facade-socket-closed" or "stage:facade-status-response" or
+            "stage:facade-status-observed" or "stage:facade-cleared" or
             "stage:complete").ToArray();
         var diagnostics = lines.Where(IsSafeBrowserDiagnostic).TakeLast(24);
         Assert.True(process.ExitCode == 0,
@@ -114,7 +115,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "diagnostic:chromium-ws-certificate-error" or "diagnostic:chromium-ws-transport-error" or
             "diagnostic:chromium-ws-other-error" or "diagnostic:chromium-ws-intercepted-error" or
             "diagnostic:chromium-ws-protocol-error" or "diagnostic:chromium-ws-csp-error" or
-            "diagnostic:chromium-http-interception-ended")
+            "diagnostic:chromium-http-interception-ended" or "diagnostic:facade-socket-error-observed")
             return true;
 
         foreach (var prefix in new[] { "diagnostic:start-http-", "diagnostic:callback-http-",
