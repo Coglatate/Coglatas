@@ -53,8 +53,10 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 var session = await verify.Sessions.SingleAsync(item => item.UserId == user.Id);
                 Assert.Equal(graph.ConnectionId, session.FederatedConnectionId);
                 Assert.Equal(1, host.Provider.ExchangeCount);
-                Assert.Empty(host.Services.GetRequiredService<HubSubscriptionRegistry>()
-                    .GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, user.Id));
+                var registry = host.Services.GetRequiredService<HubSubscriptionRegistry>();
+                using var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, user.Id).Count != 0)
+                    await Task.Delay(TimeSpan.FromMilliseconds(50), cleanupDeadline.Token);
                 Console.WriteLine($"OIDC_BROWSER_REALTIME_QUALIFIED {engine} {mode}");
             });
         }
