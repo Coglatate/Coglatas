@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using System.Transactions;
 using Coglatas.Application.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -17,6 +18,13 @@ namespace Coglatas.Infrastructure.Persistence;
 /// </summary>
 public sealed class FederatedIdentityRepository(AppDbContext dbContext) : IFederatedIdentityRepository
 {
+    public bool CanOwnSignInTransaction() =>
+        dbContext.Database.IsNpgsql() &&
+        dbContext.Database.CurrentTransaction is null &&
+        Transaction.Current is null &&
+        dbContext.Database.GetEnlistedTransaction() is null &&
+        !dbContext.ChangeTracker.HasChanges();
+
     public async Task<FederatedConnection?> GetConnectionForUpdateAsync(
         Guid connectionId, CancellationToken cancellationToken = default)
     {

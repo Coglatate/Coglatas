@@ -433,6 +433,25 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task FederationDeniesUnownedTransactionBeforeChangingAnyIdentityOrInvite()
+    {
+        var fixture = AuthFixture.Create();
+        var invite = fixture.AddInvite("federated-invite", "student@example.test", fixture.Clock.UtcNow.AddHours(1));
+        var identity = fixture.AddGoogleConnection(invite.TenantId);
+        fixture.FederatedIdentities.OwnTransactionAvailable = false;
+
+        var result = await fixture.Service.SignInFederatedAsync(identity, "federated-invite");
+
+        Assert.False(result.IsSuccess);
+        Assert.Empty(fixture.Users);
+        Assert.Empty(fixture.FederatedIdentities.Links);
+        Assert.Empty(fixture.TenantUsers);
+        Assert.Empty(fixture.WorkspaceMembers);
+        Assert.Empty(fixture.Sessions);
+        Assert.Null(invite.AcceptedAt);
+    }
+
+    [Fact]
     public async Task FederatedInviteCreatesNoPasswordAndReusesCanonicalSessionAndMemberships()
     {
         var fixture = AuthFixture.Create();
@@ -806,6 +825,10 @@ public sealed class AuthServiceTests
     private sealed class FakeFederatedIdentityRepository(List<TenantUser> memberships) : IFederatedIdentityRepository
     {
         public Dictionary<Guid, FederatedConnection> Connections { get; } = [];
+        public bool OwnTransactionAvailable { get; set; } = true;
+
+        public bool CanOwnSignInTransaction() => OwnTransactionAvailable;
+
         public Dictionary<FederatedIdentityKey, FederatedIdentityLink> Links { get; } = [];
 
         public Task<bool> HasActiveTenantMembershipForUpdateAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default) =>
