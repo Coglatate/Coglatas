@@ -46,7 +46,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         }
     }
 
-    private static async Task ExecuteBrowserJourneyAsync(string root, string engine, string invite, string control)
+    private static async Task ExecuteBrowserJourneyAsync(string root, string engine, string invite, string control, string? realtimeMode = null)
     {
         var info = new ProcessStartInfo("node")
         {
@@ -59,6 +59,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         info.Environment["OIDC_BROWSER_ENGINE"] = engine;
         info.Environment["OIDC_BROWSER_INVITE"] = invite;
         info.Environment["OIDC_BROWSER_CONTROL"] = control;
+        info.Environment["OIDC_BROWSER_REALTIME_MODE"] = realtimeMode ?? "none";
         // Never send fixture values through the command line, logs or trace files.
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Browser process could not start.");
         var outputTask = process.StandardOutput.ReadToEndAsync();
@@ -83,7 +84,9 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "stage:no-invite-page-created" or "stage:no-invite-login-loaded" or
             "stage:no-invite-csp-verified" or "stage:no-invite-button-clicked" or
             "stage:no-invite-generic-error" or "stage:no-invite-anonymous-confirmed" or
-            "stage:invite" or "stage:logout" or "stage:returning" or "stage:complete").ToArray();
+            "stage:invite" or "stage:logout" or "stage:returning" or
+            "stage:realtime-authenticated" or "stage:realtime-connected" or "stage:realtime-positive" or
+            "stage:realtime-revoked" or "stage:realtime-closed" or "stage:complete").ToArray();
         var diagnostics = lines.Where(IsSafeBrowserDiagnostic).TakeLast(24);
         Assert.True(process.ExitCode == 0,
             $"Browser qualification failed for {engine}; last stage: {stages.LastOrDefault() ?? "none"}; observations: {string.Join(", ", diagnostics)}.");
@@ -114,6 +117,6 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         return false;
     }
 
-    private sealed record BrowserFixture(string WebRoot, string Control);
+    private sealed record BrowserFixture(string WebRoot, string Control, string? RealtimeMode = null, string? SignalrScript = null);
     private sealed record BrowserGrant(string Nonce, string Challenge);
 }
