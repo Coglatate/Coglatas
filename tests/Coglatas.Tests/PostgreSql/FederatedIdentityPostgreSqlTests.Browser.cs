@@ -46,7 +46,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         }
     }
 
-    private static async Task ExecuteBrowserJourneyAsync(string root, string engine, string invite, string control, string? realtimeMode = null)
+    private static async Task ExecuteBrowserJourneyAsync(string root, string engine, string invite, string control, string? realtimeMode = null, string? tlsFixtureFingerprint = null)
     {
         var info = new ProcessStartInfo("node")
         {
@@ -60,6 +60,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         info.Environment["OIDC_BROWSER_INVITE"] = invite;
         info.Environment["OIDC_BROWSER_CONTROL"] = control;
         info.Environment["OIDC_BROWSER_REALTIME_MODE"] = realtimeMode ?? "none";
+        info.Environment["OIDC_BROWSER_TLS_FIXTURE_FINGERPRINT"] = tlsFixtureFingerprint ?? "";
         // Never send fixture values through the command line, logs or trace files.
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Browser process could not start.");
         var outputTask = process.StandardOutput.ReadToEndAsync();
@@ -106,12 +107,15 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "diagnostic:error-assertion" or "diagnostic:error-other" or
             "diagnostic:realtime-start-negotiate" or "diagnostic:realtime-start-websocket" or
             "diagnostic:realtime-start-handshake" or "diagnostic:realtime-start-other" or
-            "diagnostic:realtime-subscribe")
+            "diagnostic:realtime-subscribe" or "diagnostic:chromium-ws-created" or
+            "diagnostic:chromium-ws-certificate-error" or "diagnostic:chromium-ws-transport-error" or
+            "diagnostic:chromium-ws-other-error")
             return true;
 
         foreach (var prefix in new[] { "diagnostic:start-http-", "diagnostic:callback-http-",
                      "diagnostic:login-http-", "diagnostic:grant-http-",
-                     "diagnostic:realtime-page-http-", "diagnostic:signalr-script-http-", "diagnostic:negotiate-http-" })
+                     "diagnostic:realtime-page-http-", "diagnostic:signalr-script-http-", "diagnostic:negotiate-http-",
+                     "diagnostic:chromium-ws-http-" })
         {
             if (value.StartsWith(prefix, StringComparison.Ordinal) &&
                 value.Length == prefix.Length + 3 &&
