@@ -52,6 +52,7 @@ public sealed record SurveyFeedbackExportExecution
     public DateTimeOffset ExpiresAtUtc { get; private init; }
     public SurveyFeedbackExportExecutionState State { get; private init; }
     public Guid? ClaimToken { get; private init; }
+    public Guid? CompletedClaimToken { get; private init; }
     public DateTimeOffset? ClaimExpiresAtUtc { get; private init; }
     public DateTimeOffset LastTransitionAtUtc { get; private init; }
     public long VersionNo { get; private init; }
@@ -184,7 +185,60 @@ public sealed record SurveyFeedbackExportExecution
     {
         ArgumentNullException.ThrowIfNull(artifacts);
         now = now.ToUniversalTime();
-        if (!OwnsClaim(token, now) || artifacts.Count != 4)
+        if (!OwnsClaim(token, now))
+            return null;
+
+        var manifest = ValidateManifest(token, artifacts);
+        return manifest is null ? null : Transition(SurveyFeedbackExportExecutionState.Ready, now) with
+        {
+            CompletedClaimToken = token,
+            Artifacts = manifest
+        };
+    }
+
+    /// <summary>
+    /// Rehydrate a completed checkpoint using its retained claim and the exact
+    /// four durable reservations. Neither restoration nor Ready authorizes
+    /// delivery; a fresh authority and byte-integrity decision is still needed.
+    /// </summary>
+    public static SurveyFeedbackExportExecution? RestoreCompleted(
+        SurveyFeedbackExportRequest request, SurveyFeedbackExportExecutionState state,
+        long versionNo, int attemptCount, Guid completedClaimToken,
+        DateTimeOffset lastTransitionAtUtc, IReadOnlyList<SurveyFeedbackExportArtifactManifest?> artifacts)
+    {
+        ArgumentNullException.ThrowIfNull(artifacts);
+        if (!HasValidIdentity(request) || completedClaimToken == Guid.Empty ||
+            versionNo < 3 || attemptCount < 1 || attemptCount > versionNo - 2 ||
+            state is not (SurveyFeedbackExportExecutionState.Ready or SurveyFeedbackExportExecutionState.Revoked or
+                SurveyFeedbackExportExecutionState.Expired) ||
+            (state == SurveyFeedbackExportExecutionState.Expired
+                ? lastTransitionAtUtc < request.ExpiresAtUtc
+                : lastTransitionAtUtc >= request.ExpiresAtUtc))
+            return null;
+
+        var checkpoint = new SurveyFeedbackExportExecution
+        {
+            TenantId = request.TenantId,
+            ExportRequestId = request.Id,
+            PresentationId = request.PresentationId,
+            RequesterId = request.RequesterId,
+            Mode = request.Mode,
+            SourceDigest = request.SourceDigest,
+            ExpiresAtUtc = request.ExpiresAtUtc.ToUniversalTime(),
+            State = state,
+            CompletedClaimToken = completedClaimToken,
+            LastTransitionAtUtc = lastTransitionAtUtc.ToUniversalTime(),
+            VersionNo = versionNo,
+            AttemptCount = attemptCount
+        };
+        var manifest = checkpoint.ValidateManifest(completedClaimToken, artifacts);
+        return manifest is null ? null : checkpoint with { Artifacts = manifest };
+    }
+
+    private IReadOnlyList<SurveyFeedbackExportArtifactManifest>? ValidateManifest(
+        Guid token, IReadOnlyList<SurveyFeedbackExportArtifactManifest?> artifacts)
+    {
+        if (artifacts.Count != 4)
             return null;
 
         var manifest = new List<SurveyFeedbackExportArtifactManifest>(4);
@@ -203,10 +257,7 @@ public sealed record SurveyFeedbackExportExecution
             manifest.Select(item => item.ArtifactId).Distinct().Count() != 4)
             return null;
 
-        return Transition(SurveyFeedbackExportExecutionState.Ready, now) with
-        {
-            Artifacts = manifest.AsReadOnly()
-        };
+        return manifest.AsReadOnly();
     }
 
     public SurveyFeedbackExportExecution? TryReleaseForRetry(Guid token, DateTimeOffset now) =>

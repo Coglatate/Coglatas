@@ -108,6 +108,36 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
     }
 
     /// <summary>
+    /// Verify every durable reservation before a completion transaction commits.
+    /// This reads the provider bytes, not caller-provided digests or an earlier
+    /// stage receipt. No data or delivery authority is returned.
+    /// </summary>
+    public async Task<Result> VerifyReservedAsync(SurveyFeedbackExportExecution execution, Guid claimToken,
+        IReadOnlyList<SurveyFeedbackExportArtifactManifest?> reservations, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var proposed = execution.TryComplete(claimToken, clock.UtcNow, reservations);
+        if (proposed is null)
+            return Result.Failure(new ApplicationErrorDetail("ExportExpired", "The export is no longer available."));
+
+        foreach (var manifest in proposed.Artifacts)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!execution.OwnsClaim(claimToken, clock.UtcNow))
+                return Result.Failure(new ApplicationErrorDetail("ExportExpired", "The export is no longer available."));
+
+            var verified = await ReadVerifiedAsync(manifest, cancellationToken);
+            if (!verified.IsSuccess)
+                return Result.Failure(verified.ErrorDetail!);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return execution.OwnsClaim(claimToken, clock.UtcNow)
+            ? Result.Success()
+            : Result.Failure(new ApplicationErrorDetail("ExportExpired", "The export is no longer available."));
+    }
+
+    /// <summary>
     /// Read a bounded, verified artifact from a ready execution. The caller must
     /// supply a fresh persisted execution and separately verify the requester,
     /// grant, source visibility and expiry immediately before delivery.
@@ -123,6 +153,7 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
         var manifest = execution.Artifacts.SingleOrDefault(item => item.Format == format);
         if (manifest is null || manifest.TenantId != execution.TenantId ||
             manifest.ExportRequestId != execution.ExportRequestId ||
+            manifest.ClaimToken != execution.CompletedClaimToken ||
             !string.Equals(manifest.SourceDigest, execution.SourceDigest, StringComparison.Ordinal))
             return Invalid<byte[]>();
 

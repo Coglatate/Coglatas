@@ -1,11 +1,16 @@
+using System.Security.Cryptography;
+using System.Text;
+using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
+using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
@@ -17,6 +22,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 {
     private const string PreviousMigration = "20261206112201_AddSurveyWorkspaceAppearances";
     private const string ExecutionMigration = "20261209093500_AddInactiveSurveyFeedbackExportExecution";
+    private const string ReservationMigration = "20261209095000_AddInactiveSurveyFeedbackExportArtifactReservations";
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private static readonly string SourceDigest = new('A', 64);
 
@@ -271,7 +277,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     [PostgreSqlFact]
-    public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndReadyRemainsInactive() =>
+    public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndUnboundReady() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
@@ -295,13 +301,213 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
             var cancelled = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryCancelAsync(
                 key, batch.ExecutionVersionNo, CancellationToken.None));
             Assert.Equal(SurveyFeedbackExportExecutionState.Cancelled, cancelled.State);
+            // First remove only the empty completion checkpoint. Then test the
+            // reservation migration independently and restore the current model
+            // before using repositories that require its new column.
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, ReservationMigration);
             var rollback = await Assert.ThrowsAsync<PostgresException>(() =>
                 PostgreSqlMigrationTestDatabase.MigrateAsync(database, ExecutionMigration));
             Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
+            Assert.Equal(4L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                SELECT count(*) FROM survey_feedback_export_artifact_reservations
+                WHERE "ExportRequestId" = @id
+                """, ("id", key.ExportRequestId)));
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             Assert.Equal(batch.Artifacts.ToArray(), (await reservations.ReadAsync(key, claim, CancellationToken.None)).ToArray());
             Assert.Equal(cancelled.VersionNo,
                 Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None)).VersionNo);
         });
+
+    [PostgreSqlFact]
+    public Task CompletionRequiresVerifiedProviderBytesAndCommitsOneDurableManifest() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            var clock = new TestClock();
+            using var files = new TemporaryExportStorage();
+            var storage = new FeedbackExportArtifactStorage(files.Provider, clock);
+            await using var firstDb = CreateTenantContext(database, key.TenantId);
+            await using var secondDb = CreateTenantContext(database, key.TenantId);
+            Assert.False(firstDb.Database.HasPendingModelChanges());
+            var executions = new EfFeedbackExportExecutionStore(firstDb, clock);
+            var reservations = new EfFeedbackExportReservationStore(firstDb, clock);
+            var first = new EfFeedbackExportCompletionStore(firstDb, clock, storage);
+            var second = new EfFeedbackExportCompletionStore(secondDb, clock, storage);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(await executions.TryQueueAsync(key, CancellationToken.None));
+            var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await executions.TryClaimAsync(
+                key, queued.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+            var claim = claimed.ClaimToken!.Value;
+            Assert.Null(await first.TryCompleteAsync(key, claimed.VersionNo, claim, CancellationToken.None));
+
+            var batch = SyntheticBatch(claimed);
+            var proposed = storage.Reserve(claimed, batch);
+            Assert.True(proposed.IsSuccess);
+            var reservation = Assert.IsType<FeedbackExportReservationReceipt>(await reservations.TryReserveAsync(
+                key, claimed.VersionNo, claim, proposed.Value!, CancellationToken.None));
+            var version = reservation.ExecutionVersionNo;
+
+            // Reserving metadata is insufficient. Missing provider bytes must
+            // roll back the completion fence rather than consuming a version.
+            Assert.Null(await first.TryCompleteAsync(key, version, claim, CancellationToken.None));
+            var pending = Assert.IsType<SurveyFeedbackExportExecution>(await executions.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(version, pending.VersionNo);
+            Assert.Equal(SurveyFeedbackExportExecutionState.Building, pending.State);
+            Assert.Null(pending.CompletedClaimToken);
+            Assert.Null(await first.TryCompleteAsync(key, version - 1, claim, CancellationToken.None));
+            Assert.Null(await first.TryCompleteAsync(key, version, Guid.NewGuid(), CancellationToken.None));
+            Assert.Null(await first.TryCompleteAsync(key with { RequesterId = Guid.NewGuid() }, version, claim, CancellationToken.None));
+
+            Assert.True((await storage.StageAsync(pending, batch, reservation.Artifacts, CancellationToken.None)).IsSuccess);
+            var manifest = reservation.Artifacts[0];
+            var storageKey = $"aq-exports/{manifest.TenantId:N}/{manifest.ExportRequestId:N}/{manifest.ClaimToken:N}/{manifest.ArtifactId:N}." +
+                manifest.Format.ToString().ToLowerInvariant();
+            var artifact = batch.Artifacts.Single(item => item.Format == manifest.Format);
+            var corrupted = artifact.Content.ToArray();
+            corrupted[0] ^= 1;
+            using (var bad = new MemoryStream(corrupted, writable: false))
+                Assert.True((await files.Provider.SaveAsync(storageKey, bad, "text/csv")).IsSuccess);
+
+            Assert.Null(await second.TryCompleteAsync(key, version, claim, CancellationToken.None));
+            var afterCorruption = Assert.IsType<SurveyFeedbackExportExecution>(await executions.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(version, afterCorruption.VersionNo);
+            Assert.Equal(SurveyFeedbackExportExecutionState.Building, afterCorruption.State);
+            Assert.Empty(afterCorruption.Artifacts);
+
+            // Restore only the synthetic test fixture bytes, not a production
+            // repair policy for corrupted stored objects.
+            using (var correct = new MemoryStream(artifact.Content.ToArray(), writable: false))
+                Assert.True((await files.Provider.SaveAsync(storageKey, correct, "text/csv")).IsSuccess);
+            var ready = Assert.Single((await Task.WhenAll(
+                first.TryCompleteAsync(key, version, claim, CancellationToken.None),
+                second.TryCompleteAsync(key, version, claim, CancellationToken.None)))
+                .OfType<SurveyFeedbackExportExecution>());
+            Assert.Equal(SurveyFeedbackExportExecutionState.Ready, ready.State);
+            Assert.Equal(version + 1, ready.VersionNo);
+            Assert.Equal(claim, ready.CompletedClaimToken);
+            Assert.Null(ready.ClaimToken);
+            Assert.Null(ready.ClaimExpiresAtUtc);
+            Assert.Equal(reservation.Artifacts.ToArray(), ready.Artifacts.ToArray());
+            Assert.Null(await first.TryCompleteAsync(key, ready.VersionNo, claim, CancellationToken.None));
+
+            await using var restartedDb = CreateTenantContext(database, key.TenantId);
+            var restarted = new EfFeedbackExportExecutionStore(restartedDb, clock);
+            var persisted = Assert.IsType<SurveyFeedbackExportExecution>(await restarted.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(ready.VersionNo, persisted.VersionNo);
+            Assert.Equal(claim, persisted.CompletedClaimToken);
+            Assert.Equal(ready.Artifacts.ToArray(), persisted.Artifacts.ToArray());
+            foreach (var item in batch.Artifacts)
+            {
+                var bytes = await storage.ReadReadyAsync(persisted, item.Format, CancellationToken.None);
+                Assert.True(bytes.IsSuccess);
+                Assert.Equal(item.Content.ToArray(), bytes.Value);
+            }
+
+            var revoked = Assert.IsType<SurveyFeedbackExportExecution>(
+                await restarted.TryRevokeAsync(key, persisted.VersionNo, CancellationToken.None));
+            Assert.Equal(SurveyFeedbackExportExecutionState.Revoked, revoked.State);
+            Assert.Equal(claim, revoked.CompletedClaimToken);
+            var afterRevoke = Assert.IsType<SurveyFeedbackExportExecution>(await executions.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(revoked.VersionNo, afterRevoke.VersionNo);
+            Assert.Equal(ready.Artifacts.ToArray(), afterRevoke.Artifacts.ToArray());
+            Assert.False((await storage.ReadReadyAsync(afterRevoke, manifest.Format, CancellationToken.None)).IsSuccess);
+            var refused = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.MigrateAsync(database, ReservationMigration));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
+            Assert.Equal(claim, Assert.IsType<SurveyFeedbackExportExecution>(
+                await executions.ReadAsync(key, CancellationToken.None)).CompletedClaimToken);
+        });
+
+    [PostgreSqlFact]
+    public Task ExpiryDuringProviderReadbackRollsBackCompletionAndFencesOldClaim() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            var clock = new TestClock();
+            using var files = new TemporaryExportStorage();
+            await using var db = CreateTenantContext(database, key.TenantId);
+            var execution = new EfFeedbackExportExecutionStore(db, clock);
+            var reservations = new EfFeedbackExportReservationStore(db, clock);
+            var storage = new FeedbackExportArtifactStorage(files.Provider, clock);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryQueueAsync(key, CancellationToken.None));
+            var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryClaimAsync(
+                key, queued.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+            var claim = claimed.ClaimToken!.Value;
+            var batch = SyntheticBatch(claimed);
+            var proposed = storage.Reserve(claimed, batch);
+            Assert.True(proposed.IsSuccess);
+            var reservation = Assert.IsType<FeedbackExportReservationReceipt>(await reservations.TryReserveAsync(
+                key, claimed.VersionNo, claim, proposed.Value!, CancellationToken.None));
+            var pending = Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None));
+            Assert.True((await storage.StageAsync(pending, batch, reservation.Artifacts, CancellationToken.None)).IsSuccess);
+
+            var observing = new ObservedStorage(files.Provider, () => clock.UtcNow = claimed.ClaimExpiresAtUtc!.Value);
+            var completing = new EfFeedbackExportCompletionStore(db, clock, new FeedbackExportArtifactStorage(observing, clock));
+            Assert.Null(await completing.TryCompleteAsync(key, pending.VersionNo, claim, CancellationToken.None));
+            Assert.Equal(1, observing.OpenCount);
+            var retained = Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(pending.VersionNo, retained.VersionNo);
+            Assert.Equal(SurveyFeedbackExportExecutionState.Building, retained.State);
+            Assert.Null(retained.CompletedClaimToken);
+
+            var recovered = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryClaimAsync(
+                key, retained.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+            Assert.NotEqual(claim, recovered.ClaimToken);
+            var currentCompletion = new EfFeedbackExportCompletionStore(db, clock, storage);
+            Assert.Null(await currentCompletion.TryCompleteAsync(key, recovered.VersionNo, claim, CancellationToken.None));
+            Assert.Null(await currentCompletion.TryCompleteAsync(key, recovered.VersionNo, recovered.ClaimToken!.Value, CancellationToken.None));
+            Assert.Equal(reservation.Artifacts.ToArray(), (await reservations.ReadAsync(key, claim, CancellationToken.None)).ToArray());
+        });
+
+    private static RenderedFeedbackExportBatch SyntheticBatch(SurveyFeedbackExportExecution execution)
+    {
+        var artifacts = Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format =>
+        {
+            var bytes = Encoding.UTF8.GetBytes("Synthetic storage control: " + format);
+            return new RenderedFeedbackExportArtifact(format, bytes, Convert.ToHexString(SHA256.HashData(bytes)));
+        }).ToArray();
+        return new RenderedFeedbackExportBatch(execution.TenantId, execution.ExportRequestId,
+            execution.ClaimToken!.Value, execution.SourceDigest, artifacts);
+    }
+
+    private sealed class TemporaryExportStorage : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("coglatas-aq-completion-");
+        public IFileStorageService Provider { get; }
+
+        public TemporaryExportStorage()
+        {
+            Provider = new LocalFileStorageService(Options.Create(new FileStorageOptions { RootPath = _root.FullName }));
+        }
+
+        public void Dispose() => _root.Delete(recursive: true);
+    }
+
+    private sealed class ObservedStorage(IFileStorageService inner, Action afterOpen) : IFileStorageService
+    {
+        public int OpenCount { get; private set; }
+
+        public Task<Result> SaveAsync(string storageKey, Stream stream, string contentType,
+            CancellationToken cancellationToken = default) =>
+            inner.SaveAsync(storageKey, stream, contentType, cancellationToken);
+
+        public async Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default)
+        {
+            var stream = await inner.OpenReadAsync(storageKey, cancellationToken);
+            ++OpenCount;
+            afterOpen();
+            return stream;
+        }
+
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default) =>
+            inner.DeleteAsync(storageKey, cancellationToken);
+
+        public Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default) =>
+            inner.ExistsAsync(storageKey, cancellationToken);
+
+        public Task<string?> CreateSignedReadUrlAsync(string storageKey, TimeSpan expiresIn,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Completion must not issue signed URLs.");
+    }
 
     private static SurveyFeedbackExportArtifactManifest[] Manifest(SurveyFeedbackExportExecution execution) =>
         Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format => new SurveyFeedbackExportArtifactManifest(

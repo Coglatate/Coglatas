@@ -6,8 +6,8 @@ public sealed record FeedbackExportExecutionKey(Guid TenantId, Guid RequesterId,
 
 /// <summary>
 /// Inactive, tenant/requester-scoped checkpoint store. These operations do not
-/// authorize source access or delivery. Ready is deliberately unavailable
-/// until reservations and verified artifacts can commit with the execution.
+/// authorize source access or delivery. Ready is established only through the
+/// separate completion store, using durable reservations and verified bytes.
 /// </summary>
 public interface IFeedbackExportExecutionStore
 {
@@ -27,4 +27,12 @@ public interface IFeedbackExportExecutionStore
         CancellationToken token);
     Task<SurveyFeedbackExportExecution?> TryExpireAsync(FeedbackExportExecutionKey key, long expectedVersion,
         CancellationToken token);
+}
+
+/** The inactive completion boundary. Callers must revalidate current source and
+ * requester authority before entering it; this does not authorize delivery. */
+public interface IFeedbackExportCompletionStore
+{
+    Task<SurveyFeedbackExportExecution?> TryCompleteAsync(FeedbackExportExecutionKey key,
+        long expectedVersion, Guid claimToken, CancellationToken token);
 }
