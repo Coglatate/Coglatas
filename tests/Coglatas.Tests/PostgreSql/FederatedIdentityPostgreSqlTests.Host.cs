@@ -430,7 +430,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                     var flags = new Dictionary<string, bool>
                     {
                         ["authentication.google"] = available,
-                        ["realtime.signalR"] = false
+                        ["realtime.signalR"] = IsFacadeBrowserMode(browser.RealtimeMode) &&
+                            realtimeTrace?.FacadeEnabled == true
                     };
                     return Results.Text($"window.__COGLATAS_FEATURE_FLAGS__ = {JsonSerializer.Serialize(flags)};",
                         "text/javascript; charset=utf-8");
