@@ -14,6 +14,29 @@ function stage(value) {
   process.stdout.write('stage:' + value + '\n');
 }
 
+function diagnostic(value) {
+  process.stdout.write('diagnostic:' + value + '\n');
+}
+
+function observe(page) {
+  const watched = new Map([
+    ['/api/auth/google/start', 'start'],
+    [callbackPath, 'callback'],
+    ['/app/login', 'login']
+  ]);
+  page.on('response', response => {
+    const url = new URL(response.url());
+    const label = url.origin === origin ? watched.get(url.pathname) : undefined;
+    if (label) diagnostic(label + '-http-' + response.status());
+  });
+  page.on('requestfailed', request => {
+    const url = new URL(request.url());
+    const label = url.origin === origin ? watched.get(url.pathname) : undefined;
+    if (label) diagnostic(label + '-request-failed');
+  });
+  page.on('pageerror', () => diagnostic('page-error'));
+}
+
 async function csrf(context) {
   const response = await context.request.get(origin + '/api/security/csrf-token');
   assert.equal(response.status(), 200);
@@ -42,6 +65,12 @@ async function createContext(browser) {
         return;
       }
 
+      diagnostic('provider-request');
+      const cookies = await context.cookies(origin);
+      diagnostic(cookies.some(cookie => cookie.name.startsWith('.AspNetCore.Correlation.'))
+        ? 'correlation-cookie-present' : 'correlation-cookie-absent');
+      diagnostic(cookies.some(cookie => cookie.name.startsWith('.AspNetCore.OpenIdConnect.Nonce.'))
+        ? 'nonce-cookie-present' : 'nonce-cookie-absent');
       const single = name => {
         const values = url.searchParams.getAll(name);
         assert.equal(values.length, 1);
@@ -58,6 +87,7 @@ async function createContext(browser) {
         headers: { ...await csrf(context), 'X-Fixture-Control': control },
         data: { nonce: single('nonce'), challenge: single('code_challenge') }
       });
+      diagnostic('grant-http-' + issued.status());
       assert.equal(issued.status(), 200);
       const value = await issued.json();
       assert.match(value.code, /^[a-f0-9]{32}$/);
@@ -67,7 +97,9 @@ async function createContext(browser) {
       await route.fulfill({ status: 302, headers: {
         location: callback.href, 'cache-control': 'no-store'
       } });
+      diagnostic('provider-fulfilled');
     } catch {
+      diagnostic('provider-handler-failed');
       errors.push('provider-navigation');
       await route.abort('failed').catch(() => {});
     }
@@ -113,12 +145,19 @@ async function run() {
     let firstUser;
     try {
       const page = await first.context.newPage();
+      observe(page);
+      stage('no-invite-page-created');
       const login = await page.goto(origin + '/app/login');
       assert.equal(login?.status(), 200);
+      stage('no-invite-login-loaded');
       assert.ok((await login.headerValue('content-security-policy'))?.includes("form-action 'self'"));
+      stage('no-invite-csp-verified');
       await page.getByTestId('login-google').click();
+      stage('no-invite-button-clicked');
       await page.getByTestId('login-google-error').waitFor({ state: 'visible', timeout: 30000 });
+      stage('no-invite-generic-error');
       assert.equal((await first.context.request.get(origin + '/api/auth/host-test')).status(), 401);
+      stage('no-invite-anonymous-confirmed');
       assert.deepEqual(first.errors, []);
 
       stage('invite');
@@ -145,6 +184,7 @@ async function run() {
     const second = await createContext(browser);
     try {
       const page = await second.context.newPage();
+      observe(page);
       await page.goto(origin + '/app/login');
       await success(page, 'login-google');
       const returning = await currentUser(second.context);
@@ -163,7 +203,9 @@ async function run() {
 
 try {
   await run();
-} catch {
-  // No raw exception messages, URLs, authorization state, tokens or traces.
+} catch (error) {
+  // Emit only fixed categories, never raw messages, stack traces or URLs.
+  diagnostic(error?.name === 'TimeoutError' ? 'error-timeout' :
+    error?.name === 'AssertionError' ? 'error-assertion' : 'error-other');
   process.exitCode = 1;
 }
