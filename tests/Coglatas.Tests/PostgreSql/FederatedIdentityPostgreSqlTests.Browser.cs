@@ -109,13 +109,15 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "diagnostic:realtime-start-handshake" or "diagnostic:realtime-start-other" or
             "diagnostic:realtime-subscribe" or "diagnostic:chromium-ws-created" or
             "diagnostic:chromium-ws-certificate-error" or "diagnostic:chromium-ws-transport-error" or
-            "diagnostic:chromium-ws-other-error")
+            "diagnostic:chromium-ws-other-error" or "diagnostic:chromium-ws-intercepted-error" or
+            "diagnostic:chromium-ws-protocol-error" or "diagnostic:chromium-ws-csp-error" or
+            "diagnostic:chromium-http-interception-ended")
             return true;
 
         foreach (var prefix in new[] { "diagnostic:start-http-", "diagnostic:callback-http-",
                      "diagnostic:login-http-", "diagnostic:grant-http-",
                      "diagnostic:realtime-page-http-", "diagnostic:signalr-script-http-", "diagnostic:negotiate-http-",
-                     "diagnostic:chromium-ws-http-" })
+                     "diagnostic:chromium-ws-http-", "diagnostic:chromium-ws-error-http-" })
         {
             if (value.StartsWith(prefix, StringComparison.Ordinal) &&
                 value.Length == prefix.Length + 3 &&
