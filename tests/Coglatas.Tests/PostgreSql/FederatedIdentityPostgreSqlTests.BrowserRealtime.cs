@@ -49,7 +49,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var clock = new LiveRealtimeClock();
             await using var host = await OidcTestHost.CreateAsync(database, graph,
                 new BrowserFixture(webRoot, control, mode, signalrScript), clock);
-            await ExecuteBrowserJourneyAsync(repository, engine, invite, control, mode);
+            await ExecuteBrowserJourneyAsync(repository, engine, invite, control, mode,
+                engine == "chromium" ? host.TlsFixtureFingerprint() : null);
 
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var user = await verify.Users.SingleAsync(item => item.NormalizedEmail == InviteEmail.ToUpperInvariant());
