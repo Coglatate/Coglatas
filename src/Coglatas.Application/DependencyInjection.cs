@@ -73,6 +73,7 @@ public static class DependencyInjection
         services.AddScoped<ITenantAdministrationService, TenantAdministrationService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserSessionService, UserSessionService>();
+        services.AddScoped<IReadOnlySessionAuthority, UserSessionService>();
         services.AddScoped<IAuthorizationStateChangePublisher, AuthorizationStateChangePublisher>();
         services.AddScoped<IBusinessInvalidationPublisher, BusinessInvalidationPublisher>();
         services.AddScoped<IAdminService, AdminService>();
