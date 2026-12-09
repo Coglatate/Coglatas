@@ -165,37 +165,45 @@ public sealed class ProjectTestRuntimePostgreSqlTests
                 var key = new ProjectTestJobKey(request.Context.Branch, request.JobId);
                 Assert.NotNull(await runtime.StartAsync(request));
                 using var cancellation = new CancellationTokenSource();
+                Action cancel = cancellation.Cancel;
+                var executionCancellation = cancellation.Token;
                 var observedStagedCompletion = false;
-                fixture.BeforeResultCommit = async token =>
+                try
                 {
-                    // Another connection must still see the original pending row while completion is staged.
-                    Assert.True(await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(fixture.Database,
-                        "SELECT state = 0 AND result IS NULL AND result_body IS NULL FROM projectide_development.project_ide_test_jobs WHERE job_id = @job",
-                        ("job", key.JobId)));
-                    observedStagedCompletion = true;
+                    fixture.BeforeResultCommit = async token =>
+                    {
+                        // Another connection must still see the original pending row while completion is staged.
+                        Assert.True(await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(fixture.Database,
+                            "SELECT state = 0 AND result IS NULL AND result_body IS NULL FROM projectide_development.project_ide_test_jobs WHERE job_id = @job",
+                            ("job", key.JobId)));
+                        observedStagedCompletion = true;
+                        if (failure == "revocation")
+                        {
+                            await using var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(fixture.Database);
+                            await writer.Sessions.Where(session => session.Id == fixture.Viewer.SessionId)
+                                .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, Now), token);
+                        }
+                        if (failure == "cancellation") cancel();
+                        if (failure == "exception") throw new InvalidOperationException("Synthetic final-boundary failure.");
+                    };
+
                     if (failure == "revocation")
                     {
-                        await using var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(fixture.Database);
-                        await writer.Sessions.Where(session => session.Id == fixture.Viewer.SessionId)
-                            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, Now), token);
+                        Assert.Null(await runtime.ExecuteAsync(key));
+                        Assert.Null(await runtime.FindAsync(key));
+                        Assert.Null(await runtime.ExportAsync(key));
                     }
-                    if (failure == "cancellation") cancellation.Cancel();
-                    if (failure == "exception") throw new InvalidOperationException("Synthetic final-boundary failure.");
-                };
+                    else if (failure == "cancellation")
+                        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runtime.ExecuteAsync(key, executionCancellation));
+                    else
+                        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.ExecuteAsync(key));
 
-                if (failure == "revocation")
-                {
-                    Assert.Null(await runtime.ExecuteAsync(key));
-                    Assert.Null(await runtime.FindAsync(key));
-                    Assert.Null(await runtime.ExportAsync(key));
+                    Assert.True(observedStagedCompletion);
                 }
-                else if (failure == "cancellation")
-                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runtime.ExecuteAsync(key, cancellation.Token));
-                else
-                    await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.ExecuteAsync(key));
-
-                Assert.True(observedStagedCompletion);
-                fixture.BeforeResultCommit = null;
+                finally
+                {
+                    fixture.BeforeResultCommit = null;
+                }
                 var pending = Assert.IsType<ProjectTestJob>(await new ProjectTestJobStore(context).FindAsync(key, default));
                 Assert.Equal(ProjectTestJobState.Pending, pending.State);
                 Assert.Null(pending.Result);
