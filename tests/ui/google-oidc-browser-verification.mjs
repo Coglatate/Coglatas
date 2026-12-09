@@ -404,6 +404,11 @@ async function runAngularRealtimeJourney(browser) {
     const { socket } = await socketObserved;
     assert.ok(socket, 'Actual TLS WebSocket required');
     assert.equal(socket.isClosed(), false);
+    // An abrupt server-side transport abort can emit socketerror before close.
+    // Observe the actual close independently; a socketerror is not a close.
+    let physicalCloseObserved = socket.isClosed();
+    socket.on('close', () => { physicalCloseObserved = true; });
+    socket.on('socketerror', () => diagnostic('facade-socket-error-observed'));
     const beforeClears = Number(await probe.getAttribute('data-session-clears'));
     assert.ok(Number.isInteger(beforeClears) && beforeClears >= 0);
     stage('facade-connected');
@@ -433,11 +438,15 @@ async function runAngularRealtimeJourney(browser) {
     const denied = await postFixture('/host-test/realtime-revoke');
     assert.equal(denied.outcome, 'NoAuthorizedRecipient');
     stage('facade-revoked');
-    if (!socket.isClosed()) await socket.waitForEvent('close', { timeout: 30000 });
-    assert.equal(socket.isClosed(), true);
+    const closeDeadline = Date.now() + 30000;
+    while (!physicalCloseObserved && !socket.isClosed() && Date.now() < closeDeadline)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(socket.isClosed(), true, 'Physical socket closure required');
+    stage('facade-socket-closed');
 
     const statusResponse = await statusObserved;
     assert.ok(statusResponse, 'Canonical session status request required');
+    stage('facade-status-response');
     if (statusResponse.status() === 200) {
       const value = await statusResponse.json();
       assert.equal(value.isAuthenticated, false);
