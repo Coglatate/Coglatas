@@ -319,3 +319,167 @@ jobs:
             artifacts/python-sast-wheel/dependency-advisories.json
           if-no-files-found: error
           retention-days: 7
+
+  python-gap-qualification:
+    name: Focused Python native coverage gap qualification
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact retirement revision and audited ancestor
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select existing Python 3.13 qualification environment
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: "3.13"
+
+      - name: Install existing hash-pinned coverage tool only
+        run: >-
+          python3 -m pip install --disable-pip-version-check --no-deps --require-hashes
+          --target "$RUNNER_TEMP/qsec-gap-coverage"
+          -r scripts/ci/sonar-coverage-requirements.txt
+
+      - name: Execute focused migration controls with native Python coverage
+        env:
+          PYTHONPATH: ${{ runner.temp }}/qsec-gap-coverage
+          COVERAGE_FILE: ${{ runner.temp }}/qsec-gap.coverage
+          COVERAGE_CORE: pytrace
+        run: |
+          set -euo pipefail
+          export SONAR_PYTHON_SOURCE_ROOT="$PWD"
+          export COVERAGE_RCFILE="$PWD/scripts/ci/sonar-python.coveragerc"
+          mkdir -p artifacts
+          mkdir artifacts/qsec-python-gap
+          python3 -B -m coverage --version
+          python3 -B -m coverage erase
+          for control in \
+            scripts/ci/test-native-coverage-evidence.py \
+            scripts/ci/test-native-changed-coverage.py \
+            scripts/ci/test-native-changed-lines.py \
+            scripts/ci/test-inventory-sdk-security.py \
+            scripts/ci/test-qualify-sdk-security-analyzers.py \
+            scripts/ci/test-report-frontend-lint-counts.py \
+            scripts/ci/test-main-lint-control.py \
+            scripts/ci/test-exact-line-duplication.py \
+            scripts/ci/test-quality-shadow.py \
+            scripts/ci/test-frontend-runner-coverage.py \
+            scripts/ci/test-python-sast-wheel.py \
+            scripts/ci/test-python-sast-closure.py \
+            scripts/ci/test-python-sast-review.py; do
+            COVERAGE_PROCESS_START="$COVERAGE_RCFILE" \
+              PYTHONPATH="$PWD/scripts/ci/sonar-python-coverage-bootstrap:$PYTHONPATH" \
+              python3 -B -m coverage run "$control" 2>&1 | tee "$RUNNER_TEMP/qsec-gap-test.log"
+            grep -Eq '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/qsec-gap-test.log"
+            printf '%s\n' "$control" >> artifacts/qsec-python-gap/completed-cohort.txt
+          done
+          python3 -B -m coverage combine
+          python3 -B -m coverage xml -o artifacts/qsec-python-gap/coverage.xml
+
+      - name: Bind focused Python report and classify changed physical rows
+        env:
+          QSEC_BASE_SHA: a173af80574fb8da4ff7802d7fc8ae492c3a96d1
+        run: |
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, str(Path("scripts/ci").resolve()))
+          from inventory_changed_native_lines import (
+              SCOPE, changed_lines, cobertura, exclusion_patterns, git, language,
+              python_gap_diagnostic, summarize, validate_sources,
+          )
+          from verify_native_coverage_evidence import digest, owned_file, report_points, validate_identity
+
+          root = Path.cwd().resolve()
+          base = os.environ["QSEC_BASE_SHA"]
+          sha, run, attempt = (os.environ[k] for k in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+          tree = git(root, "rev-parse", "HEAD^{tree}").decode().strip()
+          validate_identity(sha, tree, run, attempt)
+          paths = {name: owned_file(root, path) for name, path in {
+              "scope": SCOPE,
+              "config": "scripts/ci/sonar-python.coveragerc",
+              "requirements": "scripts/ci/sonar-coverage-requirements.txt",
+              "cohort": "artifacts/qsec-python-gap/completed-cohort.txt",
+              "report": "artifacts/qsec-python-gap/coverage.xml",
+          }.items()}
+          for key in ("scope", "config", "requirements"):
+              p = paths[key]
+              if p.read_bytes() != git(root, "show", sha + ":" + p.relative_to(root).as_posix()):
+                  raise ValueError("Coverage input differs from committed bytes")
+
+          completed = paths["cohort"].read_text(encoding="utf-8").splitlines()
+          expected = [
+              "scripts/ci/test-native-coverage-evidence.py",
+              "scripts/ci/test-native-changed-coverage.py",
+              "scripts/ci/test-native-changed-lines.py",
+              "scripts/ci/test-inventory-sdk-security.py",
+              "scripts/ci/test-qualify-sdk-security-analyzers.py",
+              "scripts/ci/test-report-frontend-lint-counts.py",
+              "scripts/ci/test-main-lint-control.py",
+              "scripts/ci/test-exact-line-duplication.py",
+              "scripts/ci/test-quality-shadow.py",
+              "scripts/ci/test-frontend-runner-coverage.py",
+              "scripts/ci/test-python-sast-wheel.py",
+              "scripts/ci/test-python-sast-closure.py",
+              "scripts/ci/test-python-sast-review.py",
+          ]
+          if completed != expected:
+              raise ValueError("Incomplete focused control cohort")
+          for name in completed:
+              if owned_file(root, name).read_bytes() != git(root, "show", sha + ":" + name):
+                  raise ValueError("Focused control differs from committed bytes")
+
+          changes = changed_lines(root, base, sha, include=lambda name: language(name) == "python", pathspecs=())
+          excluded = exclusion_patterns(paths["scope"].read_text(encoding="utf-8"))
+          changes = {name: lines for name, lines in changes.items()
+                     if not any(pattern.fullmatch(name) for pattern in excluded)}
+          files, _ = cobertura(paths["report"], root)
+          validate_sources(root, files, "python")
+          native = summarize(changes, files)
+          gap = python_gap_diagnostic(changes, files, lambda name: git(root, "show", sha + ":" + name))
+          if (not native["mappedChangedLines"] or not native["visitedChangedLines"]
+                  or gap["nativeUnclassifiedLines"] != native["unclassifiedChangedLines"]
+                  or gap["unvisitedNativeLines"] != native["unvisitedChangedLines"]
+                  or gap["provenBlankOrCommentOnlyLines"] + gap["remainingUnclassifiedLines"]
+                  != gap["nativeUnclassifiedLines"]):
+              raise ValueError("Incomplete or inconsistent focused native inventory")
+
+          receipt = {
+              "schemaVersion": 1,
+              "status": "FOCUSED_PYTHON_DIAGNOSTIC_ONLY",
+              "sourceSha": sha, "treeSha": tree, "baseSha": base,
+              "runId": run, "attempt": attempt,
+              "cohort": completed,
+              "pythonVersion": sys.version.split()[0],
+              "nativeReport": report_points(paths["report"], "cobertura"),
+              "inputSha256": {key: digest(path) for key, path in paths.items()},
+              "nativeChangedLineInventory": native,
+              "pythonGapDiagnostic": gap,
+              "qualityStatus": "NOT_EVALUATED",
+              "releaseAdmission": "NOT_EVALUATED",
+              "limitation": "Focused migration tests only; all in-scope changed Python rows remain visible. Not the full Python, GCP, or multi-language coverage cohort. Do not combine this receipt with another run.",
+          }
+          output = root / "artifacts/qsec-python-gap/receipt.json"
+          with output.open("x", encoding="utf-8") as stream:
+              json.dump(receipt, stream, indent=2, sort_keys=True)
+              stream.write("\n")
+          print(json.dumps({"native": native, "gap": {k: v for k, v in gap.items() if k != "files"},
+                            "qualityStatus": receipt["qualityStatus"]}, sort_keys=True))
+          PY
+
+      - name: Retain focused Python measurement and bound diagnostic
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: qsec-focused-python-gap
+          path: |
+            artifacts/qsec-python-gap/completed-cohort.txt
+            artifacts/qsec-python-gap/coverage.xml
+            artifacts/qsec-python-gap/receipt.json
+          if-no-files-found: error
+          retention-days: 7
