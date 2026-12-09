@@ -1,0 +1,39 @@
+name: Google OIDC realtime session refresh R2 qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-realtime-session-refresh-r2-20261209']
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+      - name: Bind exact UI candidate
+        run: |
+          candidate='d727cbe625cedc7af3907d73f074a142a01a7502'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-realtime-session-refresh-r2.yml'
+      - name: Install pinned npm and locked frontend dependencies
+        run: |
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh frontend
+      - name: Validate frontend architecture
+        run: |
+          npm --prefix frontend run check:architecture
+          npm --prefix frontend run test:architecture
+      - name: Execute focused session, realtime and authentication regressions
+        run: |
+          npm --prefix frontend run test -- --include=src/app/core/realtime/realtime.facade.spec.ts --include=src/app/core/auth/auth-session.facade.spec.ts --include=src/app/core/auth/google-sign-in.service.spec.ts --include=src/app/features/auth/login-page/login-page.component.spec.ts --include=src/app/features/auth/invite-registration-page/invite-registration-page.component.spec.ts --include=src/app/core/feature-flags/frontend-feature-flags.service.spec.ts
+      - name: Execute production Angular build
+        run: npm --prefix frontend run build
