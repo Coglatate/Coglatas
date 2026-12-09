@@ -123,6 +123,44 @@ the results of a separate representative shared-network and recovery exercise
 before claiming environment qualification. A loopback result does not qualify
 a school workload or constitute release approval.
 
+## Offline comparison receipt checks
+
+Run `python verify-comparison.py` during implementation; the synthetic controls
+open no sockets and do not run a workload. After authorized measurements, use
+`compare-receipts.py` to check receipt consistency and calculate the frozen
+A/A and opposite-order A/B comparisons for #2394, #2525 and #2430.
+
+Before measurement, retain a reviewed JSON plan with `schemaVersion: 1`,
+`treatment` (one of the three PR numbers as a string), `control` and
+`candidate` objects containing `productSha`, `productTree` and
+`applicationArtifactSha256`, and the common `driverSha256` and
+`fixtureArtifactSha256`. Retain the plan's SHA-256 and independent review
+evidence. Use the exact retained plan digest, not a newly selected digest
+after inspecting outcomes.
+
+First evaluate the four A/A controls. Do not start treatment comparisons if
+repeatability is not established or independent admission evidence is absent.
+After authorized A/B measurements, evaluate the same four controls followed
+by control, treatment, treatment, control.
+
+```sh
+python compare-receipts.py --plan "$plan" --plan-sha256 "$reviewed_plan_sha256" \
+  "$aa1" "$aa2" "$aa3" "$aa4" > repeatability.json
+python compare-receipts.py --plan "$plan" --plan-sha256 "$reviewed_plan_sha256" \
+  "$aa1" "$aa2" "$aa3" "$aa4" "$ab_control" "$ab_treatment" \
+  "$ba_treatment" "$ba_control" > comparison.json
+```
+
+Exit code zero means the consistency checks and arithmetic completed, not
+that repeatability, improvement, workload criteria or qualification passed.
+Exit code two rejects malformed or inconsistent evidence. The evaluator keeps
+per-arm p99 and all outcome counts, reports workload criteria separately, and
+never returns a performance or release qualification. The original receipts
+and independent build identity, resource, pacing, fixture reset, authorized
+invalidation and recovery evidence remain required. #2435 is not supported by
+this evaluator: the separate same-binary, flag and route evidence contract
+must be established first.
+
 [bounded]: https://github.com/Coglatate/Coglatas/pull/2637#issuecomment-7454821479
 [2394]: https://github.com/Coglatate/Coglatas/pull/2394
 [2525]: https://github.com/Coglatate/Coglatas/pull/2525
