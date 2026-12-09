@@ -131,6 +131,92 @@ public sealed class FederatedRealtimeSessionMonitorTests
         Assert.Equal(0, fixture.Monitor.TrackedCount);
     }
 
+    [Fact]
+    public async Task FailedExpiryAbortRemainsTrackedAndRetriesOnlyAtBoundedInterval()
+    {
+        await using var fixture = new Fixture();
+        var attempts = 0;
+        Assert.True(await fixture.TrackAsync("retry", () =>
+        {
+            if (++attempts == 1)
+                throw new InvalidOperationException("Synthetic abort failure");
+        }));
+        fixture.Clock.UtcNow = fixture.Valid.ExpiresAt!.Value;
+
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(1, attempts);
+        Assert.Equal(1, fixture.Monitor.TrackedCount);
+        fixture.Time.Advance(TimeSpan.FromSeconds(4));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(1, attempts);
+
+        fixture.Time.Advance(TimeSpan.FromSeconds(1));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(2, attempts);
+        Assert.Equal(0, fixture.Monitor.TrackedCount);
+        Assert.Equal(1, fixture.Reader.Reads);
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task FailedInvalidAuthorityAbortNeverRenewsAndRemainsWithinCapacity()
+    {
+        await using var fixture = new Fixture();
+        var attempts = 0;
+        Assert.True(await fixture.TrackAsync("closing", () =>
+        {
+            attempts++;
+            throw new InvalidOperationException("Synthetic persistent abort failure");
+        }));
+        fixture.Reader.Observation = new(SessionValidationResult.Failure("FederatedSessionAuthorityChanged"));
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(1, attempts);
+        Assert.Equal(2, fixture.Reader.Reads);
+        Assert.Equal(1, fixture.Monitor.TrackedCount);
+
+        // A later valid observation cannot renew a connection already closing.
+        fixture.Reader.Observation = fixture.Valid;
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, fixture.Reader.Reads);
+        Assert.Equal(1, fixture.Monitor.TrackedCount);
+
+        for (var index = 1; index < FederatedRealtimeSessionMonitor.Capacity; index++)
+            Assert.True(await fixture.TrackAsync("healthy-" + index, () => Assert.Fail("Unexpected abort")));
+        Assert.False(await fixture.TrackAsync("overflow", () => Assert.Fail("Unexpected abort")));
+        Assert.Equal(FederatedRealtimeSessionMonitor.Capacity, fixture.Monitor.TrackedCount);
+    }
+
+    [Fact]
+    public async Task DisconnectCleanupPreventsRetryAgainstReplacementConnection()
+    {
+        await using var fixture = new Fixture();
+        var oldAttempts = 0;
+        var replacementAttempts = 0;
+        Assert.True(await fixture.TrackAsync("reused", () =>
+        {
+            oldAttempts++;
+            throw new InvalidOperationException("Synthetic abort failure");
+        }));
+        fixture.Reader.Observation = new(SessionValidationResult.Failure("FederatedSessionAuthorityChanged"));
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(1, oldAttempts);
+        fixture.Monitor.Untrack("reused");
+
+        fixture.Reader.Observation = fixture.Valid;
+        Assert.True(await fixture.TrackAsync("reused", () => replacementAttempts++));
+        fixture.Time.Advance(TimeSpan.FromSeconds(5));
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(1, oldAttempts);
+        Assert.Equal(0, replacementAttempts);
+        Assert.Equal(1, fixture.Monitor.TrackedCount);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly ServiceProvider _services;
