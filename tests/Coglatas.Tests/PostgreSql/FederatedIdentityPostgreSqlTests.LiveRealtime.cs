@@ -49,7 +49,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         {
             var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
             var clock = new LiveRealtimeClock { MonitorEnabled = monitor };
-            await using var host = await OidcTestHost.CreateAsync(database, graph, clock);
+            await using var host = await OidcTestHost.CreateAsync(database, graph, realtimeClock: clock);
             using var browser = host.CreateBrowser();
             var challenge = await StartChallengeAsync(browser, host.Provider, Token);
             using (var callback = await browser.GetAsync(challenge.Callback))
