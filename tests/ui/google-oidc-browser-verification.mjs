@@ -435,8 +435,15 @@ async function runAngularRealtimeJourney(browser) {
       return url.origin === origin && url.pathname === '/api/auth/status' &&
         response.request().method() === 'GET';
     }, { timeout: 45000 }).then(response => response, () => null);
-    const denied = await postFixture('/host-test/realtime-revoke');
-    assert.equal(denied.outcome, 'NoAuthorizedRecipient');
+    if (realtimeMode.startsWith('autonomous-')) {
+      const response = await fixture.context.request.post(origin + '/host-test/realtime-autonomous-invalidate', {
+        headers: { ...await csrf(fixture.context), 'X-Fixture-Control': control }
+      });
+      assert.equal(response.status(), 204);
+    } else {
+      const denied = await postFixture('/host-test/realtime-revoke');
+      assert.equal(denied.outcome, 'NoAuthorizedRecipient');
+    }
     stage('facade-revoked');
     const closeDeadline = Date.now() + 30000;
     while (!physicalCloseObserved && !socket.isClosed() && Date.now() < closeDeadline)
@@ -490,9 +497,9 @@ async function run() {
   }
   const browser = await (engine === 'chromium' ? chromium : webkit).launch(launchOptions);
   try {
-    assert.ok(['none', 'expiry', 'revision', 'facade-expiry', 'facade-revision'].includes(realtimeMode));
+    assert.ok(['none', 'expiry', 'revision', 'facade-expiry', 'facade-revision', 'autonomous-expiry', 'autonomous-revision'].includes(realtimeMode));
     if (realtimeMode !== 'none') {
-      if (realtimeMode.startsWith('facade-')) await runAngularRealtimeJourney(browser);
+      if (realtimeMode.startsWith('facade-') || realtimeMode.startsWith('autonomous-')) await runAngularRealtimeJourney(browser);
       else await runRealtimeJourney(browser);
       stage('complete');
       return;
