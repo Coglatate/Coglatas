@@ -36,11 +36,19 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     public Task BaselineIdleFederatedSocketRemainsOpenAfterConnectionRevision() =>
         VerifyLiveFederatedSocketAsync(expire: false, observeIdle: true);
 
-    private static Task VerifyLiveFederatedSocketAsync(bool expire, bool observeIdle = false) =>
+    [PostgreSqlFact]
+    public Task MonitoredIdleFederatedSocketClosesAfterAbsoluteExpiry() =>
+        VerifyLiveFederatedSocketAsync(expire: true, monitor: true);
+
+    [PostgreSqlFact]
+    public Task MonitoredIdleFederatedSocketClosesAfterConnectionRevision() =>
+        VerifyLiveFederatedSocketAsync(expire: false, monitor: true);
+
+    private static Task VerifyLiveFederatedSocketAsync(bool expire, bool observeIdle = false, bool monitor = false) =>
         WithDatabase(async database =>
         {
             var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
-            var clock = new LiveRealtimeClock();
+            var clock = new LiveRealtimeClock { MonitorEnabled = monitor };
             await using var host = await OidcTestHost.CreateAsync(database, graph, clock);
             using var browser = host.CreateBrowser();
             var challenge = await StartChallengeAsync(browser, host.Provider, Token);
@@ -81,6 +89,18 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             await wire.AssertDeliveredAsync(positive);
             Assert.Null((await AwaitLiveDispatchAsync(database, positive, deadline.Token)).LastErrorCode);
 
+            var authorityMonitor = host.Services.GetRequiredService<FederatedRealtimeSessionMonitor>();
+            Assert.Equal(monitor ? 1 : 0, authorityMonitor.TrackedCount);
+            if (monitor)
+            {
+                // Confirm this is a healthy idle connection before invalidation.
+                // No additional Hub invocation or artificial transport closure.
+                await Task.Delay(TimeSpan.FromSeconds(2), deadline.Token);
+                Assert.Equal(WebSocketState.Open, socket.State);
+                Assert.Equal(1, authorityMonitor.TrackedCount);
+                Assert.Null((await AwaitLiveDispatchAsync(database, positive, deadline.Token)).LastErrorCode);
+            }
+
             if (expire)
             {
                 // Advance only application authority; the WebSocket and cookie
@@ -95,6 +115,30 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                     UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id;
                     UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id;
                     """, ("id", graph.ConnectionId));
+            }
+
+            if (monitor)
+            {
+                // No client invocation, dispatch, fixture Abort, or cancelled
+                // receive may trigger the termination under observation.
+                using var closeDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+                closeDeadline.CancelAfter(TimeSpan.FromSeconds(25));
+                var idleWire = new LiveSignalRWire(socket, closeDeadline.Token);
+                await idleWire.AssertServerClosedWithoutDeliveryAsync();
+                while (authorityMonitor.TrackedCount != 0 ||
+                       registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, identity.UserId)
+                           .Any(item => item.ConnectionId == subscription.ConnectionId))
+                    await Task.Delay(50, closeDeadline.Token);
+
+                var blocked = await QueueLiveEventAsync(database, graph, identity.UserId);
+                Assert.Equal("NoAuthorizedRecipient",
+                    (await AwaitLiveDispatchAsync(database, blocked, deadline.Token)).LastErrorCode);
+                using var rejected = await browser.GetAsync("/api/auth/host-test", deadline.Token);
+                Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+                Console.WriteLine(expire
+                    ? "OIDC_IDLE_MONITOR expiry AUTONOMOUS_CLOSE"
+                    : "OIDC_IDLE_MONITOR revision AUTONOMOUS_CLOSE");
+                return;
             }
 
             // NoAuthorizedRecipient is checked on a completed real dispatch,
@@ -140,10 +184,16 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
         });
 
-    private static void ConfigureLiveRealtimeFixture(IServiceCollection services)
+    private static void ConfigureLiveRealtimeFixture(IServiceCollection services, bool monitorEnabled)
     {
         services.AddSignalR();
-        services.Configure<RealtimeOptions>(options => options.DispatcherPollSeconds = 1);
+        services.Configure<RealtimeOptions>(options =>
+        {
+            options.DispatcherPollSeconds = 1;
+            options.EnableFederatedSessionMonitor = monitorEnabled;
+        });
+        services.AddSingleton<FederatedRealtimeSessionMonitor>();
+        services.AddHostedService(sp => sp.GetRequiredService<FederatedRealtimeSessionMonitor>());
         services.AddSingleton<HubSubscriptionRegistry>();
         services.AddSingleton<RealtimeDiagnostics>();
         services.AddScoped<IFeatureFlagService, LiveRealtimeFeatures>();
@@ -195,6 +245,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private sealed class LiveRealtimeClock : IClock
     {
         private long _offsetTicks;
+        public bool MonitorEnabled { get; init; }
         public DateTimeOffset UtcNow => DateTimeOffset.UtcNow.AddTicks(Interlocked.Read(ref _offsetTicks));
         public void Advance(TimeSpan interval) => Interlocked.Add(ref _offsetTicks, interval.Ticks);
     }
