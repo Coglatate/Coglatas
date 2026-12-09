@@ -15,14 +15,22 @@ namespace Coglatas.Tests.PostgreSql;
 public sealed partial class FederatedIdentityPostgreSqlTests
 {
     [PostgreSqlFact]
-    public Task BrowserFederatedSocketDeniesDeliveryAfterAbsoluteExpiry() =>
-        VerifyBrowserRealtimeAsync("expiry");
+    public Task ChromiumFederatedSocketDeniesDeliveryAfterAbsoluteExpiry() =>
+        VerifyBrowserRealtimeAsync("chromium", "expiry");
 
     [PostgreSqlFact]
-    public Task BrowserFederatedSocketDeniesDeliveryAfterConnectionRevision() =>
-        VerifyBrowserRealtimeAsync("revision");
+    public Task ChromiumFederatedSocketDeniesDeliveryAfterConnectionRevision() =>
+        VerifyBrowserRealtimeAsync("chromium", "revision");
 
-    private static async Task VerifyBrowserRealtimeAsync(string mode)
+    [PostgreSqlFact]
+    public Task WebKitFederatedSocketDeniesDeliveryAfterAbsoluteExpiry() =>
+        VerifyBrowserRealtimeAsync("webkit", "expiry");
+
+    [PostgreSqlFact]
+    public Task WebKitFederatedSocketDeniesDeliveryAfterConnectionRevision() =>
+        VerifyBrowserRealtimeAsync("webkit", "revision");
+
+    private static async Task VerifyBrowserRealtimeAsync(string engine, string mode)
     {
         var root = Environment.GetEnvironmentVariable("COGLATAS_OIDC_BROWSER_ROOT");
         Assert.False(string.IsNullOrWhiteSpace(root));
@@ -33,33 +41,30 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         Assert.True(AngularSpaFallback.HasAngularBuild(webRoot));
         Assert.True(File.Exists(signalrScript));
 
-        foreach (var engine in new[] { "chromium", "webkit" })
+        await WithDatabase(async database =>
         {
-            await WithDatabase(async database =>
-            {
-                var invite = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-                var control = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-                var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow, browserInvite: invite);
-                var clock = new LiveRealtimeClock();
-                await using var host = await OidcTestHost.CreateAsync(database, graph,
-                    new BrowserFixture(webRoot, control, mode, signalrScript), clock);
-                await ExecuteBrowserJourneyAsync(repository, engine, invite, control, mode);
+            var invite = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            var control = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow, browserInvite: invite);
+            var clock = new LiveRealtimeClock();
+            await using var host = await OidcTestHost.CreateAsync(database, graph,
+                new BrowserFixture(webRoot, control, mode, signalrScript), clock);
+            await ExecuteBrowserJourneyAsync(repository, engine, invite, control, mode);
 
-                await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
-                var user = await verify.Users.SingleAsync(item => item.NormalizedEmail == InviteEmail.ToUpperInvariant());
-                Assert.Empty(user.PasswordHash);
-                Assert.Equal(1L, await CountLinksAsync(database));
-                Assert.NotNull((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
-                var session = await verify.Sessions.SingleAsync(item => item.UserId == user.Id);
-                Assert.Equal(graph.ConnectionId, session.FederatedConnectionId);
-                Assert.Equal(1, host.Provider.ExchangeCount);
-                var registry = host.Services.GetRequiredService<HubSubscriptionRegistry>();
-                using var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                while (registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, user.Id).Count != 0)
-                    await Task.Delay(TimeSpan.FromMilliseconds(50), cleanupDeadline.Token);
-                Console.WriteLine($"OIDC_BROWSER_REALTIME_QUALIFIED {engine} {mode}");
-            });
-        }
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var user = await verify.Users.SingleAsync(item => item.NormalizedEmail == InviteEmail.ToUpperInvariant());
+            Assert.Empty(user.PasswordHash);
+            Assert.Equal(1L, await CountLinksAsync(database));
+            Assert.NotNull((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
+            var session = await verify.Sessions.SingleAsync(item => item.UserId == user.Id);
+            Assert.Equal(graph.ConnectionId, session.FederatedConnectionId);
+            Assert.Equal(1, host.Provider.ExchangeCount);
+            var registry = host.Services.GetRequiredService<HubSubscriptionRegistry>();
+            using var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, user.Id).Count != 0)
+                await Task.Delay(TimeSpan.FromMilliseconds(50), cleanupDeadline.Token);
+            Console.WriteLine($"OIDC_BROWSER_REALTIME_QUALIFIED {engine} {mode}");
+        });
     }
 
     // These routes exist only in the isolated test host. They are loopback
