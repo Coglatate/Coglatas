@@ -139,15 +139,16 @@ public sealed class AuthService(
         string? inviteToken = null,
         CancellationToken cancellationToken = default)
     {
-        if (federatedIdentities is not { } repository)
+        if (federatedIdentities is not { } repository || !repository.CanOwnSignInTransaction())
         {
             return Result<LoginResponse>.Failure(GenericFederatedError);
         }
 
         try
         {
-            // The host must enter this operation without an ambient transaction.
-            // The unit of work owns rollback before a uniqueness denial is returned.
+            // The repository precondition excludes caller-owned/ambient transactions
+            // and unrelated pending writes. The unit of work owns rollback before
+            // a uniqueness denial is returned.
             return await unitOfWork.ExecuteInTransactionAsync(
                 token => SignInFederatedCoreAsync(repository, identity, inviteToken, token),
                 cancellationToken);
