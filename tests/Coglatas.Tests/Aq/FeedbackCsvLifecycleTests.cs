@@ -99,6 +99,62 @@ public sealed class FeedbackCsvLifecycleTests
         Assert.Null(stale.Value);
     }
 
+    [Fact]
+    public async Task DownloadGrantExpiresAtItsOwnDeadlineAndCanBeReissuedForTheSameSnapshot()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var request = await service.RequestAsync(fixture.Scope.Id, new("detail", ["questionKey"]),
+            "request-key", "request-1", CancellationToken.None);
+        Assert.True(request.IsSuccess);
+        var requestId = request.Value!.Data.ExportRequestId;
+        var first = await service.GrantAsync(requestId, "download-key", "grant-1", CancellationToken.None);
+        Assert.True(first.IsSuccess);
+        var grant = first.Value!.Data;
+
+        fixture.UtcNow = grant.ExpiresAt.AddTicks(-1);
+        var beforeExpiry = await service.DownloadAsync(requestId, grant.GrantId, FeedbackExportFormat.Json, CancellationToken.None);
+        Assert.True(beforeExpiry.IsSuccess);
+        var reads = fixture.SourceReads;
+        var audits = fixture.Audits.Count;
+
+        fixture.UtcNow = grant.ExpiresAt;
+        var expired = await service.DownloadAsync(requestId, grant.GrantId, FeedbackExportFormat.Json, CancellationToken.None);
+        Assert.Equal("ExportExpired", expired.ErrorDetail!.Code);
+        Assert.Null(expired.Value);
+        Assert.Equal(reads, fixture.SourceReads);
+        Assert.Equal(audits, fixture.Audits.Count);
+
+        var replay = await service.GrantAsync(requestId, "download-key", "grant-replay", CancellationToken.None);
+        Assert.Equal("ExportExpired", replay.ErrorDetail!.Code);
+        var replacement = await service.GrantAsync(requestId, "replacement-key", "grant-2", CancellationToken.None);
+        Assert.True(replacement.IsSuccess);
+        Assert.NotEqual(grant.GrantId, replacement.Value!.Data.GrantId);
+        var downloaded = await service.DownloadAsync(requestId, replacement.Value.Data.GrantId,
+            FeedbackExportFormat.Json, CancellationToken.None);
+        Assert.True(downloaded.IsSuccess);
+        Assert.Equal(beforeExpiry.Value!.SourceDigest, downloaded.Value!.SourceDigest);
+    }
+
+    [Fact]
+    public async Task DownloadWithholdsBytesWhenCapabilityIsRevokedDuringProjection()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var request = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "request-key", "request-1", CancellationToken.None);
+        Assert.True(request.IsSuccess);
+        var requestId = request.Value!.Data.ExportRequestId;
+        var grant = await service.GrantAsync(requestId, "download-key", "grant-1", CancellationToken.None);
+        Assert.True(grant.IsSuccess);
+        fixture.OnRead = () => fixture.DetailCapability = false;
+
+        var denied = await service.DownloadAsync(requestId, grant.Value!.Data.GrantId, FeedbackExportFormat.Pdf, CancellationToken.None);
+        Assert.Equal("CapabilityDenied", denied.ErrorDetail!.Code);
+        Assert.Null(denied.Value);
+        Assert.DoesNotContain(fixture.Audits, item => item.Action == "SurveyFeedbackPdfDeliveryAuthorized");
+    }
+
     private sealed class Fixture : ICurrentTenant, ICurrentUser, IClock, IProjectAuthorizationService,
         ITenantRepository, IWorkspaceRepository, ICapabilityGrantEvaluator, ISurveyFeedbackRepository, IFeedbackCsvRepository,
         ISessionRepository, ICreateIdempotencyCoordinator, IUnitOfWork, IAuditLogger
@@ -122,6 +178,7 @@ public sealed class FeedbackCsvLifecycleTests
         public FeedbackCsvSnapshot Snapshot { get; set; }
         public Session Session { get; }
         public bool Reviewer { get; set; } = true;
+        public bool DetailCapability { get; set; } = true;
         public bool GrantOnly { get; set; }
         public int SourceReads { get; private set; }
         public Action? OnRead { get; set; }
@@ -138,7 +195,7 @@ public sealed class FeedbackCsvLifecycleTests
         public string? Email => null;
         public SystemRole? SystemRole => null;
         public bool IsAuthenticated => true;
-        public DateTimeOffset UtcNow { get; } = DateTimeOffset.UnixEpoch.AddYears(50);
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UnixEpoch.AddYears(50);
 
         public FeedbackCsvService CreateService() =>
             new(new SurveyFeedbackAuthorization(this, this, this, this, this, this, this, this),
@@ -159,7 +216,7 @@ public sealed class FeedbackCsvLifecycleTests
             Task.FromResult(projectId == Scope.ProjectId);
         public Task<bool> HasActiveGrantAsync(Guid subjectUserId, Guid tenantId, string capabilityKey,
             CapabilityScopeType scopeType, Guid? scopeId, CancellationToken cancellationToken) =>
-            Task.FromResult(capabilityKey == "feedback.export.detail" && subjectUserId == _requester ||
+            Task.FromResult(capabilityKey == "feedback.export.detail" && subjectUserId == _requester && DetailCapability ||
                 capabilityKey == "feedback.invite.create" && subjectUserId == _issuer);
         public Task<PresentationFeedbackScope?> GetScopeAsync(Guid tenantId, Guid presentationId, CancellationToken cancellationToken) =>
             Task.FromResult(tenantId == TenantId && presentationId == Scope.Id ? Scope : null);

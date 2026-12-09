@@ -10,8 +10,11 @@ import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 
 describe('AQ historical answer labels', () => {
   let feedbackClearer: (() => void) | undefined;
+  let feedbackCatchUp: (() => void) | undefined;
+  let exportCapabilities: { exportAggregate: boolean; exportDetail: boolean };
+  let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
-  let exportState: 'ready' | 'queued';
+  let exportState: 'ready' | 'queued' | 'expired';
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -58,6 +61,9 @@ describe('AQ historical answer labels', () => {
     download.mockClear();
     queriedFeedback.mockClear();
     feedbackClearer = undefined;
+    feedbackCatchUp = undefined;
+    exportCapabilities = { exportAggregate: true, exportDetail: false };
+    workspaceDenied = false;
     summaryMode = 'empty';
     exportState = 'ready';
     TestBed.configureTestingModule({
@@ -72,7 +78,10 @@ describe('AQ historical answer labels', () => {
               feedbackClearer = clearer;
               return () => undefined;
             },
-            registerCatchUp: () => () => undefined,
+            registerCatchUp: (_key: string, refresh: () => void) => {
+              feedbackCatchUp = refresh;
+              return () => undefined;
+            },
             durableEvents$: EMPTY,
             initialSynchronizationSettled: () => summaryMode === 'empty',
           },
@@ -115,7 +124,8 @@ describe('AQ historical answer labels', () => {
                   }
                   return of({ responses: 1, questions: [] });
                 case 'me/presentation-feedback':
-                  return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { exportAggregate: true } }] });
+                  if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
+                  return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
                   return of({ state: exportState });
                 case 'feedback/inbox':
@@ -278,7 +288,7 @@ describe('AQ historical answer labels', () => {
     }
   });
 
-  it.each(['json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
+  it.each(['csv', 'json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const i18n = TestBed.inject(I18nService);
     const original = i18n.locale();
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
@@ -298,7 +308,7 @@ describe('AQ historical answer labels', () => {
       harness.detectChanges();
       button(format.toUpperCase() + 'を確認・保存')!.click();
       expect(command).toHaveBeenNthCalledWith(1, 'POST', 'presentations/presentation/feedback-export',
-        expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
+        { mode: 'aggregate', columns: ['questionLabel', 'choiceCount'] }, expect.any(String));
       expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
         {}, expect.any(String));
       expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format });
@@ -308,6 +318,153 @@ describe('AQ historical answer labels', () => {
       createUrl.mockRestore();
       i18n.setLocale(original);
     }
+  });
+
+  it('retains an authorized prepared export through routine catch-up but clears it on a protected boundary', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    expect(button('JSONを確認・保存')).toBeDefined();
+
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('JSONを確認・保存')).toBeDefined();
+    expect(command).toHaveBeenCalledTimes(1);
+
+    feedbackClearer!();
+    harness.detectChanges();
+    expect(button('集計を準備')).toBeDefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(root.textContent).not.toContain('出力を要求しました。');
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('discards a prepared detail export when only aggregate authority remains', async () => {
+    summaryMode = 'available';
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('詳細を準備')!.click();
+    harness.detectChanges();
+    expect(button('JSONを確認・保存')).toBeDefined();
+
+    exportCapabilities = { exportAggregate: true, exportDetail: false };
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('集計を準備')).toBeDefined();
+    expect(button('詳細を準備')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('discards a prepared export when current capability retrieval fails', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    workspaceDenied = true;
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+
+    workspaceDenied = false;
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('集計を準備')).toBeDefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late grant response after protected state is cleared', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    const pendingGrant = new Subject<{ grantId: string }>();
+    command.mockReturnValueOnce(pendingGrant);
+    button('JSONを確認・保存')!.click();
+    feedbackClearer!();
+    pendingGrant.next({ grantId: 'stale-grant' });
+    pendingGrant.complete();
+    harness.detectChanges();
+
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(download).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain('保存の準備ができました。');
+  });
+
+  it('ignores late attachment bytes after protected state is cleared', async () => {
+    summaryMode = 'available';
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-stale-export');
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      const pendingBytes = new Subject<Blob>();
+      download.mockReturnValueOnce(pendingBytes);
+      button('JSONを確認・保存')!.click();
+      expect(download).toHaveBeenCalledTimes(1);
+      feedbackClearer!();
+      pendingBytes.next(new Blob(['{}'], { type: 'application/json' }));
+      pendingBytes.complete();
+      harness.detectChanges();
+
+      expect(button('JSONを確認・保存')).toBeUndefined();
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(linkClick).not.toHaveBeenCalled();
+      expect(root.textContent).not.toContain('出力を保存しました。');
+    } finally {
+      linkClick.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
+  it('discards a terminal export and requires a new preparation', async () => {
+    summaryMode = 'available';
+    exportState = 'expired';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    button('JSONを確認・保存')!.click();
+    harness.detectChanges();
+
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(button('集計を準備')).toBeDefined();
+    expect(root.textContent).toContain('この出力を保存できません。');
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('requests the displayed numeric summary through the authorized aggregate export', async () => {
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('.aq-box-values')?.textContent).toContain('17');
+    [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === '集計を準備')!.click();
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      'POST', 'presentations/presentation/feedback-export', {
+        mode: 'aggregate', columns: ['questionLabel', 'choiceCount', 'eligibleDenominator', 'numericMean', 'numericMedian',
+          'numericModes', 'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies'],
+      }, expect.any(String));
   });
 
   it('switches the protected export controls and current status between English and Japanese', async () => {
