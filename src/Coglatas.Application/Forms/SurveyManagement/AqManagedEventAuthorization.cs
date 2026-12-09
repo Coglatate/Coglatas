@@ -16,14 +16,15 @@ public sealed class AqManagedEventAuthorization(
     public const string ManageCapability = "survey.manage";
 
     public async Task<(ActivityEvent Event, Project Project)?> ReadAsync(
-        Guid eventId, Guid actor, string capability, CancellationToken cancellationToken)
+        Guid eventId, Guid actor, string capability, CancellationToken cancellationToken, bool includeArchived = false)
     {
         if (actor == Guid.Empty || currentTenant is not { IsAvailable: true, IsPlatformScope: false })
             return null;
 
-        var activity = await store.FindAsync<ActivityEvent>(row => row.Id == eventId && row.DeletedAt == null, cancellationToken);
+        var activity = await store.FindAsync<ActivityEvent>(row => row.Id == eventId &&
+            (row.Status == EventStatus.Archived ? includeArchived : row.DeletedAt == null), cancellationToken);
         if (activity is not { ProjectId: { } projectId, WorkspaceId: null, GroupId: null } ||
-            activity.TenantId != currentTenant.TenantId || activity.Status == EventStatus.Archived)
+            activity.TenantId != currentTenant.TenantId)
             return null;
 
         var project = await store.FindAsync<Project>(row => row.Id == projectId && row.DeletedAt == null, cancellationToken);
