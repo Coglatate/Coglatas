@@ -1,0 +1,111 @@
+# Isolated verification branch only. Never merge into a product branch.
+name: ProjectIDE exact-source evidence bytes diagnostic
+on:
+  push:
+    branches:
+      - 'verification/projectide-evidence-2271-20261210'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  evidence:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout fixed landed inventory validator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '412f5dd74a5e100bc6c0edac7d23f9584a7cca2e'
+          persist-credentials: false
+      - name: Verify original provider archives and current composition
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '412f5dd74a5e100bc6c0edac7d23f9584a7cca2e'
+          python3 -B - <<'PY'
+          import hashlib, io, json, subprocess, sys, tempfile, zipfile
+          from pathlib import Path
+          sys.path.insert(0, "tests/ci")
+          from projectide_core_isolated import inventory
+          ROOT = "repos/Coglatate/Coglatas"
+          HEAD = "264869ef350fc3e12ef4bf4e284b409e9072c52d"
+          BASE = "412f5dd74a5e100bc6c0edac7d23f9584a7cca2e"
+          MERGE = "4e299e25cbe3b0243f8ed2be21c1fae4050fb537"
+          TREE = "70ffe80ee2a9a515220abb418e621c81e52ca488"
+          def api(path):
+              return subprocess.check_output(["gh", "api", "--method", "GET", f"{ROOT}/{path}"], timeout=60)
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+          def read(path):
+              return json.loads(api(path))
+          def archive(artifact_id, run_id, digest, length, name):
+              run = read(f"actions/runs/{run_id}")
+              assert run["head_sha"] == HEAD and run["run_attempt"] == 1 and run["conclusion"] == "success"
+              assert any(p["number"] == 2271 and p["head"]["sha"] == HEAD and p["base"]["sha"] == BASE for p in run["pull_requests"])
+              meta = read(f"actions/artifacts/{artifact_id}")
+              assert meta["id"] == artifact_id and meta["name"] == name and not meta["expired"]
+              assert meta["workflow_run"]["id"] == run_id and meta["workflow_run"]["head_sha"] == HEAD
+              assert meta["workflow_run"]["repository_id"] == meta["workflow_run"]["head_repository_id"] == 1261244608
+              assert meta["digest"] == "sha256:" + digest and meta["size_in_bytes"] == length
+              raw = api(f"actions/artifacts/{artifact_id}/zip")
+              assert len(raw) == length and sha(raw) == digest
+              z = zipfile.ZipFile(io.BytesIO(raw))
+              assert len(z.namelist()) == len(set(z.namelist())) and sum(x.file_size for x in z.infolist()) <= 32000000
+              assert z.testzip() is None
+              print(f"Artifact {artifact_id}: provider SHA-256, size and ZIP CRC verified")
+              return z
+          def verify_refs():
+              pr = read("pulls/2271")
+              assert pr["state"] == "open" and pr["head"]["sha"] == HEAD and pr["base"]["sha"] == BASE
+              assert pr["base"]["ref"] == "projectide/integration-20261031"
+              assert pr["merge_commit_sha"] == MERGE
+              assert read("git/ref/heads/projectide/integration-20261031")["object"]["sha"] == BASE
+              commit = read(f"git/commits/{MERGE}")
+              assert commit["tree"]["sha"] == TREE and [p["sha"] for p in commit["parents"]] == [BASE, HEAD]
+          verify_refs()
+          with archive(16304372747, 48340433824, "0a41938ccd1484325f94be815f9711699db27e6fcd070b5680dbc1b289c3264a", 940, "actor-replacement-pr-1") as z:
+              assert z.namelist() == ["receipt.json"]
+              r = json.loads(z.read("receipt.json"))
+              assert r["sourceSha"] == MERGE and r["reviewedHeadSha"] == HEAD and r["sourceTree"] == TREE
+              assert str(r["runId"]) == "48340433824" and str(r["attempt"]) == "1"
+              assert r["qualification"] == "BOUNDED_PASS" and r["release"] == "RELEASE_NO_GO"
+              assert r["scope"] == "SAME_DOCUMENT_ACTOR_REPLACEMENT" and r["journeys"] == 1
+              criteria = ["fileSharingFalse", "sameTenant", "knownAResourceDeniedToB", "currentMeIsB", "sameDocument", "oldSocketsClosed", "freshSocketCreated", "noOldInitialBodyInB", "bFreshBodyRendered", "bFreshWireOnReplacement", "bPersistence", "aPositiveBodyRendered", "aPositiveWire", "aPrivateWireExcluded", "aPrivateUiExcluded", "passiveObservationLive", "noDocumentNavigation"]
+              assert r["criteria"] == dict.fromkeys(criteria, True) and r["criteriaPassed"] == 17
+              assert all(r[k] is True for k in ("producerHeadTreeEqual", "imageBeforeAfterVerified", "cleanupSucceeded"))
+              print("Actor: 17/17 criteria, cleanup and source binding verified; RELEASE_NO_GO")
+          expected = {"projectIde": 3547, "entry": 45, "architecture": 12, "sourceTooling": 206}
+          def paired(aid, digest, length, name):
+              identities = {}
+              with archive(aid, 48340434058, digest, length, name) as z:
+                  r = json.loads(z.read("receipt.json"))
+                  assert r["integratedHead"] == HEAD and r["verificationCommit"] == HEAD and r["integratedTree"] == TREE
+                  assert r["executionScope"] == "PURE_CORE_ONLY" and r["adoptionCredit"] is False
+                  assert r["mode"] == "INTEGRATED_PROJECTIDE_CANDIDATE" and r["sdk"] == "11.0.100"
+                  hashes = r["artifactSha256"]
+                  assert len(hashes) == 22 and set(z.namelist()) == set(hashes) | {"receipt.json"}
+                  assert all(sha(z.read(p)) == h for p, h in hashes.items())
+                  v = r["verification"]
+                  assert all(v[k] == "Passed" for k in ("inventoryNegativeControls", "solutionBuild", "entryBuild", "nodeVectors"))
+                  with tempfile.TemporaryDirectory() as tmp:
+                      for suite, count in expected.items():
+                          assert v[suite] == dict(total=count, passed=count, failed=0, notExecuted=0)
+                          p = Path(tmp) / (suite + ".trx")
+                          p.write_bytes(z.read(suite + ".trx"))
+                          names = inventory(p)
+                          discovery = sorted(line.strip() for line in z.read(suite + "-discovery.log").decode("utf-8-sig").splitlines() if line.startswith("    Coglatas."))
+                          assert len(names) == count and names == discovery == json.loads(z.read(suite + "-inventory.json"))
+                          identities[suite] = names
+                  print(f"{name}: 22 hashes, raw TRX identities and compiled discovery verified; {expected}")
+              return identities
+          linux = paired(16303346828, "061da8e64943d50c1f6e2fcff502be06885b90d56aaa75524e4d00ceb8397f2b", 1146287, "projectide-pure-entry-ubuntu-24.04-1")
+          windows = paired(16301354960, "0e57f0378324eadcd39c5c000144edf5ba9ecb1794a8db1f8f31433a08a37252", 1147019, "projectide-pure-entry-windows-latest-1")
+          assert linux == windows
+          verify_refs()
+          print("EVIDENCE_BYTES_VERIFIED: actor and paired Entry archives; no D13 or merge authority inferred")
+          PY
