@@ -89,7 +89,10 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "stage:realtime-authenticated" or "stage:realtime-page-created" or "stage:realtime-page-loaded" or
             "stage:realtime-library-loaded" or "stage:realtime-csrf-ready" or "stage:realtime-subscribe-returned" or
             "stage:realtime-connected" or "stage:realtime-positive" or
-            "stage:realtime-revoked" or "stage:realtime-closed" or "stage:complete").ToArray();
+            "stage:realtime-revoked" or "stage:realtime-closed" or
+            "stage:facade-page-loaded" or "stage:facade-connected" or "stage:facade-positive" or
+            "stage:facade-revoked" or "stage:facade-status-observed" or "stage:facade-cleared" or
+            "stage:complete").ToArray();
         var diagnostics = lines.Where(IsSafeBrowserDiagnostic).TakeLast(24);
         Assert.True(process.ExitCode == 0,
             $"Browser qualification failed for {engine}; last stage: {stages.LastOrDefault() ?? "none"}; observations: {string.Join(", ", diagnostics)}.");
@@ -117,7 +120,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         foreach (var prefix in new[] { "diagnostic:start-http-", "diagnostic:callback-http-",
                      "diagnostic:login-http-", "diagnostic:grant-http-",
                      "diagnostic:realtime-page-http-", "diagnostic:signalr-script-http-", "diagnostic:negotiate-http-",
-                     "diagnostic:chromium-ws-http-", "diagnostic:chromium-ws-error-http-" })
+                     "diagnostic:chromium-ws-http-", "diagnostic:chromium-ws-error-http-",
+                     "diagnostic:facade-status-http-", "diagnostic:facade-tenant-http-" })
         {
             if (value.StartsWith(prefix, StringComparison.Ordinal) &&
                 value.Length == prefix.Length + 3 &&
