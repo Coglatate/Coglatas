@@ -24,6 +24,8 @@ public sealed class SurveyFeedbackExportExecutionTests
         Assert.Equal(1, job.VersionNo);
         Assert.Equal(0, job.AttemptCount);
         Assert.Null(job.ClaimToken);
+        Assert.Null(job.CompletedClaimToken);
+        Assert.Null(job.CompletedAtUtc);
         Assert.Empty(job.Artifacts);
     }
 
@@ -104,6 +106,8 @@ public sealed class SurveyFeedbackExportExecutionTests
         Assert.Equal(original, ready.Artifacts[0]);
         Assert.Null(ready.ClaimToken);
         Assert.Null(ready.ClaimExpiresAtUtc);
+        Assert.Equal(token, ready.CompletedClaimToken);
+        Assert.Equal(Now, ready.CompletedAtUtc);
         Assert.False(ready.OwnsClaim(token, Now));
         Assert.Null(ready.TryClaim(Now, TimeSpan.FromMinutes(1)));
         Assert.Null(ready.TryComplete(token, Now, Manifest(claimed)));
@@ -194,6 +198,113 @@ public sealed class SurveyFeedbackExportExecutionTests
         Assert.Equal(ready.Artifacts.ToArray(), expired.Artifacts.ToArray());
         Assert.Null(expired.TryRevoke(ready.ExpiresAtUtc));
         Assert.Null(expired.TryClaim(ready.ExpiresAtUtc, TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
+    public void CompletedCheckpointRoundTripsWithoutRestoringWorkerAuthority()
+    {
+        var request = Request();
+        var claimed = Assert.IsType<SurveyFeedbackExportExecution>(
+            SurveyFeedbackExportExecution.Queue(request, Now).TryClaim(Now, TimeSpan.FromMinutes(2)));
+        var token = claimed.ClaimToken!.Value;
+        var manifest = Manifest(claimed);
+        var ready = Assert.IsType<SurveyFeedbackExportExecution>(claimed.TryComplete(token, Now, manifest));
+
+        var restored = Assert.IsType<SurveyFeedbackExportExecution>(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, ready.State, ready.VersionNo, ready.AttemptCount, token, Now, Now, manifest));
+        manifest[0] = manifest[1];
+
+        Assert.Equal(ready.TenantId, restored.TenantId);
+        Assert.Equal(ready.ExportRequestId, restored.ExportRequestId);
+        Assert.Equal(ready.PresentationId, restored.PresentationId);
+        Assert.Equal(ready.RequesterId, restored.RequesterId);
+        Assert.Equal(ready.Mode, restored.Mode);
+        Assert.Equal(ready.SourceDigest, restored.SourceDigest);
+        Assert.Equal(ready.ExpiresAtUtc, restored.ExpiresAtUtc);
+        Assert.Equal(ready.State, restored.State);
+        Assert.Equal(ready.VersionNo, restored.VersionNo);
+        Assert.Equal(ready.AttemptCount, restored.AttemptCount);
+        Assert.Equal(token, restored.CompletedClaimToken);
+        Assert.Equal(Now, restored.CompletedAtUtc);
+        Assert.Equal(ready.Artifacts.ToArray(), restored.Artifacts.ToArray());
+        Assert.Null(restored.ClaimToken);
+        Assert.Null(restored.ClaimExpiresAtUtc);
+        Assert.False(restored.OwnsClaim(token, Now));
+        Assert.Null(restored.TryClaim(Now, TimeSpan.FromMinutes(1)));
+        Assert.Null(SurveyFeedbackExportExecution.RestorePending(request, ready.State,
+            ready.VersionNo, ready.AttemptCount, null, null, Now));
+    }
+
+    [Fact]
+    public void CompletedTerminalCheckpointsRetainManifestOnlyForCleanup()
+    {
+        var request = Request();
+        var claimed = Assert.IsType<SurveyFeedbackExportExecution>(
+            SurveyFeedbackExportExecution.Queue(request, Now).TryClaim(Now, TimeSpan.FromMinutes(2)));
+        var token = claimed.ClaimToken!.Value;
+        var ready = Assert.IsType<SurveyFeedbackExportExecution>(claimed.TryComplete(token, Now, Manifest(claimed)));
+        var revoked = Assert.IsType<SurveyFeedbackExportExecution>(ready.TryRevoke(Now.AddMinutes(1)));
+        var expired = Assert.IsType<SurveyFeedbackExportExecution>(ready.TryExpire(request.ExpiresAtUtc));
+
+        foreach (var terminal in new[] { revoked, expired })
+        {
+            Assert.Equal(token, terminal.CompletedClaimToken);
+            Assert.Equal(Now, terminal.CompletedAtUtc);
+            var restored = Assert.IsType<SurveyFeedbackExportExecution>(SurveyFeedbackExportExecution.RestoreCompleted(
+                request, terminal.State, terminal.VersionNo, terminal.AttemptCount, token, Now,
+                terminal.LastTransitionAtUtc, terminal.Artifacts));
+            Assert.Equal(terminal.State, restored.State);
+            Assert.Equal(terminal.LastTransitionAtUtc, restored.LastTransitionAtUtc);
+            Assert.Equal(terminal.Artifacts.ToArray(), restored.Artifacts.ToArray());
+            Assert.Equal(token, restored.CompletedClaimToken);
+            Assert.Equal(Now, restored.CompletedAtUtc);
+            Assert.Null(restored.ClaimToken);
+            Assert.False(restored.OwnsClaim(token, terminal.LastTransitionAtUtc));
+            Assert.Null(restored.TryClaim(terminal.LastTransitionAtUtc, TimeSpan.FromMinutes(1)));
+        }
+    }
+
+    [Fact]
+    public void CompletedCheckpointRejectsUncommittedOrInconsistentIdentityAndManifest()
+    {
+        var request = Request();
+        var claimed = Assert.IsType<SurveyFeedbackExportExecution>(
+            SurveyFeedbackExportExecution.Queue(request, Now).TryClaim(Now, TimeSpan.FromMinutes(2)));
+        var token = claimed.ClaimToken!.Value;
+        var manifest = Manifest(claimed);
+        var ready = Assert.IsType<SurveyFeedbackExportExecution>(claimed.TryComplete(token, Now, manifest));
+        var version = ready.VersionNo;
+        var attempts = ready.AttemptCount;
+        var readyState = SurveyFeedbackExportExecutionState.Ready;
+
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, SurveyFeedbackExportExecutionState.Building, version, attempts, token, Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, 0, token, Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version - 1, attempts, token, Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, Guid.Empty, Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, Guid.NewGuid(), Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, token, request.ExpiresAtUtc, request.ExpiresAtUtc, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, token, Now, Now.AddMinutes(1), manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, SurveyFeedbackExportExecutionState.Revoked, version, attempts, token, Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, SurveyFeedbackExportExecutionState.Expired, version + 1, attempts, token, Now, Now, manifest));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, token, Now, Now, manifest[..3]));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, token, Now, Now, [manifest[0], manifest[0], .. manifest[2..]]));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, token, Now, Now,
+            [manifest[0] with { TenantId = Guid.NewGuid() }, .. manifest[1..]]));
+        Assert.Null(SurveyFeedbackExportExecution.RestoreCompleted(
+            request, readyState, version, attempts, token, Now, Now,
+            [manifest[0] with { SourceDigest = new string('B', 64) }, .. manifest[1..]]));
     }
 
     private static SurveyFeedbackExportRequest Request(Guid? tenant = null, string mode = "aggregate",

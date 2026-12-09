@@ -53,6 +53,8 @@ public sealed record SurveyFeedbackExportExecution
     public SurveyFeedbackExportExecutionState State { get; private init; }
     public Guid? ClaimToken { get; private init; }
     public DateTimeOffset? ClaimExpiresAtUtc { get; private init; }
+    public Guid? CompletedClaimToken { get; private init; }
+    public DateTimeOffset? CompletedAtUtc { get; private init; }
     public DateTimeOffset LastTransitionAtUtc { get; private init; }
     public long VersionNo { get; private init; }
     public int AttemptCount { get; private init; }
@@ -133,6 +135,54 @@ public sealed record SurveyFeedbackExportExecution
         };
     }
 
+    /// <summary>
+    /// Restore a previously committed complete manifest. The persistence adapter
+    /// must supply the recorded completion identity and its matching reservation
+    /// set from one consistent snapshot. Reservation alone does not establish
+    /// completion, storage integrity, or delivery authority.
+    /// </summary>
+    public static SurveyFeedbackExportExecution? RestoreCompleted(
+        SurveyFeedbackExportRequest request, SurveyFeedbackExportExecutionState state,
+        long versionNo, int attemptCount, Guid completedClaimToken,
+        DateTimeOffset completedAtUtc, DateTimeOffset lastTransitionAtUtc,
+        IReadOnlyList<SurveyFeedbackExportArtifactManifest?> artifacts)
+    {
+        ArgumentNullException.ThrowIfNull(artifacts);
+        if (!HasValidIdentity(request) || attemptCount <= 0 ||
+            state is not (SurveyFeedbackExportExecutionState.Ready or
+                SurveyFeedbackExportExecutionState.Revoked or SurveyFeedbackExportExecutionState.Expired) ||
+            versionNo < (long)attemptCount + (state == SurveyFeedbackExportExecutionState.Ready ? 2 : 3) ||
+            completedAtUtc >= request.ExpiresAtUtc || completedAtUtc > lastTransitionAtUtc ||
+            (state == SurveyFeedbackExportExecutionState.Ready && completedAtUtc != lastTransitionAtUtc) ||
+            (state == SurveyFeedbackExportExecutionState.Expired
+                ? lastTransitionAtUtc < request.ExpiresAtUtc
+                : lastTransitionAtUtc >= request.ExpiresAtUtc))
+            return null;
+
+        var manifest = ValidateManifest(request.TenantId, request.Id, request.SourceDigest,
+            completedClaimToken, artifacts);
+        if (manifest is null)
+            return null;
+
+        return new SurveyFeedbackExportExecution
+        {
+            TenantId = request.TenantId,
+            ExportRequestId = request.Id,
+            PresentationId = request.PresentationId,
+            RequesterId = request.RequesterId,
+            Mode = request.Mode,
+            SourceDigest = request.SourceDigest,
+            ExpiresAtUtc = request.ExpiresAtUtc.ToUniversalTime(),
+            State = state,
+            CompletedClaimToken = completedClaimToken,
+            CompletedAtUtc = completedAtUtc.ToUniversalTime(),
+            LastTransitionAtUtc = lastTransitionAtUtc.ToUniversalTime(),
+            VersionNo = versionNo,
+            AttemptCount = attemptCount,
+            Artifacts = manifest
+        };
+    }
+
     private static bool HasValidIdentity(SurveyFeedbackExportRequest request) =>
         request.Id != Guid.Empty && request.TenantId != Guid.Empty &&
         request.PresentationId != Guid.Empty && request.RequesterId != Guid.Empty &&
@@ -184,16 +234,35 @@ public sealed record SurveyFeedbackExportExecution
     {
         ArgumentNullException.ThrowIfNull(artifacts);
         now = now.ToUniversalTime();
-        if (!OwnsClaim(token, now) || artifacts.Count != 4)
+        if (!OwnsClaim(token, now))
+            return null;
+
+        var manifest = ValidateManifest(TenantId, ExportRequestId, SourceDigest, token, artifacts);
+        if (manifest is null)
+            return null;
+
+        return Transition(SurveyFeedbackExportExecutionState.Ready, now) with
+        {
+            CompletedClaimToken = token,
+            CompletedAtUtc = now,
+            Artifacts = manifest
+        };
+    }
+
+    private static IReadOnlyList<SurveyFeedbackExportArtifactManifest>? ValidateManifest(
+        Guid tenantId, Guid requestId, string sourceDigest, Guid token,
+        IReadOnlyList<SurveyFeedbackExportArtifactManifest?> artifacts)
+    {
+        if (token == Guid.Empty || artifacts.Count != 4)
             return null;
 
         var manifest = new List<SurveyFeedbackExportArtifactManifest>(4);
         foreach (var item in artifacts)
         {
-            if (manifest.Count == 4 || item is null || item.TenantId != TenantId ||
-                item.ExportRequestId != ExportRequestId || item.ClaimToken != token ||
+            if (manifest.Count == 4 || item is null || item.TenantId != tenantId ||
+                item.ExportRequestId != requestId || item.ClaimToken != token ||
                 !Enum.IsDefined(item.Format) || item.ArtifactId == Guid.Empty || item.ContentLength <= 0 ||
-                !IsSha256(item.ContentSha256) || !string.Equals(item.SourceDigest, SourceDigest, StringComparison.Ordinal))
+                !IsSha256(item.ContentSha256) || !string.Equals(item.SourceDigest, sourceDigest, StringComparison.Ordinal))
                 return null;
 
             manifest.Add(item);
@@ -203,10 +272,7 @@ public sealed record SurveyFeedbackExportExecution
             manifest.Select(item => item.ArtifactId).Distinct().Count() != 4)
             return null;
 
-        return Transition(SurveyFeedbackExportExecutionState.Ready, now) with
-        {
-            Artifacts = manifest.AsReadOnly()
-        };
+        return manifest.AsReadOnly();
     }
 
     public SurveyFeedbackExportExecution? TryReleaseForRetry(Guid token, DateTimeOffset now) =>
