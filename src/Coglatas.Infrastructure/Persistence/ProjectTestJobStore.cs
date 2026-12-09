@@ -79,7 +79,10 @@ public sealed class ProjectTestJobStore(AppDbContext db) : IProjectTestJobStore
             return null;
 
         var persisted = await ReadAsync(key, forUpdate: false, cancellationToken);
-        if (persisted is null || persisted.RetainedResultState == ProjectTestRetainedResultState.Mismatch ||
+        // A new terminal write must retain the exact requested result. Only an already
+        // terminal historical row may have a summary without its original result body.
+        if (persisted is null || persisted.State != terminal.State || persisted.Binding != terminal.Binding ||
+            persisted.Result != terminal.Result || persisted.RetainedResultState != terminal.RetainedResultState ||
             !await reauthorize(cancellationToken) || !CanAccess(key))
             return null;
 

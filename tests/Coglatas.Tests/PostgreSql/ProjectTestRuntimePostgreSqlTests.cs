@@ -218,6 +218,53 @@ public sealed class ProjectTestRuntimePostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task NewCompletionWithLostResultBodyRollsBackInsteadOfBecomingHistorical() =>
+        WithFixtureAsync(async fixture =>
+        {
+            fixture.Policy.Allowed.UnionWith([ProjectTestRuntime.StartOperation, ProjectTestRuntime.ReadOperation,
+                ProjectTestRuntime.ExportOperation]);
+            await using var context = fixture.Open();
+            var runtime = fixture.Runtime(context);
+            Assert.NotNull(await runtime.StartAsync(fixture.Request));
+
+            // Model an unexpected storage transformation in this disposable fixture database.
+            await context.Database.ExecuteSqlRawAsync("""
+                CREATE FUNCTION projectide_development.test_drop_new_result_body()
+                RETURNS trigger LANGUAGE plpgsql AS $test$
+                BEGIN
+                    IF NEW.state = 1 THEN
+                        NEW.result_body := NULL;
+                    END IF;
+                    RETURN NEW;
+                END;
+                $test$;
+                CREATE TRIGGER zz_test_drop_new_result_body
+                    BEFORE UPDATE ON projectide_development.project_ide_test_jobs
+                    FOR EACH ROW EXECUTE FUNCTION projectide_development.test_drop_new_result_body();
+                """);
+
+            Assert.Null(await runtime.ExecuteAsync(fixture.Key));
+            var store = new ProjectTestJobStore(context);
+            var pending = Assert.IsType<ProjectTestJob>(await store.FindAsync(fixture.Key, default));
+            Assert.Equal(ProjectTestJobState.Pending, pending.State);
+            Assert.Null(pending.TerminalAtUtc);
+            Assert.Null(pending.Result);
+            Assert.Equal(ProjectTestRetainedResultState.Unavailable, pending.RetainedResultState);
+            Assert.Null(pending.RetainedResult!.RecoverCanonicalBytes());
+            Assert.Null(await runtime.ExportAsync(fixture.Key));
+
+            await context.Database.ExecuteSqlRawAsync("""
+                DROP TRIGGER zz_test_drop_new_result_body ON projectide_development.project_ide_test_jobs;
+                DROP FUNCTION projectide_development.test_drop_new_result_body();
+                """);
+            Assert.Equal(ProjectTestJobState.Completed,
+                Assert.IsType<ProjectTestJobView>(await runtime.ExecuteAsync(fixture.Key)).State);
+            var completed = Assert.IsType<ProjectTestJob>(await store.FindAsync(fixture.Key, default));
+            Assert.Equal(ProjectTestRetainedResultState.Available, completed.RetainedResultState);
+            Assert.Equal(fixture.Evaluate().Data.ToCanonicalBytes(), completed.RetainedResult!.RecoverCanonicalBytes());
+        });
+
+    [PostgreSqlFact]
     public Task SummaryOnlyHistoricalCompletionStaysUnavailableAfterExplicitSchemaUpgradeAndTerminalRetry() =>
         WithFixtureAsync(async fixture =>
         {
