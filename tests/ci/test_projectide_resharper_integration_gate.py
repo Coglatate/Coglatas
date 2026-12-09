@@ -2,6 +2,7 @@ import copy
 from hashlib import sha256
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -132,6 +133,11 @@ class AdmissionTests(unittest.TestCase):
 
     def test_qualifies_only_with_current_provider_evidence(self):
         self.assertEqual("QUALIFIED", self.verify()["decision"])
+
+    def test_documented_command_uses_current_repository_identity(self):
+        document = (Path(__file__).resolve().parents[2] /
+                    "docs/verification/projectide-resharper-operational-admission.md").read_text(encoding="utf-8")
+        self.assertEqual([CANONICAL_REPO], re.findall(r"--repository\s+(\S+)", document))
 
     def test_pre_transfer_repository_argument_holds(self):
         self.args.repository = "NYGsatoshi/Coglatas"
