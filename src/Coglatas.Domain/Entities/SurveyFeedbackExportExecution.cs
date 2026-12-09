@@ -125,26 +125,32 @@ public sealed record SurveyFeedbackExportExecution
     }
 
     public SurveyFeedbackExportExecution? TryComplete(
-        Guid token, DateTimeOffset now, IReadOnlyList<SurveyFeedbackExportArtifactManifest> artifacts)
+        Guid token, DateTimeOffset now, IReadOnlyList<SurveyFeedbackExportArtifactManifest?> artifacts)
     {
         ArgumentNullException.ThrowIfNull(artifacts);
         now = now.ToUniversalTime();
         if (!OwnsClaim(token, now) || artifacts.Count != 4)
             return null;
 
-        var manifest = artifacts.ToArray();
-        if (manifest.Length != 4 ||
-            manifest.Any(item => item is null || item.TenantId != TenantId ||
+        var manifest = new List<SurveyFeedbackExportArtifactManifest>(4);
+        foreach (var item in artifacts)
+        {
+            if (manifest.Count == 4 || item is null || item.TenantId != TenantId ||
                 item.ExportRequestId != ExportRequestId || item.ClaimToken != token ||
                 !Enum.IsDefined(item.Format) || item.ArtifactId == Guid.Empty || item.ContentLength <= 0 ||
-                !IsSha256(item.ContentSha256) || !string.Equals(item.SourceDigest, SourceDigest, StringComparison.Ordinal)) ||
-            manifest.Select(item => item.Format).Distinct().Count() != 4 ||
+                !IsSha256(item.ContentSha256) || !string.Equals(item.SourceDigest, SourceDigest, StringComparison.Ordinal))
+                return null;
+
+            manifest.Add(item);
+        }
+
+        if (manifest.Count != 4 || manifest.Select(item => item.Format).Distinct().Count() != 4 ||
             manifest.Select(item => item.ArtifactId).Distinct().Count() != 4)
             return null;
 
         return Transition(SurveyFeedbackExportExecutionState.Ready, now) with
         {
-            Artifacts = Array.AsReadOnly(manifest)
+            Artifacts = manifest.AsReadOnly()
         };
     }
 

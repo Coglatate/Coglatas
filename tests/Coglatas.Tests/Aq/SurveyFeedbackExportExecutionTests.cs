@@ -117,6 +117,7 @@ public sealed class SurveyFeedbackExportExecutionTests
         var token = claimed.ClaimToken!.Value;
         var manifest = Manifest(claimed);
         Assert.Null(claimed.TryComplete(token, Now, manifest[..3]));
+        Assert.Null(claimed.TryComplete(token, Now, [null, .. manifest[1..]]));
         Assert.Null(claimed.TryComplete(token, Now, [.. manifest, manifest[0]]));
         var first = manifest[0];
         var invalid = new[]
