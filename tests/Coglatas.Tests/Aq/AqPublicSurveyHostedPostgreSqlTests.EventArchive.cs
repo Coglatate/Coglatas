@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
@@ -69,22 +68,76 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var campaignPath = $"/api/v1/core/survey-campaigns/{target.CampaignId:D}";
             var targetPath = $"/api/v1/core/survey-targets/{target.Id:D}/public-code";
             var targetFilter = $"?targetId={target.Id:D}";
+            var otherEvent = new ActivityEvent
+            {
+                TenantId = host.Tenant.Id,
+                ProjectId = project.Id,
+                CreatedByUserId = host.Actor.Id,
+                Title = "Synthetic independent feedback event",
+                StartsAt = activity.StartsAt,
+                EndsAt = activity.EndsAt,
+                Status = EventStatus.Published
+            };
+            db.ActivityEvents.Add(otherEvent);
+            await db.SaveChangesAsync();
+            var otherSurvey = await SeedAsync(database, host, project, otherEvent);
+            var otherTarget = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == otherSurvey.TargetId);
+            Assert.Equal(target.TenantId, otherTarget.TenantId);
+            Assert.NotEqual(target.EventId, otherTarget.EventId);
+            Assert.NotEqual(target.CampaignId, otherTarget.CampaignId);
+            var otherCampaignPath = $"/api/v1/core/survey-campaigns/{otherTarget.CampaignId:D}";
+            var otherTargetFilter = $"?targetId={otherTarget.Id:D}";
 
             var programCode = await RotateArchiveFixtureCodeAsync(host, programPath, settings.VersionNo);
             var targetCode = await RotateArchiveFixtureCodeAsync(host, targetPath, target.VersionNo);
-            var historyRoutes = new[] { programPath + "/qr-history", campaignPath + "/qr-history" + targetFilter };
+            var programBindingId = await db.Set<SurveyPublicCode>().AsNoTracking()
+                .Where(row => row.EventId == activity.Id && row.SurveyTargetId == null && row.RevokedAtUtc == null)
+                .Select(row => row.Id).SingleAsync();
+            var targetBindingId = await db.Set<SurveyPublicCode>().AsNoTracking()
+                .Where(row => row.SurveyTargetId == target.Id && row.RevokedAtUtc == null)
+                .Select(row => row.Id).SingleAsync();
+            var historyRoutes = new[]
+            {
+                (Route: programPath + "/qr-history", Format: "preview", Reference: programBindingId),
+                (Route: campaignPath + "/qr-history", Format: "pdf", Reference: targetBindingId),
+                (Route: campaignPath + "/qr-history" + targetFilter, Format: "preview", Reference: targetBindingId)
+            };
             var shareRoutes = new[] { programPath + "/qr-share", campaignPath + "/qr-share" + targetFilter };
+            var campaignExportRoute = campaignPath + "/qr-export?format=pdf";
             foreach (var route in shareRoutes)
             {
                 using var generated = await host.Client.GetAsync(route);
                 Assert.Equal(HttpStatusCode.OK, generated.StatusCode);
             }
+            using (var exported = await host.Client.GetAsync(campaignExportRoute))
+            {
+                Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
+                Assert.Equal("application/pdf", exported.Content.Headers.ContentType?.MediaType);
+            }
+            var distributionAudits = db.AuditLogs.AsNoTracking().Where(row => row.TenantId == host.Tenant.Id
+                && row.Action == "aq.distribution.qr.generate"
+                && (row.EntityId == activity.Id || row.EntityId == target.CampaignId || row.EntityId == target.Id));
+            var expectedAuditIds = await distributionAudits.OrderBy(row => row.Id).Select(row => row.Id).ToArrayAsync();
+            Assert.Equal(3, expectedAuditIds.Length);
 
             using (var archive = new HttpRequestMessage(HttpMethod.Delete, $"/api/events/{activity.Id:D}"))
             using (var archived = await SendAsync(host.Client, archive, includeCsrf: true))
                 Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
 
-            foreach (var route in shareRoutes)
+            foreach (var route in shareRoutes.Append(campaignExportRoute))
+            {
+                using var denied = await host.Client.GetAsync(route);
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+            }
+
+            // A separate Event with the same authorized operator is not a valid target for this campaign.
+            using (var otherHistory = await GetDataAsync(host.Client, otherCampaignPath + "/qr-history" + otherTargetFilter))
+                Assert.Empty(otherHistory.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            foreach (var route in new[]
+            {
+                campaignPath + "/qr-history" + otherTargetFilter,
+                otherCampaignPath + "/qr-history" + targetFilter
+            })
             {
                 using var denied = await host.Client.GetAsync(route);
                 await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
@@ -96,14 +149,14 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, foreign, foreignProject);
             await foreign.LoginAsync();
             Assert.NotEqual(host.Tenant.Id, foreign.Tenant.Id);
-            foreach (var route in historyRoutes)
+            foreach (var (route, format, reference) in historyRoutes)
             {
                 using var history = await GetDataAsync(host.Client, route);
                 var item = Assert.Single(history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
                 Assert.Equal(host.Actor.Id, item.GetProperty("actorRef").GetGuid());
-                Assert.Equal("preview", item.GetProperty("format").GetString());
+                Assert.Equal(format, item.GetProperty("format").GetString());
                 Assert.Equal("generated", item.GetProperty("outcome").GetString());
-                Assert.NotEqual(Guid.Empty, Assert.Single(item.GetProperty("codeGenerationRefs").EnumerateArray()).GetGuid());
+                Assert.Equal(reference, Assert.Single(item.GetProperty("codeGenerationRefs").EnumerateArray()).GetGuid());
                 Assert.DoesNotContain(programCode, item.GetRawText(), StringComparison.Ordinal);
                 Assert.DoesNotContain(targetCode, item.GetRawText(), StringComparison.Ordinal);
                 using var anonymous = await guest.GetAsync(route);
@@ -116,19 +169,19 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 && row.SubjectUserId == host.Actor.Id && row.ScopeId == project.WorkspaceId && row.CapabilityKey == "survey.manage");
             grant.RevokedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
-            foreach (var route in historyRoutes)
+            foreach (var (route, _, _) in historyRoutes)
             {
                 using var revoked = await host.Client.GetAsync(route);
                 await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
             }
+            Assert.Equal(expectedAuditIds,
+                await distributionAudits.OrderBy(row => row.Id).Select(row => row.Id).ToArrayAsync());
         });
 
     private static async Task<string> RotateArchiveFixtureCodeAsync(AdmissionHost host, string path, long version)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, path + "/rotate")
-        {
-            Content = JsonContent.Create(new { expectedVersionNo = version })
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, path + "/rotate");
+        request.Content = JsonContent.Create(new { expectedVersionNo = version });
         using var response = await SendAsync(host.Client, request, includeCsrf: true);
         var data = await ReadInvitationDataAsync(response, HttpStatusCode.OK);
         return Assert.IsType<string>(data.GetProperty("entryRef").GetString());
