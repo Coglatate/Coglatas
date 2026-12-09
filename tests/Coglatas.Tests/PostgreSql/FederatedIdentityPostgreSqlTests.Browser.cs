@@ -78,11 +78,40 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
         var output = await outputTask;
         _ = await errorTask; // Do not publish raw browser diagnostics or URLs.
-        var stages = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(line => line is "stage:launch" or "stage:no-invite" or "stage:invite" or
-                "stage:logout" or "stage:returning" or "stage:complete").ToArray();
-        Assert.True(process.ExitCode == 0, $"Browser qualification failed for {engine}; last stage: {stages.LastOrDefault() ?? "none"}.");
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var stages = lines.Where(line => line is "stage:launch" or "stage:no-invite" or
+            "stage:no-invite-page-created" or "stage:no-invite-login-loaded" or
+            "stage:no-invite-csp-verified" or "stage:no-invite-button-clicked" or
+            "stage:no-invite-generic-error" or "stage:no-invite-anonymous-confirmed" or
+            "stage:invite" or "stage:logout" or "stage:returning" or "stage:complete").ToArray();
+        var diagnostics = lines.Where(IsSafeBrowserDiagnostic).TakeLast(24);
+        Assert.True(process.ExitCode == 0,
+            $"Browser qualification failed for {engine}; last stage: {stages.LastOrDefault() ?? "none"}; observations: {string.Join(", ", diagnostics)}.");
         Assert.Equal("stage:complete", stages.LastOrDefault());
+    }
+
+    private static bool IsSafeBrowserDiagnostic(string value)
+    {
+        if (value is "diagnostic:provider-request" or "diagnostic:provider-fulfilled" or
+            "diagnostic:provider-handler-failed" or "diagnostic:correlation-cookie-present" or
+            "diagnostic:correlation-cookie-absent" or "diagnostic:nonce-cookie-present" or
+            "diagnostic:nonce-cookie-absent" or "diagnostic:start-request-failed" or
+            "diagnostic:callback-request-failed" or "diagnostic:login-request-failed" or
+            "diagnostic:page-error" or "diagnostic:error-timeout" or
+            "diagnostic:error-assertion" or "diagnostic:error-other")
+            return true;
+
+        foreach (var prefix in new[] { "diagnostic:start-http-", "diagnostic:callback-http-",
+                     "diagnostic:login-http-", "diagnostic:grant-http-" })
+        {
+            if (value.StartsWith(prefix, StringComparison.Ordinal) &&
+                value.Length == prefix.Length + 3 &&
+                int.TryParse(value.AsSpan(prefix.Length), out var status) &&
+                status is >= 100 and <= 599)
+                return true;
+        }
+
+        return false;
     }
 
     private sealed record BrowserFixture(string WebRoot, string Control);
