@@ -8,6 +8,14 @@ import { AppShellComponent } from './layout/app-shell/app-shell.component';
 import { AppPermissionDeniedComponent } from './shared/permission/app-permission-denied/app-permission-denied.component';
 
 export const routes: Routes = [
+  // Verification-only observer; retains the canonical auth guard.
+  {
+    path: 'host-test-realtime',
+    canActivate: [authSessionGuard],
+    loadComponent: () => import('./core/realtime/realtime-federation-verification.component').then(
+      module => module.RealtimeFederationVerificationComponent
+    )
+  },
   {
     path: 'aq/events/:code',
     loadComponent: () => import('./features/aq/aq-public-program').then(module => module.AqPublicProgram),
