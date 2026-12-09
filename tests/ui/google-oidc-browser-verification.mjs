@@ -66,7 +66,7 @@ async function createContext(browser) {
       }
 
       diagnostic('provider-request');
-      const cookies = await context.cookies(origin);
+      const cookies = await context.cookies(origin + callbackPath);
       diagnostic(cookies.some(cookie => cookie.name.startsWith('.AspNetCore.Correlation.'))
         ? 'correlation-cookie-present' : 'correlation-cookie-absent');
       diagnostic(cookies.some(cookie => cookie.name.startsWith('.AspNetCore.OpenIdConnect.Nonce.'))
@@ -94,9 +94,25 @@ async function createContext(browser) {
       const callback = new URL(origin + callbackPath);
       callback.searchParams.set('code', value.code);
       callback.searchParams.set('state', single('state'));
-      await route.fulfill({ status: 302, headers: {
-        location: callback.href, 'cache-control': 'no-store'
-      } });
+      // Cross-origin redirect fulfillment failed in the WebKit interception
+      // layer before any callback request. Render an inert synthetic consent
+      // document and follow a real top-level link instead, in both engines.
+      // The app's authorization URL, state, PKCE, browser cookie handling,
+      // callback and canonical session issuance remain unchanged.
+      const href = callback.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
+        .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        headers: {
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+          'content-security-policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        body: '<!doctype html><html lang="en"><title>Synthetic provider fixture</title>' +
+          '<body><a data-testid="synthetic-provider-continue" href="' + href +
+          '">Continue test authorization</a></body></html>'
+      });
       diagnostic('provider-fulfilled');
     } catch {
       diagnostic('provider-handler-failed');
@@ -124,13 +140,22 @@ async function verifyCookie(context) {
   assert.ok(cookie.expires <= Date.now() / 1000 + 3605);
 }
 
+async function authorize(page, button) {
+  await page.getByTestId(button).click();
+  const consent = page.getByTestId('synthetic-provider-continue');
+  await consent.waitFor({ state: 'visible', timeout: 30000 });
+  const url = new URL(page.url());
+  assert.equal(url.origin, providerOrigin);
+  assert.equal(url.pathname, '/o/oauth2/v2/auth');
+  await consent.click();
+}
+
 async function success(page, button) {
   const landed = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.origin === origin && url.pathname === '/api/auth/me' && response.status() === 200;
   }, { timeout: 30000 });
-  await page.getByTestId(button).click();
-  await landed;
+  await Promise.all([authorize(page, button), landed]);
 }
 
 async function run() {
@@ -152,7 +177,7 @@ async function run() {
       stage('no-invite-login-loaded');
       assert.ok((await login.headerValue('content-security-policy'))?.includes("form-action 'self'"));
       stage('no-invite-csp-verified');
-      await page.getByTestId('login-google').click();
+      await authorize(page, 'login-google');
       stage('no-invite-button-clicked');
       await page.getByTestId('login-google-error').waitFor({ state: 'visible', timeout: 30000 });
       stage('no-invite-generic-error');
