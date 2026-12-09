@@ -15,9 +15,12 @@ import projectide_resharper_integration_gate as gate
 
 
 HEAD, BASE, MERGE, TREE = (char * 40 for char in "abcd")
-PR, RUN, JOB, ARTIFACT, REPO_ID, WORKFLOW, SUITE = 41, 42, 43, 44, 45, 46, 47
+PR, RUN, JOB, ARTIFACT, WORKFLOW, SUITE = 41, 42, 43, 44, 46, 47
+# Keep the expected identity independent of the implementation under test.
+REPO_ID = 1261244608
+CANONICAL_REPO = "Coglatate/Coglatas"
 HEAD_REF = "projectide/review"
-ROOT = f"repos/{gate.REPOSITORY}"
+ROOT = f"repos/{CANONICAL_REPO}"
 RUN_PATH = f"actions/runs/{RUN}"
 RULES_PATH = f"rules/branches/{quote(gate.BASE, safe='')}?per_page=100"
 INSPECTION_URL = f"https://api.github.com/{ROOT}/check-runs/{JOB}"
@@ -49,7 +52,7 @@ def inspection_zip(revision=MERGE, changed=b"src/feature.cs\0"):
 
 class AdmissionTests(unittest.TestCase):
     def setUp(self):
-        repo = {"id": REPO_ID, "full_name": gate.REPOSITORY}
+        repo = {"id": REPO_ID, "full_name": CANONICAL_REPO}
         head_ref = {"repo": repo, "ref": HEAD_REF, "sha": HEAD}
         base_ref = {"repo": repo, "ref": gate.BASE, "sha": BASE}
         pull = {"id": 100, "number": PR, "head": head_ref, "base": base_ref}
@@ -98,7 +101,7 @@ class AdmissionTests(unittest.TestCase):
             f"commits/{HEAD}/check-runs?per_page=100": {"total_count": len(self.checks), "check_runs": self.checks},
             f"{RUN_PATH}/artifacts?per_page=100": {"total_count": 1, "artifacts": [self.artifact]},
         }
-        self.args = SimpleNamespace(repository=gate.REPOSITORY, expected_head=HEAD, expected_base=BASE,
+        self.args = SimpleNamespace(repository=CANONICAL_REPO, expected_head=HEAD, expected_base=BASE,
                                     expected_tree=TREE, pr=PR, run_id=RUN, attempt=1, artifact_zip=None)
 
     def set_archive(self, archive):
@@ -129,6 +132,26 @@ class AdmissionTests(unittest.TestCase):
 
     def test_qualifies_only_with_current_provider_evidence(self):
         self.assertEqual("QUALIFIED", self.verify()["decision"])
+
+    def test_pre_transfer_repository_argument_holds(self):
+        self.args.repository = "NYGsatoshi/Coglatas"
+        self.assert_hold("INVALID_INPUT")
+
+    def test_pre_transfer_repository_name_in_pr_holds(self):
+        self.pr["base"]["repo"]["full_name"] = "NYGsatoshi/Coglatas"
+        self.assert_hold("PR_SOURCE_DRIFT")
+
+    def test_different_repository_id_with_matching_name_holds(self):
+        self.pr["base"]["repo"]["id"] = REPO_ID + 1
+        self.assert_hold("PR_SOURCE_DRIFT")
+
+    def test_wrong_head_repository_id_holds(self):
+        self.pr["head"]["repo"] = dict(self.pr["head"]["repo"], id=REPO_ID + 1)
+        self.assert_hold("PR_SOURCE_DRIFT")
+
+    def test_run_for_different_repository_holds(self):
+        self.run["head_repository"] = dict(self.run["head_repository"], id=REPO_ID + 1)
+        self.assert_hold("CI_PROVENANCE")
 
     def test_draft_holds(self):
         self.pr["draft"] = True
