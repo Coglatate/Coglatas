@@ -3,13 +3,22 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Security.Redaction;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Files;
+using Coglatas.Infrastructure.Persistence;
+using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -222,6 +231,151 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
             Assert.Equal(HttpStatusCode.NotFound, stoppedPdf.StatusCode);
             Assert.NotEqual("application/pdf", stoppedPdf.Content.Headers.ContentType?.MediaType);
         });
+
+    [PostgreSqlFact]
+    public Task InactiveBuildStagesAnAuthorizedRequestWithoutSessionImpersonationOrReadyPublication() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var (presentationId, answerId) = await SeedAsync(database, host, project, activity);
+            var key = await RequestBuildAsync(host, presentationId, "synthetic-build-stage");
+            var root = Directory.CreateTempSubdirectory("coglatas-aq-build-");
+            try
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                services.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
+                Assert.False(services.GetRequiredService<ICurrentUser>().IsAuthenticated);
+                var db = services.GetRequiredService<AppDbContext>();
+                var clock = services.GetRequiredService<IClock>();
+                var redaction = services.GetRequiredService<IRedactionService>();
+                var authority = BuildAuthority(services);
+                var executions = new EfFeedbackExportExecutionStore(db, clock);
+                var reservations = new EfFeedbackExportReservationStore(db, clock);
+                var provider = new LocalFileStorageService(Options.Create(new FileStorageOptions { RootPath = root.FullName }));
+                var storage = new FeedbackExportArtifactStorage(provider, clock);
+                var worker = new FeedbackExportBuildProcessor(executions, reservations, authority,
+                    new FeedbackExportArtifactRenderer(redaction, clock), storage, clock);
+
+                Assert.Null(await executions.ReadAsync(key, CancellationToken.None));
+                var queued = Assert.IsType<SurveyFeedbackExportExecution>(
+                    await executions.TryQueueAsync(key, CancellationToken.None));
+                var denied = await worker.TryStageAsync(key with { RequesterId = Guid.NewGuid() },
+                    queued.VersionNo, CancellationToken.None);
+                Assert.Equal(FeedbackExportBuildOutcome.AuthorityOrSourceRejected, denied.Outcome);
+                Assert.Empty(root.EnumerateFiles("*", SearchOption.AllDirectories));
+
+                var staged = await worker.TryStageAsync(key, queued.VersionNo, CancellationToken.None);
+                Assert.Equal(FeedbackExportBuildOutcome.StagedAwaitingCompletion, staged.Outcome);
+                var current = Assert.IsType<SurveyFeedbackExportExecution>(await executions.ReadAsync(key, CancellationToken.None));
+                Assert.Equal(SurveyFeedbackExportExecutionState.Building, current.State);
+                Assert.Equal(staged.ExecutionVersionNo, current.VersionNo);
+                Assert.Equal(staged.ClaimToken, current.ClaimToken);
+                Assert.Null(current.CompletedClaimToken);
+                Assert.Empty(current.Artifacts);
+                var manifest = await reservations.ReadAsync(key, current.ClaimToken!.Value, CancellationToken.None);
+                Assert.Equal(4, manifest.Count);
+                Assert.Equal(4, root.EnumerateFiles("*", SearchOption.AllDirectories).Count());
+                Assert.True((await storage.VerifyReservedAsync(current, current.ClaimToken.Value, manifest,
+                    CancellationToken.None)).IsSuccess);
+                Assert.False((await storage.ReadReadyAsync(current, SurveyFeedbackExportArtifactFormat.Csv,
+                    CancellationToken.None)).IsSuccess);
+
+                // A successful staged attempt is not durable delivery
+                // authority. A later visibility decision invalidates its source.
+                await using (var update = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                {
+                    var hidden = new AnswerVisibilityDecision { TenantId = key.TenantId, FormSubmissionValueId = answerId };
+                    hidden.Decide(true, key.RequesterId, "Synthetic visibility change after staging", hidden.VersionNo);
+                    update.Add(hidden);
+                    await update.SaveChangesAsync();
+                }
+                var invalidated = await authority.ResolveAsync(key, CancellationToken.None);
+                Assert.False(invalidated.IsSuccess);
+                Assert.Null(invalidated.Value);
+                Assert.Equal("ExportExpired", invalidated.ErrorDetail!.Code);
+                Assert.Equal(manifest.ToArray(), (await reservations.ReadAsync(key, current.ClaimToken.Value,
+                    CancellationToken.None)).ToArray());
+            }
+            finally
+            {
+                root.Delete(recursive: true);
+            }
+        });
+
+    [PostgreSqlFact]
+    public Task RevokedBuildCapabilityRejectsQueuedRequestBeforeClaimOrStorage() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var (presentationId, _) = await SeedAsync(database, host, project, activity);
+            var key = await RequestBuildAsync(host, presentationId, "synthetic-build-revoked");
+            var root = Directory.CreateTempSubdirectory("coglatas-aq-build-denied-");
+            try
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                services.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
+                var db = services.GetRequiredService<AppDbContext>();
+                var clock = services.GetRequiredService<IClock>();
+                var redaction = services.GetRequiredService<IRedactionService>();
+                var authority = BuildAuthority(services);
+                var executions = new EfFeedbackExportExecutionStore(db, clock);
+                var reservations = new EfFeedbackExportReservationStore(db, clock);
+                var provider = new LocalFileStorageService(Options.Create(new FileStorageOptions { RootPath = root.FullName }));
+                var storage = new FeedbackExportArtifactStorage(provider, clock);
+                var worker = new FeedbackExportBuildProcessor(executions, reservations, authority,
+                    new FeedbackExportArtifactRenderer(redaction, clock), storage, clock);
+                Assert.True((await authority.ResolveAsync(key, CancellationToken.None)).IsSuccess);
+                var queued = Assert.IsType<SurveyFeedbackExportExecution>(
+                    await executions.TryQueueAsync(key, CancellationToken.None));
+
+                await using (var update = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                {
+                    var grant = await update.Set<CapabilityGrant>().SingleAsync(row =>
+                        row.TenantId == key.TenantId && row.SubjectUserId == key.RequesterId &&
+                        row.ScopeId == project.WorkspaceId && row.CapabilityKey == "feedback.export.detail");
+                    grant.RevokedAt = clock.UtcNow;
+                    ++grant.VersionNo;
+                    await update.SaveChangesAsync();
+                }
+
+                var rejected = await worker.TryStageAsync(key, queued.VersionNo, CancellationToken.None);
+                Assert.Equal(FeedbackExportBuildOutcome.AuthorityOrSourceRejected, rejected.Outcome);
+                Assert.Null(rejected.ClaimToken);
+                var current = Assert.IsType<SurveyFeedbackExportExecution>(await executions.ReadAsync(key, CancellationToken.None));
+                Assert.Equal(queued.VersionNo, current.VersionNo);
+                Assert.Equal(SurveyFeedbackExportExecutionState.Queued, current.State);
+                Assert.Equal(0, current.AttemptCount);
+                Assert.Empty(root.EnumerateFiles("*", SearchOption.AllDirectories));
+                Assert.Equal(0, await db.Set<SurveyFeedbackExportArtifactReservation>()
+                    .CountAsync(row => row.ExportRequestId == key.ExportRequestId));
+
+                await using var stoppedDb = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var settings = await stoppedDb.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
+                settings.SetResultsStop(settings.VersionNo, true);
+                await stoppedDb.SaveChangesAsync();
+                Assert.False((await authority.ResolveAsync(key, CancellationToken.None)).IsSuccess);
+            }
+            finally
+            {
+                root.Delete(recursive: true);
+            }
+        });
+
+    private static FeedbackExportBuildAuthority BuildAuthority(IServiceProvider services) =>
+        new(services.GetRequiredService<ICurrentTenant>(), services.GetRequiredService<SurveyFeedbackAuthorization>(),
+            services.GetRequiredService<IFeedbackCsvRepository>(), services.GetRequiredService<IRedactionService>(),
+            services.GetRequiredService<IClock>());
+
+    private static async Task<FeedbackExportExecutionKey> RequestBuildAsync(AdmissionHost host, Guid presentationId, string key)
+    {
+        await host.LoginAsync();
+        using var response = await PostAsync(host.Client, $"/api/v1/core/presentations/{presentationId:D}/feedback-export",
+            key, new FeedbackCsvRequest("detail", ["questionLabel", "answerValue"]));
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        using var receipt = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return new FeedbackExportExecutionKey(host.Tenant.Id, host.Actor.Id,
+            receipt.RootElement.GetProperty("data").GetProperty("exportRequestId").GetGuid());
+    }
 
     private static async Task<(Guid PresentationId, Guid AnswerId)> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity,
