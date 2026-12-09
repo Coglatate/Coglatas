@@ -98,7 +98,7 @@ jobs:
             --config=scripts/ci/frontend-runner-c8.json \
             --temp-directory="$RUNNER_TEMP/qsec-lint-v8" \
             --reports-dir=artifacts/frontend-runner-coverage
-          python3 -B scripts/ci/qualify_frontend_runner_coverage.py --base 8de7223c2476abdcb14f1069d62b6858b3fb5a8e \
+          python3 -B scripts/ci/qualify_frontend_runner_coverage.py --base a173af80574fb8da4ff7802d7fc8ae492c3a96d1 \
             --raw "$RUNNER_TEMP/qsec-lint-v8" --exit-file "$RUNNER_TEMP/qsec-lint-exit" \
             --output artifacts/frontend-runner-coverage/receipt.json
 

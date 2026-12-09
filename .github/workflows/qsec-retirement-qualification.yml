@@ -127,7 +127,7 @@ jobs:
       - name: Checkout the unmodified audited Main control
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: 8de7223c2476abdcb14f1069d62b6858b3fb5a8e
+          ref: a173af80574fb8da4ff7802d7fc8ae492c3a96d1
           persist-credentials: false
           path: main-control
 
@@ -136,7 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C candidate rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C main-control rev-parse HEAD)" = "8de7223c2476abdcb14f1069d62b6858b3fb5a8e"
+          test "$(git -C main-control rev-parse HEAD)" = "a173af80574fb8da4ff7802d7fc8ae492c3a96d1"
           for path in package.json package-lock.json frontend/package.json frontend/package-lock.json tools/frontend-inspections/package.json tools/frontend-inspections/package-lock.json tools/frontend-inspections/baseline.json tools/frontend-inspections/eslint.config.mjs tools/frontend-inspections/stylelint.config.mjs; do
             cmp "candidate/$path" "main-control/$path"
           done
@@ -237,13 +237,13 @@ jobs:
         run: python3 -B scripts/ci/test-exact-line-duplication.py
 
       - name: Inventory exact repeated lines without an external scanner
-        run: python3 -B scripts/ci/inventory_exact_line_duplication.py --base 8de7223c2476abdcb14f1069d62b6858b3fb5a8e --output artifacts/exact-line-duplication/receipt.json
+        run: python3 -B scripts/ci/inventory_exact_line_duplication.py --base a173af80574fb8da4ff7802d7fc8ae492c3a96d1 --output artifacts/exact-line-duplication/receipt.json
 
       - name: Test shadow quality comparisons
         run: python3 -B scripts/ci/test-quality-shadow.py
 
       - name: Compare exact repeated-line metric in shadow mode
-        run: python3 -B scripts/ci/evaluate_quality_shadow.py duplication --base 8de7223c2476abdcb14f1069d62b6858b3fb5a8e --output artifacts/exact-line-duplication/shadow.json
+        run: python3 -B scripts/ci/evaluate_quality_shadow.py duplication --base a173af80574fb8da4ff7802d7fc8ae492c3a96d1 --output artifacts/exact-line-duplication/shadow.json
 
       - name: Retain aggregate repeated-line inventory
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -292,7 +292,7 @@ jobs:
           --wheel "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl"
           --output artifacts/python-sast-wheel/receipt.json
 
-      - name: Resolve and inspect candidate wheel closure without installing it
+      - name: Replay and inspect frozen candidate wheels without installing them
         run: >-
           python3 -B scripts/ci/inventory_python_sast_closure.py
           --wheel "$RUNNER_TEMP/qsec-python-wheel/bandit-1.9.4-py3-none-any.whl"

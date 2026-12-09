@@ -555,3 +555,36 @@ synthetic scanner execution are still pending; no scanner installed.
 
 References: https://pip.pypa.io/en/stable/cli/pip_download/
 and https://packaging.python.org/en/latest/specifications/core-metadata/.
+
+## Candidate closure inspected and frozen; Main synchronized
+
+At e635bbd2, actual Bandit root-wheel and runtime dependency inspection
+passed all 15 root tests and 13 closure tests. Downloaded artifact
+16039629370: ZIP digest f3543998b831df837b98caf46d4c053b419d321538865baebe1556ff5bafc405,
+closure digest 7705ad68fb4de1d973a441815e3456805a52dec1d7c4a4a561645071a39181c4,
+and bound root receipt digest b19ccd6d3c1638e307f3761fd78c843ebe0d5143a9ebee3a2365b176f96ed92a
+were independently checked. The seven exact wheels comprise Bandit,
+PyYAML, stevedore, rich, Pygments, markdown-it-py and mdurl.
+All contain recognized notices and a license declaration or classifier.
+Those declarations and notice hashes do not establish whole-wheel
+license clearance, especially the native PyYAML component and embedded
+third-party material. Historical inventory is retained separately.
+
+Freeze the exact seven filenames, versions, URLs, sizes, wheel and
+metadata SHA-256 in the candidate policy. Recheck each exact version's
+PyPI metadata, reject URL drift or yanked files before acquisition,
+use bounded no-redirect HTTPS reads, then verify bytes, exact wheel
+set, metadata and dependency graph again. No resolver-selected update,
+installation, import or execution of candidate packages. Seven new
+tests (20 closure tests total). This remains inspection-only, not an
+approved installation lock. No vulnerability/attestation/plugin
+clearance is implied.
+
+Main advanced four commits from 8de7223c2476abdcb14f1069d62b6858b3fb5a8e to a173af80574fb8da4ff7802d7fc8ae492c3a96d1.
+The synchronization commit adopts the exact 14 nonoverlapping dependency
+and project manifest/lock blobs. README's only overlapping change was
+the retired badges; retain current Main content without the CodeQL badge.
+Updated live fixed-Main control and diagnostic bases; the original Main
+lint-runner blob is unchanged. Previous evidence applies only to its
+recorded revisions. Fresh qualification against synchronized Main is
+required. No write to Main.

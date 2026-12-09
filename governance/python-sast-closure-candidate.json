@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "RESOLUTION_AND_METADATA_ONLY_NOT_APPROVED",
+  "status": "FROZEN_METADATA_ONLY_NOT_APPROVED",
   "root": {
     "name": "bandit",
     "version": "1.9.4",
@@ -19,9 +19,90 @@
   "maxWheels": 16,
   "maxDownloadBytes": 67108864,
   "policyNotes": [
-    "Resolve a candidate closure with existing runner pip, wheel-only, without installation; record exact filenames, versions, SHA-256, environment and pip/packaging version.",
+    "Replay the exact audited candidate wheels; never resolve newer dependencies implicitly. No pip install or candidate execution. Record actual interpreter and parser versions.",
     "Independently match every downloaded wheel to public PyPI version-specific metadata; reject yanked or incompatible artifacts and re-evaluate active dependencies including markers and transitive extras.",
     "Retain declared license metadata and bundled notice hashes for individual review. Missing or ambiguous evidence is pending, never accepted.",
-    "Do not commit wheel bytes or generated candidate pins as an approved installation lock. No scanner execution or release admission."
-  ]
+    "Do not commit wheel bytes or generated candidate pins as an approved installation lock. No scanner execution or release admission.",
+    "Exact PyPI release metadata is checked before acquisition; refuse redirect, URL drift, yanked file, length/hash/metadata drift, duplicate or unreachable wheel. Preserve this as an unapproved candidate, not an installation lock."
+  ],
+  "frozenWheels": [
+    {
+      "name": "bandit",
+      "version": "1.9.4",
+      "filename": "bandit-1.9.4-py3-none-any.whl",
+      "bytes": 134741,
+      "sha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
+      "metadataSha256": "a5cffbefaf54c51418e19cf5765ded49af20b27a25b8eb440f21d9db50c9ce9a",
+      "url": "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl"
+    },
+    {
+      "name": "markdown-it-py",
+      "version": "4.3.0",
+      "filename": "markdown_it_py-4.3.0-py3-none-any.whl",
+      "bytes": 96951,
+      "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+      "metadataSha256": "d681c81bdf30501ff38f4ada3902d04c447c0949058eea47011308e301e9ef3e",
+      "url": "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl"
+    },
+    {
+      "name": "mdurl",
+      "version": "0.1.2",
+      "filename": "mdurl-0.1.2-py3-none-any.whl",
+      "bytes": 9979,
+      "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+      "metadataSha256": "b53b29d48f499367053fda3c81e7ce27d2558380ebbf83e66023b02eb7ddd25d",
+      "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl"
+    },
+    {
+      "name": "pygments",
+      "version": "2.21.0",
+      "filename": "pygments-2.21.0-py3-none-any.whl",
+      "bytes": 1250147,
+      "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+      "metadataSha256": "1dde075570136774c706bf0009183a793fe0ee262e4a5590cc6eff8453eedd43",
+      "url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl"
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.4",
+      "filename": "pyyaml-6.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "bytes": 838459,
+      "sha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+      "metadataSha256": "ad52ca347a4edcd0d4e10b51cd2e6e7107842313fa10c9206a70ce44ed65a760",
+      "url": "https://files.pythonhosted.org/packages/70/f2/f280d52f22f6d9853517d02495c02fbf4c80214fae8ca498efa8605013da/pyyaml-6.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "name": "rich",
+      "version": "15.0.0",
+      "filename": "rich-15.0.0-py3-none-any.whl",
+      "bytes": 310654,
+      "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+      "metadataSha256": "fad34fc603fac4481bf81f8dd629492fc302c0ec31909c86644751512afb2e3b",
+      "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl"
+    },
+    {
+      "name": "stevedore",
+      "version": "5.10.0",
+      "filename": "stevedore-5.10.0-py3-none-any.whl",
+      "bytes": 56789,
+      "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927",
+      "metadataSha256": "4ff758cc7c759a7047a7bf8e2dfbeacfc4cfe221752d5e8985b36d21f253adb4",
+      "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl"
+    }
+  ],
+  "sourceEvidence": {
+    "sourceSha": "e635bbd2747d9553b9f826ea54357d4540ad5726",
+    "treeSha": "b36a22755a2186ad32f13cb676bdedb0b8e05e25",
+    "runId": "47776198274",
+    "attempt": "1",
+    "jobId": 146483954213,
+    "artifactId": 16039629370,
+    "archiveSha256": "f3543998b831df837b98caf46d4c053b419d321538865baebe1556ff5bafc405",
+    "closureSha256": "7705ad68fb4de1d973a441815e3456805a52dec1d7c4a4a561645071a39181c4",
+    "rootReceiptSha256": "b19ccd6d3c1638e307f3761fd78c843ebe0d5143a9ebee3a2365b176f96ed92a",
+    "python": "3.13.18",
+    "pip": "26.3",
+    "packaging": "26.3",
+    "archiveDigestVerified": true
+  }
 }

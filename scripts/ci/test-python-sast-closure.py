@@ -6,7 +6,12 @@ import unittest
 import zipfile
 
 from pip._vendor.packaging.tags import Tag
-from inventory_python_sast_closure import inspect_wheel, verify_graph, verify_release
+from inventory_python_sast_closure import (
+    inspect_wheel, verify_graph, verify_release, validate_frozen,
+    verify_frozen_bytes, require_frozen_record, download_frozen,
+)
+import hashlib
+from unittest.mock import patch
 
 ENV = {"python_version": "3.13", "python_full_version": "3.13.11",
        "platform_system": "Linux", "sys_platform": "linux"}
@@ -101,6 +106,58 @@ class ClosureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "identities differ"):
                 inspect_wheel(self.wheel(directory, name="b"), {Tag("py3", "none", "any")}, "3.13.11")
+
+    def frozen(self):
+        record, release = self.release()
+        record.update(metadataSha256="b" * 64, url=release["urls"][0]["url"])
+        return {"frozenWheels": [record], "maxWheels": 2, "maxDownloadBytes": 1024,
+                "root": {"name": "a", "version": "1", "wheelSha256": record["sha256"]}}
+
+    def test_exact_frozen_wheel_identity(self):
+        policy = self.frozen()
+        self.assertEqual(validate_frozen(policy, {Tag("py3", "none", "any")}),
+                         {"a": policy["frozenWheels"][0]})
+
+    def test_duplicate_frozen_identity_refused(self):
+        policy = self.frozen()
+        policy["frozenWheels"] *= 2
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            validate_frozen(policy, {Tag("py3", "none", "any")})
+
+    def test_frozen_url_origin_refused(self):
+        policy = self.frozen()
+        policy["frozenWheels"][0]["url"] = "https://example.invalid/a-1-py3-none-any.whl"
+        with self.assertRaisesRegex(ValueError, "identity"):
+            validate_frozen(policy, {Tag("py3", "none", "any")})
+
+    def test_frozen_root_mismatch_refused(self):
+        policy = self.frozen()
+        policy["root"]["wheelSha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "root differs"):
+            validate_frozen(policy, {Tag("py3", "none", "any")})
+
+    def test_frozen_byte_identity(self):
+        entry = {"bytes": 3, "sha256": hashlib.sha256(b"abc").hexdigest()}
+        verify_frozen_bytes(b"abc", entry)
+        for data in (b"abd", b"abcd"):
+            with self.assertRaisesRegex(ValueError, "bytes differ"):
+                verify_frozen_bytes(data, entry)
+
+    def test_frozen_metadata_drift_refused(self):
+        entry = self.frozen()["frozenWheels"][0]
+        self.assertEqual(require_frozen_record(dict(entry), {"a": entry}), entry)
+        with self.assertRaisesRegex(ValueError, "metadata"):
+            require_frozen_record(dict(entry, metadataSha256="0" * 64), {"a": entry})
+
+    def test_replay_refuses_changed_release_url_before_acquisition(self):
+        entry = self.frozen()["frozenWheels"][0]
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "inventory_python_sast_closure.fetch_release", return_value={}
+        ), patch("inventory_python_sast_closure.verify_release", return_value=entry["url"] + ".changed"):
+            folder = Path(directory) / "closure"
+            with self.assertRaisesRegex(ValueError, "URL differs"):
+                download_frozen(Path(directory) / entry["filename"], folder, {"a": entry}, "a")
+            self.assertEqual(list(folder.iterdir()), [])
 
     def test_incompatible_tag_refused(self):
         with tempfile.TemporaryDirectory() as directory:

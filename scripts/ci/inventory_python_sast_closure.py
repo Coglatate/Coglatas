@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Resolve and inspect one wheel-only Bandit candidate closure, without install.
+"""Replay and inspect the frozen Bandit candidate wheel closure, without install.
 
-Existing runner pip performs download-only resolution. Its vendored packaging
-parser is used solely for this diagnostic; the exact pip and packaging versions
-are recorded. No candidate wheel is imported, executed or extracted.
+The existing runner pip's vendored packaging parser checks the frozen graph.
+No resolver or installer runs; the exact pip and packaging versions are recorded. No candidate wheel is imported, executed or extracted.
 """
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import subprocess
 import sys
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -211,16 +209,66 @@ def verify_graph(records: dict, root: str, environment: dict) -> dict:
                       for a, extra, b, req in sorted(edges)]}
 
 
-def download(wheel: Path, folder: Path) -> None:
+def validate_frozen(policy: dict, supported: set) -> dict:
+    entries = policy["frozenWheels"]
+    if not isinstance(entries, list) or not 1 <= len(entries) <= policy["maxWheels"]:
+        raise ValueError("Missing or excessive frozen wheel set")
+    by_name = {}
+    for entry in entries:
+        name, version, _, tags = parse_wheel_filename(entry["filename"])
+        url = urlsplit(entry["url"])
+        if (name != entry["name"] or str(version) != entry["version"]
+                or name in by_name or not tags & supported
+                or type(entry["bytes"]) is not int or not 0 < entry["bytes"] <= policy["maxDownloadBytes"]
+                or any(not re.fullmatch(r"[0-9a-f]{64}", entry[key])
+                       for key in ("sha256", "metadataSha256"))
+                or url.scheme != "https" or url.netloc != "files.pythonhosted.org"
+                or not url.path.startswith("/packages/") or url.path.split("/")[-1] != entry["filename"]
+                or url.query or url.fragment):
+            raise ValueError("Invalid or duplicate frozen wheel identity")
+        by_name[name] = entry
+    root = by_name.get(policy["root"]["name"], {})
+    if (root.get("version") != policy["root"]["version"]
+            or root.get("sha256") != policy["root"]["wheelSha256"]):
+        raise ValueError("Frozen root differs from candidate policy")
+    if sum(entry["bytes"] for entry in entries) > policy["maxDownloadBytes"]:
+        raise ValueError("Frozen wheel set exceeds byte budget")
+    return by_name
+
+
+def verify_frozen_bytes(raw: bytes, entry: dict) -> None:
+    if len(raw) != entry["bytes"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+        raise ValueError("Frozen wheel bytes differ")
+
+
+def download_frozen(wheel: Path, folder: Path, frozen: dict, root_name: str) -> None:
     folder.mkdir(mode=0o700, parents=False, exist_ok=False)
-    # Ignore inherited pip configuration. No source distributions, no cache,
-    # no install, no credentials, no optional root extras.
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")}
-    env["PIP_CONFIG_FILE"] = os.devnull
-    subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check", "--no-input",
-                    "--no-cache-dir", "download", "--only-binary=:all:", "--index-url",
-                    "https://pypi.org/simple", "--retries", "2", "--timeout", "30",
-                    "--dest", str(folder), str(wheel)], env=env, cwd=folder, check=True)
+    opener = build_opener(NoRedirect())
+    # Verify every exact release before acquiring any additional wheel.
+    for entry in frozen.values():
+        if verify_release(entry, fetch_release(entry["name"], entry["version"])) != entry["url"]:
+            raise ValueError("Frozen PyPI wheel URL differs")
+    for name, entry in sorted(frozen.items()):
+        if name == root_name:
+            if wheel.name != entry["filename"]:
+                raise ValueError("Root wheel filename differs")
+            with wheel.open("rb") as handle:
+                raw = handle.read(entry["bytes"] + 1)
+        else:
+            request = Request(entry["url"], headers={"User-Agent": "Coglatas-wheel-metadata-qualification"})
+            with opener.open(request, timeout=30) as response:
+                raw = response.read(entry["bytes"] + 1)
+        verify_frozen_bytes(raw, entry)
+        with (folder / entry["filename"]).open("xb") as handle:
+            handle.write(raw)
+
+
+def require_frozen_record(record: dict, frozen: dict) -> dict:
+    entry = frozen.get(record["name"])
+    if entry is None or any(record.get(key) != entry[key] for key in
+                            ("name", "version", "filename", "bytes", "sha256", "metadataSha256")):
+        raise ValueError("Inspected wheel differs from frozen metadata")
+    return entry
 
 
 def main() -> None:
@@ -242,7 +290,7 @@ def main() -> None:
             raise ValueError("Candidate policy differs from Git")
     policy = load_json(policy_file)
     root_policy = load_json(root_policy_file)
-    if (policy["schemaVersion"] != 1 or policy["status"] != "RESOLUTION_AND_METADATA_ONLY_NOT_APPROVED"
+    if (policy["schemaVersion"] != 1 or policy["status"] != "FROZEN_METADATA_ONLY_NOT_APPROVED"
             or policy["root"] != {"name": "bandit", "version": "1.9.4",
                                  "wheelSha256": root_policy["wheel"]["sha256"], "extras": []}
             or policy["environment"] != {"implementation": "CPython", "pythonMajorMinor": "3.13",
@@ -266,21 +314,25 @@ def main() -> None:
         raise ValueError("Root wheel differs")
     folder = args.download_dir.resolve()
     folder.relative_to(Path(os.environ["RUNNER_TEMP"]).resolve())
-    download(wheel, folder)
+    environment = default_environment()
+    supported = set(sys_tags())
+    frozen = validate_frozen(policy, supported)
+    download_frozen(wheel, folder, frozen, policy["root"]["name"])
     paths = sorted(folder.iterdir())
+    if {path.name for path in paths} != {entry["filename"] for entry in frozen.values()}:
+        raise ValueError("Downloaded wheel set differs from frozen candidate")
     if not 1 <= len(paths) <= policy["maxWheels"] or any(
             path.suffix != ".whl" or path.is_symlink() or not path.is_file() for path in paths):
         raise ValueError("Non-wheel or excessive candidate closure")
     if sum(path.stat().st_size for path in paths) > policy["maxDownloadBytes"]:
         raise ValueError("Candidate closure exceeds download budget")
-    environment = default_environment()
-    supported = set(sys_tags())
     records = {}
     for path in paths:
         record = inspect_wheel(path, supported, environment["python_full_version"])
         if record["name"] in records:
             raise ValueError("Duplicate distribution in candidate closure")
-        record["url"] = verify_release(record, fetch_release(record["name"], record["version"]))
+        entry = require_frozen_record(record, frozen)
+        record["url"] = entry["url"]
         records[record["name"]] = record
     bandit = records.get("bandit", {})
     if bandit.get("sha256") != policy["root"]["wheelSha256"] or bandit.get("version") != "1.9.4":
@@ -293,6 +345,8 @@ def main() -> None:
               "policySha256": digest(policy_file), "rootReceiptSha256": digest(root_receipt_file),
               "environment": environment, "pipVersion": pip_version, "packagingVersion": packaging.__version__,
               "rootExtras": [], "wheelCount": len(records),
+              "acquisitionMode": "EXACT_FROZEN_WHEEL_REPLAY",
+              "sourceClosureSha256": policy["sourceEvidence"]["closureSha256"],
               "wheels": [records[name] for name in sorted(records)], **graph,
               "candidatePins": [f"{row['name']}=={row['version']} --hash=sha256:{row['sha256']}"
                                 for row in (records[name] for name in sorted(records))],

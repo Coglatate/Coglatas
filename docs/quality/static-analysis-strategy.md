@@ -233,3 +233,10 @@ extras; it validates active dependency markers and exact public wheel
 hashes, and retains license metadata and notices for individual review.
 No package is installed or approved, no scanner is executed, and the
 resolved versions remain an unapproved candidate for a future lock.
+
+The inspected seven-wheel candidate is now frozen to exact public wheel
+and metadata hashes. Replay only these artifacts, recheck version-specific
+PyPI metadata and the active graph, refuse URL/hash/size or availability
+drift, and retain unapproved metadata-only status. No implicit dependency
+updates or installation. Full license, notice and vulnerability review is
+still required before analyzer activation.

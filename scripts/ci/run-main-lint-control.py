@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-MAIN = "8de7223c2476abdcb14f1069d62b6858b3fb5a8e"
+MAIN = "a173af80574fb8da4ff7802d7fc8ae492c3a96d1"
 RUNNER_BLOB = "be5f958ccce15e4eb77ca53f8aa06c2ba84e99ac"
 RELATIVE = "tools/frontend-inspections/run.mjs"
 ANCHOR = "const eslintResults = await eslint.lintFiles(eslintTargets);"

@@ -77,10 +77,10 @@
       "version": "1.9.4",
       "engineLicense": "Apache-2.0 (exact wheel legacy License declaration and bundled LICENSE match verified at bff1d316)",
       "source": "https://pypi.org/project/bandit/1.9.4/",
-      "pending": "Inspect exact Linux CPython 3.13 runtime wheel closure without optional extras; review each notice, bundled plugins, transitive licenses, vulnerability and attestation evidence before approval or scanner execution.",
+      "pending": "Replay fixed seven wheel identities; review all bundled notices and plugin source licenses, native PyYAML components, dependency vulnerability and attestation evidence before any activation.",
       "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
       "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
-      "qualification": "Pinned wheel metadata inspection only; no installation or analyzer execution. PyPI displays Trusted Publishing provenance; independently verifying attestations remains pending.",
+      "qualification": "Exact Linux x86_64 CPython 3.13 candidate closure of seven wheels verified on e635bbd2 (root 15 tests, closure 13 tests). Freeze these exact public wheels for replay, with no install or execution.",
       "sourceLicense": {
         "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
         "path": "LICENSE",
@@ -98,6 +98,21 @@
         "receiptSha256": "aec4fed1407dec8fbbe551dee84c7ca9fdc363d976f026759b53e74678f8db38",
         "licenseSha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b",
         "publisherLicenseBlobMatched": true
+      },
+      "closureEvidence": {
+        "sourceSha": "e635bbd2747d9553b9f826ea54357d4540ad5726",
+        "treeSha": "b36a22755a2186ad32f13cb676bdedb0b8e05e25",
+        "runId": "47776198274",
+        "attempt": "1",
+        "jobId": 146483954213,
+        "artifactId": 16039629370,
+        "archiveSha256": "f3543998b831df837b98caf46d4c053b419d321538865baebe1556ff5bafc405",
+        "closureSha256": "7705ad68fb4de1d973a441815e3456805a52dec1d7c4a4a561645071a39181c4",
+        "rootReceiptSha256": "b19ccd6d3c1638e307f3761fd78c843ebe0d5143a9ebee3a2365b176f96ed92a",
+        "python": "3.13.18",
+        "pip": "26.3",
+        "packaging": "26.3",
+        "archiveDigestVerified": true
       }
     },
     {
