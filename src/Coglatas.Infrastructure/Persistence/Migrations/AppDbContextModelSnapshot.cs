@@ -6565,6 +6565,25 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("ExecutionAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("ExecutionClaimExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExecutionClaimToken")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ExecutionLastTransitionAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ExecutionState")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ExecutionVersionNo")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -6605,10 +6624,16 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PresentationId", "TenantId");
 
+                    b.HasIndex("TenantId", "ExecutionState", "ExecutionClaimExpiresAtUtc", "ExpiresAtUtc")
+                        .HasDatabaseName("IX_survey_feedback_export_requests_execution_poll")
+                        .HasFilter("\"ExecutionState\" IS NOT NULL");
+
                     b.HasIndex("TenantId", "RequesterId", "ExpiresAtUtc");
 
                     b.ToTable("survey_feedback_export_requests", null, t =>
                         {
+                            t.HasCheckConstraint("ck_survey_feedback_export_requests_execution", "( \"ExecutionState\" IS NULL AND \"ExecutionVersionNo\" IS NULL AND \"ExecutionAttemptCount\" IS NULL AND \"ExecutionClaimToken\" IS NULL AND \"ExecutionClaimExpiresAtUtc\" IS NULL AND \"ExecutionLastTransitionAtUtc\" IS NULL ) OR ( \"ExecutionState\" IS NOT NULL AND \"ExecutionState\" IN (0, 1, 3, 4, 5, 6) AND \"ExecutionVersionNo\" IS NOT NULL AND \"ExecutionVersionNo\" > 0 AND \"ExecutionAttemptCount\" IS NOT NULL AND \"ExecutionAttemptCount\" >= 0 AND \"ExecutionAttemptCount\" <= \"ExecutionVersionNo\" - 1 AND \"ExecutionLastTransitionAtUtc\" IS NOT NULL AND ((\"ExecutionState\" = 6 AND \"ExecutionLastTransitionAtUtc\" >= \"ExpiresAtUtc\") OR (\"ExecutionState\" <> 6 AND \"ExecutionLastTransitionAtUtc\" < \"ExpiresAtUtc\")) AND ((\"ExecutionState\" = 1 AND \"ExecutionAttemptCount\" > 0 AND \"ExecutionClaimToken\" IS NOT NULL AND \"ExecutionClaimToken\" <> '00000000-0000-0000-0000-000000000000'::uuid AND \"ExecutionClaimExpiresAtUtc\" IS NOT NULL AND \"ExecutionClaimExpiresAtUtc\" > \"ExecutionLastTransitionAtUtc\" AND \"ExecutionClaimExpiresAtUtc\" <= \"ExpiresAtUtc\") OR (\"ExecutionState\" <> 1 AND \"ExecutionClaimToken\" IS NULL AND \"ExecutionClaimExpiresAtUtc\" IS NULL)) AND (\"ExecutionState\" = 0 OR \"ExecutionVersionNo\" > 1) AND (\"ExecutionState\" <> 0 OR \"ExecutionAttemptCount\" > 0 OR \"ExecutionVersionNo\" = 1) AND (\"ExecutionState\" <> 3 OR \"ExecutionAttemptCount\" > 0) )");
+
                             t.HasCheckConstraint("ck_survey_feedback_export_requests_mode", "\"Mode\"::text = ANY(ARRAY['aggregate'::text, 'detail'::text])");
                         });
                 });

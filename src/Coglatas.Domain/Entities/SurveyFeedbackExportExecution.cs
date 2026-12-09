@@ -2,13 +2,13 @@ namespace Coglatas.Domain.Entities;
 
 public enum SurveyFeedbackExportExecutionState
 {
-    Queued,
-    Building,
-    Ready,
-    Failed,
-    Cancelled,
-    Revoked,
-    Expired
+    Queued = 0,
+    Building = 1,
+    Ready = 2,
+    Failed = 3,
+    Cancelled = 4,
+    Revoked = 5,
+    Expired = 6
 }
 
 public enum SurveyFeedbackExportArtifactFormat
@@ -62,10 +62,7 @@ public sealed record SurveyFeedbackExportExecution
     {
         ArgumentNullException.ThrowIfNull(request);
         now = now.ToUniversalTime();
-        if (request.Id == Guid.Empty || request.TenantId == Guid.Empty ||
-            request.PresentationId == Guid.Empty || request.RequesterId == Guid.Empty ||
-            request.Mode is not ("aggregate" or "detail") || !IsSha256(request.SourceDigest) ||
-            request.ExpiresAtUtc <= now)
+        if (!HasValidIdentity(request) || request.ExpiresAtUtc <= now)
             throw new ArgumentException("A current export request with a valid immutable identity is required.", nameof(request));
 
         return new SurveyFeedbackExportExecution
@@ -82,6 +79,64 @@ public sealed record SurveyFeedbackExportExecution
             VersionNo = 1
         };
     }
+
+    /// <summary>
+    /// Rehydrate the inactive, pre-completion checkpoint. Ready and manifests
+    /// require the separate durable reservation and completion transaction.
+    /// Invalid persisted combinations fail closed rather than creating new work.
+    /// </summary>
+    public static SurveyFeedbackExportExecution? RestorePending(
+        SurveyFeedbackExportRequest request, SurveyFeedbackExportExecutionState state,
+        long versionNo, int attemptCount, Guid? claimToken, DateTimeOffset? claimExpiresAtUtc,
+        DateTimeOffset lastTransitionAtUtc)
+    {
+        if (!HasValidIdentity(request) || versionNo < 1 || attemptCount < 0 ||
+            attemptCount > versionNo - 1 ||
+            state is not (SurveyFeedbackExportExecutionState.Queued or SurveyFeedbackExportExecutionState.Building or
+                SurveyFeedbackExportExecutionState.Failed or SurveyFeedbackExportExecutionState.Cancelled or
+                SurveyFeedbackExportExecutionState.Revoked or SurveyFeedbackExportExecutionState.Expired) ||
+            (state != SurveyFeedbackExportExecutionState.Queued && versionNo == 1) ||
+            (state == SurveyFeedbackExportExecutionState.Queued && attemptCount == 0 && versionNo != 1) ||
+            (state == SurveyFeedbackExportExecutionState.Failed && attemptCount == 0) ||
+            (state == SurveyFeedbackExportExecutionState.Expired
+                ? lastTransitionAtUtc < request.ExpiresAtUtc
+                : lastTransitionAtUtc >= request.ExpiresAtUtc))
+            return null;
+
+        if (state == SurveyFeedbackExportExecutionState.Building)
+        {
+            if (attemptCount == 0 || claimToken is null || claimToken == Guid.Empty ||
+                claimExpiresAtUtc is null || claimExpiresAtUtc <= lastTransitionAtUtc ||
+                claimExpiresAtUtc > request.ExpiresAtUtc)
+                return null;
+        }
+        else if (claimToken is not null || claimExpiresAtUtc is not null)
+        {
+            return null;
+        }
+
+        return new SurveyFeedbackExportExecution
+        {
+            TenantId = request.TenantId,
+            ExportRequestId = request.Id,
+            PresentationId = request.PresentationId,
+            RequesterId = request.RequesterId,
+            Mode = request.Mode,
+            SourceDigest = request.SourceDigest,
+            ExpiresAtUtc = request.ExpiresAtUtc.ToUniversalTime(),
+            State = state,
+            ClaimToken = claimToken,
+            ClaimExpiresAtUtc = claimExpiresAtUtc?.ToUniversalTime(),
+            LastTransitionAtUtc = lastTransitionAtUtc.ToUniversalTime(),
+            VersionNo = versionNo,
+            AttemptCount = attemptCount
+        };
+    }
+
+    private static bool HasValidIdentity(SurveyFeedbackExportRequest request) =>
+        request.Id != Guid.Empty && request.TenantId != Guid.Empty &&
+        request.PresentationId != Guid.Empty && request.RequesterId != Guid.Empty &&
+        request.Mode is "aggregate" or "detail" && IsSha256(request.SourceDigest);
 
     public SurveyFeedbackExportExecution? TryClaim(DateTimeOffset now, TimeSpan lease)
     {
