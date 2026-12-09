@@ -13,7 +13,7 @@ namespace Coglatas.Tests.Aq;
 
 [Trait("Feature", "AQ")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class FeedbackExportExecutionStorePostgreSqlTests
+public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 {
     private const string PreviousMigration = "20261206112201_AddSurveyWorkspaceAppearances";
     private const string ExecutionMigration = "20261209093500_AddInactiveSurveyFeedbackExportExecution";
@@ -238,6 +238,22 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
                 var downgrade = await Assert.ThrowsAsync<PostgresException>(() =>
                     PostgreSqlMigrationTestDatabase.MigrateAsync(database, PreviousMigration));
                 Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
+                // EF commits each successful Down separately. Unused completion
+                // columns can be removed before the older checkpoint guard
+                // refuses; inspect retained data before restoring the new model.
+                var retained = await tenantDb.Set<SurveyFeedbackExportRequest>().AsNoTracking()
+                    .Where(row => row.Id == key.ExportRequestId)
+                    .Select(row => new
+                    {
+                        Version = EF.Property<long?>(row, "ExecutionVersionNo"),
+                        State = EF.Property<int?>(row, "ExecutionState")
+                    }).SingleAsync();
+                Assert.Equal(revoked.VersionNo, retained.Version);
+                Assert.Equal((int)SurveyFeedbackExportExecutionState.Revoked, retained.State);
+                Assert.Contains(ExecutionMigration, await verify.Database.GetAppliedMigrationsAsync());
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+                Assert.False(verify.Database.HasPendingModelChanges());
+                Assert.Empty(await verify.Database.GetPendingMigrationsAsync());
                 var current = Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, CancellationToken.None));
                 Assert.Equal(revoked.VersionNo, current.VersionNo);
                 Assert.Equal(SurveyFeedbackExportExecutionState.Revoked, current.State);
@@ -307,7 +323,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     [PostgreSqlFact]
-    public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndReadyRemainsInactive() =>
+    public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndReadyRequiresCompletion() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
@@ -335,6 +351,12 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
                 PostgreSqlMigrationTestDatabase.MigrateAsync(database, ExecutionMigration));
             Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
             Assert.Equal(batch.Artifacts.ToArray(), (await reservations.ReadAsync(key, claim, CancellationToken.None)).ToArray());
+            Assert.Equal(cancelled.VersionNo, await db.Set<SurveyFeedbackExportRequest>().AsNoTracking()
+                .Where(row => row.Id == key.ExportRequestId)
+                .Select(row => EF.Property<long?>(row, "ExecutionVersionNo")).SingleAsync());
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+            Assert.False(db.Database.HasPendingModelChanges());
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
             Assert.Equal(cancelled.VersionNo,
                 Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None)).VersionNo);
         });

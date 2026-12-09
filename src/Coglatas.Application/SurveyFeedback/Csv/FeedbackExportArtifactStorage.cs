@@ -36,22 +36,22 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
     /// retained for reconciliation; this method never deletes committed bytes
     /// or marks an execution ready. Reuse is allowed only for identical bytes.
     /// </summary>
-    public async Task<Result<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>> StageAsync(
+    public async Task<Result<VerifiedFeedbackExportArtifacts>> StageAsync(
         SurveyFeedbackExportExecution execution, RenderedFeedbackExportBatch batch,
         IReadOnlyList<SurveyFeedbackExportArtifactManifest?> reservations, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var snapshot = SnapshotBatch(execution, batch);
         if (!snapshot.IsSuccess)
-            return Result<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>.Failure(snapshot.ErrorDetail!);
+            return Result<VerifiedFeedbackExportArtifacts>.Failure(snapshot.ErrorDetail!);
 
         // TryComplete is immutable. Use its validation, but do not publish the
         // proposed transition; the eventual persistence operation must be atomic.
         var proposed = execution.TryComplete(batch.ClaimToken, clock.UtcNow, reservations);
         if (proposed is null)
             return execution.OwnsClaim(batch.ClaimToken, clock.UtcNow)
-                ? Invalid<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>()
-                : Expired<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+                ? Invalid<VerifiedFeedbackExportArtifacts>()
+                : Expired<VerifiedFeedbackExportArtifacts>();
 
         var artifacts = snapshot.Value!.ToDictionary(item => item.Format);
         foreach (var manifest in proposed.Artifacts)
@@ -59,7 +59,7 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
             var artifact = artifacts[manifest.Format];
             if (manifest.ContentLength != artifact.Content.Length ||
                 !string.Equals(manifest.ContentSha256, artifact.ContentSha256, StringComparison.Ordinal))
-                return Invalid<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+                return Invalid<VerifiedFeedbackExportArtifacts>();
         }
 
         try
@@ -68,13 +68,13 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!execution.OwnsClaim(batch.ClaimToken, clock.UtcNow))
-                    return Expired<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+                    return Expired<VerifiedFeedbackExportArtifacts>();
 
                 var key = StorageKey(manifest);
                 var exists = await storage.ExistsAsync(key, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!execution.OwnsClaim(batch.ClaimToken, clock.UtcNow))
-                    return Expired<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+                    return Expired<VerifiedFeedbackExportArtifacts>();
 
                 if (!exists)
                 {
@@ -83,28 +83,29 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
                     using var input = new MemoryStream(artifacts[manifest.Format].Content.ToArray(), writable: false);
                     var saved = await storage.SaveAsync(key, input, ContentType(manifest.Format), cancellationToken);
                     if (!saved.IsSuccess)
-                        return Unavailable<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+                        return Unavailable<VerifiedFeedbackExportArtifacts>();
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!execution.OwnsClaim(batch.ClaimToken, clock.UtcNow))
-                    return Expired<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+                    return Expired<VerifiedFeedbackExportArtifacts>();
 
                 var verified = await ReadVerifiedAsync(manifest, cancellationToken);
                 if (!verified.IsSuccess)
-                    return Result<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>.Failure(verified.ErrorDetail!);
+                    return Result<VerifiedFeedbackExportArtifacts>.Failure(verified.ErrorDetail!);
             }
         }
         catch (Exception error) when (IsStorageFailure(error))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Unavailable<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+            return Unavailable<VerifiedFeedbackExportArtifacts>();
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         return execution.OwnsClaim(batch.ClaimToken, clock.UtcNow)
-            ? Result<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>.Success(proposed.Artifacts)
-            : Expired<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>();
+            ? Result<VerifiedFeedbackExportArtifacts>.Success(
+                new VerifiedFeedbackExportArtifacts(execution, batch.ClaimToken, proposed.Artifacts))
+            : Expired<VerifiedFeedbackExportArtifacts>();
     }
 
     /// <summary>

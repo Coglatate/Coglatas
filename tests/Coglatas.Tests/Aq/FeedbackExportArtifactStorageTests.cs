@@ -23,7 +23,7 @@ public sealed class FeedbackExportArtifactStorageTests
 
         var first = await fixture.Stage(reservations);
         Assert.True(first.IsSuccess);
-        Assert.Equal(reservations.ToArray(), first.Value!.ToArray());
+        Assert.Equal(reservations.ToArray(), first.Value!.Artifacts.ToArray());
         Assert.Equal(4, fixture.Storage.Saves);
         Assert.Equal(4, fixture.Storage.Opens);
         Assert.Equal(4, fixture.Storage.Files.Count);
@@ -48,6 +48,25 @@ public sealed class FeedbackExportArtifactStorageTests
         Assert.Equal(4, fixture.Storage.Saves);
         Assert.Equal(8, fixture.Storage.Opens);
         Assert.Equal(0, fixture.Storage.Deletes);
+    }
+
+    [Fact]
+    public async Task VerifiedReceiptRetainsTheScopedArtifactSetWhenCallerReusesItsReservationBuffer()
+    {
+        var fixture = new Fixture();
+        var reservations = fixture.Reserve().ToArray();
+        var first = reservations[0];
+        var staged = await fixture.Stage(reservations);
+        Assert.True(staged.IsSuccess);
+        var verified = staged.Value!;
+        reservations[0] = reservations[1];
+
+        Assert.Equal(new FeedbackExportExecutionKey(fixture.Execution.TenantId, fixture.Execution.RequesterId,
+            fixture.Execution.ExportRequestId), verified.Key);
+        Assert.Equal(fixture.Execution.ClaimToken, verified.ClaimToken);
+        Assert.Equal(first, verified.Artifacts[0]);
+        Assert.Equal(4, verified.Artifacts.Select(item => item.Format).Distinct().Count());
+        Assert.Empty(fixture.Execution.Artifacts);
     }
 
     [Fact]
@@ -126,7 +145,7 @@ public sealed class FeedbackExportArtifactStorageTests
 
         AssertRejected(await fixture.Stage(reservations), "ExportStorageUnavailable");
         Assert.Equal(2, fixture.Storage.Saves);
-        Assert.Equal(1, fixture.Storage.Files.Count);
+        Assert.Single(fixture.Storage.Files);
         Assert.True(fixture.Storage.Files.ContainsKey(Key(reservations[0])));
         Assert.Equal(0, fixture.Storage.Deletes);
 
@@ -146,7 +165,7 @@ public sealed class FeedbackExportArtifactStorageTests
 
         AssertRejected(await fixture.Stage(reservations), "ExportArtifactIntegrity");
         Assert.Equal(1, fixture.Storage.Saves);
-        Assert.Equal(1, fixture.Storage.Files.Count);
+        Assert.Single(fixture.Storage.Files);
         Assert.Equal(0, fixture.Storage.Deletes);
         Assert.Empty(fixture.Execution.Artifacts);
     }
@@ -181,7 +200,7 @@ public sealed class FeedbackExportArtifactStorageTests
         fixture.Storage.AfterSave = during.Cancel;
         await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Stage(reservations, token: during.Token));
         Assert.Equal(1, fixture.Storage.Saves);
-        Assert.Equal(1, fixture.Storage.Files.Count);
+        Assert.Single(fixture.Storage.Files);
         Assert.Equal(0, fixture.Storage.Deletes);
     }
 
@@ -278,7 +297,7 @@ public sealed class FeedbackExportArtifactStorageTests
             return result.Value!;
         }
 
-        public Task<Result<IReadOnlyList<SurveyFeedbackExportArtifactManifest>>> Stage(
+        public Task<Result<VerifiedFeedbackExportArtifacts>> Stage(
             IReadOnlyList<SurveyFeedbackExportArtifactManifest?> reservations,
             RenderedFeedbackExportBatch? batch = null, CancellationToken token = default) =>
             Service.StageAsync(Execution, batch ?? Batch, reservations, token);
