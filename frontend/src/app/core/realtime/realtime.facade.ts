@@ -129,46 +129,51 @@ export class RealtimeFacade {
       const authenticated = this.authSession.isAuthenticated();
       const userId = this.currentActorId();
       const enabled = this.flags.realtimeSignalREnabled();
-      if (!authenticated || !userId) {
-        this.stopForSessionBoundary();
-        return;
-      }
+      // Only the explicit authentication, Tenant, actor and rollout signals
+      // above own this effect. Internal transport state is not a lifecycle
+      // trigger: observing Degraded must not implicitly start a new connection.
+      untracked(() => {
+        if (!authenticated || !userId) {
+          this.stopForSessionBoundary();
+          return;
+        }
 
-      // A replacement actor cannot inherit the previous connection or its
-      // protected projections, even when both users share the same Tenant.
-      if (this.userId && this.userId !== userId) {
-        this.stopForSessionBoundary();
-      }
-      this.userId = userId;
+        // A replacement actor cannot inherit the previous connection or its
+        // protected projections, even when both users share the same Tenant.
+        if (this.userId && this.userId !== userId) {
+          this.stopForSessionBoundary();
+        }
+        this.userId = userId;
 
-      // AuthSession hydrates the authenticated user (and its canonical current
-      // Workspace) before /api/tenants/current completes. That short-lived
-      // tenant-null state is not a logout, Tenant switch, or authorization
-      // invalidation, so it must not clear protected HTTP-owned state.
-      if (!tenant) {
-        this.stopRealtimeTransportOnly();
-        return;
-      }
+        // AuthSession hydrates the authenticated user (and its canonical current
+        // Workspace) before /api/tenants/current completes. That short-lived
+        // tenant-null state is not a logout, Tenant switch, or authorization
+        // invalidation, so it must not clear protected HTTP-owned state.
+        if (!tenant) {
+          this.stopRealtimeTransportOnly();
+          return;
+        }
 
-      if (!tenant.isAvailable) {
-        this.stopForSessionBoundary();
-        return;
-      }
+        if (!tenant.isAvailable) {
+          this.stopForSessionBoundary();
+          return;
+        }
 
-      if (this.tenantId && this.tenantId !== tenant.tenantId) {
-        this.clearForTenantBoundary();
-      }
-      this.tenantId = tenant.tenantId;
+        if (this.tenantId && this.tenantId !== tenant.tenantId) {
+          this.clearForTenantBoundary();
+        }
+        this.tenantId = tenant.tenantId;
 
-      // The rollout flag controls only the SignalR transport. HTTP remains
-      // authoritative and its valid feature state is not a session, tenant,
-      // or authorization boundary.
-      if (!enabled) {
-        this.stopRealtimeTransportOnly();
-        return;
-      }
+        // The rollout flag controls only the SignalR transport. HTTP remains
+        // authoritative and its valid feature state is not a session, tenant,
+        // or authorization boundary.
+        if (!enabled) {
+          this.stopRealtimeTransportOnly();
+          return;
+        }
 
-      void this.connectAndSynchronize(true);
+        void this.connectAndSynchronize(true);
+      });
     });
   }
 
