@@ -697,6 +697,42 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Install locked lint inspection dependencies for same-run coverage
+        run: bash scripts/ci/npm-ci-retry.sh tools/frontend-inspections --ignore-scripts
+
+      - name: Measure actual lint runner without masking its result
+        env:
+          QSEC_BASE_SHA: ${{ github.event_name == 'push' && 'a173af80574fb8da4ff7802d7fc8ae492c3a96d1' || inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/qsec-native-lint-v8"
+          set +e
+          NODE_V8_COVERAGE="$RUNNER_TEMP/qsec-native-lint-v8" npm run lint:frontend:enforce
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$RUNNER_TEMP/qsec-native-lint-exit"
+          python3 -B scripts/ci/report-frontend-lint-counts.py artifacts/frontend-inspections tools/frontend-inspections/baseline.json
+          node scripts/ci/sonar-operational-coverage-tools/node_modules/c8/bin/c8.js report \
+            --config=scripts/ci/frontend-runner-c8.json \
+            --temp-directory="$RUNNER_TEMP/qsec-native-lint-v8" \
+            --reports-dir=artifacts/frontend-runner-coverage
+          python3 -B scripts/ci/qualify_frontend_runner_coverage.py --base "$QSEC_BASE_SHA" \
+            --raw "$RUNNER_TEMP/qsec-native-lint-v8" --exit-file "$RUNNER_TEMP/qsec-native-lint-exit" \
+            --output artifacts/frontend-runner-coverage/receipt.json
+
+      - name: Retain bounded same-run lint coverage evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: same-run-frontend-runner-coverage
+          path: |
+            artifacts/frontend-runner-coverage/lcov.info
+            artifacts/frontend-runner-coverage/receipt.json
+            artifacts/frontend-inspections/summary.json
+            artifacts/frontend-inspections/rule-debt.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Build deterministic production binaries without an external scanner
         run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m -p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true
 
@@ -855,3 +891,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Propagate actual absolute lint result after all evidence retention
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/qsec-native-lint-exit"
+          result="$(cat "$RUNNER_TEMP/qsec-native-lint-exit")"
+          case "$result" in
+            0|1) exit "$result" ;;
+            *) exit 2 ;;
+          esac

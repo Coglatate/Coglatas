@@ -109,6 +109,22 @@ def validate_identity(sha: str, tree: str, run: str, attempt: str) -> None:
         raise ValueError("Invalid CI identity")
 
 
+def require_runner_receipt(receipt: dict) -> None:
+    if (receipt.get("schemaVersion") != 1
+            or receipt.get("status") != "RUNNER_COVERAGE_INVENTORY_COMPLETE"
+            or receipt.get("metric") != "ACTUAL_LINT_RUNNER_CONVERTED_NATIVE_V8_LINES"
+            or receipt.get("subject") != "tools/frontend-inspections/run.mjs"
+            or receipt.get("qualityStatus") != "NOT_EVALUATED"
+            or receipt.get("releaseAdmission") != "NOT_EVALUATED"
+            or not isinstance(receipt.get("baseSha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", receipt["baseSha"])):
+        raise ValueError("Invalid frontend runner evidence")
+    code = receipt.get("lintExitCode")
+    if type(code) is not int or code not in (0, 1) or receipt.get("absoluteLintGate") != (
+            "FAIL" if code else "PASS"):
+        raise ValueError("Frontend runner lint exit mismatch")
+
+
 def collect(root: Path, policy: dict, sha: str, tree: str, run: str, attempt: str) -> dict:
     validate_identity(sha, tree, run, attempt)
     if policy["schemaVersion"] != 1 or policy["status"] != "qualification-only":
@@ -143,9 +159,11 @@ def collect(root: Path, policy: dict, sha: str, tree: str, run: str, attempt: st
             raise ValueError("Production binary identity not established")
         if spec["id"] == "node-native" and receipt.get("originalBytesRewritten") is not False:
             raise ValueError("Native report bytes were changed")
+        if spec["id"] == "frontend-lint-runner-receipt":
+            require_runner_receipt(receipt)
         receipts.append({"id": spec["id"], "path": spec["path"], "sha256": digest(path),
                          "bindings": bound, "runBound": spec["runBound"]})
-    if len(reports) != 9 or len(receipts) != 5:
+    if len(reports) != 10 or len(receipts) != 6:
         raise ValueError("Incomplete native evidence inventory")
     return {"schemaVersion": 1, "status": "EVIDENCE_COMPLETE",
             "sourceSha": sha, "treeSha": tree, "runId": run, "attempt": attempt,
@@ -174,7 +192,7 @@ def main() -> None:
     with output.open("x", encoding="utf-8") as handle:
         json.dump(result, handle, indent=2, sort_keys=True)
         handle.write("\n")
-    print("Native evidence complete: 9 report representations, 5 receipts; quality thresholds NOT_EVALUATED")
+    print("Native evidence complete: 10 report representations, 6 receipts; quality thresholds NOT_EVALUATED")
 
 
 if __name__ == "__main__":

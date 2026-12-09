@@ -26,6 +26,12 @@ class EvidenceTests(unittest.TestCase):
         for spec in self.policy["requiredReceipts"]:
             value = {"sourceSha": SHA, "treeSha": TREE, "runId": RUN, "attempt": ATTEMPT,
                      "productionBinariesUnchanged": True, "originalBytesRewritten": False}
+            if spec["id"] == "frontend-lint-runner-receipt":
+                value.update({"schemaVersion": 1, "status": "RUNNER_COVERAGE_INVENTORY_COMPLETE",
+                              "metric": "ACTUAL_LINT_RUNNER_CONVERTED_NATIVE_V8_LINES",
+                              "subject": "tools/frontend-inspections/run.mjs", "baseSha": "d" * 40,
+                              "lintExitCode": 1, "absoluteLintGate": "FAIL",
+                              "qualityStatus": "NOT_EVALUATED", "releaseAdmission": "NOT_EVALUATED"})
             for field, path in spec["hashBindings"].items():
                 if not (self.root / path).exists():
                     self.write(path, b"synthetic")
@@ -48,8 +54,8 @@ class EvidenceTests(unittest.TestCase):
 
     def test_complete_evidence_is_not_quality_approval(self):
         result = self.collect()
-        self.assertEqual(len(result["reports"]), 9)
-        self.assertEqual(len(result["receipts"]), 5)
+        self.assertEqual(len(result["reports"]), 10)
+        self.assertEqual(len(result["receipts"]), 6)
         self.assertEqual(result["status"], "EVIDENCE_COMPLETE")
         self.assertEqual(result["qualityStatus"], "NOT_EVALUATED")
         self.assertEqual(result["releaseAdmission"], "NOT_EVALUATED")
@@ -99,6 +105,29 @@ class EvidenceTests(unittest.TestCase):
     def test_binary_provenance_failure_refused(self):
         self.mutate_receipt(2, "productionBinariesUnchanged", False)
         with self.assertRaisesRegex(ValueError, "binary identity"):
+            self.collect()
+
+    def test_runner_absolute_failure_is_retained_not_quality_pass(self):
+        result = self.collect()
+        self.assertEqual(result["qualityStatus"], "NOT_EVALUATED")
+        self.mutate_receipt(5, "absoluteLintGate", "PASS")
+        with self.assertRaisesRegex(ValueError, "lint exit mismatch"):
+            self.collect()
+
+    def test_runner_wrong_attempt_refused(self):
+        self.mutate_receipt(5, "attempt", "2")
+        with self.assertRaisesRegex(ValueError, "run/attempt"):
+            self.collect()
+
+    def test_runner_lcov_tampering_refused(self):
+        self.write("artifacts/frontend-runner-coverage/lcov.info",
+                   LCOV.replace(b"DA:2,0", b"DA:2,1"))
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.collect()
+
+    def test_runner_debt_evidence_tampering_refused(self):
+        self.write("artifacts/frontend-inspections/rule-debt.json", b"changed")
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
             self.collect()
 
     def test_invalid_lcov_record_refused(self):

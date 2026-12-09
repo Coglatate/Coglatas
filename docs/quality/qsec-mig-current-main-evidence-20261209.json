@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_QUALIFICATION_ONLY",
+  "sourceSha": "a48041c5d2e419efc456064c59fe2a124e61908e",
+  "treeSha": "a4d33e8869ff6ac2c074ebc8afbb8cf150e2520e",
+  "baseSha": "a173af80574fb8da4ff7802d7fc8ae492c3a96d1",
+  "attempt": "1",
+  "coverage": {
+    "runId": "48281263230",
+    "windowsJob": 148224151514,
+    "linuxJob": 148228634362,
+    "artifactId": 16273983788,
+    "archiveSha256": "9f163668eccd148f2f88ae1e43431411daa25702f75e2a4bea495bdb6c266bb7",
+    "manifestSha256": "5f86fd37e0bd34fb116bfc61c847349d79d6ea0497f01905972765969045523b",
+    "shadowSha256": "a9c1d20a1ef7749488ca32ff9a162b66337ca0e185edd58fabaf756959767913",
+    "backendTests": 4701,
+    "backendSkipped": 0,
+    "angularTests": 2361,
+    "python": {
+      "changedLines": 2764,
+      "mappedLines": 1966,
+      "visitedLines": 1165,
+      "unvisitedLines": 801,
+      "unclassifiedLines": 798,
+      "state": "INCOMPLETE"
+    },
+    "web": {
+      "changedLines": 43,
+      "mappedLines": 0,
+      "unclassifiedLines": 43,
+      "state": "INCOMPLETE"
+    },
+    "csharp": {
+      "changedLines": 0,
+      "state": "NO_CHANGED_SUBJECT"
+    }
+  },
+  "runner": {
+    "runId": "48281263207",
+    "jobId": 148224151067,
+    "artifactId": 16272910564,
+    "archiveSha256": "0e7652e4688dc86305700acd66e2d30bac8c884d321097210dcae0eddc5018a6",
+    "receiptSha256": "5799e90446415de289bef63a8f5eb8acd325624046682bacdff537774fc4c2e9",
+    "lcovSha256": "0c74f98d8b8e15f4d1b1ee74d589d9888ed9237a068e76038af15532fb9cf985",
+    "changedLines": 43,
+    "mappedLines": 43,
+    "visitedLines": 38,
+    "unvisitedLines": 5,
+    "unclassifiedLines": 0,
+    "absoluteLintGate": "FAIL"
+  },
+  "pythonSastReview": {
+    "runId": "48281263438",
+    "jobId": 148224152321,
+    "artifactId": 16270868947,
+    "archiveSha256": "1a2ebfb9152ba9e5bef6f933b2caf0e060254fe52cb9c24bb52b1d69ee6ed5a5",
+    "closureSha256": "4618fa8c35a5e7d6d9385299e245d606b52d2c8364a03a749a80eafd26384ec5",
+    "componentReviewSha256": "46b2de85b7c4aa7a422b97593d48100af977e0d4c0e00f9fb76df6c52a593c24",
+    "advisoryReceiptSha256": "2d9539fae5fcbc246d685cf4becd6baabb1b4591f5c50b64fd493cb6b54ade0a",
+    "noticeCount": 10,
+    "nativeMemberCount": 1,
+    "observedAtUtc": "2026-12-09T10:27:33.126505+00:00",
+    "queriedPublicPackages": 7,
+    "distinctMatchedAdvisoryCount": 0,
+    "licenseApproval": "NOT_EVALUATED",
+    "dependencyVulnerabilityReview": "PENDING"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED",
+  "limitation": "Three archives independently verified. Same source/base/tree, but distinct workflows; do not combine counts as one same-run result. OSV package observation is not native component clearance."
+}

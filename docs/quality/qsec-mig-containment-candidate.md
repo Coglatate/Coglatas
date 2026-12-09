@@ -625,3 +625,34 @@ coverage nor the separate frontend runner diagnostic is promoted to a
 required check or combined across runs. No quality or release admission.
 
 OSV API contract: https://google.github.io/osv.dev/post-v1-querybatch/.
+
+## Current Main full coverage and same-run frontend runner integration
+
+At a48041c5 the full native workflow 48281263230 succeeded on Windows and
+Linux, including 4,701 backend tests (zero skips), 2,361 Angular tests and
+actual coverage shadow evaluation. The component/advisory inspection also
+passed: ten bundled notices and one native ELF member were recorded, and
+seven public PyPI coordinate queries returned zero OSV matches at
+2026-12-09T10:27:33Z. Individual terms and native component provenance,
+vulnerability and attestation review remain pending; no candidate execution.
+The full coverage, frontend runner and component archive digests and
+internal receipt bindings were checked independently. Historical aggregate
+evidence is retained in docs/quality/qsec-mig-current-main-evidence-20261209.json.
+Python mapped changed coverage was 1,165/1,966, with 798 unclassified
+changed lines. Separate frontend runner evidence had 38/43 visited lines.
+The sources and base match, but workflows differ; do not combine those
+historical reports into one same-run result.
+
+Now add the already qualified frontend runner V8 capture and locked c8
+conversion to the native coverage workflow, with same-run lint native
+inventory and receipt. The evidence manifest requires ten representations
+and six receipts, including exact source, converter, LCOV, lint summary
+and rule-debt digests. The native changed-line inventory checks the runner
+subject and base-specific counts, refuses overlap or inconsistent
+summaries, and includes it once. The ordinary frontend lint gate remains
+unchanged. This evidence workflow records the real absolute lint result
+and propagates its nonzero exit after retaining all evidence, not a
+relaxed quality decision. Seven additional regression controls cover
+receipt identity, tampering and runner scope/reconciliation. Temporary
+path-limited qualification remains enabled for the new full run; remove
+after verification. No thresholds or new tools approved.

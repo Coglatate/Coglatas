@@ -77,7 +77,7 @@
       "version": "1.9.4",
       "engineLicense": "Apache-2.0 (exact wheel legacy License declaration and bundled LICENSE match verified at bff1d316)",
       "source": "https://pypi.org/project/bandit/1.9.4/",
-      "pending": "Qualify actual notice/native-member inventory and public PyPI advisory counts. Individual notice terms, native component/build provenance, plugin licensing, vulnerability disposition and attestation review remain pending; no execution.",
+      "pending": "Ten exact notices and one native ELF member observed; seven public package OSV queries returned zero matches on 2026-12-09. Individual license terms, native component provenance/license/advisory review, plugin licensing and attestations remain pending. No scanner activation.",
       "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
       "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
       "qualification": "Exact frozen replay on 168c5192 passed 20 closure and 15 wheel tests; all seven wheel metadata records and graph edges match the historical resolution. Ten recognized notice records frozen.",
@@ -126,6 +126,22 @@
         "rootReceiptSha256": "11a14d68eabdfa5709824aa0e1a3181b3278339aa5a5bd5fa7218c22c9321e3a",
         "archiveDigestVerified": true,
         "previousWheelMetadataAndDependencyEdgesIdentical": true
+      },
+      "componentEvidence": {
+        "runId": "48281263438",
+        "jobId": 148224152321,
+        "artifactId": 16270868947,
+        "archiveSha256": "1a2ebfb9152ba9e5bef6f933b2caf0e060254fe52cb9c24bb52b1d69ee6ed5a5",
+        "closureSha256": "4618fa8c35a5e7d6d9385299e245d606b52d2c8364a03a749a80eafd26384ec5",
+        "componentReviewSha256": "46b2de85b7c4aa7a422b97593d48100af977e0d4c0e00f9fb76df6c52a593c24",
+        "advisoryReceiptSha256": "2d9539fae5fcbc246d685cf4becd6baabb1b4591f5c50b64fd493cb6b54ade0a",
+        "noticeCount": 10,
+        "nativeMemberCount": 1,
+        "observedAtUtc": "2026-12-09T10:27:33.126505+00:00",
+        "queriedPublicPackages": 7,
+        "distinctMatchedAdvisoryCount": 0,
+        "licenseApproval": "NOT_EVALUATED",
+        "dependencyVulnerabilityReview": "PENDING"
       }
     },
     {

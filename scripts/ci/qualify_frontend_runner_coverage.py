@@ -24,6 +24,7 @@ SUBJECT = "tools/frontend-inspections/run.mjs"
 CONFIG = "scripts/ci/frontend-runner-c8.json"
 TOOL_LOCK = "scripts/ci/sonar-operational-coverage-tools/package-lock.json"
 LINT_SUMMARY = "artifacts/frontend-inspections/summary.json"
+LINT_DEBT = "artifacts/frontend-inspections/rule-debt.json"
 REPORT = "artifacts/frontend-runner-coverage/lcov.info"
 
 
@@ -132,7 +133,8 @@ def collect(root: Path, raw_dir: Path, base: str, identity: dict, exit_code: int
             "nodeVersion": version, "converterVersion": converter,
             "converterConfigSha256": digest(config), "converterLockSha256": digest(lock),
             "convertedLcovSha256": digest(owned_file(root, REPORT)),
-            "lintSummarySha256": digest(summary_path), "lintExitCode": exit_code,
+            "lintSummarySha256": digest(summary_path),
+            "lintDebtSha256": digest(owned_file(root, LINT_DEBT)), "lintExitCode": exit_code,
             "absoluteLintGate": "FAIL" if exit_code else "PASS",
             "changedLineInventory": result,
             "qualityStatus": "NOT_EVALUATED", "releaseAdmission": "NOT_EVALUATED"}

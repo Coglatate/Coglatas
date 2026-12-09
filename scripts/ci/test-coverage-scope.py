@@ -49,6 +49,12 @@ class CoverageScopeTests(unittest.TestCase):
         for trigger in ("  pull_request:", "  merge_group:", "  schedule:"):
             self.assertNotIn("\n" + trigger, workflow)
         self.assertIn("permissions: {}", workflow)
+        self.assertIn("NODE_V8_COVERAGE=", workflow)
+        self.assertIn("Propagate actual absolute lint result after all evidence retention", workflow)
+        self.assertGreater(
+            workflow.index("Propagate actual absolute lint result after all evidence retention"),
+            workflow.index("Retain unified coverage evidence receipt"),
+        )
         self.assertFalse((ROOT / ".github/workflows/sonarcloud-ci.yml").exists())
         self.assertFalse((ROOT / ".github/workflows/codeql.yml").exists())
         acquisition = (ROOT / ".github/workflows/qodana-cli-acquisition.yml").read_text(encoding="utf-8")

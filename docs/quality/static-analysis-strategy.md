@@ -247,3 +247,11 @@ notice bytes and native members, and queries OSV using public package
 coordinates only. Advisory matches are aggregate observations; no
 scanner, license, security or release approval. Native dependency
 provenance and individual terms remain under review.
+
+The native coverage workflow now includes the already qualified actual
+lint runner as one disjoint native cohort. Bind its source, converter,
+LCOV, lint summary and rule-debt bytes to the exact workflow receipt;
+reconcile base-specific counts and reject overlap. The independent
+frontend absolute lint gate is unchanged, and the native evidence workflow
+also propagates the real lint exit after retaining evidence. Execution
+of the integrated cohort still requires exact-head qualification.

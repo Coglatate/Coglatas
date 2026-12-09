@@ -47,6 +47,11 @@
       "id": "node-operational-converted",
       "format": "lcov",
       "path": "artifacts/sonar-operational/c8/lcov.info"
+    },
+    {
+      "id": "frontend-lint-runner",
+      "format": "lcov",
+      "path": "artifacts/frontend-runner-coverage/lcov.info"
     }
   ],
   "requiredReceipts": [
@@ -96,6 +101,20 @@
       "hashBindings": {
         "originalNativeReportSha256": "artifacts/sonar-operational/lcov.info",
         "convertedReportSha256": "artifacts/sonar-operational/c8/lcov.info"
+      }
+    },
+    {
+      "id": "frontend-lint-runner-receipt",
+      "path": "artifacts/frontend-runner-coverage/receipt.json",
+      "runBound": true,
+      "treeBound": true,
+      "hashBindings": {
+        "convertedLcovSha256": "artifacts/frontend-runner-coverage/lcov.info",
+        "lintSummarySha256": "artifacts/frontend-inspections/summary.json",
+        "lintDebtSha256": "artifacts/frontend-inspections/rule-debt.json",
+        "sourceSha256": "tools/frontend-inspections/run.mjs",
+        "converterConfigSha256": "scripts/ci/frontend-runner-c8.json",
+        "converterLockSha256": "scripts/ci/sonar-operational-coverage-tools/package-lock.json"
       }
     }
   ],

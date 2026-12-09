@@ -7,6 +7,7 @@ import unittest
 from inventory_changed_native_lines import (
     COHORTS, lcov, cobertura, compile_pattern, exclusion_patterns,
     inventory, relative_source, summarize, compare_operational,
+    validate_runner_cohort, RUNNER_SUBJECT,
 )
 
 
@@ -104,6 +105,32 @@ class NativeLinesTests(unittest.TestCase):
         cohorts["node"] = cohorts["node-pilot"] = ({"a.mjs": {1: 1}}, 0)
         with self.assertRaisesRegex(ValueError, "Overlapping"):
             inventory({}, cohorts, [])
+
+    def test_runner_native_cohort_fills_unmapped_changed_rows(self):
+        cohorts = {name: ({}, 0) for name in COHORTS}
+        cohorts["frontend-lint-runner"] = ({RUNNER_SUBJECT: {1: 1, 2: 0}}, 0)
+        result = inventory({RUNNER_SUBJECT: {1, 2}}, cohorts, [])
+        self.assertEqual(result["families"]["web"]["visitedChangedLines"], 1)
+        self.assertEqual(result["families"]["web"]["mappedChangedLines"], 2)
+        self.assertEqual(result["families"]["web"]["unclassifiedChangedLines"], 0)
+
+    def test_runner_exact_scope_and_changed_inventory(self):
+        files = {RUNNER_SUBJECT: {1: 1, 2: 0}}
+        changes = {RUNNER_SUBJECT: {1, 2}}
+        receipt = {"baseSha": "a" * 40, "changedLineInventory": summarize(changes, files)}
+        validate_runner_cohort(files, 0, receipt, "a" * 40, changes)
+        with self.assertRaisesRegex(ValueError, "base differs"):
+            validate_runner_cohort(files, 0, receipt, "b" * 40, changes)
+        with self.assertRaisesRegex(ValueError, "inventory differs"):
+            validate_runner_cohort(files, 0, receipt, "a" * 40, {RUNNER_SUBJECT: {2}})
+        with self.assertRaisesRegex(ValueError, "scope or summary"):
+            validate_runner_cohort({**files, "other.mjs": {1: 1}}, 0, receipt, "a" * 40, changes)
+
+    def test_runner_overlap_is_refused(self):
+        cohorts = {name: ({}, 0) for name in COHORTS}
+        cohorts["frontend-lint-runner"] = cohorts["node"] = ({RUNNER_SUBJECT: {1: 1}}, 0)
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            inventory({RUNNER_SUBJECT: {1}}, cohorts, [])
 
     def test_scope_exclusion_count_is_explicit(self):
         cohorts = {name: ({}, 0) for name in COHORTS}

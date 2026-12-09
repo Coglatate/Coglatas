@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCOPE = "governance/quality-analysis-scope.properties"
 COHORTS = {
     "angular": ("lcov", "frontend/coverage/frontend/lcov.info", "web"),
+    "frontend-lint-runner": ("lcov", "artifacts/frontend-runner-coverage/lcov.info", "web"),
     "node": ("lcov", "artifacts/sonar-node/lcov.info", "web"),
     "node-pilot": ("lcov", "artifacts/sonar-pilot-helper/lcov.info", "web"),
     "node-operational": ("lcov", "artifacts/sonar-operational/lcov.info", "web"),
@@ -30,6 +31,8 @@ COHORTS = {
     "gcp-python": ("cobertura", "artifacts/sonar-gcp/coverage.xml", "python"),
 }
 CONVERTED = "node-operational-converted"
+RUNNER_SUBJECT = "tools/frontend-inspections/run.mjs"
+RUNNER_RECEIPT = "artifacts/frontend-runner-coverage/receipt.json"
 
 
 def relative_source(name: str) -> str:
@@ -267,6 +270,17 @@ def inventory(changes: dict, cohorts: dict, excluded: list[re.Pattern]) -> dict:
             "cohorts": summaries, "operationalCrosscheck": crosscheck}
 
 
+def validate_runner_cohort(files: dict, mismatch: int, receipt: dict, base: str,
+                           changes: dict) -> None:
+    if set(files) != {RUNNER_SUBJECT} or mismatch:
+        raise ValueError("Unexpected runner LCOV scope or summary")
+    if receipt.get("baseSha") != base:
+        raise ValueError("Runner evidence base differs")
+    expected = summarize({name: lines for name, lines in changes.items() if name == RUNNER_SUBJECT}, files)
+    if receipt.get("changedLineInventory") != expected:
+        raise ValueError("Runner changed-line inventory differs")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
@@ -286,6 +300,16 @@ def main() -> None:
         path = owned_file(root, relative)
         files, mismatch = lcov(path) if kind == "lcov" else cobertura(path, root)
         validate_sources(root, files, family)
+        if identity == "frontend-lint-runner":
+            manifest = load_json(owned_file(root, MANIFEST))
+            receipts = [entry for entry in manifest["receipts"]
+                        if entry["id"] == "frontend-lint-runner-receipt"]
+            receipt_path = owned_file(root, RUNNER_RECEIPT)
+            if (len(receipts) != 1 or receipts[0]["path"] != RUNNER_RECEIPT
+                    or receipts[0]["sha256"] != digest(receipt_path)
+                    or receipts[0]["bindings"].get(relative) != digest(path)):
+                raise ValueError("Runner receipt manifest binding mismatch")
+            validate_runner_cohort(files, mismatch, load_json(receipt_path), args.base, changes)
         cohorts[identity] = files, mismatch
     result = inventory(changes, cohorts, exclusions)
     result.update({"schemaVersion": 1, "metric": "NATIVE_CHANGED_LINE_INVENTORY",
