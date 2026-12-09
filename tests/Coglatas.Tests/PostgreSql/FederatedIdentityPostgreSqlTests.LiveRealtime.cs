@@ -26,7 +26,17 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     public Task LiveFederatedSocketDeniesDeliveryAfterConnectionRevision() =>
         VerifyLiveFederatedSocketAsync(expire: false);
 
-    private static Task VerifyLiveFederatedSocketAsync(bool expire) =>
+    // Baseline observation only: these cases intentionally distinguish
+    // ordinary delivery denial from autonomous physical socket termination.
+    [PostgreSqlFact]
+    public Task BaselineIdleFederatedSocketRemainsOpenAfterAbsoluteExpiry() =>
+        VerifyLiveFederatedSocketAsync(expire: true, observeIdle: true);
+
+    [PostgreSqlFact]
+    public Task BaselineIdleFederatedSocketRemainsOpenAfterConnectionRevision() =>
+        VerifyLiveFederatedSocketAsync(expire: false, observeIdle: true);
+
+    private static Task VerifyLiveFederatedSocketAsync(bool expire, bool observeIdle = false) =>
         WithDatabase(async database =>
         {
             var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
@@ -95,10 +105,33 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             Assert.Equal("NoAuthorizedRecipient",
                 (await AwaitLiveDispatchAsync(database, denied, deadline.Token)).LastErrorCode);
 
+            // Retain one pending reader across the observation and subsequent
+            // invocation. Cancelling a pending receive would itself terminate
+            // the client socket and invalidate the baseline.
+            Task? idleObservation = null;
+            if (observeIdle)
+            {
+                idleObservation = wire.AssertServerClosedWithoutDeliveryAsync();
+                var completed = await Task.WhenAny(idleObservation,
+                    Task.Delay(TimeSpan.FromSeconds(5), deadline.Token));
+                if (completed == idleObservation)
+                {
+                    await idleObservation;
+                    Assert.Fail("Baseline changed: the transport closed without a subsequent invocation.");
+                }
+                Assert.False(idleObservation.IsCompleted);
+                Assert.Equal(WebSocketState.Open, socket.State);
+                Assert.Contains(registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, identity.UserId),
+                    item => item.ConnectionId == subscription.ConnectionId);
+                Console.WriteLine(expire
+                    ? "OIDC_IDLE_BASELINE expiry OPEN_AFTER_5S"
+                    : "OIDC_IDLE_BASELINE revision OPEN_AFTER_5S");
+            }
+
             // Existing policy checks the next invocation and aborts the socket.
-            // This does not assert immediate idle-socket disconnection.
+            // The baseline does not claim an unbounded idle lifetime.
             await wire.SendAsync("""{"type":1,"invocationId":"invalid","target":"SubscribeUser","arguments":[]}""");
-            await wire.AssertServerClosedWithoutDeliveryAsync();
+            await (idleObservation ?? wire.AssertServerClosedWithoutDeliveryAsync());
             while (registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, identity.UserId)
                        .Any(item => item.ConnectionId == subscription.ConnectionId))
                 await Task.Delay(50, deadline.Token);
