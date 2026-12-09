@@ -15,7 +15,9 @@ import subprocess
 from urllib.parse import quote
 from zipfile import BadZipFile, ZipFile
 
-REPOSITORY = "NYGsatoshi/Coglatas"
+REPOSITORY = "Coglatate/Coglatas"
+# Pin the repository database identity as well as its current canonical name.
+REPOSITORY_ID = 1261244608
 BASE = "projectide/integration-20261031"
 SHA = re.compile(r"[0-9a-f]{40}")
 WORKFLOW = ".github/workflows/ci.yml"
@@ -84,7 +86,8 @@ def verify_pr(pr, number, head, base, merge):
             and pr["base"]["ref"] == BASE and pr["merge_commit_sha"] == merge
             and pr["head"]["repo"]["full_name"] == REPOSITORY
             and pr["base"]["repo"]["full_name"] == REPOSITORY
-            and pr["head"]["repo"]["id"] == pr["base"]["repo"]["id"], "PR_SOURCE_DRIFT")
+            and pr["head"]["repo"]["id"] == pr["base"]["repo"]["id"] == REPOSITORY_ID,
+            "PR_SOURCE_DRIFT")
 
 
 def verify_run(run, workflow, run_id, attempt, pr, head, base):
