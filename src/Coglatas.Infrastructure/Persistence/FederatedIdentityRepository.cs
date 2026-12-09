@@ -17,6 +17,13 @@ namespace Coglatas.Infrastructure.Persistence;
 /// </summary>
 public sealed class FederatedIdentityRepository(AppDbContext dbContext) : IFederatedIdentityRepository
 {
+    public bool CanOwnSignInTransaction() =>
+        dbContext.Database.IsNpgsql() &&
+        dbContext.Database.CurrentTransaction is null &&
+        System.Transactions.Transaction.Current is null &&
+        dbContext.Database.GetEnlistedTransaction() is null &&
+        !dbContext.ChangeTracker.HasChanges();
+
     public async Task<FederatedConnection?> GetConnectionForUpdateAsync(
         Guid connectionId, CancellationToken cancellationToken = default)
     {
