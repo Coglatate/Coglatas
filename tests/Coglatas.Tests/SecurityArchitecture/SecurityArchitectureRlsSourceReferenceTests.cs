@@ -76,7 +76,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
             var sourceIds = await SecurityArchitectureRlsRelationCatalogue.CapturePreCutoverFormIdsAsync(database, sourceTenant);
             await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var current = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
-            Assert.Equal(SecurityArchitectureRlsRelationCatalogue.WorkspaceAppearanceVersion, current.Version);
+            Assert.Equal(SecurityArchitectureRlsRelationCatalogue.ExportArtifactReservationVersion, current.Version);
             await SecurityArchitectureRlsRelationCatalogue.AssertFormsCutoverAsync(database, sourceTenant, sourceIds);
             var aqTables = await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, current);
             var appliedRls = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """

@@ -208,6 +208,106 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
                 Assert.Contains(ExecutionMigration, await verify.Database.GetAppliedMigrationsAsync());
             });
 
+    [PostgreSqlFact]
+    public Task ConcurrentArtifactReservationsCommitOneCompleteSetAndRetainRecoveredClaims() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            var clock = new TestClock();
+            await using var firstDb = CreateTenantContext(database, key.TenantId);
+            await using var secondDb = CreateTenantContext(database, key.TenantId);
+            var execution = new EfFeedbackExportExecutionStore(firstDb, clock);
+            var first = new EfFeedbackExportReservationStore(firstDb, clock);
+            var second = new EfFeedbackExportReservationStore(secondDb, clock);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryQueueAsync(key, CancellationToken.None));
+            var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryClaimAsync(
+                key, queued.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+            var claim = claimed.ClaimToken!.Value;
+            var left = Manifest(claimed);
+            var right = Manifest(claimed);
+            Assert.Null(await first.TryReserveAsync(key, claimed.VersionNo, claim, left[..3], CancellationToken.None));
+            Assert.Null(await first.TryReserveAsync(key, claimed.VersionNo, claim,
+                [left[0] with { ContentLength = 2 * 1024 * 1024 + 1 }, .. left[1..]], CancellationToken.None));
+            Assert.Null(await first.TryReserveAsync(key with { RequesterId = Guid.NewGuid() },
+                claimed.VersionNo, claim, left, CancellationToken.None));
+            Assert.Empty(await first.ReadAsync(key, claim, CancellationToken.None));
+
+            var reserved = Assert.Single((await Task.WhenAll(
+                first.TryReserveAsync(key, claimed.VersionNo, claim, left, CancellationToken.None),
+                second.TryReserveAsync(key, claimed.VersionNo, claim, right, CancellationToken.None)))
+                .OfType<FeedbackExportReservationReceipt>());
+            Assert.Equal(claimed.VersionNo + 1, reserved.ExecutionVersionNo);
+            Assert.Equal(4, reserved.Artifacts.Count);
+            Assert.True(reserved.Artifacts.SequenceEqual(left) || reserved.Artifacts.SequenceEqual(right));
+            var checkpoint = Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None));
+            Assert.Equal(SurveyFeedbackExportExecutionState.Building, checkpoint.State);
+            Assert.Equal(reserved.ExecutionVersionNo, checkpoint.VersionNo);
+            Assert.Equal(claim, checkpoint.ClaimToken);
+            Assert.Empty(checkpoint.Artifacts);
+            Assert.Equal(reserved.Artifacts.ToArray(), (await second.ReadAsync(key, claim, CancellationToken.None)).ToArray());
+            Assert.Null(await first.TryReserveAsync(key, checkpoint.VersionNo, claim, left, CancellationToken.None));
+
+            clock.UtcNow = claimed.ClaimExpiresAtUtc!.Value;
+            var recovered = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryClaimAsync(
+                key, checkpoint.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+            var recoveredClaim = recovered.ClaimToken!.Value;
+            Assert.NotEqual(claim, recoveredClaim);
+            Assert.Null(await first.TryReserveAsync(key, recovered.VersionNo, claim, left, CancellationToken.None));
+            var nextManifest = Manifest(recovered);
+            var next = Assert.IsType<FeedbackExportReservationReceipt>(await second.TryReserveAsync(
+                key, recovered.VersionNo, recoveredClaim, nextManifest, CancellationToken.None));
+
+            await using var restartedDb = CreateTenantContext(database, key.TenantId);
+            var restarted = new EfFeedbackExportReservationStore(restartedDb, clock);
+            Assert.Equal(reserved.Artifacts.ToArray(), (await restarted.ReadAsync(key, claim, CancellationToken.None)).ToArray());
+            Assert.Equal(next.Artifacts.ToArray(), (await restarted.ReadAsync(key, recoveredClaim, CancellationToken.None)).ToArray());
+            Assert.Empty(await restarted.ReadAsync(key with { RequesterId = Guid.NewGuid() }, claim, CancellationToken.None));
+            await using var foreignDb = CreateTenantContext(database, Guid.NewGuid());
+            Assert.Empty(await new EfFeedbackExportReservationStore(foreignDb, clock).ReadAsync(key, claim, CancellationToken.None));
+            await using var platform = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Empty(await new EfFeedbackExportReservationStore(platform, clock).ReadAsync(key, claim, CancellationToken.None));
+            Assert.Equal(8, await platform.Set<SurveyFeedbackExportArtifactReservation>()
+                .CountAsync(row => row.ExportRequestId == key.ExportRequestId));
+        });
+
+    [PostgreSqlFact]
+    public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndReadyRemainsInactive() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            var clock = new TestClock();
+            await using var db = CreateTenantContext(database, key.TenantId);
+            var execution = new EfFeedbackExportExecutionStore(db, clock);
+            var reservations = new EfFeedbackExportReservationStore(db, clock);
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryQueueAsync(key, CancellationToken.None));
+            var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryClaimAsync(
+                key, queued.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
+            var claim = claimed.ClaimToken!.Value;
+            var batch = Assert.IsType<FeedbackExportReservationReceipt>(await reservations.TryReserveAsync(
+                key, claimed.VersionNo, claim, Manifest(claimed), CancellationToken.None));
+
+            var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    UPDATE survey_feedback_export_requests SET "ExecutionState" = 2 WHERE "Id" = @id
+                    """, ("id", key.ExportRequestId)));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, denied.SqlState);
+
+            var cancelled = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryCancelAsync(
+                key, batch.ExecutionVersionNo, CancellationToken.None));
+            Assert.Equal(SurveyFeedbackExportExecutionState.Cancelled, cancelled.State);
+            var rollback = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.MigrateAsync(database, ExecutionMigration));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
+            Assert.Equal(batch.Artifacts.ToArray(), (await reservations.ReadAsync(key, claim, CancellationToken.None)).ToArray());
+            Assert.Equal(cancelled.VersionNo,
+                Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None)).VersionNo);
+        });
+
+    private static SurveyFeedbackExportArtifactManifest[] Manifest(SurveyFeedbackExportExecution execution) =>
+        Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format => new SurveyFeedbackExportArtifactManifest(
+            execution.TenantId, execution.ExportRequestId, execution.ClaimToken!.Value, format, Guid.NewGuid(),
+            100, new string('B', 64), execution.SourceDigest)).ToArray();
+
     private static async Task<FeedbackExportExecutionKey> SeedAsync(string database, AdmissionHost host,
         ActivityEvent activity, DateTimeOffset expiry)
     {
