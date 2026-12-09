@@ -430,7 +430,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         Assert.NotNull((await verify.Invites.SingleAsync(item => item.Id == graph.Invite.Id)).AcceptedAt);
     }
 
-    private static async Task<Graph> SeedAsync(string database, bool twoInvites = false, DateTimeOffset? now = null)
+    private static async Task<Graph> SeedAsync(string database, bool twoInvites = false, DateTimeOffset? now = null, string? browserInvite = null)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var tenant = new Tenant
@@ -467,7 +467,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             ExpiresAt = (now ?? Now).AddHours(1),
             InvitedByUserId = inviter.Id
         };
-        var invite = CreateInvite(Token);
+        var invite = CreateInvite(browserInvite ?? Token);
         db.AddRange(tenant, inviter, workspace, invite);
         if (twoInvites) db.Invites.Add(CreateInvite(SecondToken));
         await db.SaveChangesAsync();
