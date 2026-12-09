@@ -23,6 +23,7 @@ public sealed class FederatedRealtimeSessionMonitor(
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan AbortRetryInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaximumObservationAge = TimeSpan.FromSeconds(60);
 
     private readonly TimeProvider _monotonicTime = monotonicTime ?? TimeProvider.System;
@@ -85,7 +86,7 @@ public sealed class FederatedRealtimeSessionMonitor(
         if (!Enabled) return;
         var now = clock.UtcNow;
         var timestamp = _monotonicTime.GetTimestamp();
-        List<Entry> expired = [];
+        List<Entry> closing = [];
         Entry[] due;
         lock (_sync)
         {
@@ -97,22 +98,34 @@ public sealed class FederatedRealtimeSessionMonitor(
                     continue;
                 }
 
+                if (entry.Closing)
+                {
+                    if (_monotonicTime.GetElapsedTime(entry.LastAbortAttempt, timestamp) >= AbortRetryInterval)
+                    {
+                        entry.LastAbortAttempt = timestamp;
+                        closing.Add(entry);
+                    }
+                    continue;
+                }
+
                 if (entry.ExpiresAt <= now ||
                     _monotonicTime.GetElapsedTime(entry.ObservedAt, timestamp) >= MaximumObservationAge)
                 {
-                    _connections.Remove(entry.ConnectionId);
-                    expired.Add(entry);
+                    entry.Closing = true;
+                    entry.LastAbortAttempt = timestamp;
+                    closing.Add(entry);
                 }
             }
 
             due = _connections.Values
-                .Where(entry => _monotonicTime.GetElapsedTime(entry.ObservedAt, timestamp) >= RefreshInterval)
+                .Where(entry => !entry.Closing &&
+                    _monotonicTime.GetElapsedTime(entry.ObservedAt, timestamp) >= RefreshInterval)
                 .OrderBy(entry => entry.ObservedAt)
                 .Take(BatchSize)
                 .ToArray();
         }
 
-        foreach (var entry in expired) Abort(entry);
+        foreach (var entry in closing) AttemptAbort(entry);
 
         await Parallel.ForEachAsync(due, new ParallelOptions
         {
@@ -135,7 +148,7 @@ public sealed class FederatedRealtimeSessionMonitor(
             lock (_sync)
             {
                 if (_connections.TryGetValue(entry.ConnectionId, out var current) &&
-                    ReferenceEquals(entry, current))
+                    ReferenceEquals(entry, current) && !entry.Closing)
                     entry.ObservedAt = observedAt;
             }
         });
@@ -181,24 +194,44 @@ public sealed class FederatedRealtimeSessionMonitor(
         lock (_sync)
         {
             if (!_connections.TryGetValue(entry.ConnectionId, out var current) ||
-                !ReferenceEquals(entry, current))
+                !ReferenceEquals(entry, current) || entry.Closing)
                 return;
-            _connections.Remove(entry.ConnectionId);
+            entry.Closing = true;
+            entry.LastAbortAttempt = _monotonicTime.GetTimestamp();
         }
-        Abort(entry);
+        AttemptAbort(entry);
     }
 
-    private void Abort(Entry entry)
+    private void AttemptAbort(Entry entry)
     {
-        if (entry.Disconnected.IsCancellationRequested) return;
+        // A failed transport abort must not discard the connection or renew
+        // its authority. Keep it in the existing bounded registry and retry
+        // on the monotonic interval until the request succeeds or disconnects.
+        lock (_sync)
+        {
+            if (!_connections.TryGetValue(entry.ConnectionId, out var current) ||
+                !ReferenceEquals(entry, current))
+                return;
+        }
+
         try
         {
-            entry.Abort();
-            logger.LogInformation("Federated realtime connection terminated by session authority monitor.");
+            if (!entry.Disconnected.IsCancellationRequested)
+            {
+                entry.Abort();
+                logger.LogInformation("Federated realtime transport termination requested by session authority monitor.");
+            }
+
+            lock (_sync)
+            {
+                if (_connections.TryGetValue(entry.ConnectionId, out var current) &&
+                    ReferenceEquals(entry, current))
+                    _connections.Remove(entry.ConnectionId);
+            }
         }
         catch (Exception)
         {
-            logger.LogWarning("Federated realtime transport termination could not be confirmed.");
+            logger.LogWarning("Federated realtime transport termination request failed; bounded retry pending.");
         }
     }
 
@@ -215,5 +248,7 @@ public sealed class FederatedRealtimeSessionMonitor(
         public Action Abort { get; } = abort;
         public CancellationToken Disconnected { get; } = disconnected;
         public long ObservedAt { get; set; } = observedAt;
+        public bool Closing { get; set; }
+        public long LastAbortAttempt { get; set; }
     }
 }
