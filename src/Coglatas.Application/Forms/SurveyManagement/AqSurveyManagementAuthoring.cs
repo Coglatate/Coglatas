@@ -569,14 +569,14 @@ public sealed partial class AqSurveyManagementService
     }
 
     private async Task<Result<(EventScope Event, SurveyCampaign Campaign)>> RequireCampaignAsync(
-        Guid campaignId, string capability, CancellationToken token)
+        Guid campaignId, string capability, CancellationToken token, bool includeArchived = false)
     {
         if (!currentUser.IsAuthenticated)
             return Failure<(EventScope, SurveyCampaign)>(new("AuthenticationRequired", "Sign in to continue."));
         var item = await store.FindAsync<SurveyCampaign>(x => x.Id == campaignId, token);
         if (item is null)
             return NotFound<(EventScope, SurveyCampaign)>();
-        var scope = await RequireEventAsync(item.EventId, capability, token);
+        var scope = await RequireEventAsync(item.EventId, capability, token, includeArchived);
         return scope.IsSuccess ? Success((scope.Value!, item)) : Failure<(EventScope, SurveyCampaign)>(scope.ErrorDetail!);
     }
 

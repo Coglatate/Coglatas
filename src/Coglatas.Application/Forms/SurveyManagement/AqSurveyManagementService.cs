@@ -354,11 +354,12 @@ public sealed partial class AqSurveyManagementService(
             return scope.IsSuccess ? await command(scope.Value!, token) : Failure<T>(scope.ErrorDetail!);
         }, cancellationToken);
 
-    private async Task<Result<EventScope>> RequireEventAsync(Guid eventId, string capability, CancellationToken cancellationToken)
+    private async Task<Result<EventScope>> RequireEventAsync(
+        Guid eventId, string capability, CancellationToken cancellationToken, bool includeArchived = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<EventScope>(new("AuthenticationRequired", "Sign in to continue."));
-        var scope = await eventAuthorization.ReadAsync(eventId, actor, capability, cancellationToken);
+        var scope = await eventAuthorization.ReadAsync(eventId, actor, capability, cancellationToken, includeArchived);
         return scope is { } current
             ? Success(new EventScope(actor, current.Event, current.Project))
             : NotFound<EventScope>();

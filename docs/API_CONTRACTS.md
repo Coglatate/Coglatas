@@ -1429,6 +1429,10 @@ Common branch graph versions are available at `/api/v1/core/forms/{formId}/versi
 
 Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
 
+## Protected AQ QR history after archival
+
+The Event program and survey campaign `qr-history` routes return existing distribution audit entries after Event archival. The caller needs current access to the Event's project and an active `survey.manage` grant for its workspace. Campaign history remains scoped to that campaign and, when supplied, its selected target. Responses contain audit timestamps, formats, outcomes, actor references and code generation references. Public entries and QR generation close when the Event is archived.
+
 ## Protected AQ pinned appearance
 
 A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/pinned-appearance?expectedVersionNo={targetVersionNo}`. The no-store response returns the matching target version and its pinned rendering theme tokens. A missing theme means the publication uses its default appearance. A stale target version or unreadable pinned snapshot returns a conflict. The response contains no design-image references or public entry code.
@@ -1524,7 +1528,9 @@ The protected download route `GET /api/v1/core/presentation-feedback-exports/{id
 
 Aggregate question and choice labels come from the visible answers’ pinned definitions. When compatible publications used different labels, the export joins the distinct labels with ` / ` in the same order as the protected results screen. Detail rows retain each answer’s original question label. The snapshot digest covers the selected output, so changing its rendered labels invalidates an earlier grant for those bytes.
 
-The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and numeric means are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
+Aggregate feedback export requests can select `numericMean`, `numericMedian`, `numericLowerQuartile`, `numericUpperQuartile`, `populationStdDev`, `numericModes`, and `numericFrequencies`. These values come from the same authorized projection as the summary. `numericModes` is an ordered array of numbers and `numericFrequencies` contains entries with numeric `value` and `responses` fields. JSON includes the arrays directly. CSV, XLSX, and PDF render them as compact JSON text. Undefined statistics use an unavailable cell.
+
+The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and scalar numeric statistics are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
 
 The XLSX attachment contains a Feedback worksheet with a header and the selected rows. The workbook preserves text as literal cells, including formula-like strings. Values beyond spreadsheet numeric precision use text to preserve their digits. A cell may contain at most 32,767 characters.
 
