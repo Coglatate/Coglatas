@@ -390,7 +390,10 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             app.UseRouting();
             app.UseMiddleware<TenantResolutionMiddleware>();
             if (realtimeClock is not null)
+            {
+                app.UseWebSockets();
                 app.UseMiddleware<RealtimeOriginMiddleware>();
+            }
             app.UseAuthentication();
             if (realtimeTrace is not null)
                 app.Use(realtimeTrace.ObservePrincipalAsync);
