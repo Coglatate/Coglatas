@@ -9,6 +9,7 @@ const engine = process.env.OIDC_BROWSER_ENGINE;
 const invite = process.env.OIDC_BROWSER_INVITE;
 const control = process.env.OIDC_BROWSER_CONTROL;
 const callbackPath = '/api/auth/google/callback';
+const realtimeMode = process.env.OIDC_BROWSER_REALTIME_MODE ?? 'none';
 
 function stage(value) {
   process.stdout.write('stage:' + value + '\n');
@@ -158,6 +159,106 @@ async function success(page, button) {
   await Promise.all([authorize(page, button), landed]);
 }
 
+async function runRealtimeJourney(browser) {
+  const fixture = await createContext(browser);
+  try {
+    const page = await fixture.context.newPage();
+    observe(page);
+    await page.goto(origin + '/app/register/invite?token=' + encodeURIComponent(invite));
+    await page.getByTestId('invite-google').waitFor({ state: 'visible', timeout: 30000 });
+    await page.waitForURL(url => !url.searchParams.has('token'));
+    await success(page, 'invite-google');
+    await currentUser(fixture.context);
+    await verifyCookie(fixture.context);
+    assert.deepEqual(fixture.errors, []);
+    stage('realtime-authenticated');
+
+    // Keep the production login flow, but isolate the locked SignalR browser
+    // library from Angular's other realtime consumers. No direct hub bypass.
+    const response = await page.goto(origin + '/host-test/realtime-page');
+    assert.equal(response?.status(), 200);
+    assert.ok((await response.headerValue('content-security-policy'))?.includes("script-src 'self'"));
+    await page.waitForFunction(() => typeof globalThis.signalR?.HubConnectionBuilder === 'function');
+
+    const csrfHeaders = await csrf(fixture.context);
+    const [socket, subscribed] = await Promise.all([
+      page.waitForEvent('websocket', {
+        predicate: socket => {
+          const url = new URL(socket.url());
+          return url.protocol === 'wss:' && url.host === new URL(origin).host && url.pathname === '/hubs/app';
+        },
+        timeout: 20000
+      }),
+      page.evaluate(async headers => {
+        const signalR = globalThis.signalR;
+        const state = { connection: null, events: [], closed: false };
+        const connection = new signalR.HubConnectionBuilder()
+          .withUrl('/hubs/app', {
+            withCredentials: true,
+            headers,
+            transport: signalR.HttpTransportType.WebSockets
+          })
+          .configureLogging(signalR.LogLevel.None)
+          .build();
+        state.connection = connection;
+        globalThis.fixtureRealtime = state;
+        connection.on('DurableEvent', event => state.events.push(event.eventId));
+        connection.onclose(() => { state.closed = true; });
+        // Reconnection is deliberately not enabled in this physical transport
+        // test. A server close must be observed before any client disposal.
+        await connection.start();
+        return connection.invoke('SubscribeUser');
+      }, csrfHeaders)
+    ]);
+    assert.deepEqual(subscribed, { allowed: true, code: 'Subscribed' });
+    assert.equal(socket.isClosed(), false);
+    stage('realtime-connected');
+
+    const postFixture = async path => {
+      const result = await fixture.context.request.post(origin + path, {
+        headers: { ...await csrf(fixture.context), 'X-Fixture-Control': control }
+      });
+      assert.equal(result.status(), 200);
+      const value = await result.json();
+      assert.match(value.eventId, /^[0-9a-f-]{36}$/i);
+      return value;
+    };
+    const positive = await postFixture('/host-test/realtime-positive');
+    assert.equal(positive.outcome, 'Delivered');
+    await page.waitForFunction(id => globalThis.fixtureRealtime.events.includes(id), positive.eventId,
+      { timeout: 20000 });
+    assert.equal(socket.isClosed(), false);
+    stage('realtime-positive');
+
+    const denied = await postFixture('/host-test/realtime-revoke');
+    assert.equal(denied.outcome, 'NoAuthorizedRecipient');
+    // Check the retained physical socket before forcing another invocation.
+    // This test does not require idle connections to close autonomously.
+    assert.equal(socket.isClosed(), false);
+    stage('realtime-revoked');
+    const invalid = await page.evaluate(async () => {
+      try {
+        const value = await globalThis.fixtureRealtime.connection.invoke('SubscribeUser');
+        return { allowed: value?.allowed === true };
+      } catch {
+        return { allowed: false };
+      }
+    });
+    assert.equal(invalid.allowed, false);
+    await page.waitForFunction(() => globalThis.fixtureRealtime.closed === true, undefined, { timeout: 20000 });
+    if (!socket.isClosed()) await socket.waitForEvent('close', { timeout: 20000 });
+    assert.equal(socket.isClosed(), true);
+    const events = await page.evaluate(() => globalThis.fixtureRealtime.events);
+    assert.deepEqual(events, [positive.eventId]);
+    assert.ok(!events.includes(denied.eventId));
+    assert.equal((await fixture.context.request.get(origin + '/api/auth/host-test')).status(), 401);
+    assert.deepEqual(fixture.errors, []);
+    stage('realtime-closed');
+  } finally {
+    await fixture.context.close();
+  }
+}
+
 async function run() {
   assert.ok(engine === 'chromium' || engine === 'webkit');
   assert.match(invite ?? '', /^[a-f0-9]{64}$/);
@@ -165,6 +266,12 @@ async function run() {
   stage('launch');
   const browser = await (engine === 'chromium' ? chromium : webkit).launch({ headless: true });
   try {
+    assert.ok(['none', 'expiry', 'revision'].includes(realtimeMode));
+    if (realtimeMode !== 'none') {
+      await runRealtimeJourney(browser);
+      stage('complete');
+      return;
+    }
     stage('no-invite');
     const first = await createContext(browser);
     let firstUser;
