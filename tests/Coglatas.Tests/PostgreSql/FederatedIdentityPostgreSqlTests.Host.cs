@@ -17,6 +17,7 @@ using Coglatas.Infrastructure.Security;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
 using Coglatas.Web.Middleware;
+using Coglatas.Web.Realtime;
 using Coglatas.Web.Security;
 using Coglatas.Web.Services;
 using Microsoft.AspNetCore.Antiforgery;
@@ -216,6 +217,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel) : IAsyncDisposable
     {
         public SyntheticGoogleProvider Provider { get; } = provider;
+        public IServiceProvider Services => app.Services;
 
         private static X509Certificate2 CreateCertificate()
         {
@@ -233,7 +235,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12, ""), "");
         }
 
-        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph)
+        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph, LiveRealtimeClock? realtimeClock = null)
         {
             var certificate = CreateCertificate();
             SyntheticGoogleProvider? provider = null;
@@ -243,7 +245,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             {
                 provider = new SyntheticGoogleProvider();
                 backchannel = new HttpClient(provider, disposeHandler: false);
-                app = BuildApplication(database, graph, certificate, provider, backchannel);
+                app = BuildApplication(database, graph, certificate, provider, backchannel, realtimeClock);
                 await app.StartAsync();
                 var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
                 // Transfer ownership only after successful startup.
@@ -270,7 +272,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         // Resources remain owned by OidcTestHost for the entire Kestrel lifetime.
         // No captured disposable is released by this builder method.
         private static WebApplication BuildApplication(string database, Graph graph,
-            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel)
+            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel, LiveRealtimeClock? realtimeClock)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
             builder.WebHost.UseKestrel().ConfigureKestrel(options =>
@@ -311,7 +313,13 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             services.AddScoped<ICurrentUser, CurrentUserService>();
             services.AddScoped<IPasswordHasher, Pbkdf2PasswordHasher>();
             services.AddScoped<ITokenHasher, Sha256TokenHasher>();
-            services.AddSingleton<IClock, HostClock>();
+            if (realtimeClock is null)
+                services.AddSingleton<IClock, HostClock>();
+            else
+            {
+                services.AddSingleton<IClock>(realtimeClock);
+                ConfigureLiveRealtimeFixture(services);
+            }
             services.AddSingleton(new AuthSecurityOptions());
             services.AddScoped<DbSessionCookieAuthenticationEvents>();
             var security = new SecurityOptions();
@@ -338,11 +346,15 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseRouting();
             app.UseMiddleware<TenantResolutionMiddleware>();
+            if (realtimeClock is not null)
+                app.UseMiddleware<RealtimeOriginMiddleware>();
             app.UseAuthentication();
             app.UseRateLimiter();
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             GoogleOidcHost.Map(app, settings);
+            if (realtimeClock is not null)
+                app.MapHub<AppHub>("/hubs/app");
             app.MapGet("/host-test/google-availability", async (HttpContext context,
                 ICurrentTenant tenant, IFederatedIdentityRepository identities, IUnitOfWork unitOfWork,
                 CancellationToken cancellationToken) => Results.Json(new HostAvailability(
