@@ -7,13 +7,16 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
+using Coglatas.Web;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
 using Coglatas.Web.Middleware;
@@ -34,6 +37,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -43,6 +47,8 @@ namespace Coglatas.Tests.PostgreSql;
 public sealed partial class FederatedIdentityPostgreSqlTests
 {
     private const string HostOrigin = "https://portal.example.test";
+    private const string BrowserOrigin = "https://portal.example.test:18443";
+    private const int BrowserPort = 18443;
     private const string HostClientId = "synthetic-client";
     private const string HostClientSecret = "synthetic-confidential-client-fixture";
     private const string HostTokenEndpoint = "https://oauth2.googleapis.com/token";
@@ -219,6 +225,15 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         public SyntheticGoogleProvider Provider { get; } = provider;
         public IServiceProvider Services => app.Services;
 
+        // A public fingerprint of this host's ephemeral TLS key. The isolated
+        // Chromium process must not receive a general certificate-error waiver.
+        public string TlsFixtureFingerprint()
+        {
+            using var key = certificate.GetRSAPublicKey()
+                ?? throw new InvalidOperationException("Missing fixture TLS public key.");
+            return Convert.ToBase64String(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
+        }
+
         private static X509Certificate2 CreateCertificate()
         {
             using var tlsKey = RSA.Create(2048);
@@ -235,7 +250,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12, ""), "");
         }
 
-        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph, LiveRealtimeClock? realtimeClock = null)
+        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph, BrowserFixture? browser = null, LiveRealtimeClock? realtimeClock = null)
         {
             var certificate = CreateCertificate();
             SyntheticGoogleProvider? provider = null;
@@ -243,9 +258,9 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             WebApplication? app = null;
             try
             {
-                provider = new SyntheticGoogleProvider();
+                provider = new SyntheticGoogleProvider(browser is null ? HostOrigin : BrowserOrigin);
                 backchannel = new HttpClient(provider, disposeHandler: false);
-                app = BuildApplication(database, graph, certificate, provider, backchannel, realtimeClock);
+                app = BuildApplication(database, graph, certificate, provider, backchannel, browser, realtimeClock);
                 await app.StartAsync();
                 var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
                 // Transfer ownership only after successful startup.
@@ -272,11 +287,16 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         // Resources remain owned by OidcTestHost for the entire Kestrel lifetime.
         // No captured disposable is released by this builder method.
         private static WebApplication BuildApplication(string database, Graph graph,
-            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel, LiveRealtimeClock? realtimeClock)
+            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel, BrowserFixture? browser, LiveRealtimeClock? realtimeClock)
         {
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                EnvironmentName = "Test",
+                WebRootPath = browser?.WebRoot
+            });
             builder.WebHost.UseKestrel().ConfigureKestrel(options =>
-                options.Listen(IPAddress.Loopback, 0, listener => listener.UseHttps(certificate)));
+                options.Listen(IPAddress.Loopback, browser is null ? 0 : BrowserPort,
+                    listener => listener.UseHttps(certificate)));
             builder.Logging.ClearProviders();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -284,7 +304,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 ["Authentication:Google:ConnectionId"] = graph.ConnectionId.ToString("D"),
                 ["Authentication:Google:ClientId"] = HostClientId,
                 ["Authentication:Google:ClientSecret"] = HostClientSecret,
-                ["Authentication:Google:PublicOrigin"] = HostOrigin,
+                ["Authentication:Google:PublicOrigin"] = browser is null ? HostOrigin : BrowserOrigin,
                 ["Tenancy:AppMode"] = "OnPremSingleTenant",
                 ["Tenancy:TenantResolutionStrategy"] = "ConfigDefault",
                 ["Tenancy:DefaultTenantSlug"] = graph.Tenant.Slug,
@@ -309,6 +329,13 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             services.AddScoped<IUserSessionService, UserSessionService>();
             services.AddScoped<IReadOnlySessionAuthority, UserSessionService>();
             services.AddScoped<IAuthService, AuthService>();
+            if (browser is not null)
+            {
+                services.AddSingleton(sp => sp.GetRequiredService<IOptions<TenancyOptions>>().Value);
+                services.AddScoped<ITenantAuthorizationService, TenantAuthorizationService>();
+                services.AddScoped<ITenantService, TenantService>();
+                services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
+            }
             services.AddScoped<IUnitOfWork>(sp => new EfUnitOfWork(sp.GetRequiredService<AppDbContext>()));
             services.AddScoped<IAuditLogger, DbAuditLogger>();
             services.AddScoped<ICurrentUser, CurrentUserService>();
@@ -343,8 +370,24 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 options.Backchannel = backchannel;
             });
 
+            if (browser is not null && realtimeClock is not null)
+                services.AddSingleton<BrowserRealtimeTrace>();
+
             var app = builder.Build();
+            var realtimeTrace = browser is not null && realtimeClock is not null
+                ? app.Services.GetRequiredService<BrowserRealtimeTrace>() : null;
+            if (realtimeTrace is not null)
+                app.Use(realtimeTrace.ObserveIngressAsync);
             app.UseMiddleware<SecurityHeadersMiddleware>();
+            if (browser is not null)
+            {
+                app.UseStaticFiles(new StaticFileOptions
+                {
+                    RequestPath = AngularSpaFallback.AppRequestPath,
+                    OnPrepareResponse = context => AngularSpaFallback.ApplyStaticFileHeaders(
+                        context.Context.Response, context.Context.Request.Path)
+                });
+            }
             app.UseRouting();
             app.UseMiddleware<TenantResolutionMiddleware>();
             if (realtimeClock is not null)
@@ -353,19 +396,60 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 app.UseMiddleware<RealtimeOriginMiddleware>();
             }
             app.UseAuthentication();
+            if (realtimeTrace is not null)
+                app.Use(realtimeTrace.ObservePrincipalAsync);
             app.UseRateLimiter();
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             GoogleOidcHost.Map(app, settings);
             if (realtimeClock is not null)
+            {
                 app.MapHub<AppHub>("/hubs/app");
+                if (browser is not null)
+                    MapBrowserRealtimeFixture(app, database, graph, browser, realtimeClock);
+            }
             app.MapGet("/host-test/google-availability", async (HttpContext context,
                 ICurrentTenant tenant, IFederatedIdentityRepository identities, IUnitOfWork unitOfWork,
                 CancellationToken cancellationToken) => Results.Json(new HostAvailability(
                     await GoogleOidcHost.IsAvailableAsync(context, settings, tenant,
                         identities, unitOfWork, cancellationToken))));
-            app.MapGet("/api/security/csrf-token", (HttpContext context, IAntiforgery antiforgery) =>
-                Results.Json(new CsrfTokenResponse(antiforgery.GetAndStoreTokens(context).RequestToken!, SecurityOptions.CsrfHeaderName)));
+            if (browser is null)
+            {
+                app.MapGet("/api/security/csrf-token", (HttpContext context, IAntiforgery antiforgery) =>
+                    Results.Json(new CsrfTokenResponse(antiforgery.GetAndStoreTokens(context).RequestToken!, SecurityOptions.CsrfHeaderName)));
+            }
+            else
+            {
+                app.MapControllers();
+                app.MapGet("/api/ui/runtime-config.js", async (HttpContext context,
+                    ICurrentTenant tenant, IFederatedIdentityRepository identities, IUnitOfWork unitOfWork,
+                    CancellationToken cancellationToken) =>
+                {
+                    var available = await GoogleOidcHost.IsAvailableAsync(context, settings, tenant,
+                        identities, unitOfWork, cancellationToken);
+                    context.Response.Headers.CacheControl = "no-store";
+                    var flags = new Dictionary<string, bool>
+                    {
+                        ["authentication.google"] = available,
+                        ["realtime.signalR"] = IsFacadeBrowserMode(browser.RealtimeMode) &&
+                            realtimeTrace?.FacadeEnabled == true
+                    };
+                    return Results.Text($"window.__COGLATAS_FEATURE_FLAGS__ = {JsonSerializer.Serialize(flags)};",
+                        "text/javascript; charset=utf-8");
+                });
+                // This synthetic grant route exists only in the isolated test
+                // process. It cannot be enabled in the production composition root.
+                app.MapPost("/host-test/provider-grant", (HttpContext context, BrowserGrant grant) =>
+                {
+                    if (!IPAddress.IsLoopback(context.Connection.RemoteIpAddress!) ||
+                        context.Request.Headers["X-Fixture-Control"].ToString() != browser.Control ||
+                        string.IsNullOrWhiteSpace(grant.Nonce) || grant.Nonce.Length > 512 ||
+                        string.IsNullOrWhiteSpace(grant.Challenge) || grant.Challenge.Length > 128)
+                        return Results.NotFound();
+                    return Results.Json(new { code = provider.IssueCode(grant.Nonce, grant.Challenge, "valid") });
+                });
+                AngularSpaFallback.MapEndpointFallback(app, browser.WebRoot);
+            }
             app.MapGet("/api/auth/host-test", (HttpContext context) =>
                 Results.Json(new HostIdentity(
                     Guid.Parse(context.User.FindFirstValue(ClaimTypes.NameIdentifier)!),
@@ -458,8 +542,11 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         private readonly ConcurrentDictionary<string, SyntheticGrant> _codes = new(StringComparer.Ordinal);
         private int _exchangeCount;
 
-        public SyntheticGoogleProvider()
+        private readonly string _origin;
+
+        public SyntheticGoogleProvider(string origin)
         {
+            _origin = origin;
             Metadata = new OpenIdConnectConfiguration
             {
                 Issuer = FederatedIdentityAdmission.GoogleIssuer,
@@ -490,7 +577,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             if (!_codes.TryRemove(form["code"].ToString(), out var grant) ||
                 form["client_id"].ToString() != HostClientId ||
                 form["client_secret"].ToString() != HostClientSecret ||
-                form["redirect_uri"].ToString() != HostOrigin + GoogleOidcHost.CallbackPath ||
+                form["redirect_uri"].ToString() != _origin + GoogleOidcHost.CallbackPath ||
                 form["grant_type"].ToString() != "authorization_code" ||
                 string.IsNullOrWhiteSpace(form["code_verifier"]) ||
                 Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"].ToString()))) != grant.Challenge)
