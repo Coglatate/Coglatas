@@ -342,6 +342,123 @@ async function runRealtimeJourney(browser) {
   }
 }
 
+async function runAngularRealtimeJourney(browser) {
+  const fixture = await createContext(browser);
+  try {
+    const loginPage = await fixture.context.newPage();
+    observe(loginPage);
+    await loginPage.goto(origin + '/app/register/invite?token=' + encodeURIComponent(invite));
+    await loginPage.getByTestId('invite-google').waitFor({ state: 'visible', timeout: 30000 });
+    await loginPage.waitForURL(url => !url.searchParams.has('token'));
+    await success(loginPage, 'invite-google');
+    await currentUser(fixture.context);
+    await verifyCookie(fixture.context);
+    assert.deepEqual(fixture.errors, []);
+    await loginPage.close();
+    stage('realtime-authenticated');
+
+    if (engine === 'chromium') {
+      await fixture.context.unrouteAll({ behavior: 'wait' });
+      diagnostic('chromium-http-interception-ended');
+    }
+    const enabled = await fixture.context.request.post(origin + '/host-test/realtime-facade-enable', {
+      headers: { ...await csrf(fixture.context), 'X-Fixture-Control': control }
+    });
+    assert.equal(enabled.status(), 204);
+
+    const page = await fixture.context.newPage();
+    observe(page);
+    if (engine === 'chromium') await observeChromiumWebSocket(fixture.context, page);
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.origin !== origin) return;
+      const label = new Map([
+        ['/hubs/app/negotiate', 'negotiate'],
+        ['/api/auth/status', 'facade-status'],
+        ['/api/tenants/current', 'facade-tenant']
+      ]).get(url.pathname);
+      if (label) diagnostic(label + '-http-' + response.status());
+    });
+    const socketObserved = page.waitForEvent('websocket', {
+      predicate: socket => {
+        const url = new URL(socket.url());
+        return url.protocol === 'wss:' && url.host === new URL(origin).host && url.pathname === '/hubs/app';
+      },
+      timeout: 30000
+    }).then(socket => ({ socket }), () => ({ socket: null }));
+    const loaded = await page.goto(origin + '/app/host-test-realtime');
+    assert.equal(loaded?.status(), 200);
+    const probe = page.getByTestId('oidc-realtime-facade-probe');
+    await probe.waitFor({ state: 'visible', timeout: 30000 });
+    stage('facade-page-loaded');
+
+    const waitForProbe = expected => page.waitForFunction(values => {
+      const element = document.querySelector('[data-testid="oidc-realtime-facade-probe"]');
+      return element !== null && Object.entries(values).every(([key, value]) =>
+        element.getAttribute('data-' + key) === String(value));
+    }, expected, { timeout: 45000 });
+    await waitForProbe({
+      authenticated: true, 'has-user': true, 'has-tenant': true,
+      state: 'Connected', 'event-count': 0, projection: false
+    });
+    const { socket } = await socketObserved;
+    assert.ok(socket, 'Actual TLS WebSocket required');
+    assert.equal(socket.isClosed(), false);
+    const beforeClears = Number(await probe.getAttribute('data-session-clears'));
+    assert.ok(Number.isInteger(beforeClears) && beforeClears >= 0);
+    stage('facade-connected');
+
+    const postFixture = async path => {
+      const response = await fixture.context.request.post(origin + path, {
+        headers: { ...await csrf(fixture.context), 'X-Fixture-Control': control }
+      });
+      assert.equal(response.status(), 200);
+      const value = await response.json();
+      assert.match(value.eventId, /^[0-9a-f-]{36}$/i);
+      return value;
+    };
+    const positive = await postFixture('/host-test/realtime-positive');
+    assert.equal(positive.outcome, 'Delivered');
+    await waitForProbe({ authenticated: true, state: 'Connected', 'event-count': 1, projection: true });
+    assert.equal(socket.isClosed(), false);
+    stage('facade-positive');
+
+    // Observe the actual product client's canonical session status request.
+    // Never call the facade directly or disable its automatic reconnect policy.
+    const statusObserved = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.origin === origin && url.pathname === '/api/auth/status' &&
+        response.request().method() === 'GET';
+    }, { timeout: 45000 }).then(response => response, () => null);
+    const denied = await postFixture('/host-test/realtime-revoke');
+    assert.equal(denied.outcome, 'NoAuthorizedRecipient');
+    stage('facade-revoked');
+    if (!socket.isClosed()) await socket.waitForEvent('close', { timeout: 30000 });
+    assert.equal(socket.isClosed(), true);
+
+    const statusResponse = await statusObserved;
+    assert.ok(statusResponse, 'Canonical session status request required');
+    if (statusResponse.status() === 200) {
+      const value = await statusResponse.json();
+      assert.equal(value.isAuthenticated, false);
+    } else {
+      assert.ok([401, 403].includes(statusResponse.status()));
+    }
+    stage('facade-status-observed');
+    await waitForProbe({
+      authenticated: false, 'has-user': false, 'has-tenant': false,
+      state: 'Degraded', 'event-count': 1, projection: false
+    });
+    const afterClears = Number(await probe.getAttribute('data-session-clears'));
+    assert.ok(afterClears > beforeClears);
+    assert.equal((await fixture.context.request.get(origin + '/api/auth/host-test')).status(), 401);
+    assert.deepEqual(fixture.errors, []);
+    stage('facade-cleared');
+  } finally {
+    await fixture.context.close();
+  }
+}
+
 async function run() {
   assert.ok(engine === 'chromium' || engine === 'webkit');
   assert.match(invite ?? '', /^[a-f0-9]{64}$/);
@@ -364,9 +481,10 @@ async function run() {
   }
   const browser = await (engine === 'chromium' ? chromium : webkit).launch(launchOptions);
   try {
-    assert.ok(['none', 'expiry', 'revision'].includes(realtimeMode));
+    assert.ok(['none', 'expiry', 'revision', 'facade-expiry', 'facade-revision'].includes(realtimeMode));
     if (realtimeMode !== 'none') {
-      await runRealtimeJourney(browser);
+      if (realtimeMode.startsWith('facade-')) await runAngularRealtimeJourney(browser);
+      else await runRealtimeJourney(browser);
       stage('complete');
       return;
     }
