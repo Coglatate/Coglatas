@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEW_EVIDENCE_ONLY_NOT_APPROVED",
+  "sourceEvidence": {
+    "sourceSha": "168c5192d8b2dd4df22c2632b757975e735a84ee",
+    "treeSha": "3067abdbc9309ab90d87e3749640f58ae108c0ca",
+    "runId": "48278142564",
+    "attempt": "1",
+    "jobId": 148213233014,
+    "artifactId": 16269203993,
+    "archiveSha256": "8db6813ed94c1a49845425b0a780f93ba3816ce836e2efea69056e1d8436382b",
+    "closureSha256": "2baa726fe55c42a6c5af41d666495d6eb0c97b01c59aee99e1ab1d2ba1134b32",
+    "rootReceiptSha256": "11a14d68eabdfa5709824aa0e1a3181b3278339aa5a5bd5fa7218c22c9321e3a",
+    "archiveDigestVerified": true,
+    "previousWheelMetadataAndDependencyEdgesIdentical": true
+  },
+  "observedNotices": {
+    "bandit": [
+      {
+        "bytes": 10142,
+        "path": "bandit-1.9.4.dist-info/licenses/LICENSE",
+        "sha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b"
+      }
+    ],
+    "markdown-it-py": [
+      {
+        "bytes": 1078,
+        "path": "markdown_it_py-4.3.0.dist-info/licenses/LICENSE",
+        "sha256": "4a2260d6e2cd0f5a151a1e86dbfe7d3ed552b1e2beabf9941c1ba5c49cbce484"
+      },
+      {
+        "bytes": 1073,
+        "path": "markdown_it_py-4.3.0.dist-info/licenses/LICENSE.markdown-it",
+        "sha256": "792c48c5a849a15fdf9e37e8bcf9e6d1dd13b32b46c642a748a0a46a9919d473"
+      }
+    ],
+    "mdurl": [
+      {
+        "bytes": 2338,
+        "path": "mdurl-0.1.2.dist-info/LICENSE",
+        "sha256": "7c605df6e28667a9603118e98274f64a49ce3eed0d26fccce9534a345e0ef955"
+      }
+    ],
+    "pygments": [
+      {
+        "bytes": 11048,
+        "path": "pygments-2.21.0.dist-info/licenses/AUTHORS",
+        "sha256": "71a83872ad82f57be692cf827e048e2cd51d45169cfa1ea3f28706d97a872c0f"
+      },
+      {
+        "bytes": 1331,
+        "path": "pygments-2.21.0.dist-info/licenses/LICENSE",
+        "sha256": "a9d66f1d526df02e29dce73436d34e56e8632f46c275bbdffc70569e882f9f17"
+      }
+    ],
+    "pyyaml": [
+      {
+        "bytes": 1101,
+        "path": "pyyaml-6.0.4.dist-info/licenses/LICENSE",
+        "sha256": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+      }
+    ],
+    "rich": [
+      {
+        "bytes": 1056,
+        "path": "rich-15.0.0.dist-info/licenses/LICENSE",
+        "sha256": "deed7c17a4318158190a3ea239cc879a5a50271cebb98ae7025f48fbe58dca15"
+      }
+    ],
+    "stevedore": [
+      {
+        "bytes": 2860,
+        "path": "stevedore-5.10.0.dist-info/licenses/AUTHORS",
+        "sha256": "98ca7d18500d131b111a5a006a77a7187d04958e1c8dcb9d6bba595146f70b24"
+      },
+      {
+        "bytes": 11358,
+        "path": "stevedore-5.10.0.dist-info/licenses/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  },
+  "advisoryService": {
+    "url": "https://api.osv.dev/v1/querybatch",
+    "ecosystem": "PyPI",
+    "requestScope": "Only public frozen package names and versions; no repository source, private paths or secrets.",
+    "responseLimitBytes": 1048576
+  },
+  "limitations": [
+    "The frozen notice digests establish identity, not legal clearance.",
+    "Native members need separate upstream component, build provenance, license and advisory review.",
+    "OSV counts are a time-specific observation of package-coordinate matches, not a complete vulnerability assessment.",
+    "No installation, imports, scanner execution or release admission."
+  ]
+}

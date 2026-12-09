@@ -39,7 +39,14 @@ class CoverageScopeTests(unittest.TestCase):
                           "github/codeql-action/init", "github/codeql-action/analyze",
                           "github/codeql-action/autobuild"):
             self.assertNotIn(forbidden, workflow)
-        for trigger in ("  push:", "  pull_request:", "  merge_group:", "  schedule:"):
+        # Only the temporary, exact branch and exact workflow path may trigger push.
+        self.assertEqual(workflow.count("\n  push:"), 1)
+        self.assertIn(
+            '  push:\n    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]\n'
+            '    paths: [".github/workflows/coverage-quality.yml"]\n',
+            workflow,
+        )
+        for trigger in ("  pull_request:", "  merge_group:", "  schedule:"):
             self.assertNotIn("\n" + trigger, workflow)
         self.assertIn("permissions: {}", workflow)
         self.assertFalse((ROOT / ".github/workflows/sonarcloud-ci.yml").exists())

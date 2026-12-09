@@ -258,6 +258,7 @@ class PythonProcessCoverageTests(unittest.TestCase):
         self.assertTrue(config.get_option('run:branch'))
         self.assertTrue(config.get_option('run:parallel'))
         self.assertEqual(set(config.get_option('run:include')), {
+            ROOT.as_posix() + '/scripts/ci/inventory_python_sast_review.py',
             ROOT.as_posix() + '/scripts/ci/inventory_python_sast_closure.py',
             ROOT.as_posix() + '/scripts/ci/inspect_python_sast_wheel.py',
             ROOT.as_posix() + '/scripts/ci/qualify_frontend_runner_coverage.py',

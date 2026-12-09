@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Inventory notice bytes, native members and advisory metadata without execution.
+
+Only public upstream wheel metadata and package coordinates are handled.
+No repository source is transmitted, and no candidate package is installed.
+A successful inventory never constitutes license, security or release approval.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import zipfile
+from urllib.request import Request, build_opener
+
+from pip._vendor.packaging.tags import sys_tags
+
+from inspect_python_sast_wheel import validate_archive_names
+from inventory_changed_csharp_coverage import git
+from inventory_python_sast_closure import (
+    NoRedirect, inspect_wheel, require_frozen_record, validate_frozen,
+)
+from verify_native_coverage_evidence import digest, load_json, owned_file, validate_identity
+
+ROOT = Path(__file__).resolve().parents[2]
+POLICY = "governance/python-sast-review-candidate.json"
+FROZEN = "governance/python-sast-closure-candidate.json"
+CLOSURE = "artifacts/python-sast-wheel/closure.json"
+REVIEW = "artifacts/python-sast-wheel/component-review.json"
+OSV = "https://api.osv.dev/v1/querybatch"
+LIMIT = 1024 * 1024
+NATIVE_SUFFIX = re.compile(r"(?i)(?:\.so(?:\.\d+)*|\.pyd|\.dll|\.dylib|\.a|\.lib|\.exe|\.o)$")
+
+
+def check_notices(actual: list, expected: list) -> None:
+    if not expected or not isinstance(actual, list) or actual != expected:
+        raise ValueError("Frozen bundled notice inventory differs")
+
+
+def native_kind(name: str, prefix: bytes) -> str | None:
+    if prefix.startswith(b"\x7fELF"):
+        return "ELF"
+    if prefix.startswith(b"MZ"):
+        return "PE_CANDIDATE"
+    if prefix[:4] in (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+                      b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe"):
+        return "MACH_O"
+    if prefix.startswith(b"!<arch>\n"):
+        return "STATIC_ARCHIVE"
+    if NATIVE_SUFFIX.search(name):
+        return "NATIVE_SUFFIX_REVIEW"
+    return None
+
+
+def archive_inventory(path: Path) -> dict:
+    native = []
+    python_members = 0
+    with zipfile.ZipFile(path) as archive:
+        validate_archive_names(archive)
+        members = [info for info in archive.infolist() if not info.is_dir()]
+        for info in members:
+            with archive.open(info) as handle:
+                prefix = handle.read(8)
+                kind = native_kind(info.filename, prefix)
+                if kind:
+                    hasher = hashlib.sha256(prefix)
+                    for chunk in iter(lambda: handle.read(65536), b""):
+                        hasher.update(chunk)
+                    native.append({"path": info.filename, "bytes": info.file_size,
+                                   "sha256": hasher.hexdigest(), "kind": kind})
+            python_members += info.filename.endswith(".py")
+    return {"archiveFileCount": len(members), "pythonSourceFileCount": python_members,
+            "nativeMembers": sorted(native, key=lambda entry: entry["path"]),
+            "nativeComponentReview": "PENDING" if native else "NO_NATIVE_MEMBER_IDENTIFIED",
+            "noticeTermsReview": "PENDING", "wholeWheelLicenseApproval": "NOT_EVALUATED"}
+
+
+def advisory_queries(frozen: dict) -> list[dict]:
+    return [{"package": {"ecosystem": "PyPI", "name": name},
+             "version": entry["version"]} for name, entry in sorted(frozen.items())]
+
+
+def parse_advisories(payload: dict, queries: list[dict]) -> dict:
+    if not isinstance(payload, dict) or set(payload) != {"results"}:
+        raise ValueError("Unexpected OSV response shape")
+    results = payload["results"]
+    if not isinstance(results, list) or len(results) != len(queries):
+        raise ValueError("OSV response count differs from queries")
+    counts = []
+    combined = set()
+    for result, query in zip(results, queries):
+        if not isinstance(result, dict) or set(result) - {"vulns", "next_page_token"}:
+            raise ValueError("Unexpected OSV result shape")
+        # Never treat a truncated response as a complete observation.
+        if result.get("next_page_token"):
+            raise ValueError("Incomplete paginated OSV result; manual review required")
+        records = result.get("vulns", [])
+        if not isinstance(records, list):
+            raise ValueError("Invalid OSV advisory list")
+        identities = set()
+        for record in records:
+            if (not isinstance(record, dict) or not isinstance(record.get("id"), str)
+                    or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", record["id"])
+                    or not isinstance(record.get("modified"), str) or not record["modified"]):
+                raise ValueError("Invalid OSV advisory identity")
+            if record["id"] in identities:
+                raise ValueError("Duplicate OSV advisory identity in package result")
+            identities.add(record["id"])
+        combined.update(identities)
+        counts.append({"name": query["package"]["name"], "version": query["version"],
+                       "matchedAdvisoryCount": len(identities)})
+    return {"queriedPackageCount": len(queries), "packages": counts,
+            "distinctMatchedAdvisoryCount": len(combined),
+            "status": "PACKAGE_ADVISORY_METADATA_OBSERVED",
+            "dependencyVulnerabilityReview": "PENDING",
+            "releaseAdmission": "NOT_EVALUATED"}
+
+
+def observe_advisories(frozen: dict) -> dict:
+    queries = advisory_queries(frozen)
+    body = json.dumps({"queries": queries}, sort_keys=True).encode("utf-8")
+    request = Request(OSV, data=body, method="POST",
+                      headers={"Content-Type": "application/json", "Accept": "application/json",
+                               "User-Agent": "Coglatas-public-wheel-advisory-qualification"})
+    with build_opener(NoRedirect()).open(request, timeout=30) as response:
+        raw = response.read(LIMIT + 1)
+    if len(raw) > LIMIT:
+        raise ValueError("OSV response exceeds inspection budget")
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate OSV JSON key")
+            result[key] = value
+        return result
+    observation = parse_advisories(json.loads(raw, object_pairs_hook=unique), queries)
+    observation.update({"service": OSV, "observedAtUtc": datetime.now(timezone.utc).isoformat(),
+                        "requestSha256": hashlib.sha256(body).hexdigest(),
+                        "responseSha256": hashlib.sha256(raw).hexdigest()})
+    return observation
+
+
+def write_receipt(path: Path, data: dict) -> None:
+    with path.open("x", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wheel-dir", required=True, type=Path)
+    args = parser.parse_args()
+    root = ROOT.resolve()
+    sha, run, attempt = (os.environ[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+    tree = git(root, "rev-parse", "HEAD^{tree}").decode().strip()
+    validate_identity(sha, tree, run, attempt)
+    if git(root, "rev-parse", "HEAD").decode().strip() != sha:
+        raise ValueError("Wrong checkout")
+    identity = {"sourceSha": sha, "treeSha": tree, "runId": run, "attempt": attempt}
+    policy_file, frozen_file = (owned_file(root, name) for name in (POLICY, FROZEN))
+    for relative, path in ((POLICY, policy_file), (FROZEN, frozen_file)):
+        if path.read_bytes() != git(root, "show", sha + ":" + relative):
+            raise ValueError("Candidate review policy differs from Git")
+    policy, frozen_policy = load_json(policy_file), load_json(frozen_file)
+    if (policy.get("schemaVersion") != 1 or policy.get("status") != "REVIEW_EVIDENCE_ONLY_NOT_APPROVED"
+            or policy["advisoryService"]["url"] != OSV
+            or policy["advisoryService"]["ecosystem"] != "PyPI"
+            or policy["advisoryService"]["responseLimitBytes"] != LIMIT
+            or frozen_policy["status"] != "FROZEN_METADATA_ONLY_NOT_APPROVED"):
+        raise ValueError("Unexpected inspection-only review policy")
+    closure_file = owned_file(root, CLOSURE)
+    closure = load_json(closure_file)
+    if (closure.get("schemaVersion") != 1 or any(closure.get(k) != v for k, v in identity.items())
+            or closure.get("status") != "CANDIDATE_WHEEL_CLOSURE_INSPECTED"
+            or closure.get("acquisitionMode") != "EXACT_FROZEN_WHEEL_REPLAY"
+            or closure.get("policySha256") != digest(frozen_file)
+            or closure.get("installed") is not False or closure.get("executed") is not False
+            or closure.get("licenseApproval") != "NOT_EVALUATED"
+            or closure.get("releaseAdmission") != "NOT_EVALUATED"):
+        raise ValueError("Missing current-run frozen wheel closure")
+    supported = set(sys_tags())
+    frozen = validate_frozen(frozen_policy, supported)
+    records = {record["name"]: record for record in closure["wheels"]}
+    if (set(records) != set(frozen) or len(closure["wheels"]) != len(frozen)
+            or set(policy["observedNotices"]) != set(frozen)):
+        raise ValueError("Frozen review wheel set differs")
+    folder = args.wheel_dir.resolve(strict=True)
+    folder.relative_to(Path(os.environ["RUNNER_TEMP"]).resolve())
+    if args.wheel_dir.is_symlink() or not folder.is_dir():
+        raise ValueError("Invalid candidate wheel directory")
+    if {path.name for path in folder.iterdir()} != {entry["filename"] for entry in frozen.values()}:
+        raise ValueError("Unexpected wheel directory contents")
+    packages = []
+    for name, entry in sorted(frozen.items()):
+        path = folder / entry["filename"]
+        record = inspect_wheel(path, supported, closure["environment"]["python_full_version"])
+        require_frozen_record(record, frozen)
+        # Reconcile all metadata from the previous step before the new audit.
+        if {**record, "url": entry["url"]} != records[name]:
+            raise ValueError("Current wheel inventory differs from closure receipt")
+        notices = record["licenseEvidence"]["notices"]
+        check_notices(notices, policy["observedNotices"][name])
+        packages.append({"name": name, "version": entry["version"],
+                         "wheelSha256": entry["sha256"], "notices": notices,
+                         **archive_inventory(path)})
+    common = {"schemaVersion": 1, **identity, "policySha256": digest(policy_file),
+              "closureSha256": digest(closure_file), "installed": False, "executed": False,
+              "licenseApproval": "NOT_EVALUATED", "productSastStatus": "NOT_EVALUATED",
+              "releaseAdmission": "NOT_EVALUATED"}
+    output = root / REVIEW
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_receipt(output, {**common, "status": "WHEEL_COMPONENT_EVIDENCE_COMPLETE",
+                           "packages": packages, "noticeCount": sum(len(p["notices"]) for p in packages),
+                           "nativeMemberCount": sum(len(p["nativeMembers"]) for p in packages)})
+    # Preserve the local receipt if the external advisory service is unavailable.
+    observation = observe_advisories(frozen)
+    write_receipt(output.with_name("dependency-advisories.json"),
+                  {**common, **observation, "componentReviewSha256": digest(output)})
+    print("Frozen wheel component and advisory evidence inspected; approval NOT_EVALUATED")
+
+
+if __name__ == "__main__":
+    main()

@@ -27,6 +27,9 @@ on:
       - "governance/python-sast-closure-candidate.json"
       - "scripts/ci/inventory_python_sast_closure.py"
       - "scripts/ci/test-python-sast-closure.py"
+      - "governance/python-sast-review-candidate.json"
+      - "scripts/ci/inventory_python_sast_review.py"
+      - "scripts/ci/test-python-sast-review.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -64,6 +67,9 @@ on:
       - "governance/python-sast-closure-candidate.json"
       - "scripts/ci/inventory_python_sast_closure.py"
       - "scripts/ci/test-python-sast-closure.py"
+      - "governance/python-sast-review-candidate.json"
+      - "scripts/ci/inventory_python_sast_review.py"
+      - "scripts/ci/test-python-sast-review.py"
       - "scripts/ci/test-main-lint-control.py"
       - "scripts/ci/sonar-python.coveragerc"
       - "governance/sdk-security-inventory.json"
@@ -155,6 +161,9 @@ jobs:
 
       - name: Test exact Main lint control preparation
         run: python3 -B scripts/ci/test-main-lint-control.py
+
+      - name: Test Python SAST component and advisory inventory
+        run: python3 -B scripts/ci/test-python-sast-review.py
 
       - name: Test Python SAST dependency closure inspection
         run: python3 -B scripts/ci/test-python-sast-closure.py

@@ -240,3 +240,10 @@ PyPI metadata and the active graph, refuse URL/hash/size or availability
 drift, and retain unapproved metadata-only status. No implicit dependency
 updates or installation. Full license, notice and vulnerability review is
 still required before analyzer activation.
+
+The frozen replay verified identical historical wheel metadata and
+dependency edges. The next inspection-only review inventories exact
+notice bytes and native members, and queries OSV using public package
+coordinates only. Advisory matches are aggregate observations; no
+scanner, license, security or release approval. Native dependency
+provenance and individual terms remain under review.

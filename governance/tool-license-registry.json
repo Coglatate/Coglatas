@@ -77,10 +77,10 @@
       "version": "1.9.4",
       "engineLicense": "Apache-2.0 (exact wheel legacy License declaration and bundled LICENSE match verified at bff1d316)",
       "source": "https://pypi.org/project/bandit/1.9.4/",
-      "pending": "Replay fixed seven wheel identities; review all bundled notices and plugin source licenses, native PyYAML components, dependency vulnerability and attestation evidence before any activation.",
+      "pending": "Qualify actual notice/native-member inventory and public PyPI advisory counts. Individual notice terms, native component/build provenance, plugin licensing, vulnerability disposition and attestation review remain pending; no execution.",
       "wheelSha256": "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e",
       "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
-      "qualification": "Exact Linux x86_64 CPython 3.13 candidate closure of seven wheels verified on e635bbd2 (root 15 tests, closure 13 tests). Freeze these exact public wheels for replay, with no install or execution.",
+      "qualification": "Exact frozen replay on 168c5192 passed 20 closure and 15 wheel tests; all seven wheel metadata records and graph edges match the historical resolution. Ten recognized notice records frozen.",
       "sourceLicense": {
         "publisherCommit": "92ae8b82fb422a639f0ed8d99e96cea769594e08",
         "path": "LICENSE",
@@ -113,6 +113,19 @@
         "pip": "26.3",
         "packaging": "26.3",
         "archiveDigestVerified": true
+      },
+      "frozenReplayEvidence": {
+        "sourceSha": "168c5192d8b2dd4df22c2632b757975e735a84ee",
+        "treeSha": "3067abdbc9309ab90d87e3749640f58ae108c0ca",
+        "runId": "48278142564",
+        "attempt": "1",
+        "jobId": 148213233014,
+        "artifactId": 16269203993,
+        "archiveSha256": "8db6813ed94c1a49845425b0a780f93ba3816ce836e2efea69056e1d8436382b",
+        "closureSha256": "2baa726fe55c42a6c5af41d666495d6eb0c97b01c59aee99e1ab1d2ba1134b32",
+        "rootReceiptSha256": "11a14d68eabdfa5709824aa0e1a3181b3278339aa5a5bd5fa7218c22c9321e3a",
+        "archiveDigestVerified": true,
+        "previousWheelMetadataAndDependencyEdgesIdentical": true
       }
     },
     {

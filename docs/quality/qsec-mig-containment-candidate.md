@@ -588,3 +588,40 @@ Updated live fixed-Main control and diagnostic bases; the original Main
 lint-runner blob is unchanged. Previous evidence applies only to its
 recorded revisions. Fresh qualification against synchronized Main is
 required. No write to Main.
+
+## Frozen replay success; component/advisory evidence and current-Main coverage
+
+At 168c5192, exact frozen replay succeeded in run 48278142564,
+job 148213233014. All 20 closure and 15 root-wheel tests passed.
+Downloaded artifact 16269203993; verified ZIP, closure and root-receipt
+digests. The seven complete wheel metadata records and active graph
+edges are identical to the prior resolution; ten recognized notice
+records are now individually frozen in the review-only policy. This
+is not individual notice-terms or whole-wheel clearance.
+
+Add a metadata-only component receipt that rechecks each actual wheel,
+exact notice inventory and source-bound current-run closure; inventory
+native archive members by suffix and magic, with byte digests and
+explicit pending native-component review. No candidate imports,
+installation or code execution. Follow with a bounded OSV querybatch
+observation of the seven public PyPI name/version pairs only. Validate
+the complete response shape, reject pagination or ambiguous records,
+retain aggregate counts and response digest, not raw advisories or
+repository source. Failure of the advisory observation cannot erase
+the local component receipt and does not count as zero findings.
+Zero matches, if observed, do not clear vulnerability review. Eight
+synthetic tests qualify notice, native-member and advisory boundaries.
+
+The SDK product inventory, duplication shadow, publication diagnostic,
+Actions static analysis and LegacyNameGuard passed on 168c5192.
+Latest Main control a173af805 again reconciled all 195 rule rows with
+zero increases; both absolute lint jobs failed 159 inherited ceilings.
+
+A temporary exact-branch, workflow-path-limited coverage push trigger
+runs the expanded native cohort and actual coverage shadow consumer
+against current Main a173af805. Remove this trigger after qualification.
+Manual dispatch still needs an explicit reviewed base. Neither native
+coverage nor the separate frontend runner diagnostic is promoted to a
+required check or combined across runs. No quality or release admission.
+
+OSV API contract: https://google.github.io/osv.dev/post-v1-querybatch/.
