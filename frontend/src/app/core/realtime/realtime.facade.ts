@@ -839,6 +839,13 @@ export class RealtimeFacade {
       // Terminal transport loss is HTTP fallback, not a new session/Tenant
       // attempt whose initial presentation must wait for reauthorization.
       this.initialSynchronizationSettledState.set(true);
+      // A terminal SignalR close does not identify its cause. Recheck the
+      // canonical HTTP session instead of inferring revocation from a network
+      // failure. This also covers persisted federated expiry or connection
+      // invalidation that rejects the reconnect without an invalidation frame.
+      if (this.httpIsLikelyAvailable() && this.canConnect()) {
+        void this.refreshSessionAfterConnectionFailure();
+      }
     }
   }
 
