@@ -49,3 +49,17 @@
     padding: 1rem;
   }
 }
+
+.invite-registration-page__google {
+  min-height: var(--coglatas-touch-target);
+  width: 100%;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--coglatas-color-bg-input);
+  color: var(--coglatas-color-text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.invite-registration-page__google:disabled { cursor: wait; opacity: .65; }
+.invite-registration-page__google-error { margin: 0; color: var(--coglatas-color-danger); }

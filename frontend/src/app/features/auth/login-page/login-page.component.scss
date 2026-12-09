@@ -153,3 +153,16 @@
   .login-page__brand-panel { padding: 24px 16px; }
   .login-page__field input { font-size: 16px; }
 }
+
+.login-page__google {
+  min-height: var(--coglatas-touch-target);
+  width: 100%;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--coglatas-color-bg-input);
+  color: var(--coglatas-color-text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.login-page__google:disabled { cursor: wait; opacity: .65; }

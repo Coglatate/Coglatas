@@ -11,6 +11,9 @@ import {
   ANONYMOUS_AUTH_SESSION
 } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
+import { GoogleSignInService } from '../../../core/auth/google-sign-in.service';
+import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
+import { Subject } from 'rxjs';
 import { COGLATAS_INVITE_REGISTRATION_SCENARIO, InviteRegistrationFacade } from '../invite-registration.facade';
 import { INVITE_REGISTRATION_SCENARIOS } from '../invite-registration.mock';
 import { InviteRegistrationScenario } from '../invite-registration.types';
@@ -332,6 +335,44 @@ describe('InviteRegistrationPageComponent', () => {
     expect(TestBed.inject(InviteRegistrationFacade).bootstrapActions()).toEqual([]);
     httpMock.expectNone('/api/auth/me');
     httpMock.verify();
+  });
+
+  it('offers Google only for usable invites and retains the invite token solely in the request boundary', async () => {
+    const token = 'SYNTHETIC-INVITE-NOT-RENDERED';
+    const fixture = await renderPage(INVITE_REGISTRATION_SCENARIOS.defaultValid, token);
+    const element = fixture.nativeElement as HTMLElement;
+    const flags = TestBed.inject(FrontendFeatureFlagsService);
+    flags.setForTesting({});
+    fixture.detectChanges();
+    expect(element.querySelector('[data-testid="invite-google"]')).toBeNull();
+
+    flags.setForTesting({ 'authentication.google': true });
+    const pending = new Subject<void>();
+    const begin = vi.spyOn(TestBed.inject(GoogleSignInService), 'begin').mockReturnValue(pending);
+    fixture.detectChanges();
+    expect(element.innerHTML).not.toContain(token);
+    const button = element.querySelector<HTMLButtonElement>('[data-testid="invite-google"]')!;
+    button.click();
+    fixture.detectChanges();
+    expect(begin).toHaveBeenCalledExactlyOnceWith(token);
+    expect(button.disabled).toBe(true);
+    fixture.componentInstance.startGoogleRegistration();
+    fixture.componentInstance.submitRegistration({ displayName: 'Synthetic user', password: 'SyntheticPassword123' });
+    expect(begin).toHaveBeenCalledOnce();
+    expect(TestBed.inject(InviteRegistrationFacade).submittedModel()).toBeNull();
+
+    pending.error(new Error('synthetic failure'));
+    fixture.detectChanges();
+    expect(element.querySelector('[data-testid="invite-google-error"]')).not.toBeNull();
+    expect(button.disabled).toBe(false);
+    expect(element.innerHTML).not.toContain(token);
+  });
+
+  it('does not offer Google for a missing invite even when the connection is available', async () => {
+    const fixture = await renderPage(INVITE_REGISTRATION_SCENARIOS.defaultValid, null);
+    TestBed.inject(FrontendFeatureFlagsService).setForTesting({ 'authentication.google': true });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="invite-google"]')).toBeNull();
   });
 
   it('does not trim password before submit model construction', async () => {
