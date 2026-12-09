@@ -10,6 +10,7 @@ const invite = process.env.OIDC_BROWSER_INVITE;
 const control = process.env.OIDC_BROWSER_CONTROL;
 const callbackPath = '/api/auth/google/callback';
 const realtimeMode = process.env.OIDC_BROWSER_REALTIME_MODE ?? 'none';
+const tlsFixtureFingerprint = process.env.OIDC_BROWSER_TLS_FIXTURE_FINGERPRINT ?? '';
 
 function stage(value) {
   process.stdout.write('stage:' + value + '\n');
@@ -159,6 +160,33 @@ async function success(page, button) {
   await Promise.all([authorize(page, button), landed]);
 }
 
+async function observeChromiumWebSocket(context, page) {
+  const session = await context.newCDPSession(page);
+  const requests = new Set();
+  session.on('Network.webSocketCreated', event => {
+    const url = new URL(event.url);
+    if (url.protocol === 'wss:' && url.host === new URL(origin).host && url.pathname === '/hubs/app') {
+      requests.add(event.requestId);
+      diagnostic('chromium-ws-created');
+    }
+  });
+  session.on('Network.webSocketHandshakeResponseReceived', event => {
+    if (!requests.has(event.requestId)) return;
+    const status = event.response.status;
+    if (Number.isInteger(status) && status >= 100 && status <= 599)
+      diagnostic('chromium-ws-http-' + status);
+  });
+  session.on('Network.webSocketFrameError', event => {
+    if (!requests.has(event.requestId)) return;
+    // Classify the local error, never publish its URL, headers or full text.
+    const error = event.errorMessage ?? '';
+    const category = /ERR_CERT_|ERR_SSL_|certificate/i.test(error) ? 'certificate'
+      : /ERR_CONNECTION_|ERR_PROXY_|ERR_TUNNEL_|ERR_NAME_NOT_RESOLVED/i.test(error) ? 'transport' : 'other';
+    diagnostic('chromium-ws-' + category + '-error');
+  });
+  await session.send('Network.enable');
+}
+
 async function runRealtimeJourney(browser) {
   const fixture = await createContext(browser);
   try {
@@ -179,6 +207,7 @@ async function runRealtimeJourney(browser) {
     // A distinct document in the same cookie context avoids racing that navigation.
     const page = await fixture.context.newPage();
     observe(page);
+    if (engine === 'chromium') await observeChromiumWebSocket(fixture.context, page);
     await loginPage.close();
     stage('realtime-page-created');
     page.on('response', response => {
@@ -304,7 +333,18 @@ async function run() {
   assert.match(invite ?? '', /^[a-f0-9]{64}$/);
   assert.match(control ?? '', /^[A-F0-9]{64}$/);
   stage('launch');
-  const browser = await (engine === 'chromium' ? chromium : webkit).launch({ headless: true });
+  const launchOptions = { headless: true };
+  if (engine === 'chromium' && realtimeMode !== 'none') {
+    // Chromium's navigation certificate exception need not cover WSS. Only
+    // the randomly generated loopback fixture key is eligible for this test
+    // process. No global certificate-error flag or production change.
+    assert.match(tlsFixtureFingerprint, /^[A-Za-z0-9+/]{43}=$/);
+    assert.equal(Buffer.from(tlsFixtureFingerprint, 'base64').length, 32);
+    launchOptions.args = ['--ignore-certificate-errors-spki-list=' + tlsFixtureFingerprint];
+  } else {
+    assert.equal(tlsFixtureFingerprint, '');
+  }
+  const browser = await (engine === 'chromium' ? chromium : webkit).launch(launchOptions);
   try {
     assert.ok(['none', 'expiry', 'revision'].includes(realtimeMode));
     if (realtimeMode !== 'none') {
