@@ -1,0 +1,44 @@
+# Isolated verification branch only. Never merge this workflow into a product branch.
+name: ProjectIDE D13 read-only diagnostic
+on:
+  push:
+    branches:
+      - 'verification/projectide-d13-2734-20261210'
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: read
+
+jobs:
+  qualify:
+    name: Exact-source D13 admission (read only)
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout fixed evaluator revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '9aeb7a68b5cbe7febab60e278c597b31d705684e'
+          persist-credentials: false
+      - name: Verify exact evaluator and its refusal controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '9aeb7a68b5cbe7febab60e278c597b31d705684e'
+          python3 -B -m unittest discover -s tests/ci -p test_projectide_resharper_integration_gate.py -v
+      - name: Evaluate existing PR using live read-only GitHub evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/projectide_resharper_integration_gate.py \
+            --repository Coglatate/Coglatas --pr 2734 \
+            --expected-head 'bd26f7558455da2f0c83c40a072538b4dc163496' \
+            --expected-base '6e991395042279df8a7e7241f7c70728b4384c4b' \
+            --expected-tree '04cfd4914e9bced8400ad6860297604b9395e019' \
+            --run-id 48306479147 --attempt 1
