@@ -1,0 +1,147 @@
+name: Google OIDC bounded session qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-session-lifetime-20261209']
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind isolated candidate and verify diagnostic privacy
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          candidate='4fc5b437ad6ca34f5df00dd2e2618142b9b6e1a5'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-session-lifetime-validation.yml'
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+      - name: Restore exact artifact-verified dependency locks
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Build exact host qualification candidate
+        run: |
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Execute architecture boundaries
+        run: >-
+          dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --logger "trx;LogFileName=architecture.trx"
+          --results-directory artifacts/federation-host
+      - name: Execute federation and historical-schema regressions
+        run: >-
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --filter "FullyQualifiedName~Coglatas.Tests.Auth.AuthServiceTests|FullyQualifiedName~Coglatas.Tests.Auth.GoogleOidcClaimProjectionTests|FullyQualifiedName~Coglatas.Tests.Auth.GoogleSignedIdTokenHandlerTests|FullyQualifiedName~Coglatas.Tests.PostgreSql.FederatedIdentityPostgreSqlTests|FullyQualifiedName~SecurityArchitectureRlsRecoveryTests|FullyQualifiedName~SecurityArchitectureRlsOperationTests|FullyQualifiedName~SecurityArchitectureRlsSourceReferenceTests"
+          --logger "trx;LogFileName=federation-host.trx"
+          --results-directory artifacts/federation-host
+      - name: Reject false-green or absent test execution
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('artifacts/federation-host/federation-host.trx').getroot()
+          methods = {}
+          for t in root.findall('.//{*}UnitTest'):
+              method = t.find('{*}TestMethod')
+              if method is not None:
+                  methods[t.attrib['id']] = (method.attrib.get('className',''), method.attrib.get('name',''))
+          rows = root.findall('.//{*}UnitTestResult')
+          def selected(name):
+              return [r for r in rows if name in methods.get(r.attrib.get('testId'), ('',''))[0]]
+          assert len(selected('.AuthServiceTests')) == 47
+          assert len(selected('.FederatedIdentityPostgreSqlTests')) == 11
+          assert len(selected('.GoogleOidcClaimProjectionTests')) == 11
+          assert len(selected('.GoogleSignedIdTokenHandlerTests')) == 4
+          expected = [
+              'FederatedSessionExpiresWithoutExtendingOnActivityAndCanBeReauthorized',
+              'HostedOidcCodeFlowIssuesCanonicalCookieAndRejectsReplayAndRevokedSession',
+              'HostedOidcRejectsInvalidProtocolAndAdmissionWithoutProvisioning',
+              'LiveRecoveryGuardsDetectMissingPoliciesBroadGrantsBypassAndPolicyWeakening',
+              'CommittedIncompleteRecoveryAndChangedRowsCannotMatchTheOriginalIdentity',
+              'FailedAllTablePreparationRollsBackEveryRowGuardPolicyGrantAndRole',
+              'SuccessfulPreparationAndFailedThenSuccessfulRecoveryPreserveAllMigratedDataAndNativeGuards',
+              'MigratedSourceRowsRequireRealPositiveControlsBeforeEveryDraftPolicyDenial',
+              'FreshMigratedCatalogueIndependentlyBindsEveryNativeSourceAndUnavailableDirectOperation',
+          ]
+          names = {methods.get(r.attrib.get('testId'), ('',''))[1] for r in rows}
+          for name in expected:
+              assert name in names, name
+          assert all(r.attrib.get('outcome') == 'Passed' for r in rows)
+          print(f'All {len(rows)} selected tests passed with no skipped cases')
+          PY
+      - name: Upload synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-session-lifetime-validation
+          path: artifacts/federation-host/*.trx
+          if-no-files-found: error
+          retention-days: 7
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+      - name: Bind exact UI candidate
+        run: |
+          candidate='4fc5b437ad6ca34f5df00dd2e2618142b9b6e1a5'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-session-lifetime-validation.yml'
+      - name: Install pinned npm and locked frontend dependencies
+        run: |
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh frontend
+      - name: Validate frontend architecture
+        run: |
+          npm --prefix frontend run check:architecture
+          npm --prefix frontend run test:architecture
+      - name: Execute focused authentication UI and service tests
+        run: |
+          npm --prefix frontend run test -- --include=src/app/core/auth/google-sign-in.service.spec.ts --include=src/app/features/auth/login-page/login-page.component.spec.ts --include=src/app/features/auth/invite-registration-page/invite-registration-page.component.spec.ts --include=src/app/core/feature-flags/frontend-feature-flags.service.spec.ts
+      - name: Execute production Angular build
+        run: npm --prefix frontend run build
