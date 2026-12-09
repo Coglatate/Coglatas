@@ -64,6 +64,9 @@ public sealed class TaskV1Pr06GanttHostedHttpTests(ITestOutputHelper output)
             var viewer = await app.LoginAsync(app.Graph.Viewer, app.Graph.TenantA);
             var snapshotPath = $"/api/projects/{app.Graph.Project.Id:D}/gantt";
             var captureId = app.BeginQueryCapture();
+            // A real database read outside the HTTP pipeline must not enter the capture.
+            var nonHttpRead = await app.ReadTaskStateAsync(app.Graph.ScheduledTask.Id);
+            Assert.Equal(20, nonHttpRead.ProgressPercent);
             var measuredRequest = manager.GetAsync(snapshotPath, captureId);
             var unmeasuredRequest = viewer.GetAsync(snapshotPath);
             await Task.WhenAll(measuredRequest, unmeasuredRequest);
