@@ -1,0 +1,121 @@
+# Google OIDC school pilot runbook
+
+**Status: release hold.** This is an operator review checklist, not authorization
+to enable the feature. The draft product changes must not be deployed to a
+school tenant until the school's authorized technical maintainer has signed off
+the identity lifecycle, consent, privacy and release gates below.
+
+## 1. Ownership and configuration
+
+The school, rather than an individual student or contributor, must own the
+Google Workspace application registration and its confidential OAuth client.
+Only the school-authorized technical maintainer may approve access, manage
+credentials, update the connection, or perform the activation and emergency
+rollback. Keep a separately governed recovery administrator account. Do not
+grant Google Cloud IAM roles to ordinary application users.
+
+The initial host supports one configured Google connection and one canonical
+public HTTPS origin. The database is already structured for tenant-specific
+connections; this does not establish dynamic multi-provider host registration.
+
+| Host configuration key | Required authority/value |
+| --- | --- |
+| Authentication:Google:Enabled | False (default); do not enable until all release gates pass |
+| Authentication:Google:ConnectionId | Approved persisted connection UUID in the intended tenant |
+| Authentication:Google:ClientId | Exact approved OAuth client ID matching the persisted connection |
+| Authentication:Google:ClientSecret | Protected maintainer-owned secret configuration; never repository, logs or browser |
+| Authentication:Google:PublicOrigin | Exact canonical HTTPS origin, with no path, userinfo, query or fragment |
+
+The maintainer may use the existing protected deployment configuration provider
+(including environment-variable mapping with double underscores), not a
+committed configuration file containing credentials. The client secret must
+not be placed in the database connection row or a frontend environment file.
+
+The OAuth client uses the school-approved internal web application audience and
+the exact redirect URI composed of the public origin and
+/api/auth/google/callback. Request only openid, email and profile. Do not add
+directory, Gmail, Drive or offline access to make this flow work. Use the
+school's existing Workspace application approval process; an internal audience
+does not replace administrator policy, age-based access rules or consent.
+
+## 2. Pre-activation checklist
+
+- [ ] Verify the final draft product commit, dependency review, architecture
+  checks, security gates and ordinary product CI; record the candidate SHA.
+- [ ] Verify a current encrypted database backup and recovery rehearsal.
+  Apply the reviewed additive federation migrations while initiation remains
+  disabled. Do not discard existing identity mappings or sessions.
+- [ ] Verify the existing canonical tenant resolution, HTTPS/allowed hosts,
+  trusted proxy configuration, secure cookie policy, CSRF and rate limiting.
+  Preserve the deployment's protected persistent Data Protection keys across
+  restart/replicas. Do not relax CSP or trust arbitrary forwarded headers.
+- [ ] The authorized maintainer creates/reviews the disabled tenant connection
+  with its stable UUID, exact Google issuer/client, and approved hosted-domain
+  allowlist. Confirm its intended tenant; no provider claim grants membership.
+- [ ] Review the initial ordinary-account-only policy and invitation creation
+  authority. Existing password accounts require a separate approved account
+  linking procedure; do not resolve collisions by matching email.
+- [ ] Define who handles a school-account suspension or departure, and the
+  local membership/session revocation procedure. Agree a bounded reauthentication
+  policy. Verify long-lived realtime authorization separately.
+- [ ] Review application, reverse-proxy, CDN and observability logging. Redact
+  authorization codes, state, invite tokens, cookies, credentials and identity
+  payloads. The application redaction tests do not qualify external log sinks.
+
+## 3. Controlled test-tenant qualification
+
+Use a separately authorized school test tenant and non-production managed
+test accounts; never actual student identity data, production credentials or
+unapproved external accounts. The maintainer controls test enablement.
+
+Record only sanitized results: candidate SHA, test name, browser family,
+expected/observed outcome, HTTP status and pass/fail; no secrets, raw URLs with
+state/code, or token/identity values.
+
+- [ ] Check that Google actions are absent when initiation is disabled and the
+  ordinary password login/invite flow remains available.
+- [ ] Check tenant eligibility and the fixed callback against the approved
+  public HTTPS origin, including the deployment's reverse proxy.
+- [ ] In Chromium and WebKit, verify invitation-backed Google sign-in creates
+  one canonical account without a local credential, consumes the invitation,
+  and establishes the canonical app cookie with the intended membership.
+- [ ] Verify returning sign-in resolves the same internal account and cannot
+  grant extra roles; existing-email collisions fail closed.
+- [ ] Verify denied/unapproved accounts and domains, invalid invitations,
+  expired challenges, canceled consent and stale connection configuration
+  produce generic failure without partial user or membership creation.
+- [ ] Verify app logout, cookie expiry, local offboarding and connection
+  revision changes invalidate the relevant sessions; reactivation cannot
+  resurrect an invalidated session.
+- [ ] Verify the credential-free local account is never accepted by the
+  password login/change/invite paths.
+- [ ] Verify real Google Workspace suspension/deprovisioning behavior and
+  document the measured provider-side propagation and local emergency action.
+  Synthetic-provider qualification is not evidence for this behavior.
+
+## 4. Emergency stop and rollback
+
+The authorized maintainer disables the affected persisted connection (or
+performs an approved revision rotation) first, then disables host initiation
+and rolls the configuration out. Connection revision changes invalidate
+previous challenges and bound sessions. Disabling only host initiation is
+not an immediate revocation of already issued database sessions.
+
+Use the existing authorized local account/membership/session revocation
+procedure for individual departures or suspension. Do not delete external
+identity ownership records, reassign provider subjects or use email matches
+as a recovery mechanism. Keep password-bearing accounts and the governed
+recovery administrator available. Verify old sessions are denied and check
+ordinary login, tenant boundaries and audit events after the stop.
+
+Leave additive database migrations in place during a safe feature rollback.
+The populated-schema down migration is deliberately blocked; destructive
+migration reversal, account-link correction or recovery from a backup
+requires a separately authorized recovery plan.
+
+## 5. Release record
+
+Record the exact qualified candidate, approved test environment, maintainer
+authorization, lifecycle/reauthentication policy, backup/recovery evidence,
+ordinary CI result, independent security and browser evidence, and rollback
+owner. Any open mandatory item keeps the pilot on release hold.
