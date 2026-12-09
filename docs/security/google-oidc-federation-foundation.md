@@ -83,10 +83,20 @@ and Tenant authority even when no Tenant is selected. Loss of originating
 membership or active Tenant revokes affected sessions; restoration does not
 resurrect them. A populated federation downgrade is intentionally blocked.
 
+New federated sessions use a one-hour absolute database expiry and a
+non-sliding authentication cookie. Activity does not extend the deadline.
+A new successful provider authorization issues a new session for the same
+canonical User. Existing password sessions retain their eight-hour
+database policy. This is a conservative pilot setting, not yet an approved
+school policy; previously issued sessions are not retroactively shortened.
+
 These are **local** authority controls, not Google Workspace directory
-notifications. Provider-side suspension detection, a bounded authorization
-renewal policy, and long-lived realtime-session qualification remain release
-gates. Do not claim instantaneous Google-side offboarding.
+notifications. Production realtime subscription and ordinary dispatch
+authorizers were exercised against actual migrated PostgreSQL federated
+sessions: active, expired, newly authorized, and revision-invalidated.
+They recheck persisted session authority; this does not establish physical
+socket termination, browser delivery, or immediate provider-side suspension
+propagation. Those operational and live transport gates remain open.
 
 ## Evidence
 
@@ -97,10 +107,16 @@ gates. Do not claim instantaneous Google-side offboarding.
 | a1444fd8, ordinary PR CI 48176295397 | 4,749/4,749 backend and 12/12 architecture cases; ReSharper gate failed on ten changed-file findings |
 | 66115bb5, verification 87928804, run 48177535817 | Frontend and backend jobs passed; 79/79 selected backend, 12/12 architecture, four focused Angular spec files and production Angular build |
 | 82810db2 | Promoted the sixteen exact tested UI candidate file blobs, excluding temporary workflow |
+| 7f45dcbe, run 48194608273 | Product build failed at CS0246 after a required namespace was removed; corrected at 4963d2b3 |
+| 71e96a91, verification 3733a679, run 48198662033 | Locked restore, Release build, 80/80 backend and 12/12 architecture cases; Angular checks and production build passed, zero backend skips |
+| a9cf9d5d, verification ba68b2e3, run 48199045075 | 81/81 backend, 12/12 architecture cases; persisted realtime authority checks passed, zero skips |
+| 671494ae and f1823c20 | Promoted the five bounded-session files and two realtime test files by exact blob identity; no temporary workflow |
 
 The ten inspection findings concern fixture resource lifetime, naming and
 redundant initialization/imports; corrective code is present after
-82810db2, with the final product qualification still pending. The synthetic
+82810db2. The required namespace was restored and the isolated build
+requalified. The latest ordinary product CI and ReSharper gate remain
+unqualified. The synthetic
 provider tests exercise actual Kestrel HTTPS, signed tokens, PostgreSQL,
 canonical cookie issuance and returning login, plus invalid state, nonce,
 correlation, signature, audience, issuer, domain, email verification,
