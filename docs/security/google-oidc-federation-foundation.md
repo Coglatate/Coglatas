@@ -71,7 +71,11 @@ SQL-managed connection and global external identity relations. Connections
 are disabled by default. Links use exact C-collated issuer/subject keys,
 immutable ownership, and a deferred User foreign key. Connection and
 membership checks and transaction-scoped identity serialization prevent
-competing creation from linking an account by email or leaving partial data.
+competing creation from linking an account by email or leaving partial data. The sign-in boundary also requires
+a clean PostgreSQL scope that can own its complete transaction. Caller-owned,
+ambient or enlisted transactions and unrelated pending tracked writes are
+rejected before admission mutations. This preserves caller state and the
+operation's rollback authority.
 
 Migration 20261208110000_BindFederatedSessionsToConnectionRevision adds
 the connection revision and four nullable session provenance fields. The
@@ -111,12 +115,16 @@ propagation. Those operational and live transport gates remain open.
 | 71e96a91, verification 3733a679, run 48198662033 | Locked restore, Release build, 80/80 backend and 12/12 architecture cases; Angular checks and production build passed, zero backend skips |
 | a9cf9d5d, verification ba68b2e3, run 48199045075 | 81/81 backend, 12/12 architecture cases; persisted realtime authority checks passed, zero skips |
 | 671494ae and f1823c20 | Promoted the five bounded-session files and two realtime test files by exact blob identity; no temporary workflow |
+| 8cf7695a, independent ReSharper run 48200281095 | Release build and existing changed-file gate passed; 0 changed-file warning-or-higher results (99 in the analyzed scope overall) |
+| c4473004, verification 22232a02, run 48200400677 | 83/83 selected backend and 12/12 architecture cases, zero skips; transaction ownership and caller-state preservation controls passed |
+| 88a5ab41 | Promoted five exact transaction-ownership product blobs; no temporary workflow |
 
 The ten inspection findings concern fixture resource lifetime, naming and
 redundant initialization/imports; corrective code is present after
 82810db2. The required namespace was restored and the isolated build
-requalified. The latest ordinary product CI and ReSharper gate remain
-unqualified. The synthetic
+requalified. The independent ReSharper gate passed at 8cf7695a with no
+changed-file findings. The latest integrated head and its ordinary product
+CI still require requalification. The synthetic
 provider tests exercise actual Kestrel HTTPS, signed tokens, PostgreSQL,
 canonical cookie issuance and returning login, plus invalid state, nonce,
 correlation, signature, audience, issuer, domain, email verification,
