@@ -78,6 +78,8 @@ builder.Services.AddScoped<ITaskDeadlineDigestScheduler, TaskDeadlineDigestSched
 builder.Services.AddScoped<ITaskDeadlineDigestGenerator, TaskDeadlineDigestGenerator>();
 builder.Services.AddScoped<ITaskDeadlineDigestFailureHandler, TaskDeadlineDigestFailureHandler>();
 builder.Services.AddSingleton<HubSubscriptionRegistry>();
+builder.Services.AddSingleton<FederatedRealtimeSessionMonitor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FederatedRealtimeSessionMonitor>());
 builder.Services.AddSingleton<RealtimeDiagnostics>();
 builder.Services.AddSingleton<IRealtimeConnectionInvalidator, RealtimeConnectionInvalidator>();
 builder.Services.AddScoped<IHubSubscriptionAuthorizer, HubSubscriptionAuthorizer>();
