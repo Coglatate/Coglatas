@@ -86,6 +86,34 @@ public sealed class SecurityArchitectureRlsSurveyFixtureTests
                           AND policy."Enabled" AND visibility."IsHidden"
                         """, ("tenant", fixture.Tenant), ("answer", surveyValue.Id));
                     Assert.Equal(1, feedbackCount);
+
+                    var artifact = (SurveyFeedbackExportArtifactReservation)fixture.Entities["survey_feedback_export_artifact_reservations"];
+                    var export = (SurveyFeedbackExportRequest)fixture.Entities["survey_feedback_export_requests"];
+                    Assert.Equal(export.Id, artifact.ExportRequestId);
+                    Assert.Equal(export.RequesterId, artifact.RequesterId);
+                    Assert.Equal(export.TenantId, artifact.TenantId);
+                    Assert.Equal(export.SourceDigest, artifact.SourceDigest);
+                    var reservationCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                        SELECT count(*)
+                        FROM survey_feedback_export_artifact_reservations AS artifact
+                        JOIN survey_feedback_export_requests AS request
+                          ON request."Id" = artifact."ExportRequestId"
+                          AND request."TenantId" = artifact."TenantId"
+                          AND request."RequesterId" = artifact."RequesterId"
+                          AND request."SourceDigest" = artifact."SourceDigest"
+                        WHERE artifact."Id" = @artifact AND artifact."TenantId" = @tenant
+                        """, ("artifact", artifact.Id), ("tenant", fixture.Tenant));
+                    Assert.Equal(1, reservationCount);
+                    var foreign = fixture.Tenant == alpha.Tenant ? beta : alpha;
+                    Assert.Equal(0L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                        SELECT count(*)
+                        FROM survey_feedback_export_artifact_reservations AS artifact
+                        JOIN survey_feedback_export_requests AS request
+                          ON request."Id" = artifact."ExportRequestId"
+                          AND request."TenantId" = artifact."TenantId"
+                          AND request."RequesterId" = artifact."RequesterId"
+                        WHERE artifact."Id" = @artifact AND request."TenantId" = @tenant
+                        """, ("artifact", artifact.Id), ("tenant", foreign.Tenant)));
                 }
             });
 }
