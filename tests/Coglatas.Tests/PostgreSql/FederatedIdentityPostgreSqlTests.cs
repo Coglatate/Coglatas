@@ -337,6 +337,59 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             }
         });
 
+    [PostgreSqlFact]
+    public Task FederationRejectsExternalTransactionsAndPendingWritesWithoutConsumingInvite() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+
+            await using (var caller = CreateScope(database, graph.Tenant))
+            {
+                await using var transaction = await caller.Context.Database.BeginTransactionAsync();
+                var denied = await caller.Service.SignInFederatedAsync(identity, Token);
+                Assert.False(denied.IsSuccess);
+                // The caller retains ownership and can commit its own transaction.
+                var inviter = await caller.Context.Users.SingleAsync(user => user.Id == graph.Inviter.Id);
+                inviter.DisplayName = "Caller-owned update";
+                await caller.Context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+
+            await using (var ambient = CreateScope(database, graph.Tenant))
+            {
+                using var transaction = new System.Transactions.TransactionScope(
+                    System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+                Assert.False((await ambient.Service.SignInFederatedAsync(identity, Token)).IsSuccess);
+                transaction.Complete();
+            }
+
+            await using (var pending = CreateScope(database, graph.Tenant))
+            {
+                var inviter = await pending.Context.Users.SingleAsync(user => user.Id == graph.Inviter.Id);
+                Assert.Equal("Caller-owned update", inviter.DisplayName);
+                inviter.DisplayName = "Uncommitted caller update";
+                Assert.False((await pending.Service.SignInFederatedAsync(identity, Token)).IsSuccess);
+                Assert.True(pending.Context.ChangeTracker.HasChanges());
+                Assert.Equal("Uncommitted caller update", inviter.DisplayName);
+            }
+
+            await using (var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                Assert.Equal("Caller-owned update", (await verify.Users.SingleAsync()).DisplayName);
+                Assert.False(await verify.Sessions.AnyAsync());
+                Assert.False(await verify.TenantUsers.AnyAsync());
+                Assert.False(await verify.WorkspaceMembers.AnyAsync());
+                Assert.Equal(0L, await CountLinksAsync(database));
+                Assert.Null((await verify.Invites.SingleAsync(invite => invite.Id == graph.Invite.Id)).AcceptedAt);
+            }
+
+            await using var retry = CreateScope(database, graph.Tenant);
+            var accepted = await retry.Service.SignInFederatedAsync(identity, Token);
+            Assert.True(accepted.IsSuccess, accepted.Error);
+            await AssertCommittedAsync(database, graph, accepted.Value!.UserId);
+        });
+
     private static Task WithDatabase(Func<string, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), scenario);
