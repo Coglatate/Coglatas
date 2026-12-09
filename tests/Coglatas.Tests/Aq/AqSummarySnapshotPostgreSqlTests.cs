@@ -80,7 +80,7 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).AddInterceptors(gate).Options;
             await using var reader = new AppDbContext(options, tenant);
             var repository = new EfSurveyFeedbackRepository(reader);
-            var first = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, CancellationToken.None);
+            var first = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
 
             Assert.True(gate.Inserted);
             Assert.Equal(IsolationLevel.RepeatableRead, gate.ObservedIsolation);
@@ -91,7 +91,7 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             Assert.Equal("\"yes\"", Assert.Single(first.Values, value => value.FieldKey == "choice").ValueJson);
             Assert.Equal("null", Assert.Single(first.Values, value => value.FieldKey == "optional").ValueJson);
 
-            var next = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, CancellationToken.None);
+            var next = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
             Assert.Equal(2L, next.Count);
             Assert.Equal(["1", "4"], next.Values.Where(value => value.FieldKey == "rating").Select(value => value.ValueJson).Order());
             Assert.Single(next.Values, value => value.FieldKey == "comment" && value.IsHidden && value.ValueJson == "true");
@@ -105,11 +105,11 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             var option = Assert.Single(choiceSummary.Distribution!);
             Assert.Equal("yes", option.OptionKey);
             Assert.Equal(2L, option.Responses);
-            var filtered = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, "comment", CancellationToken.None);
+            var filtered = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, "comment", null, CancellationToken.None);
             Assert.Equal(2L, filtered.Count);
             Assert.Equal(2, filtered.Values.Count);
             Assert.All(filtered.Values, value => Assert.Equal("true", value.ValueJson));
-            var detail = await repository.ReadAsync(host.Tenant.Id, presentation.Id, "comment", "visible", null, 10, CancellationToken.None);
+            var detail = await repository.ReadAsync(host.Tenant.Id, presentation.Id, "comment", "visible", null, 10, null, CancellationToken.None);
             Assert.Equal("\"Synthetic answer 1\"", Assert.Single(Assert.Single(detail).Answers).ValueJson);
 
             FormSubmission NewSubmission(int value)

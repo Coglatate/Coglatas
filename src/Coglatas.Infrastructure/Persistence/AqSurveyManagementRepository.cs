@@ -64,6 +64,18 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId));
     }
 
+    public async Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
+        Guid formId, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var rows = Rows<SurveyBranchReviewSnapshot>().Where(row =>
+            row.FormDefinitionId == formId && row.FormatVersion == SurveyBranchReviewSnapshot.CurrentFormatVersion);
+        if (after is { } id)
+            rows = rows.Where(row => row.Id.CompareTo(id) > 0);
+        return await rows.OrderBy(row => row.Id).Take(take)
+            .Select(row => new AqBranchReviewSnapshotSummary(row.Id, row.SourceDraftRevision, row.Digest, row.CreatedAtUtc))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
     {
         var ids = await Rows<PublishedSurveySchemaField>()
@@ -117,19 +129,24 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             return Result<T>.Failure(new ApplicationErrorDetail("RowVersionConflict", "Reload the current record before updating it."));
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation })
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                or PostgresErrorCodes.UniqueViolation })
         {
             return ConcurrentWrite<T>();
         }
-        catch (InvalidOperationException exception) when (exception.InnerException is DbUpdateException
+        catch (InvalidOperationException exception) when (exception.InnerException is
+            PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
+            or DbUpdateException
             {
-                InnerException: PostgresException { SqlState: PostgresErrorCodes.SerializationFailure }
+                InnerException: PostgresException
+                    { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
             })
         {
-            // The provider's default execution strategy wraps transient save errors.
+            // The provider's execution strategy wraps conflicts from queries and saves.
             return ConcurrentWrite<T>();
         }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        catch (PostgresException exception) when (exception.SqlState is
+            PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         {
             return ConcurrentWrite<T>();
         }

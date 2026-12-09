@@ -3,13 +3,14 @@ using System.Text;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
-using Coglatas.Application.Events;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.Tenancy;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Application.Files;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
@@ -17,7 +18,7 @@ public sealed partial class AqSurveyManagementService(
     IAqSurveyManagementStore store,
     ICurrentUser currentUser,
     ICurrentTenant currentTenant,
-    IEventAuthorizationService events,
+    AqManagedEventAuthorization eventAuthorization,
     IFormAuthorizationService forms,
     IUserRepository users,
     ICapabilityGrantEvaluator capabilities,
@@ -27,9 +28,12 @@ public sealed partial class AqSurveyManagementService(
     AqPublicSurveyService publicSurveys,
     ISurveyFeedbackInvalidation feedbackInvalidation,
     FeedbackEventInvitationPolicyManagement invitationPolicies,
-    AqDraftArchivalPolicy archivalPolicy)
+    AqDraftArchivalPolicy archivalPolicy,
+    AqReceptionStopNoticePolicy receptionStopNotices,
+    IFileActivityService fileActivity,
+    IWorkspaceAuthorizationService workspaces)
 {
-    private const string Manage = "survey.manage";
+    private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";
     private const string EditQuestions = "survey.questions.edit";
     private const string ManageRetention = "survey.retention.manage";
@@ -350,24 +354,15 @@ public sealed partial class AqSurveyManagementService(
             return scope.IsSuccess ? await command(scope.Value!, token) : Failure<T>(scope.ErrorDetail!);
         }, cancellationToken);
 
-    private async Task<Result<EventScope>> RequireEventAsync(Guid eventId, string capability, CancellationToken cancellationToken)
+    private async Task<Result<EventScope>> RequireEventAsync(
+        Guid eventId, string capability, CancellationToken cancellationToken, bool includeArchived = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<EventScope>(new("AuthenticationRequired", "Sign in to continue."));
-        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false })
-            return NotFound<EventScope>();
-        var activityEvent = await store.FindAsync<ActivityEvent>(x => x.Id == eventId && x.DeletedAt == null, cancellationToken);
-        if (activityEvent is not { ProjectId: { } projectId, WorkspaceId: null, GroupId: null }
-            || activityEvent.TenantId != currentTenant.TenantId || activityEvent.Status == EventStatus.Archived)
-            return NotFound<EventScope>();
-        var project = await store.FindAsync<Project>(x => x.Id == projectId && x.DeletedAt == null, cancellationToken);
-        if (project is null || project.TenantId != activityEvent.TenantId
-            || !await events.CanViewEvent(actor, activityEvent, cancellationToken)
-            || !await events.CanAccessScope(actor, activityEvent, cancellationToken)
-            || !await HasAsync(actor, project.WorkspaceId, capability, cancellationToken))
-            return NotFound<EventScope>();
-
-        return Success(new EventScope(actor, activityEvent, project));
+        var scope = await eventAuthorization.ReadAsync(eventId, actor, capability, cancellationToken, includeArchived);
+        return scope is { } current
+            ? Success(new EventScope(actor, current.Event, current.Project))
+            : NotFound<EventScope>();
     }
 
     private async Task<Result<(EventScope Event, Presentation Presentation)>> RequirePresentationAsync(

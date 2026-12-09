@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, ParamMap, convertToParamMap } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
+import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { PublicSurvey } from './aq-api';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
@@ -39,8 +40,10 @@ describe('AqPublicSurvey', () => {
 
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify();
+    vi.unstubAllGlobals();
     localStorage.removeItem('coglatas.aq.submitted.fixture-marker');
     sessionStorage.removeItem(choiceOrderStorageKey);
+    sessionStorage.removeItem('coglatas.aq.synthetic-attempt.v1');
     TestBed.resetTestingModule();
   });
 
@@ -71,6 +74,92 @@ describe('AqPublicSurvey', () => {
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
   });
 
+  it('reuses a valid synthetic tab reference until expiry while preserving the accepted marker', async () => {
+    const crypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      randomUUID: crypto.randomUUID.bind(crypto),
+      subtle: { digest: async () => new Uint8Array(32).buffer },
+    });
+    TestBed.inject(FrontendFeatureFlagsService).setForTesting({ 'aq.syntheticAttemptReferences': true });
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/survey-code';
+    const storage = 'coglatas.aq.synthetic-attempt.v1';
+    const attempt = (reference: string, offset: number) => ({ reference, orderAlgorithmVersion: 1,
+      orderSeed: 'a'.repeat(32), expiresAtUtc: new Date(Date.now() + offset).toISOString() });
+    const render = async (reference: string, accepted = false) => {
+      const fixture = TestBed.createComponent(AqPublicSurvey);
+      http.expectOne(endpoint + '?attemptProtocol=1').flush({ data: { ...survey, attempt: attempt(reference, 60000) } });
+      const root = fixture.nativeElement as HTMLElement;
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        if (accepted) expect(root.textContent).toContain(AQ_PUBLIC_COPY.ja.alreadyAccepted);
+        else expect(root.querySelector('form textarea')).not.toBeNull();
+      });
+      return fixture;
+    };
+    (await render('issued-original')).destroy();
+    const reloaded = await render('issued-after-load');
+    const parsed = JSON.parse(sessionStorage.getItem(storage)!);
+    expect(parsed.attempt.reference).toBe('issued-original');
+    expect(parsed.binding).not.toContain('survey-code');
+    const form = reloaded.nativeElement.querySelector('form') as HTMLFormElement;
+    const answer = form.querySelector('textarea')!;
+    answer.value = 'Synthetic answer';
+    answer.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    const submission = http.expectOne(endpoint + '/submissions');
+    expect(submission.request.body.attemptReference).toBe('issued-original');
+    submission.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    reloaded.destroy();
+
+    expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+    sessionStorage.setItem(storage, JSON.stringify({ ...parsed, attempt: attempt('expired', -1) }));
+    const marked = await render('issued-after-expiry', true);
+    expect(marked.nativeElement.querySelector('form textarea')).toBeNull();
+    expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+    expect(JSON.parse(sessionStorage.getItem(storage)!).attempt.reference).toBe('issued-after-expiry');
+  });
+
+  it('refreshes a rejected reference and does not store an older navigated response', async () => {
+    const crypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      randomUUID: crypto.randomUUID.bind(crypto),
+      subtle: { digest: async (_: string, bytes: Uint8Array) => new Uint8Array([bytes[0]]).buffer },
+    });
+    TestBed.inject(FrontendFeatureFlagsService).setForTesting({ 'aq.syntheticAttemptReferences': true });
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/';
+    const storage = 'coglatas.aq.synthetic-attempt.v1';
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const payload = (reference: string) => ({ data: { ...survey, attempt: { reference, orderAlgorithmVersion: 1,
+      orderSeed: 'a'.repeat(32), expiresAtUtc: new Date(Date.now() + 60000).toISOString() } } });
+    const old = http.expectOne(endpoint + 'survey-code?attemptProtocol=1');
+    route.next(convertToParamMap({ code: 'new-code' }));
+    http.expectOne(endpoint + 'new-code?attemptProtocol=1').flush(payload('rejected-reference'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('form textarea')).not.toBeNull();
+    });
+    old.flush(payload('stale-navigation'));
+    await Promise.resolve();
+    expect(JSON.parse(sessionStorage.getItem(storage)!).attempt.reference).toBe('rejected-reference');
+    const answer = root.querySelector('form textarea') as HTMLTextAreaElement;
+    answer.value = 'Synthetic answer';
+    answer.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    http.expectOne(endpoint + 'new-code/submissions').flush(
+      { error: { code: 'InvalidStateTransition', target: 'attemptUnavailable' } },
+      { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(sessionStorage.getItem(storage)).toBeNull();
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === AQ_PUBLIC_COPY.ja.retryLoad)!.click();
+    http.expectOne(endpoint + 'new-code?attemptProtocol=1').flush(payload('fresh-reference'));
+    await vi.waitFor(() => expect(JSON.parse(sessionStorage.getItem(storage)!).attempt.reference).toBe('fresh-reference'));
+  });
+
   it('renders the published description through the same safe elements as the preview', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;
@@ -93,9 +182,64 @@ describe('AqPublicSurvey', () => {
     expect(root.querySelector('app-aq-description')).toBeNull();
   });
 
+  it('retains answers across published sections and submits in snapshot order', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/survey-code';
+    http.expectOne(endpoint).flush({ data: {
+      ...survey,
+      fields: [
+        { ...survey.fields[0], constraints: {
+          section: { sectionKey: 'intro', label: 'Introduction', labelTranslations: { ja: '導入' } },
+        } },
+        { fieldKey: 'follow-up', label: '続きの感想', type: 'text', required: true, constraints: {
+          section: { sectionKey: 'details', label: '詳細' },
+        } },
+      ],
+    } });
+    fixture.detectChanges();
+
+    function answer(value: string) {
+      const input = root.querySelector<HTMLTextAreaElement>('form textarea')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    function advance() {
+      root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      fixture.detectChanges();
+    }
+
+    expect(root.querySelector('form h2')?.textContent).toBe('導入');
+    advance();
+    expect(root.querySelector('form [role="status"]')?.textContent).toContain('1 / 2');
+    answer('First answer');
+    advance();
+    expect(root.querySelector('form h2')?.textContent).toBe('詳細');
+    expect(root.querySelector('form [role="status"]')?.textContent).toContain('2 / 2');
+    http.expectNone('/api/security/csrf-token');
+    answer('Second answer');
+    root.querySelector<HTMLButtonElement>('form button[type="button"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('First answer');
+    advance();
+    expect(root.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('Second answer');
+    advance();
+    http.expectOne('/api/security/csrf-token').flush({ token: 'test-token', headerName: 'X-CSRF-Token' });
+    const request = http.expectOne(endpoint + '/submissions');
+    expect(request.request.body.answers).toEqual([
+      { fieldKey: 'feedback', value: 'First answer' },
+      { fieldKey: 'follow-up', value: 'Second answer' },
+    ]);
+    request.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+  });
+
   it('renders pinned theme tokens and clears the appearance on a legacy form', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;
+    // Simulate the subtle surface of the dark application theme around a light publication.
+    const noticeSurface = '--coglatas-color-bg-surface-subtle';
+    root.style.setProperty(noticeSurface, '#192939');
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
       ...survey,
@@ -106,6 +250,8 @@ describe('AqPublicSurvey', () => {
 
     const page = root.querySelector('main')!;
     expect(page.classList.contains('aq-themed')).toBe(true);
+    expect(page.querySelector('.aq-notice')?.textContent).toContain(survey.notice);
+    expect(page.style.getPropertyValue(noticeSurface)).toBe('#FFFFFF');
     expect(page.style.getPropertyValue('--coglatas-color-action-primary-fill')).toBe('#087B65');
     expect(page.style.getPropertyValue('--aq-theme-spacing')).toBe('var(--coglatas-space-5)');
 
@@ -113,6 +259,8 @@ describe('AqPublicSurvey', () => {
     http.expectOne('/api/v1/public/surveys/legacy').flush({ data: survey });
     fixture.detectChanges();
     expect(page.classList.contains('aq-themed')).toBe(false);
+    expect(page.style.getPropertyValue(noticeSurface)).toBe('');
+    expect(root.style.getPropertyValue(noticeSurface)).toBe('#192939');
     expect(page.style.getPropertyValue('--coglatas-color-action-primary-fill')).toBe('');
   });
 

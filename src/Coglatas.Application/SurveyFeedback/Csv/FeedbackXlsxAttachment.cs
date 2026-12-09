@@ -80,13 +80,9 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
             return;
 
         _disposed = true;
-        try
+        using (_archive)
         {
             _sheet.Dispose();
-        }
-        finally
-        {
-            _archive.Dispose();
         }
     }
 
@@ -150,8 +146,12 @@ internal sealed class FeedbackXlsxAttachment : IFeedbackExportAttachment
         _sheet.WriteEndElement();
     }
 
-    private static bool HasSpreadsheetPrecision(string value) =>
-        value.TrimStart('-').Replace(".", "", StringComparison.Ordinal).Trim('0').Length <= 15;
+    private static bool HasSpreadsheetPrecision(string value)
+    {
+        var exponentIndex = value.AsSpan().IndexOfAny('e', 'E');
+        var mantissa = exponentIndex < 0 ? value : value[..exponentIndex];
+        return mantissa.TrimStart('-').Replace(".", "", StringComparison.Ordinal).Trim('0').Length <= 15;
+    }
 
     private static string EscapeSpreadsheetText(string value)
     {

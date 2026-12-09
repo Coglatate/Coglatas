@@ -1,9 +1,11 @@
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
-import type { SurveyField } from './aq-api';
+import type { AnswerValue, SurveyField, SurveySection } from './aq-api';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyQuestion } from './aq-survey-question';
+import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { surveyPages, validSurveyAnswer } from './aq-survey-pages';
 import { aqBuiltInThemes, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
   AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
 
@@ -29,6 +31,7 @@ const text = {
     spacing: '間隔', compact: '狭い', comfortable: '標準', spacious: '広い',
     contrast: '以下の色を調整してください。コントラストが不足しています。',
     contrastDetail: (ratio: string, minimum: string) => `現在 ${ratio}:1、必要 ${minimum}:1`, submit: '送信',
+    submitted: 'プレビューの回答を確認しました。', restart: 'プレビューをやり直す',
   },
   en: {
     preview: 'Preview form appearance', only: 'Preview the current draft questions. Preview settings are temporary.',
@@ -43,6 +46,7 @@ const text = {
     spacing: 'Spacing', compact: 'Compact', comfortable: 'Comfortable', spacious: 'Spacious',
     contrast: 'Adjust these colors to improve contrast.',
     contrastDetail: (ratio: string, minimum: string) => `Current ${ratio}:1, required ${minimum}:1`, submit: 'Submit',
+    submitted: 'Preview response complete.', restart: 'Restart preview',
   },
 } as const;
 
@@ -71,9 +75,20 @@ export class AqDesignPreview {
   readonly formId = input.required<string>();
   readonly title = input.required<string>();
   readonly fields = input.required<readonly SurveyField[]>();
+  readonly interactive = input(false);
   protected readonly i18n = inject(I18nService);
   protected get copy() { return text[this.i18n.locale()]; }
+  protected get navigation() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly open = signal(false);
+  protected readonly responsePages = computed(() => surveyPages(this.fields()));
+  protected readonly responsePageIndex = linkedSignal({ source: this.fields, computation: () => 0 });
+  protected readonly previewAnswers = linkedSignal({
+    source: this.fields, computation: () => new Map<string, AnswerValue>(),
+  });
+  protected readonly invalidFields = linkedSignal({
+    source: this.fields, computation: () => new Set<string>(),
+  });
+  protected readonly submitted = linkedSignal({ source: this.fields, computation: () => false });
   protected readonly description = linkedSignal({ source: this.formId, computation: () => '' });
   protected readonly descriptionLimit = maximumAqDescriptionLength;
   protected readonly preset = signal<Preset>('standard');
@@ -117,6 +132,38 @@ export class AqDesignPreview {
 
   protected setViewport(value: string): void {
     if (value === 'desktop' || value === 'phone') this.viewport.set(value);
+  }
+
+  protected sectionLabel(section: SurveySection): string {
+    return section.labelTranslations?.[this.i18n.locale()] ?? section.label;
+  }
+
+  protected answer(fieldKey: string, value: AnswerValue): void {
+    this.previewAnswers.update(answers => new Map(answers).set(fieldKey, value));
+    this.invalidFields.update(fields => new Set([...fields].filter(field => field !== fieldKey)));
+  }
+
+  protected submitPreview(event: Event): void {
+    event.preventDefault();
+    const next = this.responsePageIndex() + 1;
+    const hasNextPage = next < this.responsePages().length;
+    const fields = hasNextPage ? this.responsePages()[next - 1].fields : this.fields();
+    const invalid = fields.filter(field => !validSurveyAnswer(field, this.previewAnswers().get(field.fieldKey)));
+    this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
+    if (invalid.length) {
+      this.responsePageIndex.set(this.responsePages().findIndex(page => page.fields.includes(invalid[0])));
+    } else if (hasNextPage) {
+      this.responsePageIndex.set(next);
+    } else {
+      this.submitted.set(true);
+    }
+  }
+
+  protected restartPreview(): void {
+    this.previewAnswers.set(new Map());
+    this.invalidFields.set(new Set());
+    this.responsePageIndex.set(0);
+    this.submitted.set(false);
   }
 
   protected setColor(role: ColorRole, value: string): void {

@@ -105,6 +105,20 @@ public sealed class AqQuestionDraftTests
         Assert.Equal(1, draft.Revision);
         Assert.Empty(draft.ReadQuestions());
         Assert.Throws<ArgumentException>(() => SurveyQuestionDraft.CreateFromPublication(anotherTarget, publication));
+
+        draft.ReplaceQuestions([First]);
+        var savedQuestion = Assert.Single(draft.ReadQuestions());
+        draft.ReplaceQuestions([First], null, FormDesignPreset.School);
+        Assert.Equal(3, draft.Revision);
+        Assert.Equal(savedQuestion.VersionNo, Assert.Single(draft.ReadQuestions()).VersionNo);
+        Assert.Equal(FormDesignPreset.School, draft.ReadPublicThemePreset());
+        Assert.True(draft.TryUpdateQuestion(First with { Label = "Edited" }, savedQuestion.VersionNo));
+        Assert.Equal(FormDesignPreset.School, draft.ReadPublicThemePreset());
+        var edited = Assert.Single(draft.ReadQuestions());
+        draft.ReplaceQuestions([edited.Field], null, null);
+        Assert.Equal(5, draft.Revision);
+        Assert.Equal(edited.VersionNo, Assert.Single(draft.ReadQuestions()).VersionNo);
+        Assert.Null(draft.ReadPublicThemePreset());
     }
 
     private static FormDefinition CreateForm() =>
