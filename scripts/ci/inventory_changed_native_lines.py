@@ -9,10 +9,13 @@ Unmapped changes remain unclassified. No threshold or admission is evaluated.
 from __future__ import annotations
 
 import argparse
+import ast
+import io
 import json
 import os
 from pathlib import Path
 import re
+import tokenize
 
 from ci_safe_xml import parse_xml_file
 from inventory_changed_csharp_coverage import changed_lines, git, MANIFEST
@@ -242,6 +245,75 @@ def summarize(changes: dict[str, set[int]], files: dict[str, dict[int, int]]) ->
             if measured else None}
 
 
+def proven_noncode_rows(raw: bytes) -> set[int]:
+    """Identify only physical blank/comment rows outside substantive tokens.
+
+    This is a diagnostic, not a native executable-line classification.
+    Invalid or unsupported Python source yields no proven rows.
+    """
+    source = raw.decode("utf-8-sig").replace("\r\n", "\n")
+    if "\r" in source:
+        return set()
+    try:
+        parsed = ast.parse(source)
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (SyntaxError, tokenize.TokenError):
+        return set()
+
+    structural = {tokenize.ENCODING, tokenize.ENDMARKER, tokenize.INDENT,
+                  tokenize.DEDENT, tokenize.NEWLINE, tokenize.NL, tokenize.COMMENT}
+    occupied = set()
+    for token in tokens:
+        if token.type not in structural:
+            occupied.update(range(token.start[0], token.end[0] + 1))
+    # Preserve whole multiline strings, including the literal and expression
+    # regions of f-strings tokenized into separate parts by newer Python.
+    for node in ast.walk(parsed):
+        if isinstance(node, ast.JoinedStr) or (
+                isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes))):
+            occupied.update(range(node.lineno, node.end_lineno + 1))
+
+    result = set()
+    for number, line in enumerate(source.split("\n"), 1):
+        if number in occupied:
+            continue
+        text = line.lstrip(" \t\f")
+        if not text or text.startswith("#"):
+            result.add(number)
+    return result
+
+
+def python_gap_diagnostic(changes: dict[str, set[int]], files: dict[str, dict[int, int]],
+                          read_source) -> dict:
+    """Break down existing unmapped physical rows without modifying native counts."""
+    details = []
+    for name, lines in sorted(changes.items()):
+        rows = files.get(name, {})
+        mapped = lines & rows.keys()
+        unmapped = lines - mapped
+        proven = unmapped & proven_noncode_rows(read_source(name)) if unmapped else set()
+        remaining = unmapped - proven
+        unvisited = {line for line in mapped if rows[line] == 0}
+        details.append({
+            "path": name,
+            "changedLines": len(lines),
+            "mappedChangedLines": len(mapped),
+            "unvisitedChangedLines": len(unvisited),
+            "unclassifiedChangedLines": len(unmapped),
+            "provenBlankOrCommentOnlyLines": sorted(proven),
+            "remainingUnclassifiedLines": sorted(remaining),
+            "unvisitedNativeLines": sorted(unvisited),
+        })
+    return {
+        "status": "DIAGNOSTIC_ONLY_NOT_EXECUTABLE_DENOMINATOR",
+        "nativeUnclassifiedLines": sum(row["unclassifiedChangedLines"] for row in details),
+        "provenBlankOrCommentOnlyLines": sum(len(row["provenBlankOrCommentOnlyLines"]) for row in details),
+        "remainingUnclassifiedLines": sum(len(row["remainingUnclassifiedLines"]) for row in details),
+        "unvisitedNativeLines": sum(row["unvisitedChangedLines"] for row in details),
+        "files": details,
+    }
+
+
 def inventory(changes: dict, cohorts: dict, excluded: list[re.Pattern]) -> dict:
     included = {name: lines for name, lines in changes.items()
                 if not any(pattern.fullmatch(name) for pattern in excluded)}
@@ -312,6 +384,19 @@ def main() -> None:
             validate_runner_cohort(files, mismatch, load_json(receipt_path), args.base, changes)
         cohorts[identity] = files, mismatch
     result = inventory(changes, cohorts, exclusions)
+    python_changes = {name: lines for name, lines in changes.items()
+                      if language(name) == "python"
+                      and not any(pattern.fullmatch(name) for pattern in exclusions)}
+    python_files = {**cohorts["python"][0], **cohorts["gcp-python"][0]}
+    gap = python_gap_diagnostic(python_changes, python_files,
+                                lambda name: git(root, "show", sha + ":" + name))
+    native = result["families"]["python"]
+    if (gap["nativeUnclassifiedLines"] != native["unclassifiedChangedLines"]
+            or gap["unvisitedNativeLines"] != native["unvisitedChangedLines"]
+            or gap["provenBlankOrCommentOnlyLines"] + gap["remainingUnclassifiedLines"]
+            != gap["nativeUnclassifiedLines"]):
+        raise ValueError("Python gap diagnostic differs from native inventory")
+    result["pythonGapDiagnostic"] = gap
     result.update({"schemaVersion": 1, "metric": "NATIVE_CHANGED_LINE_INVENTORY",
                    "baseSha": args.base, "sourceSha": sha, "treeSha": tree,
                    "runId": run, "attempt": attempt, "scopeSha256": digest(scope),

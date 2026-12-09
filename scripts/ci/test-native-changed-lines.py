@@ -7,7 +7,7 @@ import unittest
 from inventory_changed_native_lines import (
     COHORTS, lcov, cobertura, compile_pattern, exclusion_patterns,
     inventory, relative_source, summarize, compare_operational,
-    validate_runner_cohort, RUNNER_SUBJECT,
+    validate_runner_cohort, RUNNER_SUBJECT, proven_noncode_rows, python_gap_diagnostic,
 )
 
 
@@ -86,6 +86,41 @@ class NativeLinesTests(unittest.TestCase):
         self.assertEqual(result["visitedChangedLines"], 1)
         self.assertEqual(result["filesWithoutNativePoints"], 1)
         self.assertEqual(result["visitedLineRatio"], {"numerator": 1, "denominator": 2})
+
+    def test_python_blank_comments_outside_multiline_strings(self):
+        raw = (b"# header\n\nvalue = '''text\n# literal\n\nend'''\n"
+               b"# actual comment\nresult = 1\n")
+        self.assertEqual(proven_noncode_rows(raw) & set(range(1, 9)), {1, 2, 7})
+
+    def test_python_fstring_literal_and_expression_are_not_proven_noncode(self):
+        raw = (b'value = f"""start\n# literal\n{1 +\n'
+               b' # inside expression\n 2}\n"""\n# actual comment\n')
+        self.assertEqual(proven_noncode_rows(raw) & set(range(1, 8)), {7})
+
+    def test_python_bom_crlf_source_keeps_physical_line_numbers(self):
+        raw = b"\xef\xbb\xbf# header\r\nvalue = 2\r\n \t\r\n"
+        self.assertEqual(proven_noncode_rows(raw) & {1, 2, 3}, {1, 3})
+
+    def test_invalid_python_does_not_prove_noncode(self):
+        self.assertEqual(proven_noncode_rows(b"# comment\nx = (\n"), set())
+        self.assertEqual(proven_noncode_rows(b"# comment\rx = 1\n"), set())
+
+    def test_gap_breakdown_preserves_native_unknown_and_unvisited_counts(self):
+        changes = {"a.py": {1, 2, 3, 4}, "b.py": {1, 2}}
+        files = {"a.py": {1: 1, 3: 0}}
+        sources = {"a.py": b"# mapped comment\n# unmapped comment\nx = 1\ny = 2\n",
+                   "b.py": b"\nx = 3\n"}
+        diagnostic = python_gap_diagnostic(changes, files, sources.__getitem__)
+        native = summarize(changes, files)
+        self.assertEqual(diagnostic["nativeUnclassifiedLines"], native["unclassifiedChangedLines"])
+        self.assertEqual(diagnostic["unvisitedNativeLines"], native["unvisitedChangedLines"])
+        self.assertEqual(diagnostic["provenBlankOrCommentOnlyLines"], 2)
+        self.assertEqual(diagnostic["remainingUnclassifiedLines"], 2)
+        self.assertEqual(diagnostic["files"][0]["provenBlankOrCommentOnlyLines"], [2])
+        self.assertEqual(diagnostic["files"][0]["remainingUnclassifiedLines"], [4])
+        self.assertEqual(diagnostic["files"][0]["unvisitedNativeLines"], [3])
+        self.assertEqual(diagnostic["files"][1]["remainingUnclassifiedLines"], [2])
+        self.assertEqual(diagnostic["status"], "DIAGNOSTIC_ONLY_NOT_EXECUTABLE_DENOMINATOR")
 
     def test_zero_denominator_has_no_ratio(self):
         self.assertIsNone(summarize({"a.py": {1}}, {})["visitedLineRatio"])

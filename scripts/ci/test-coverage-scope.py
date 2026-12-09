@@ -39,15 +39,20 @@ class CoverageScopeTests(unittest.TestCase):
                           "github/codeql-action/init", "github/codeql-action/analyze",
                           "github/codeql-action/autobuild"):
             self.assertNotIn(forbidden, workflow)
-        # Only the temporary, exact branch and exact workflow path may trigger push.
-        self.assertEqual(workflow.count("\n  push:"), 1)
-        self.assertIn(
-            '  push:\n    branches: ["migration/qsec-mig-retire-sonarcloud-codeql"]\n'
-            '    paths: [".github/workflows/coverage-quality.yml"]\n',
-            workflow,
+        # The temporary push trigger has been retired. Require exactly one
+        # explicit manual entry point and the required caller-selected base SHA.
+        events = workflow.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0]
+        self.assertEqual(
+            events.strip("\n"),
+            '  workflow_dispatch:\n'
+            '    inputs:\n'
+            '      base_sha:\n'
+            '        description: Full reviewed ancestor SHA for changed-source inventory\n'
+            '        required: true\n'
+            '        type: string',
         )
-        for trigger in ("  pull_request:", "  merge_group:", "  schedule:"):
-            self.assertNotIn("\n" + trigger, workflow)
+        self.assertEqual(workflow.count("QSEC_BASE_SHA: ${{ inputs.base_sha }}"), 4)
+        self.assertNotIn("github.event_name == 'push'", workflow)
         self.assertIn("permissions: {}", workflow)
         self.assertIn("NODE_V8_COVERAGE=", workflow)
         self.assertIn("Propagate actual absolute lint result after all evidence retention", workflow)
