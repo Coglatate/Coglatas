@@ -85,7 +85,9 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "stage:no-invite-csp-verified" or "stage:no-invite-button-clicked" or
             "stage:no-invite-generic-error" or "stage:no-invite-anonymous-confirmed" or
             "stage:invite" or "stage:logout" or "stage:returning" or
-            "stage:realtime-authenticated" or "stage:realtime-connected" or "stage:realtime-positive" or
+            "stage:realtime-authenticated" or "stage:realtime-page-created" or "stage:realtime-page-loaded" or
+            "stage:realtime-library-loaded" or "stage:realtime-csrf-ready" or "stage:realtime-subscribe-returned" or
+            "stage:realtime-connected" or "stage:realtime-positive" or
             "stage:realtime-revoked" or "stage:realtime-closed" or "stage:complete").ToArray();
         var diagnostics = lines.Where(IsSafeBrowserDiagnostic).TakeLast(24);
         Assert.True(process.ExitCode == 0,
@@ -101,11 +103,15 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             "diagnostic:nonce-cookie-absent" or "diagnostic:start-request-failed" or
             "diagnostic:callback-request-failed" or "diagnostic:login-request-failed" or
             "diagnostic:page-error" or "diagnostic:error-timeout" or
-            "diagnostic:error-assertion" or "diagnostic:error-other")
+            "diagnostic:error-assertion" or "diagnostic:error-other" or
+            "diagnostic:realtime-start-negotiate" or "diagnostic:realtime-start-websocket" or
+            "diagnostic:realtime-start-handshake" or "diagnostic:realtime-start-other" or
+            "diagnostic:realtime-subscribe")
             return true;
 
         foreach (var prefix in new[] { "diagnostic:start-http-", "diagnostic:callback-http-",
-                     "diagnostic:login-http-", "diagnostic:grant-http-" })
+                     "diagnostic:login-http-", "diagnostic:grant-http-",
+                     "diagnostic:realtime-page-http-", "diagnostic:signalr-script-http-", "diagnostic:negotiate-http-" })
         {
             if (value.StartsWith(prefix, StringComparison.Ordinal) &&
                 value.Length == prefix.Length + 3 &&
