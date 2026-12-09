@@ -47,8 +47,27 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     public Task WebKitAngularFederatedFacadeClearsStateAfterConnectionRevision() =>
         VerifyBrowserRealtimeAsync("webkit", "facade-revision");
 
+    [PostgreSqlFact]
+    public Task ChromiumAngularAutonomousMonitorClosesAfterAbsoluteExpiry() =>
+        VerifyBrowserRealtimeAsync("chromium", "autonomous-expiry");
+
+    [PostgreSqlFact]
+    public Task ChromiumAngularAutonomousMonitorClosesAfterConnectionRevision() =>
+        VerifyBrowserRealtimeAsync("chromium", "autonomous-revision");
+
+    [PostgreSqlFact]
+    public Task WebKitAngularAutonomousMonitorClosesAfterAbsoluteExpiry() =>
+        VerifyBrowserRealtimeAsync("webkit", "autonomous-expiry");
+
+    [PostgreSqlFact]
+    public Task WebKitAngularAutonomousMonitorClosesAfterConnectionRevision() =>
+        VerifyBrowserRealtimeAsync("webkit", "autonomous-revision");
+
+    private static bool IsAutonomousBrowserMode(string? mode) =>
+        mode is "autonomous-expiry" or "autonomous-revision";
+
     private static bool IsFacadeBrowserMode(string? mode) =>
-        mode is "facade-expiry" or "facade-revision";
+        mode is "facade-expiry" or "facade-revision" || IsAutonomousBrowserMode(mode);
 
     private static async Task VerifyBrowserRealtimeAsync(string engine, string mode)
     {
@@ -66,7 +85,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var invite = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
             var control = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow, browserInvite: invite);
-            var clock = new LiveRealtimeClock();
+            var clock = new LiveRealtimeClock { MonitorEnabled = IsAutonomousBrowserMode(mode) };
             await using var host = await OidcTestHost.CreateAsync(database, graph,
                 new BrowserFixture(webRoot, control, mode, signalrScript), clock);
             var trace = host.Services.GetRequiredService<BrowserRealtimeTrace>();
@@ -92,8 +111,20 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             Assert.Equal(1, host.Provider.ExchangeCount);
             var registry = host.Services.GetRequiredService<HubSubscriptionRegistry>();
             using var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, user.Id).Count != 0)
+            var monitor = host.Services.GetRequiredService<FederatedRealtimeSessionMonitor>();
+            while (registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, user.Id).Count != 0 ||
+                   monitor.TrackedCount != 0)
                 await Task.Delay(TimeSpan.FromMilliseconds(50), cleanupDeadline.Token);
+
+            if (IsAutonomousBrowserMode(mode))
+            {
+                // Only after the independently observed physical closure and
+                // browser state clearing: dispatch is not the termination trigger.
+                var blocked = await QueueLiveEventAsync(database, graph, user.Id);
+                using var dispatchDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                Assert.Equal("NoAuthorizedRecipient",
+                    (await AwaitLiveDispatchAsync(database, blocked, dispatchDeadline.Token)).LastErrorCode);
+            }
             Console.WriteLine($"OIDC_BROWSER_REALTIME_QUALIFIED {engine} {mode}");
         });
     }
@@ -175,7 +206,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private static void MapBrowserRealtimeFixture(WebApplication app, string database, Graph graph,
         BrowserFixture browser, LiveRealtimeClock clock)
     {
-        if (browser.RealtimeMode is not ("expiry" or "revision" or "facade-expiry" or "facade-revision") || browser.SignalrScript is null)
+        if (browser.RealtimeMode is not ("expiry" or "revision" or "facade-expiry" or "facade-revision" or "autonomous-expiry" or "autonomous-revision") || browser.SignalrScript is null)
             throw new InvalidOperationException("Missing isolated browser realtime configuration.");
         var script = browser.SignalrScript;
         if (!File.Exists(script))
@@ -206,12 +237,45 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             }).RequireAuthorization();
         }
 
+        // Autonomous journeys use only this persisted-authority transition.
+        // They never call the earlier fixture-controlled transport abort route.
+        if (IsAutonomousBrowserMode(browser.RealtimeMode))
+        {
+            app.MapPost("/host-test/realtime-autonomous-invalidate", async (HttpContext context,
+                HubSubscriptionRegistry registry, FederatedRealtimeSessionMonitor monitor) =>
+            {
+                if (!IPAddress.IsLoopback(context.Connection.RemoteIpAddress!) ||
+                    context.Request.Headers["X-Fixture-Control"].ToString() != browser.Control ||
+                    !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
+                    !Guid.TryParse(context.User.FindFirstValue("session_id"), out var sessionId))
+                    return Results.NotFound();
+
+                Assert.Equal(1, monitor.TrackedCount);
+                var subscription = Assert.Single(registry.GetForTarget(graph.Tenant.Id, RealtimeSubscriptionType.User, userId));
+                Assert.Equal(sessionId, subscription.SessionId);
+                if (browser.RealtimeMode == "autonomous-expiry")
+                    clock.Advance(TimeSpan.FromHours(1));
+                else
+                    await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                        UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id;
+                        UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id;
+                        """, ("id", graph.ConnectionId));
+
+                // No outbox work, Context.Abort, group removal, or client
+                // invocation is performed by this fixture endpoint.
+                return Results.NoContent();
+            }).RequireAuthorization();
+        }
+
         app.MapPost("/host-test/realtime-positive", (HttpContext context, HubSubscriptionRegistry registry) =>
             RunBrowserDispatchAsync(context, registry, database, graph, browser, clock, invalidate: false))
             .RequireAuthorization();
-        app.MapPost("/host-test/realtime-revoke", (HttpContext context, HubSubscriptionRegistry registry) =>
-            RunBrowserDispatchAsync(context, registry, database, graph, browser, clock, invalidate: true))
-            .RequireAuthorization();
+        if (!IsAutonomousBrowserMode(browser.RealtimeMode))
+        {
+            app.MapPost("/host-test/realtime-revoke", (HttpContext context, HubSubscriptionRegistry registry) =>
+                RunBrowserDispatchAsync(context, registry, database, graph, browser, clock, invalidate: true))
+                .RequireAuthorization();
+        }
     }
 
     private static async Task<IResult> RunBrowserDispatchAsync(HttpContext context, HubSubscriptionRegistry registry,
