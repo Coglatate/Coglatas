@@ -309,7 +309,7 @@ internal static class GoogleOidcHost
             return;
         }
 
-        await AuthenticationCookieSignIn.SignInAsync(http, result.Value);
+        await AuthenticationCookieSignIn.SignInAsync(http, result.Value, allowRefresh: false);
         http.Response.Redirect("/app/");
     }
 

@@ -291,6 +291,52 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             Assert.NotNull((await restored.Context.Sessions.SingleAsync(item => item.Id == sessionId)).RevokedAt);
         });
 
+    [PostgreSqlFact]
+    public Task FederatedSessionExpiresWithoutExtendingOnActivityAndCanBeReauthorized() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database);
+            var identity = Identity(graph);
+            Guid userId;
+            Guid externalSessionId;
+            Guid localSessionId;
+            await using (var first = CreateScope(database, graph.Tenant))
+            {
+                var external = await first.Service.SignInFederatedAsync(identity, Token);
+                Assert.True(external.IsSuccess, external.Error);
+                userId = external.Value!.UserId;
+                externalSessionId = external.Value.SessionId;
+                Assert.Equal(Now.AddHours(1), external.Value.ExpiresAt);
+                var local = await first.Service.LoginAsync(new LoginRequest(graph.Inviter.Email, "SyntheticInviterPassword123"));
+                Assert.True(local.IsSuccess, local.Error);
+                localSessionId = local.Value!.SessionId;
+                Assert.Equal(Now.AddHours(8), local.Value.ExpiresAt);
+            }
+
+            await using (var active = CreateScope(database, graph.Tenant, Now.AddMinutes(59)))
+            {
+                Assert.True((await active.Sessions.ValidateSessionAsync(userId, externalSessionId, null, false)).IsValid);
+                var persisted = await active.Context.Sessions.AsNoTracking().SingleAsync(s => s.Id == externalSessionId);
+                Assert.Equal(Now.AddHours(1), persisted.ExpiresAt);
+            }
+
+            await using (var expired = CreateScope(database, graph.Tenant, Now.AddHours(1)))
+            {
+                var denied = await expired.Sessions.ValidateSessionAsync(userId, externalSessionId, null, false);
+                Assert.False(denied.IsValid);
+                Assert.Equal("SessionExpired", denied.FailureReason);
+                Assert.True((await expired.Sessions.ValidateSessionAsync(graph.Inviter.Id, localSessionId, null, false)).IsValid);
+
+                var renewed = await expired.Service.SignInFederatedAsync(identity);
+                Assert.True(renewed.IsSuccess, renewed.Error);
+                Assert.Equal(userId, renewed.Value!.UserId);
+                Assert.NotEqual(externalSessionId, renewed.Value.SessionId);
+                Assert.Equal(Now.AddHours(2), renewed.Value.ExpiresAt);
+                Assert.False((await expired.Sessions.ValidateSessionAsync(userId, externalSessionId, null, false)).IsValid);
+                Assert.True((await expired.Sessions.ValidateSessionAsync(userId, renewed.Value.SessionId, null, false)).IsValid);
+            }
+        });
+
     private static Task WithDatabase(Func<string, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), scenario);
@@ -383,13 +429,13 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         return new Graph(tenant, inviter, invite, connectionId, revision);
     }
 
-    private static Scope CreateScope(string database, Tenant tenant)
+    private static Scope CreateScope(string database, Tenant tenant, DateTimeOffset? now = null)
     {
         var currentTenant = new CurrentTenantService();
         currentTenant.SetTenant(tenant.Id, tenant.Slug);
         var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options, currentTenant);
         var user = new AnonymousCurrentUser();
-        var clock = new FixedClock();
+        var clock = new FixedClock(now ?? Now);
         var sessions = new SessionRepository(context);
         var tenants = new TenantRepository(context);
         var audit = new DbAuditLogger(context, clock, user, currentTenant);
@@ -412,9 +458,9 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         public ValueTask DisposeAsync() => Context.DisposeAsync();
     }
 
-    private sealed class FixedClock : IClock
+    private sealed class FixedClock(DateTimeOffset now) : IClock
     {
-        public DateTimeOffset UtcNow => Now;
+        public DateTimeOffset UtcNow => now;
     }
 
     private sealed class AnonymousCurrentUser : ICurrentUser
