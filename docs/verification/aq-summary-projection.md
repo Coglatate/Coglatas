@@ -11,6 +11,11 @@ The isolated branch retains PR #2430's original head
 `05804111b2224a02b6f1b3cdf4d52ba40533d284` by a forward merge. The merge retains
 the current `versionRef` filter in both the count and answer queries.
 
+The candidate also incorporates the package reconciliation from PR #2738 at
+`f0ac6b272c3aa8a45c7cbbd3e175f17548d8f437`. Its EF Core 10.0.16, OpenAPI 11.0.1
+and Test SDK 18.13.0 alignment is included for composition testing. This
+synchronization does not itself merge either PR.
+
 ## Data contract
 
 The summary count and cells remain in one PostgreSQL Repeatable Read
