@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -49,8 +50,18 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var clock = new LiveRealtimeClock();
             await using var host = await OidcTestHost.CreateAsync(database, graph,
                 new BrowserFixture(webRoot, control, mode, signalrScript), clock);
-            await ExecuteBrowserJourneyAsync(repository, engine, invite, control, mode,
-                engine == "chromium" ? host.TlsFixtureFingerprint() : null);
+            var trace = host.Services.GetRequiredService<BrowserRealtimeTrace>();
+            try
+            {
+                await ExecuteBrowserJourneyAsync(repository, engine, invite, control, mode,
+                    engine == "chromium" ? host.TlsFixtureFingerprint() : null);
+            }
+            catch (Exception exception)
+            {
+                throw new InvalidOperationException(
+                    $"Browser realtime qualification failed. Server observations: {trace.Snapshot()}.",
+                    exception);
+            }
 
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var user = await verify.Users.SingleAsync(item => item.NormalizedEmail == InviteEmail.ToUpperInvariant());
@@ -66,6 +77,42 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 await Task.Delay(TimeSpan.FromMilliseconds(50), cleanupDeadline.Token);
             Console.WriteLine($"OIDC_BROWSER_REALTIME_QUALIFIED {engine} {mode}");
         });
+    }
+
+    // Fixed-value observations of the isolated host's transport boundary.
+    // Never retain query strings, cookies, identities or raw header values.
+    private sealed class BrowserRealtimeTrace
+    {
+        private readonly ConcurrentQueue<string> _observations = new();
+
+        public void Record(string observation) => _observations.Enqueue(observation);
+        public string Snapshot() => string.Join(", ", _observations.ToArray());
+
+        public async Task ObserveIngressAsync(HttpContext context, Func<Task> next)
+        {
+            if (context.Request.Path == "/hubs/app" &&
+                (HttpMethods.IsGet(context.Request.Method) || context.Request.Method == "CONNECT"))
+            {
+                Record(HttpMethods.IsGet(context.Request.Method) ? "ingress-get" : "ingress-connect");
+                Record(context.Request.Headers.ContainsKey("Origin") ? "origin-present" : "origin-absent");
+                context.Response.OnStarting(() =>
+                {
+                    Record($"response-{context.Response.StatusCode}");
+                    return Task.CompletedTask;
+                });
+            }
+            await next();
+        }
+
+        public async Task ObservePrincipalAsync(HttpContext context, Func<Task> next)
+        {
+            if (context.Request.Path == "/hubs/app" &&
+                (HttpMethods.IsGet(context.Request.Method) || context.Request.Method == "CONNECT"))
+            {
+                Record(context.User.Identity?.IsAuthenticated == true ? "principal-authenticated" : "principal-anonymous");
+            }
+            await next();
+        }
     }
 
     // These routes exist only in the isolated test host. They are loopback
