@@ -51,6 +51,12 @@ public sealed record FederatedIdentityLink(FederatedIdentityKey Key, Guid UserId
 /// </summary>
 public interface IFederatedIdentityRepository
 {
+    /// <summary>
+    /// Whether the sign-in use case can own its complete transaction and rollback.
+    /// Reject caller-owned/ambient transactions and unrelated pending writes before any admission mutations.
+    /// </summary>
+    bool CanOwnSignInTransaction();
+
     Task<FederatedConnection?> GetConnectionForUpdateAsync(
         Guid connectionId, CancellationToken cancellationToken = default);
 
