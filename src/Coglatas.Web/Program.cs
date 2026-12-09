@@ -1,4 +1,5 @@
 using Coglatas.Application;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Domain.Enums;
