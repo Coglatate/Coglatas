@@ -75,6 +75,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                              && value.Contains("secure", StringComparison.OrdinalIgnoreCase)
                              && value.Contains("httponly", StringComparison.OrdinalIgnoreCase));
                 Assert.Equal("no-referrer", Assert.Single(callback.Headers.GetValues("Referrer-Policy")));
+                host.AssertBoundedCookie(callback);
             }
 
             var userId = await ReadCanonicalUserAsync(browser);
@@ -357,6 +358,22 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             app.MapGet("/host-test/unsafe-redirect", () => Results.Redirect("https://unapproved.example.test/"));
 
             return app;
+        }
+
+        public void AssertBoundedCookie(HttpResponseMessage response)
+        {
+            var value = Assert.Single(response.Headers.GetValues("Set-Cookie"),
+                header => header.StartsWith(".Coglatas.Auth=", StringComparison.Ordinal));
+            var cookie = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(value);
+            var options = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+            var ticket = options.TicketDataFormat.Unprotect(cookie.Value.ToString());
+            Assert.NotNull(ticket);
+            Assert.False(ticket.Properties.AllowRefresh);
+            Assert.NotNull(ticket.Properties.IssuedUtc);
+            Assert.NotNull(ticket.Properties.ExpiresUtc);
+            var issued = ticket.Properties.IssuedUtc.Value;
+            Assert.InRange(ticket.Properties.ExpiresUtc.Value, issued.AddMinutes(59), issued.AddHours(1).AddSeconds(1));
         }
 
         public HttpClient CreateBrowser()

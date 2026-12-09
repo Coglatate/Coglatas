@@ -7,7 +7,7 @@ namespace Coglatas.Web.Controllers;
 
 internal static class AuthenticationCookieSignIn
 {
-    internal static Task SignInAsync(HttpContext httpContext, LoginResponse user)
+    internal static Task SignInAsync(HttpContext httpContext, LoginResponse user, bool? allowRefresh = null)
     {
         var claims = new List<Claim>
         {
@@ -25,7 +25,8 @@ internal static class AuthenticationCookieSignIn
         var properties = new AuthenticationProperties
         {
             IsPersistent = true,
-            ExpiresUtc = user.ExpiresAt
+            ExpiresUtc = user.ExpiresAt,
+            AllowRefresh = allowRefresh
         };
 
         return httpContext.SignInAsync(

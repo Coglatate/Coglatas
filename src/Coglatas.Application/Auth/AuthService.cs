@@ -27,6 +27,8 @@ public sealed class AuthService(
     private const string GenericInviteError = "Invite is invalid or expired.";
     private const string GenericFederatedError = "External sign-in is unavailable.";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
+    // Conservative pilot limit: a new provider authorization is required after one hour.
+    private static readonly TimeSpan FederatedSessionLifetime = TimeSpan.FromHours(1);
     private static volatile string? _placeholderPasswordHash;
 
     public async Task<Result<LoginResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
@@ -788,7 +790,7 @@ public sealed class AuthService(
             FederatedIssuer = identityKey?.Issuer,
             FederatedSubject = identityKey?.Subject,
             SessionKeyHash = tokenHasher.HashToken(Guid.NewGuid().ToString("N")),
-            ExpiresAt = clock.UtcNow.Add(SessionLifetime),
+            ExpiresAt = clock.UtcNow.Add(connection is null ? SessionLifetime : FederatedSessionLifetime),
             LastSeenAt = clock.UtcNow
         };
     }
