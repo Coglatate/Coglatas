@@ -162,12 +162,12 @@ async function success(page, button) {
 async function runRealtimeJourney(browser) {
   const fixture = await createContext(browser);
   try {
-    const page = await fixture.context.newPage();
-    observe(page);
-    await page.goto(origin + '/app/register/invite?token=' + encodeURIComponent(invite));
-    await page.getByTestId('invite-google').waitFor({ state: 'visible', timeout: 30000 });
-    await page.waitForURL(url => !url.searchParams.has('token'));
-    await success(page, 'invite-google');
+    const loginPage = await fixture.context.newPage();
+    observe(loginPage);
+    await loginPage.goto(origin + '/app/register/invite?token=' + encodeURIComponent(invite));
+    await loginPage.getByTestId('invite-google').waitFor({ state: 'visible', timeout: 30000 });
+    await loginPage.waitForURL(url => !url.searchParams.has('token'));
+    await success(loginPage, 'invite-google');
     await currentUser(fixture.context);
     await verifyCookie(fixture.context);
     assert.deepEqual(fixture.errors, []);
@@ -175,21 +175,42 @@ async function runRealtimeJourney(browser) {
 
     // Keep the production login flow, but isolate the locked SignalR browser
     // library from Angular's other realtime consumers. No direct hub bypass.
-    const response = await page.goto(origin + '/host-test/realtime-page');
+    // The Angular login completion can trigger another navigation after /me.
+    // A distinct document in the same cookie context avoids racing that navigation.
+    const page = await fixture.context.newPage();
+    observe(page);
+    await loginPage.close();
+    stage('realtime-page-created');
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.origin !== origin) return;
+      const label = new Map([
+        ['/host-test/realtime-page', 'realtime-page'],
+        ['/host-test/signalr.js', 'signalr-script'],
+        ['/hubs/app/negotiate', 'negotiate']
+      ]).get(url.pathname);
+      if (label) diagnostic(label + '-http-' + response.status());
+    });
+    const response = await page.goto(origin + '/host-test/realtime-page', { waitUntil: 'domcontentloaded' });
     assert.equal(response?.status(), 200);
     assert.ok((await response.headerValue('content-security-policy'))?.includes("script-src 'self'"));
-    await page.waitForFunction(() => typeof globalThis.signalR?.HubConnectionBuilder === 'function');
+    stage('realtime-page-loaded');
+    await page.waitForFunction(() => typeof globalThis.signalR?.HubConnectionBuilder === 'function', undefined, { timeout: 20000 });
+    stage('realtime-library-loaded');
 
     const csrfHeaders = await csrf(fixture.context);
-    const [socket, subscribed] = await Promise.all([
-      page.waitForEvent('websocket', {
-        predicate: socket => {
-          const url = new URL(socket.url());
-          return url.protocol === 'wss:' && url.host === new URL(origin).host && url.pathname === '/hubs/app';
-        },
-        timeout: 20000
-      }),
-      page.evaluate(async headers => {
+    stage('realtime-csrf-ready');
+    // Await the connection result first, retaining an already registered socket
+    // observer. A failed negotiation must not be hidden by a socket-event timeout.
+    const socketObserved = page.waitForEvent('websocket', {
+      predicate: socket => {
+        const url = new URL(socket.url());
+        return url.protocol === 'wss:' && url.host === new URL(origin).host && url.pathname === '/hubs/app';
+      },
+      timeout: 20000
+    }).then(socket => ({ socket }), () => ({ socket: null }));
+    const subscribed = await (async () => {
+      return page.evaluate(async headers => {
         const signalR = globalThis.signalR;
         const state = { connection: null, events: [], closed: false };
         const connection = new signalR.HubConnectionBuilder()
@@ -206,11 +227,30 @@ async function runRealtimeJourney(browser) {
         connection.onclose(() => { state.closed = true; });
         // Reconnection is deliberately not enabled in this physical transport
         // test. A server close must be observed before any client disposal.
-        await connection.start();
-        return connection.invoke('SubscribeUser');
-      }, csrfHeaders)
-    ]);
+        try {
+          await connection.start();
+        } catch (error) {
+          // Only fixed categories leave the page; never the URL, headers or raw error.
+          const message = typeof error?.message === 'string' ? error.message : '';
+          const category = /negotiat/i.test(message) ? 'negotiate' : /websocket/i.test(message) ? 'websocket' : /handshake/i.test(message) ? 'handshake' : 'other';
+          return { failure: 'start-' + category };
+        }
+        try {
+          return await connection.invoke('SubscribeUser');
+        } catch {
+          return { failure: 'subscribe' };
+        }
+      }, csrfHeaders);
+    })();
+    if (subscribed?.failure) {
+      const allowed = ['start-negotiate', 'start-websocket', 'start-handshake', 'start-other', 'subscribe'];
+      if (allowed.includes(subscribed.failure)) diagnostic('realtime-' + subscribed.failure);
+      assert.fail('Realtime connection or subscription failed');
+    }
+    stage('realtime-subscribe-returned');
     assert.deepEqual(subscribed, { allowed: true, code: 'Subscribed' });
+    const { socket } = await socketObserved;
+    assert.ok(socket, 'Expected an actual TLS WebSocket');
     assert.equal(socket.isClosed(), false);
     stage('realtime-connected');
 
