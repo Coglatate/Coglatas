@@ -1,6 +1,7 @@
 <article class="workbench" data-testid="projectide-workbench">
-  @if (runtimeProjectId(); as projectId) {
-    <a [routerLink]="['/projects', projectId]">{{ t('ide.runtimeBack') }}</a>
+  @if (runtimeProjectId() !== null) {
+    @let projectId = runtimeProjectId() ?? '';
+    <a [routerLink]="projectId ? ['/projects', projectId] : ['/projects']">{{ t('ide.runtimeBack') }}</a>
     <h1>{{ t('ide.runtimeTitle') }}</h1>
     <app-projectide-runtime-recordings [projectId]="projectId" />
   } @else {
