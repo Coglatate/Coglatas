@@ -24,7 +24,7 @@ public sealed class FeedbackExportBuildAuthority(
     SurveyFeedbackAuthorization authorization,
     IFeedbackCsvRepository repository,
     IRedactionService redaction,
-    IClock clock)
+    IClock clock) : IFeedbackExportCompletionAuthority
 {
     public async Task<Result<AuthorizedFeedbackExportSource>> ResolveAsync(
         FeedbackExportExecutionKey key, CancellationToken token)
@@ -89,6 +89,24 @@ public sealed class FeedbackExportBuildAuthority(
         return clock.UtcNow >= request.ExpiresAtUtc ? Expired() :
             Result<AuthorizedFeedbackExportSource>.Success(new AuthorizedFeedbackExportSource(
                 request, current, source.Value!, context));
+    }
+
+    public async Task<PresentationFeedbackScope?> ResolveCompletionAsync(FeedbackExportExecutionKey key,
+        SurveyFeedbackExportExecution execution, CancellationToken token)
+    {
+        if (execution.TenantId != key.TenantId || execution.RequesterId != key.RequesterId ||
+            execution.ExportRequestId != key.ExportRequestId)
+            return null;
+
+        var decision = await ResolveAsync(key, token);
+        if (!decision.IsSuccess || decision.Value is not { } authorized)
+            return null;
+
+        var request = authorized.Request;
+        return request.PresentationId == execution.PresentationId && request.Mode == execution.Mode &&
+            request.ExpiresAtUtc == execution.ExpiresAtUtc &&
+            string.Equals(request.SourceDigest, execution.SourceDigest, StringComparison.Ordinal)
+            ? authorized.Scope : null;
     }
 
     private async Task<PresentationFeedbackScope?> AuthorizeAsync(FeedbackExportExecutionKey key,

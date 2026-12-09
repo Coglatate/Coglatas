@@ -293,6 +293,15 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
                 Assert.False(invalidated.IsSuccess);
                 Assert.Null(invalidated.Value);
                 Assert.Equal("ExportExpired", invalidated.ErrorDetail!.Code);
+                var completion = new EfFeedbackExportCompletionStore(db, clock, storage, authority);
+                Assert.Null(await completion.TryCompleteAsync(key, current.VersionNo, current.ClaimToken.Value,
+                    CancellationToken.None));
+                var deniedState = Assert.IsType<SurveyFeedbackExportExecution>(
+                    await executions.ReadAsync(key, CancellationToken.None));
+                Assert.Equal(current.VersionNo, deniedState.VersionNo);
+                Assert.Equal(SurveyFeedbackExportExecutionState.Building, deniedState.State);
+                Assert.Equal(0, await db.AuditLogs.CountAsync(row => row.EntityId == key.ExportRequestId &&
+                    row.Action == "SurveyFeedbackExportCompleted"));
                 Assert.Equal(manifest.ToArray(), (await reservations.ReadAsync(key, current.ClaimToken.Value,
                     CancellationToken.None)).ToArray());
             }
@@ -353,6 +362,72 @@ public sealed class FeedbackCsvHostedPostgreSqlTests
                 var settings = await stoppedDb.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
                 settings.SetResultsStop(settings.VersionNo, true);
                 await stoppedDb.SaveChangesAsync();
+                Assert.False((await authority.ResolveAsync(key, CancellationToken.None)).IsSuccess);
+            }
+            finally
+            {
+                root.Delete(recursive: true);
+            }
+        });
+
+    [PostgreSqlFact]
+    public Task InactiveAuthorizedCompletionCommitsReadyAndScopedAuditExactlyOnce() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var (presentationId, _) = await SeedAsync(database, host, project, activity);
+            var key = await RequestBuildAsync(host, presentationId, "synthetic-build-complete");
+            var root = Directory.CreateTempSubdirectory("coglatas-aq-build-completion-");
+            try
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                services.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
+                Assert.False(services.GetRequiredService<ICurrentUser>().IsAuthenticated);
+                var db = services.GetRequiredService<AppDbContext>();
+                var clock = services.GetRequiredService<IClock>();
+                var authority = BuildAuthority(services);
+                var executions = new EfFeedbackExportExecutionStore(db, clock);
+                var reservations = new EfFeedbackExportReservationStore(db, clock);
+                var provider = new LocalFileStorageService(Options.Create(new FileStorageOptions { RootPath = root.FullName }));
+                var storage = new FeedbackExportArtifactStorage(provider, clock);
+                var worker = new FeedbackExportBuildProcessor(executions, reservations, authority,
+                    new FeedbackExportArtifactRenderer(services.GetRequiredService<IRedactionService>(), clock), storage, clock);
+                var completion = new EfFeedbackExportCompletionStore(db, clock, storage, authority);
+
+                var queued = Assert.IsType<SurveyFeedbackExportExecution>(
+                    await executions.TryQueueAsync(key, CancellationToken.None));
+                var staged = await worker.TryStageAsync(key, queued.VersionNo, CancellationToken.None);
+                Assert.Equal(FeedbackExportBuildOutcome.StagedAwaitingCompletion, staged.Outcome);
+                Assert.NotNull(staged.ExecutionVersionNo);
+                Assert.NotNull(staged.ClaimToken);
+                var ready = Assert.IsType<SurveyFeedbackExportExecution>(await completion.TryCompleteAsync(
+                    key, staged.ExecutionVersionNo.Value, staged.ClaimToken.Value, CancellationToken.None));
+                Assert.Equal(SurveyFeedbackExportExecutionState.Ready, ready.State);
+                Assert.Equal(staged.ExecutionVersionNo.Value + 1, ready.VersionNo);
+                Assert.Equal(staged.ClaimToken, ready.CompletedClaimToken);
+                Assert.Equal(4, ready.Artifacts.Count);
+
+                Assert.Null(await completion.TryCompleteAsync(key, ready.VersionNo, staged.ClaimToken.Value,
+                    CancellationToken.None));
+                await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var audit = await verify.AuditLogs.AsNoTracking().SingleAsync(row =>
+                    row.TenantId == key.TenantId && row.EntityId == key.ExportRequestId &&
+                    row.Action == "SurveyFeedbackExportCompleted");
+                Assert.Equal(key.RequesterId, audit.ActorUserId);
+                Assert.Equal(project.Id, audit.ProjectId);
+                Assert.Equal(project.WorkspaceId, audit.WorkspaceId);
+                Assert.Equal("SurveyFeedbackCsv", audit.EntityType);
+                Assert.Null(audit.MetadataJson);
+                Assert.DoesNotContain("fictional input", audit.Summary ?? "");
+                Assert.Null(audit.IpAddress);
+                Assert.Null(audit.UserAgent);
+                Assert.Equal(4, root.EnumerateFiles("*", SearchOption.AllDirectories).Count());
+
+                // Ready metadata is not delivery permission. A later current
+                // result-stop decision must still deny the original requester.
+                var settings = await verify.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
+                settings.SetResultsStop(settings.VersionNo, true);
+                await verify.SaveChangesAsync();
                 Assert.False((await authority.ResolveAsync(key, CancellationToken.None)).IsSuccess);
             }
             finally

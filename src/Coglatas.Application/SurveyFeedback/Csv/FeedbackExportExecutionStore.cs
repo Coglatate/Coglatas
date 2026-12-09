@@ -29,10 +29,24 @@ public interface IFeedbackExportExecutionStore
         CancellationToken token);
 }
 
-/** The inactive completion boundary. Callers must revalidate current source and
- * requester authority before entering it; this does not authorize delivery. */
+/// <summary>
+/// The inactive completion boundary. Implementations must revalidate current
+/// authority and source and atomically persist the completion audit. This
+/// does not authorize delivery.
+/// </summary>
 public interface IFeedbackExportCompletionStore
 {
     Task<SurveyFeedbackExportExecution?> TryCompleteAsync(FeedbackExportExecutionKey key,
         long expectedVersion, Guid claimToken, CancellationToken token);
+}
+
+/// <summary>
+/// Current requester and source decision for the exact persisted execution.
+/// The production adapter must use the current tenant-scoped repository and
+/// must not create an HTTP session or grant a worker additional privileges.
+/// </summary>
+public interface IFeedbackExportCompletionAuthority
+{
+    Task<PresentationFeedbackScope?> ResolveCompletionAsync(FeedbackExportExecutionKey key,
+        SurveyFeedbackExportExecution execution, CancellationToken token);
 }

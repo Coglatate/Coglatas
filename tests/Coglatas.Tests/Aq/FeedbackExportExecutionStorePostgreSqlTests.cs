@@ -3,6 +3,7 @@ using System.Text;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Files;
@@ -320,7 +321,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 
     [PostgreSqlFact]
     public Task CompletionRequiresVerifiedProviderBytesAndCommitsOneDurableManifest() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
             var clock = new TestClock();
@@ -331,8 +332,9 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
             Assert.False(firstDb.Database.HasPendingModelChanges());
             var executions = new EfFeedbackExportExecutionStore(firstDb, clock);
             var reservations = new EfFeedbackExportReservationStore(firstDb, clock);
-            var first = new EfFeedbackExportCompletionStore(firstDb, clock, storage);
-            var second = new EfFeedbackExportCompletionStore(secondDb, clock, storage);
+            var authority = new FixtureCompletionAuthority(project, activity);
+            var first = new EfFeedbackExportCompletionStore(firstDb, clock, storage, authority);
+            var second = new EfFeedbackExportCompletionStore(secondDb, clock, storage, authority);
             var queued = Assert.IsType<SurveyFeedbackExportExecution>(await executions.TryQueueAsync(key, CancellationToken.None));
             var claimed = Assert.IsType<SurveyFeedbackExportExecution>(await executions.TryClaimAsync(
                 key, queued.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
@@ -377,6 +379,42 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
             // repair policy for corrupted stored objects.
             using (var correct = new MemoryStream(artifact.Content.ToArray(), writable: false))
                 Assert.True((await files.Provider.SaveAsync(storageKey, correct, "text/csv")).IsSuccess);
+            // A denial after provider readback must roll back the version
+            // fence. This fixture guard is only for the persistence boundary;
+            // hosted tests separately exercise real requester authority.
+            var deniedAuthority = new FixtureCompletionAuthority(project, activity, denyOnCall: 2);
+            var deniedCompletion = new EfFeedbackExportCompletionStore(firstDb, clock, storage, deniedAuthority);
+            Assert.Null(await deniedCompletion.TryCompleteAsync(key, version, claim, CancellationToken.None));
+            Assert.Equal(2, deniedAuthority.Calls);
+            Assert.Equal(version, Assert.IsType<SurveyFeedbackExportExecution>(
+                await executions.ReadAsync(key, CancellationToken.None)).VersionNo);
+
+            // Force a real PostgreSQL failure on the completion audit. The
+            // request and audit must remain atomic, without deleting files.
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                ALTER TABLE public.audit_logs ADD CONSTRAINT ck_test_aq_completion_audit
+                CHECK ("Action" <> 'SurveyFeedbackExportCompleted')
+                """);
+            try
+            {
+                var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                    first.TryCompleteAsync(key, version, claim, CancellationToken.None));
+                Assert.Equal(PostgresErrorCodes.CheckViolation,
+                    Assert.IsType<PostgresException>(failure.InnerException).SqlState);
+                var afterFailure = Assert.IsType<SurveyFeedbackExportExecution>(
+                    await executions.ReadAsync(key, CancellationToken.None));
+                Assert.Equal(version, afterFailure.VersionNo);
+                Assert.Equal(SurveyFeedbackExportExecutionState.Building, afterFailure.State);
+                Assert.Null(afterFailure.CompletedClaimToken);
+                Assert.Equal(0, await firstDb.AuditLogs.CountAsync(row =>
+                    row.EntityId == key.ExportRequestId && row.Action == "SurveyFeedbackExportCompleted"));
+            }
+            finally
+            {
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database,
+                    "ALTER TABLE public.audit_logs DROP CONSTRAINT ck_test_aq_completion_audit");
+            }
+
             var ready = Assert.Single((await Task.WhenAll(
                 first.TryCompleteAsync(key, version, claim, CancellationToken.None),
                 second.TryCompleteAsync(key, version, claim, CancellationToken.None)))
@@ -395,6 +433,14 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
             Assert.Equal(ready.VersionNo, persisted.VersionNo);
             Assert.Equal(claim, persisted.CompletedClaimToken);
             Assert.Equal(ready.Artifacts.ToArray(), persisted.Artifacts.ToArray());
+            var audit = await restartedDb.AuditLogs.AsNoTracking().SingleAsync(row =>
+                row.EntityId == key.ExportRequestId && row.Action == "SurveyFeedbackExportCompleted");
+            Assert.Equal(key.TenantId, audit.TenantId);
+            Assert.Equal(key.RequesterId, audit.ActorUserId);
+            Assert.Equal(project.Id, audit.ProjectId);
+            Assert.Equal(project.WorkspaceId, audit.WorkspaceId);
+            Assert.Equal(ready.LastTransitionAtUtc, audit.CreatedAt);
+            Assert.Null(audit.MetadataJson);
             foreach (var item in batch.Artifacts)
             {
                 var bytes = await storage.ReadReadyAsync(persisted, item.Format, CancellationToken.None);
@@ -419,7 +465,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 
     [PostgreSqlFact]
     public Task ExpiryDuringProviderReadbackRollsBackCompletionAndFencesOldClaim() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
             var clock = new TestClock();
@@ -441,7 +487,9 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
             Assert.True((await storage.StageAsync(pending, batch, reservation.Artifacts, CancellationToken.None)).IsSuccess);
 
             var observing = new ObservedStorage(files.Provider, () => clock.UtcNow = claimed.ClaimExpiresAtUtc!.Value);
-            var completing = new EfFeedbackExportCompletionStore(db, clock, new FeedbackExportArtifactStorage(observing, clock));
+            var authority = new FixtureCompletionAuthority(project, activity);
+            var completing = new EfFeedbackExportCompletionStore(db, clock,
+                new FeedbackExportArtifactStorage(observing, clock), authority);
             Assert.Null(await completing.TryCompleteAsync(key, pending.VersionNo, claim, CancellationToken.None));
             Assert.Equal(1, observing.OpenCount);
             var retained = Assert.IsType<SurveyFeedbackExportExecution>(await execution.ReadAsync(key, CancellationToken.None));
@@ -452,7 +500,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
             var recovered = Assert.IsType<SurveyFeedbackExportExecution>(await execution.TryClaimAsync(
                 key, retained.VersionNo, TimeSpan.FromMinutes(2), CancellationToken.None));
             Assert.NotEqual(claim, recovered.ClaimToken);
-            var currentCompletion = new EfFeedbackExportCompletionStore(db, clock, storage);
+            var currentCompletion = new EfFeedbackExportCompletionStore(db, clock, storage, authority);
             Assert.Null(await currentCompletion.TryCompleteAsync(key, recovered.VersionNo, claim, CancellationToken.None));
             Assert.Null(await currentCompletion.TryCompleteAsync(key, recovered.VersionNo, recovered.ClaimToken!.Value, CancellationToken.None));
             Assert.Equal(reservation.Artifacts.ToArray(), (await reservations.ReadAsync(key, claim, CancellationToken.None)).ToArray());
@@ -534,6 +582,29 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
         var current = new CurrentTenantService();
         current.SetTenant(tenantId, "synthetic-export-execution");
         return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options, current);
+    }
+
+    // Isolated persistence-fixture authority. This does not stand in for
+    // the application authorization checks in hosted export tests.
+    private sealed class FixtureCompletionAuthority(Project project, ActivityEvent activity, int? denyOnCall = null)
+        : IFeedbackExportCompletionAuthority
+    {
+        private int _calls;
+        public int Calls => _calls;
+
+        public Task<PresentationFeedbackScope?> ResolveCompletionAsync(FeedbackExportExecutionKey key,
+            SurveyFeedbackExportExecution execution, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var call = Interlocked.Increment(ref _calls);
+            if (call == denyOnCall || key.TenantId != execution.TenantId ||
+                key.RequesterId != execution.RequesterId || key.ExportRequestId != execution.ExportRequestId)
+                return Task.FromResult<PresentationFeedbackScope?>(null);
+
+            return Task.FromResult<PresentationFeedbackScope?>(new PresentationFeedbackScope(
+                key.TenantId, execution.PresentationId, activity.Id, project.Id, project.WorkspaceId,
+                "Synthetic completion", activity.StartsAt, activity.EndsAt, null, false));
+        }
     }
 
     private sealed class TestClock : IClock
