@@ -2,6 +2,7 @@ namespace Coglatas.Web.Realtime;
 
 public sealed class RealtimeOptions
 {
+    public bool EnableFederatedSessionMonitor { get; set; }
     public int SubscriptionLimitPerConnection { get; set; } = 32;
     public int SubscriptionAttemptsPerMinute { get; set; } = 60;
     public int DispatcherBatchSize { get; set; } = 20;
