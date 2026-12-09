@@ -22,6 +22,18 @@ independent provider revocation evidence. D12-R is consumed; no additional hoste
 cancellation exercise or cancellation API action is authorized by this candidate.
 The existing diagnostic PRs remain NO-MERGE.
 
+Hosted qualification of candidate `9ab2c51a` remains incomplete. Ordinary PR
+CI run [46124445964](https://github.com/Coglatate/Coglatas/actions/runs/46124445964)
+attempt 1 failed in the Semantic Index frontend unit test for an empty
+256-reference continuation (5,000 ms timeout; 4,120 tests passed and one
+failed). The targeted frontend job rerun in attempt 2 failed before test
+execution because `frontend-build-artifacts` could not be downloaded.
+Neither attempt qualifies the candidate. A fresh ordinary run must regenerate
+the producer artifacts and execute the unchanged consumer checks; do not
+interpret the second failure as a test reproduction or relax test or artifact
+admission requirements. The historical observations remain separate from
+the next exact-source qualification.
+
 ## Student Council pilot: Main qualification failure retained
 
 Normal merge #1294 produced Main `3816908c6a1bae3cb79128af9f9dd3c6633cf50f`.
