@@ -31,6 +31,25 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     public Task WebKitFederatedSocketDeniesDeliveryAfterConnectionRevision() =>
         VerifyBrowserRealtimeAsync("webkit", "revision");
 
+    [PostgreSqlFact]
+    public Task ChromiumAngularFederatedFacadeClearsStateAfterAbsoluteExpiry() =>
+        VerifyBrowserRealtimeAsync("chromium", "facade-expiry");
+
+    [PostgreSqlFact]
+    public Task ChromiumAngularFederatedFacadeClearsStateAfterConnectionRevision() =>
+        VerifyBrowserRealtimeAsync("chromium", "facade-revision");
+
+    [PostgreSqlFact]
+    public Task WebKitAngularFederatedFacadeClearsStateAfterAbsoluteExpiry() =>
+        VerifyBrowserRealtimeAsync("webkit", "facade-expiry");
+
+    [PostgreSqlFact]
+    public Task WebKitAngularFederatedFacadeClearsStateAfterConnectionRevision() =>
+        VerifyBrowserRealtimeAsync("webkit", "facade-revision");
+
+    private static bool IsFacadeBrowserMode(string? mode) =>
+        mode is "facade-expiry" or "facade-revision";
+
     private static async Task VerifyBrowserRealtimeAsync(string engine, string mode)
     {
         var root = Environment.GetEnvironmentVariable("COGLATAS_OIDC_BROWSER_ROOT");
@@ -84,6 +103,19 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private sealed class BrowserRealtimeTrace
     {
         private readonly ConcurrentQueue<string> _observations = new();
+        // Only active, authenticated WebSocket requests in this isolated host.
+        // The fixture uses a session-bound abort callback to model transport
+        // failure; it never retains cookies or accepts a browser-selected ID.
+        private readonly ConcurrentDictionary<Guid, Action> _activeSockets = new();
+        private int _facadeEnabled;
+
+        public bool FacadeEnabled => Volatile.Read(ref _facadeEnabled) == 1;
+
+        public void EnableFacade() => Interlocked.Exchange(ref _facadeEnabled, 1);
+
+        public Action RequireSocketAbort(Guid sessionId) =>
+            _activeSockets.TryGetValue(sessionId, out var abort)
+                ? abort : throw new InvalidOperationException("Missing active fixture socket.");
 
         public void Record(string observation) => _observations.Enqueue(observation);
         public string Snapshot() => string.Join(", ", _observations.ToArray());
@@ -106,12 +138,33 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
         public async Task ObservePrincipalAsync(HttpContext context, Func<Task> next)
         {
-            if (context.Request.Path == "/hubs/app" &&
-                (HttpMethods.IsGet(context.Request.Method) || context.Request.Method == "CONNECT"))
+            if (context.Request.Path != "/hubs/app" ||
+                !(HttpMethods.IsGet(context.Request.Method) || context.Request.Method == "CONNECT"))
             {
-                Record(context.User.Identity?.IsAuthenticated == true ? "principal-authenticated" : "principal-anonymous");
+                await next();
+                return;
             }
-            await next();
+
+            Record(context.User.Identity?.IsAuthenticated == true ? "principal-authenticated" : "principal-anonymous");
+            if (!context.WebSockets.IsWebSocketRequest ||
+                context.User.Identity?.IsAuthenticated != true ||
+                !Guid.TryParse(context.User.FindFirstValue("session_id"), out var sessionId))
+            {
+                await next();
+                return;
+            }
+
+            Action abort = context.Abort;
+            if (!_activeSockets.TryAdd(sessionId, abort))
+                throw new InvalidOperationException("Unexpected duplicate fixture transport.");
+            try
+            {
+                await next();
+            }
+            finally
+            {
+                _activeSockets.TryRemove(sessionId, out _);
+            }
         }
     }
 
@@ -122,7 +175,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private static void MapBrowserRealtimeFixture(WebApplication app, string database, Graph graph,
         BrowserFixture browser, LiveRealtimeClock clock)
     {
-        if (browser.RealtimeMode is not ("expiry" or "revision") || browser.SignalrScript is null)
+        if (browser.RealtimeMode is not ("expiry" or "revision" or "facade-expiry" or "facade-revision") || browser.SignalrScript is null)
             throw new InvalidOperationException("Missing isolated browser realtime configuration.");
         var script = browser.SignalrScript;
         if (!File.Exists(script))
@@ -139,6 +192,19 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             IPAddress.IsLoopback(context.Connection.RemoteIpAddress!)
                 ? Results.File(script, "application/javascript")
                 : Results.NotFound()).RequireAuthorization();
+
+        if (IsFacadeBrowserMode(browser.RealtimeMode))
+        {
+            app.MapPost("/host-test/realtime-facade-enable", (HttpContext context, BrowserRealtimeTrace trace) =>
+            {
+                if (!IPAddress.IsLoopback(context.Connection.RemoteIpAddress!) ||
+                    context.Request.Headers["X-Fixture-Control"].ToString() != browser.Control)
+                    return Results.NotFound();
+
+                trace.EnableFacade();
+                return Results.NoContent();
+            }).RequireAuthorization();
+        }
 
         app.MapPost("/host-test/realtime-positive", (HttpContext context, HubSubscriptionRegistry registry) =>
             RunBrowserDispatchAsync(context, registry, database, graph, browser, clock, invalidate: false))
@@ -162,7 +228,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         Assert.Equal(sessionId, subscription.SessionId);
         if (invalidate)
         {
-            if (browser.RealtimeMode == "expiry")
+            if (browser.RealtimeMode is "expiry" or "facade-expiry")
                 clock.Advance(TimeSpan.FromHours(1));
             else
                 await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
@@ -180,6 +246,19 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         var eventId = await QueueLiveEventAsync(database, graph, userId);
         var row = await AwaitLiveDispatchAsync(database, eventId, deadline.Token);
         Assert.Equal(invalidate ? "NoAuthorizedRecipient" : null, row.LastErrorCode);
+        if (invalidate && IsFacadeBrowserMode(browser.RealtimeMode))
+        {
+            // Release the real transport only after the denied dispatch and
+            // response complete. The production browser transport, including
+            // its own reconnect policy, must detect the lost session itself.
+            var abort = context.RequestServices.GetRequiredService<BrowserRealtimeTrace>()
+                .RequireSocketAbort(sessionId);
+            context.Response.OnCompleted(() =>
+            {
+                abort();
+                return Task.CompletedTask;
+            });
+        }
         return Results.Json(new { eventId, outcome = row.LastErrorCode ?? "Delivered" });
     }
 }
