@@ -19,6 +19,7 @@ python aq-loopback.py --arm control --product-sha "$aq_product_sha" \
 The first two commands use no network. On a separate fresh fixture, replace `--execute-exclusive-fixture` with `--functional-smoke-exclusive` for one presentation, two sequential submissions and two summary readbacks. The smoke also reads the initial empty summary during setup. It uses the same identity and SHA guards and records no timing. The PostgreSQL readback options also work in smoke mode, verifying the initial empty fixture and the two durable writes without changing workload constants. Use a fresh fixture again for any timed run. Execution warms public schemas and checks each authorized summary is empty before timing starts. It then offers 10,000 submission attempts at up to 20/s and 2,000 summaries at up to 4/s. It uses 20 anonymous CSRF sessions from one local peer and one synthetic authorized operator for summary reads. It caps outstanding requests at 128 and uses a 30-second socket timeout. Each request opens a loopback HTTP connection. It records all response classes and missed client offers without retrying timed-out writes or catching up with bursts.
 
 ## Evidence
+Use the [original-rate qualification protocol](qualification.md) for matched acceptance evidence.
 
 Compare repeated control arms before comparing a treatment. Use both orders and fresh warmed fixtures. Retain build SHAs, tree hashes, outcome histograms, p95/p99, host logs, database metrics and matching configuration for each run. Check the reason for baseline variance before comparing results.
 
