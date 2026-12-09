@@ -51,7 +51,7 @@ public sealed class EfFeedbackExportReservationStore(AppDbContext dbContext, ICl
                 EF.Property<DateTimeOffset?>(row, LeaseColumn) > now &&
                 row.ExpiresAtUtc > now && row.SourceDigest == execution.SourceDigest)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(row => EF.Property<long?>(row, VersionColumn), (long?)nextVersion), token);
+                .SetProperty(row => EF.Property<long?>(row, VersionColumn), nextVersion), token);
 
         // The update holds the request row's write lock until commit. Recheck
         // the lease after waiting for a competing writer; expiry rolls back

@@ -86,11 +86,11 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
                 row.SourceDigest == next.SourceDigest && row.ExpiresAtUtc == next.ExpiresAtUtc)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(row => EF.Property<int?>(row, StateColumn), (int?)next.State)
-                .SetProperty(row => EF.Property<long?>(row, VersionColumn), (long?)next.VersionNo)
-                .SetProperty(row => EF.Property<int?>(row, AttemptColumn), (int?)next.AttemptCount)
+                .SetProperty(row => EF.Property<long?>(row, VersionColumn), next.VersionNo)
+                .SetProperty(row => EF.Property<int?>(row, AttemptColumn), next.AttemptCount)
                 .SetProperty(row => EF.Property<Guid?>(row, ClaimColumn), next.ClaimToken)
                 .SetProperty(row => EF.Property<DateTimeOffset?>(row, LeaseColumn), next.ClaimExpiresAtUtc)
-                .SetProperty(row => EF.Property<DateTimeOffset?>(row, TransitionColumn), (DateTimeOffset?)next.LastTransitionAtUtc),
+                .SetProperty(row => EF.Property<DateTimeOffset?>(row, TransitionColumn), next.LastTransitionAtUtc),
                 token);
         return affected == 1 ? next : null;
     }

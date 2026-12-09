@@ -22,7 +22,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 
     [PostgreSqlFact]
     public Task ConcurrentQueueAndClaimsUseOneVersionAndRecoverAfterExpiry() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
             var clock = new TestClock();
@@ -101,7 +101,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 
     [PostgreSqlFact]
     public Task ScopeBoundariesAndExactExpiryRejectInvalidTransitions() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(5));
             var expiredKey = await SeedAsync(database, host, activity, Now);
@@ -210,7 +210,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 
     [PostgreSqlFact]
     public Task ConcurrentArtifactReservationsCommitOneCompleteSetAndRetainRecoveredClaims() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
             var clock = new TestClock();
@@ -272,7 +272,7 @@ public sealed class FeedbackExportExecutionStorePostgreSqlTests
 
     [PostgreSqlFact]
     public Task RecordedArtifactReservationsPreventDestructiveDowngradeAndReadyRemainsInactive() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
             var clock = new TestClock();
