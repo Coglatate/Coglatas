@@ -191,6 +191,9 @@ def validate_sources(root: Path, files: dict[str, dict[int, int]], family: str) 
 
 def bind_manifest(root: Path, sha: str, tree: str, run: str, attempt: str) -> dict:
     validate_identity(sha, tree, run, attempt)
+    if (git(root, "rev-parse", "HEAD").decode().strip() != sha
+            or git(root, "rev-parse", "HEAD^{tree}").decode().strip() != tree):
+        raise ValueError("Native manifest checkout identity differs")
     manifest = load_json(owned_file(root, MANIFEST))
     if (manifest.get("schemaVersion") != 1 or manifest.get("status") != "EVIDENCE_COMPLETE"
             or manifest.get("qualityStatus") != "NOT_EVALUATED"
@@ -199,6 +202,8 @@ def bind_manifest(root: Path, sha: str, tree: str, run: str, attempt: str) -> di
                 ("sourceSha", sha), ("treeSha", tree), ("runId", run), ("attempt", attempt)))):
         raise ValueError("Missing current-run native manifest")
     native_policy = owned_file(root, "governance/native-coverage-evidence.json")
+    if native_policy.read_bytes() != git(root, "show", sha + ":governance/native-coverage-evidence.json"):
+        raise ValueError("Native coverage policy differs from committed bytes")
     if manifest.get("policySha256") != digest(native_policy):
         raise ValueError("Native manifest policy differs")
     reports = {}

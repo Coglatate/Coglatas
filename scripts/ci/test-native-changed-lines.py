@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Native multi-language changed-line inventory and refusal controls."""
+import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -8,7 +10,10 @@ from inventory_changed_native_lines import (
     COHORTS, lcov, cobertura, compile_pattern, exclusion_patterns,
     inventory, relative_source, summarize, compare_operational,
     validate_runner_cohort, RUNNER_SUBJECT, proven_noncode_rows, python_gap_diagnostic,
+    bind_manifest, validate_sources,
 )
+from inventory_changed_csharp_coverage import MANIFEST
+from verify_native_coverage_evidence import digest
 
 
 class NativeLinesTests(unittest.TestCase):
@@ -174,6 +179,148 @@ class NativeLinesTests(unittest.TestCase):
         self.assertEqual(result["excludedChangedLines"], 2)
         self.assertEqual(result["families"]["python"]["unclassifiedChangedLines"], 1)
         self.assertEqual(result["qualityStatus"], "NOT_EVALUATED")
+
+
+class NativeBindingTests(unittest.TestCase):
+    """Use real temporary Git commits and synthetic native report bytes."""
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Synthetic coverage test")
+        self.git("config", "core.autocrlf", "false")
+        self.write("src/a.py", b"# comment\nvalue = 1\n")
+        self.write("src/a.ts", b"export const value = 1;\n")
+        self.policy = "governance/native-coverage-evidence.json"
+        self.write(self.policy, b'{"schemaVersion":1,"status":"qualification-only"}\n')
+        self.git("add", ".")
+        self.git("commit", "-qm", "synthetic committed subjects")
+        self.sha = self.git("rev-parse", "HEAD")
+        self.tree = self.git("rev-parse", "HEAD^{tree}")
+        self.run, self.attempt = "123", "1"
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def write(self, relative, data):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def manifest(self):
+        reports = []
+        for identity, (_, relative, _) in COHORTS.items():
+            path = self.write(relative, ("synthetic report " + identity + "\n").encode())
+            reports.append({"id": identity, "path": relative, "sha256": digest(path),
+                            "bytes": path.stat().st_size})
+        result = {"schemaVersion": 1, "status": "EVIDENCE_COMPLETE",
+                  "sourceSha": self.sha, "treeSha": self.tree,
+                  "runId": self.run, "attempt": self.attempt,
+                  "qualityStatus": "NOT_EVALUATED", "releaseAdmission": "NOT_EVALUATED",
+                  "policySha256": digest(self.root / self.policy), "reports": reports}
+        self.save_manifest(result)
+        return result
+
+    def save_manifest(self, value):
+        self.write(MANIFEST, json.dumps(value).encode())
+
+    def bind(self):
+        return bind_manifest(self.root, self.sha, self.tree, self.run, self.attempt)
+
+    def test_source_accepts_exact_committed_bytes_and_physical_lines(self):
+        validate_sources(self.root, {"src/a.py": {1: 0, 2: 2}}, "python")
+        validate_sources(self.root, {"src/a.ts": {1: 1}}, "web")
+
+    def test_wrong_language_and_untracked_source_refused(self):
+        self.write("src/other.py", b"value = 1\n")
+        for files in ({"src/a.ts": {1: 1}}, {"src/other.py": {1: 1}}):
+            with self.subTest(files=files), self.assertRaisesRegex(ValueError, "Unexpected native"):
+                validate_sources(self.root, files, "python")
+
+    def test_dirty_source_refused(self):
+        self.write("src/a.py", b"# comment\nvalue = 2\n")
+        with self.assertRaisesRegex(ValueError, "committed bytes"):
+            validate_sources(self.root, {"src/a.py": {2: 1}}, "python")
+
+    def test_native_line_beyond_end_refused(self):
+        with self.assertRaisesRegex(ValueError, "outside committed source"):
+            validate_sources(self.root, {"src/a.py": {3: 1}}, "python")
+
+    def test_symbolic_link_source_refused(self):
+        path = self.root / "src/a.py"
+        path.unlink()
+        path.symlink_to(self.root / "src/a.ts")
+        with self.assertRaisesRegex(ValueError, "Unsafe native"):
+            validate_sources(self.root, {"src/a.py": {1: 1}}, "python")
+
+    def test_manifest_binds_exact_cohort_bytes(self):
+        expected = self.manifest()
+        self.assertEqual(self.bind(), {row["id"]: row for row in expected["reports"]})
+
+    def test_manifest_wrong_checkout_identity_refused(self):
+        self.manifest()
+        for sha, tree in (("a" * 40, self.tree), (self.sha, "b" * 40)):
+            with self.subTest(sha=sha, tree=tree), self.assertRaisesRegex(ValueError, "checkout identity"):
+                bind_manifest(self.root, sha, tree, self.run, self.attempt)
+
+    def test_manifest_stale_attempt_refused(self):
+        value = self.manifest()
+        value["attempt"] = "2"
+        self.save_manifest(value)
+        with self.assertRaisesRegex(ValueError, "current-run"):
+            self.bind()
+
+    def test_manifest_false_admission_refused(self):
+        value = self.manifest()
+        for key in ("qualityStatus", "releaseAdmission"):
+            changed = {**value, key: "PASS"}
+            self.save_manifest(changed)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "current-run"):
+                self.bind()
+
+    def test_manifest_duplicate_or_missing_cohort_refused(self):
+        value = self.manifest()
+        reports = value["reports"]
+        for bad, message in ((reports + [reports[0]], "Duplicate manifest"),
+                             (reports[1:], "report manifest mismatch")):
+            self.save_manifest({**value, "reports": bad})
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self.bind()
+
+    def test_manifest_changed_report_refused(self):
+        value = self.manifest()
+        relative = value["reports"][0]["path"]
+        path = self.root / relative
+        self.write(relative, path.read_bytes() + b"changed")
+        with self.assertRaisesRegex(ValueError, "report manifest mismatch"):
+            self.bind()
+
+    def test_manifest_wrong_report_path_and_size_refused(self):
+        value = self.manifest()
+        original = value["reports"][0]
+        for changed in ({**original, "path": "other/report"},
+                        {**original, "bytes": original["bytes"] + 1}):
+            self.save_manifest({**value, "reports": [changed, *value["reports"][1:]]})
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "report manifest mismatch"):
+                self.bind()
+
+    def test_rehashed_dirty_policy_refused(self):
+        value = self.manifest()
+        self.write(self.policy, b'{"schemaVersion":1,"status":"changed"}\n')
+        value["policySha256"] = digest(self.root / self.policy)
+        self.save_manifest(value)
+        with self.assertRaisesRegex(ValueError, "policy differs from committed bytes"):
+            self.bind()
+
+    def test_manifest_wrong_policy_digest_refused(self):
+        value = self.manifest()
+        value["policySha256"] = "0" * 64
+        self.save_manifest(value)
+        with self.assertRaisesRegex(ValueError, "manifest policy differs"):
+            self.bind()
 
 
 if __name__ == "__main__":

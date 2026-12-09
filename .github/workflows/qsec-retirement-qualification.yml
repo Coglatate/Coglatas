@@ -471,6 +471,18 @@ jobs:
               stream.write("\n")
           print(json.dumps({"native": native, "gap": {k: v for k, v in gap.items() if k != "files"},
                             "qualityStatus": receipt["qualityStatus"]}, sort_keys=True))
+          per_file = [
+              {"path": row["path"],
+               "changedLines": row["changedLines"],
+               "mappedChangedLines": row["mappedChangedLines"],
+               "unvisitedNativeLines": row["unvisitedChangedLines"],
+               "remainingUnclassifiedLines": len(row["remainingUnclassifiedLines"]),
+               "provenBlankOrCommentOnlyLines": len(row["provenBlankOrCommentOnlyLines"])}
+              for row in gap["files"]
+          ]
+          for row in sorted(per_file, key=lambda item: (-item["unvisitedNativeLines"],
+                                                        -item["remainingUnclassifiedLines"], item["path"])):
+              print(json.dumps({"focusedPythonFile": row}, sort_keys=True))
           PY
 
       - name: Retain focused Python measurement and bound diagnostic

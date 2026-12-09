@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_FOCUSED_DIAGNOSTIC_ONLY",
+  "sourceSha": "ab18fe5f4d0b1a3de806e72328916c245135a302",
+  "treeSha": "b8071bf09c326705cccda66b95c9af0f022a3b2a",
+  "baseSha": "a173af80574fb8da4ff7802d7fc8ae492c3a96d1",
+  "runId": "48312979243",
+  "attempt": "1",
+  "jobId": 148334790116,
+  "jobConclusion": "success",
+  "workflowConclusion": "failure",
+  "coverageTool": "coverage.py 7.17.0 without C extension",
+  "executedTestFiles": 13,
+  "executedTests": 169,
+  "changedPythonFiles": 15,
+  "changedPythonLines": 2893,
+  "mappedChangedLines": 2038,
+  "visitedChangedLines": 1222,
+  "unvisitedChangedLines": 816,
+  "nativeUnclassifiedLines": 855,
+  "provenBlankOrCommentOnlyUnclassifiedLines": 308,
+  "remainingUnclassifiedLines": 547,
+  "filesWithoutNativePoints": 0,
+  "artifact": {
+    "id": 16290651543,
+    "name": "qsec-focused-python-gap",
+    "bytes": 12163,
+    "githubReportedArchiveSha256": "5be3d354fc73890b9fb9a91ac86dd618a346da6ddf5acc4f97f528cc3a2610e7"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED",
+  "limitations": [
+    "Read from actual hosted job logs and GitHub artifact metadata; archive bytes and per-file receipt have not been independently replayed.",
+    "Focused 13-file migration control cohort only; no comparison to or aggregation with full Python/GCP or other native measurements.",
+    "Blank/comment-only classification is diagnostic; does not change native denominators or imply executable-line coverage.",
+    "Overall qualification workflow fails inherited Main frontend lint. No license approval or scanner activation."
+  ]
+}
