@@ -1,5 +1,6 @@
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Auth;
@@ -10,7 +11,7 @@ public sealed class UserSessionService(
     IAuditLogger auditLogger,
     IClock clock,
     IUnitOfWork unitOfWork,
-    IFederatedIdentityRepository? federatedIdentities = null) : IUserSessionService
+    IFederatedIdentityRepository? federatedIdentities = null) : IUserSessionService, IReadOnlySessionAuthority
 {
     private static readonly TimeSpan LastSeenUpdateInterval = TimeSpan.FromMinutes(5);
 
@@ -22,54 +23,11 @@ public sealed class UserSessionService(
         CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
-        var session = await sessions.GetCurrentByIdWithUserAsync(sessionId, cancellationToken);
-        if (session is null || session.UserId != userId)
+        var (session, validation) = await ReadAuthorityCoreAsync(
+            userId, sessionId, tenantId, requireActiveTenantMembership, now, cancellationToken);
+        if (session is null)
         {
-            return await FailAsync(userId, "SessionNotFound", cancellationToken);
-        }
-
-        if (session.RevokedAt.HasValue)
-        {
-            return await FailAsync(userId, "SessionRevoked", cancellationToken);
-        }
-
-        if (session.ExpiresAt <= now)
-        {
-            return await FailAsync(userId, "SessionExpired", cancellationToken);
-        }
-
-        if (session.User is null || session.User.DeletedAt.HasValue || session.User.Status != UserStatus.Active)
-        {
-            return await FailAsync(userId, "UserInactive", cancellationToken);
-        }
-
-        if (!session.MatchesAccountGeneration())
-        {
-            return await FailAsync(userId, "SessionGenerationChanged", cancellationToken);
-        }
-
-        var hasFederatedBinding = session.FederatedConnectionId.HasValue ||
-            session.FederatedConnectionRevision.HasValue ||
-            session.FederatedIssuer is not null ||
-            session.FederatedSubject is not null;
-        if (hasFederatedBinding &&
-            (federatedIdentities is null ||
-             !await federatedIdentities.IsFederatedSessionCurrentAsync(sessionId, userId, cancellationToken)))
-        {
-            return await FailAsync(userId, "FederatedSessionAuthorityChanged", cancellationToken);
-        }
-
-        if (requireActiveTenantMembership && tenantId.HasValue)
-        {
-            var membership = await tenants.GetTenantUserAsync(tenantId.Value, userId, cancellationToken);
-            if (membership is null ||
-                membership.Status != TenantUserStatus.Active ||
-                membership.Tenant is null ||
-                membership.Tenant.DeletedAt.HasValue ||
-                membership.Tenant.Status != TenantStatus.Active)
-            {
-                return await FailAsync(userId, "TenantMembershipInactive", cancellationToken);
-            }
+            return await FailAsync(userId, validation.FailureReason ?? "SessionInvalid", cancellationToken);
         }
 
         if (!session.LastSeenAt.HasValue || now - session.LastSeenAt.Value >= LastSeenUpdateInterval)
@@ -84,8 +42,79 @@ public sealed class UserSessionService(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return SessionValidationResult.Success(session.User.SystemRole);
+        return validation;
     }
+
+    public async Task<SessionAuthorityObservation> InspectAsync(
+        Guid userId, Guid sessionId, Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        // Observation is deliberately not session activity. In particular it
+        // does not touch LastSeenAt, save tracked entities or emit denial audits
+        // on every polling cycle. Existing request/invocation validation
+        // retains its original activity and audit contract.
+        var (session, validation) = await ReadAuthorityCoreAsync(
+            userId, sessionId, tenantId, true, clock.UtcNow, cancellationToken);
+        return session is null
+            ? new SessionAuthorityObservation(validation)
+            : new SessionAuthorityObservation(validation, session.ExpiresAt, HasFederatedBinding(session));
+    }
+
+    private async Task<(Session? Session, SessionValidationResult Validation)> ReadAuthorityCoreAsync(
+        Guid userId, Guid sessionId, Guid? tenantId, bool requireActiveTenantMembership,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var session = await sessions.GetCurrentByIdWithUserAsync(sessionId, cancellationToken);
+        if (session is null || session.UserId != userId)
+        {
+            return (null, SessionValidationResult.Failure("SessionNotFound"));
+        }
+
+        if (session.RevokedAt.HasValue)
+        {
+            return (null, SessionValidationResult.Failure("SessionRevoked"));
+        }
+
+        if (session.ExpiresAt <= now)
+        {
+            return (null, SessionValidationResult.Failure("SessionExpired"));
+        }
+
+        if (session.User is null || session.User.DeletedAt.HasValue || session.User.Status != UserStatus.Active)
+        {
+            return (null, SessionValidationResult.Failure("UserInactive"));
+        }
+
+        if (!session.MatchesAccountGeneration())
+        {
+            return (null, SessionValidationResult.Failure("SessionGenerationChanged"));
+        }
+
+        if (HasFederatedBinding(session) &&
+            (federatedIdentities is null ||
+             !await federatedIdentities.IsFederatedSessionCurrentAsync(sessionId, userId, cancellationToken)))
+        {
+            return (null, SessionValidationResult.Failure("FederatedSessionAuthorityChanged"));
+        }
+
+        if (requireActiveTenantMembership && tenantId.HasValue)
+        {
+            var membership = await tenants.GetTenantUserAsync(tenantId.Value, userId, cancellationToken);
+            if (membership is null ||
+                membership.Status != TenantUserStatus.Active ||
+                membership.Tenant is null ||
+                membership.Tenant.DeletedAt.HasValue ||
+                membership.Tenant.Status != TenantStatus.Active)
+            {
+                return (null, SessionValidationResult.Failure("TenantMembershipInactive"));
+            }
+        }
+
+        return (session, SessionValidationResult.Success(session.User.SystemRole));
+    }
+
+    private static bool HasFederatedBinding(Session session) =>
+        session.FederatedConnectionId.HasValue || session.FederatedConnectionRevision.HasValue ||
+        session.FederatedIssuer is not null || session.FederatedSubject is not null;
 
     public async Task<Result> RevokeSessionAsync(
         Guid sessionId,
