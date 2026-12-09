@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
-using System.Net.Http.Json;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Claims;
@@ -11,6 +10,7 @@ using System.Text;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
@@ -33,7 +33,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -163,7 +162,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.UserId);
         Assert.NotEqual(Guid.Empty, result.SessionId);
-        Assert.Equal(Coglatas.Domain.Enums.SystemRole.User.ToString(), result.Role);
+        Assert.Equal(SystemRole.User.ToString(), result.Role);
         return result.UserId;
     }
 
@@ -172,12 +171,10 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     {
         var csrf = await browser.GetFromJsonAsync<CsrfTokenResponse>("/api/security/csrf-token");
         Assert.NotNull(csrf);
-        using var start = new HttpRequestMessage(HttpMethod.Post, GoogleOidcHost.StartPath)
-        {
-            Content = new FormUrlEncodedContent(invite is null
-                ? Array.Empty<KeyValuePair<string, string>>()
-                : [new("inviteToken", invite)])
-        };
+        using var start = new HttpRequestMessage(HttpMethod.Post, GoogleOidcHost.StartPath);
+        start.Content = new FormUrlEncodedContent(invite is null
+            ? Array.Empty<KeyValuePair<string, string>>()
+            : [new("inviteToken", invite)]);
         start.Headers.Add(SecurityOptions.CsrfHeaderName, csrf.Token);
         using var response = await browser.SendAsync(start);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -215,11 +212,11 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private sealed record HostAvailability(bool Available);
 
     private sealed class OidcTestHost(WebApplication app, int port,
-        X509Certificate2 certificate, SyntheticGoogleProvider provider) : IAsyncDisposable
+        X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel) : IAsyncDisposable
     {
         public SyntheticGoogleProvider Provider { get; } = provider;
 
-        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph)
+        private static X509Certificate2 CreateCertificate()
         {
             using var tlsKey = RSA.Create(2048);
             var certificateRequest = new CertificateRequest("CN=portal.example.test", tlsKey,
@@ -232,10 +229,48 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             certificateRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
                 new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
             using var generated = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(2));
-            var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12, ""), "",
-                X509KeyStorageFlags.DefaultKeySet);
-            var provider = new SyntheticGoogleProvider();
+            return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12, ""), "");
+        }
 
+        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph)
+        {
+            var certificate = CreateCertificate();
+            SyntheticGoogleProvider? provider = null;
+            HttpClient? backchannel = null;
+            WebApplication? app = null;
+            try
+            {
+                provider = new SyntheticGoogleProvider();
+                backchannel = new HttpClient(provider, disposeHandler: false);
+                app = BuildApplication(database, graph, certificate, provider, backchannel);
+                await app.StartAsync();
+                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+                // Transfer ownership only after successful startup.
+                return new OidcTestHost(app, new Uri(address).Port, certificate, provider, backchannel);
+            }
+            catch
+            {
+                try
+                {
+                    if (app is not null)
+                        await app.DisposeAsync();
+                }
+                finally
+                {
+                    backchannel?.Dispose();
+                    provider?.Dispose();
+                    certificate.Dispose();
+                }
+
+                throw;
+            }
+        }
+
+        // Resources remain owned by OidcTestHost for the entire Kestrel lifetime.
+        // No captured disposable is released by this builder method.
+        private static WebApplication BuildApplication(string database, Graph graph,
+            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel)
+        {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
             builder.WebHost.UseKestrel().ConfigureKestrel(options =>
                 options.Listen(IPAddress.Loopback, 0, listener => listener.UseHttps(certificate)));
@@ -295,7 +330,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             services.Configure<OpenIdConnectOptions>("Coglatas.GoogleOidc", options =>
             {
                 options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(provider.Metadata);
-                options.Backchannel = new HttpClient(provider, disposeHandler: false);
+                options.Backchannel = backchannel;
             });
 
             var app = builder.Build();
@@ -321,24 +356,16 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                     context.User.FindFirstValue("system_role")!))).RequireAuthorization();
             app.MapGet("/host-test/unsafe-redirect", () => Results.Redirect("https://unapproved.example.test/"));
 
-            try
-            {
-                await app.StartAsync();
-                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-                return new OidcTestHost(app, new Uri(address).Port, certificate, provider);
-            }
-            catch
-            {
-                await app.DisposeAsync();
-                certificate.Dispose();
-                provider.Dispose();
-                throw;
-            }
+            return app;
         }
 
         public HttpClient CreateBrowser()
         {
             var certificateBytes = certificate.RawData;
+            var destinations = new Dictionary<(string Host, int Port), IPEndPoint>
+            {
+                [("portal.example.test", 443)] = new(IPAddress.Loopback, port)
+            };
             var handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
@@ -353,13 +380,12 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 },
                 ConnectCallback = async (context, cancellationToken) =>
                 {
-                    if (!string.Equals(context.DnsEndPoint.Host, "portal.example.test", StringComparison.Ordinal) ||
-                        context.DnsEndPoint.Port != 443)
+                    if (!destinations.TryGetValue((context.DnsEndPoint.Host, context.DnsEndPoint.Port), out var target))
                         throw new InvalidOperationException("Synthetic browser cannot reach external endpoints.");
-                    var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                    var socket = new Socket(target.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
                     try
                     {
-                        await socket.ConnectAsync(IPAddress.Loopback, port, cancellationToken);
+                        await socket.ConnectAsync(target, cancellationToken);
                         return new NetworkStream(socket, ownsSocket: true);
                     }
                     catch
@@ -374,9 +400,16 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
         public async ValueTask DisposeAsync()
         {
-            await app.DisposeAsync();
-            Provider.Dispose();
-            certificate.Dispose();
+            try
+            {
+                await app.DisposeAsync();
+            }
+            finally
+            {
+                backchannel.Dispose();
+                Provider.Dispose();
+                certificate.Dispose();
+            }
         }
     }
 
