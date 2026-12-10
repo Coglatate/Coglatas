@@ -1,5 +1,21 @@
 # AI Context
 
+[Development model profiles and Compiler output capture](verification/projectide-inspection-runtime.md)
+reuse current persisted viewer and operation checks. The response projects
+aggregate model metrics and original Compiler output availability without
+exposing Source, trace events or generated bodies.
+
+[Development Project Test original-result durability](verification/projectide-project-test-result-durability.md)
+retains the actual local run bytes with the winning job completion, preserving
+legacy original-body unavailability and separate mismatch refusal. Runtime
+views/export remain summary-only; qualification and all formal evidence,
+Trust, client and operational gates remain separate.
+
+[Development Compiler recording evidence](verification/projectide-runtime-compiler-recording-evidence.md)
+adds scoped immutable receipt storage using persisted viewer revalidation. The
+development host supplies operation policy for the exact Source. This work adds
+no HTTP route, production registration or evidence-retention policy.
+
 [Private semantic-index lookup reuse](verification/projectide-semantic-index-lookup-reuse.md)
 retains only exact positional tables after fresh full-index construction. Public
 rows, metadata, input/coverage facts and query ownership stay current. Bounds,
@@ -75,6 +91,8 @@ for explicit display refusal when a completed Compiler model cannot be projected
 within the existing canonical JSON bound. All four pure Workbench protocols
 preserve original Compiler facts and newer notification contexts; no runtime
 authority, actual Avalonia or numerical assurance is inferred.
+
+[Paired local Test discovery](verification/projectide-test-discovery-clients.md) adds independent Core-produced inventory admission in Angular and the Windows pure ViewModel, with owned Source rows, separate decode/binding/evaluator facts and no Test execution. Existing reports, original recording receipts and processing bounds are retained; independent/runtime/actual Native acceptance remains open under P0 #1945.
 
 The [local Project Test CLI](verification/projectide-local-project-tests.md)
 exposes owned typed discovery and --discover without evaluating assertions or
@@ -434,8 +452,11 @@ independent Security qualification and broader #1030 acceptance remain separate.
 
 The [local Draft Rename preparation](verification/projectide-draft-rename.md)
 adds a checked immutable display-name change plan, a synthetic Windows local
-application flow and a Core-prepared Angular before/after fixture pair. Runtime
-save/authorization and wider #1030 acceptance remain separate requirements.
+application flow and a Core-prepared Angular before/after fixture pair. The
+[development Runtime candidate](verification/projectide-draft-rename-runtime.md)
+uses the same plan with server revalidation and a PostgreSQL transaction.
+Operational authorization, scoped event routing and client integration require
+separate acceptance under #1930.
 
 An opt-in [incremental declaration decoder](verification/projectide-incremental-declarations.md)
 can reuse bounded immutable shapes while rebuilding bindings and validation for

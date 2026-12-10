@@ -100,3 +100,70 @@ tests here is not a claim that a current run passed.
 
 The separate [local inverse-Draft preparation](projectide-draft-revert.md) now
 uses this reader and exact lineage; it does not activate operational Revert.
+
+## Development Application boundary
+
+The History service uses the shared persisted viewer and operation authorization
+checks for query, materialization, comparison, document navigation, export, and
+Revert preview. Each operation supplies its own authority contract. A storage
+adapter supplies the retained version and exact Source identities for queries,
+then, for an authorized body operation,
+releases the corresponding bodies after every requested Source and dependency
+passes authorization. The service checks the captured version and operation
+authority again before publishing a result. A changed session, retention
+version, or required Branch head withdraws the whole result.
+
+History uses the existing reconstruction limits. Comparison binds both
+Compiler input envelopes to their exact Sources and returns complete
+comparisons. Revert prepares an inverse Draft at the captured current Branch
+head using the existing Core conflict rules.
+
+The explicitly composed PostgreSQL checkpoint reader loads scoped immutable
+Source and Compiler input bytes. Development fixtures call
+`ProjectHistoryCheckpointDevelopmentSchema.ProvisionAsync` after regular
+database migrations to install the table and guard in
+`projectide_development`. The table permits a one-way tombstone that removes
+both stored bodies and invalidates captured reads. Revert also
+requires a trusted Branch-head reader and a bounded, retained same-Branch
+lineage. Persisted typed deltas and compaction, operational retention policy,
+governed Revert persistence, and client adoption are tracked by #1932.
+
+The development host can configure a separate operation for checkpoint
+deletion. An authorized request clears both retained bodies only for the exact
+Source and Compiler input identity. The transaction checks authority again
+after staging the tombstone and rolls back if authority has changed. The
+tombstone leaves the checkpoint identity reserved and invalidates captured
+read windows. Retention schedules and deletion eligibility come from the host's
+approved policy.
+
+## Artifact candidate execution ownership
+
+The original broad `FullyQualifiedName~ProjectIde` discovery remains the
+complete candidate inventory. The prototype artifact workflow discovers it
+and both complementary PostgreSQL category filters on each host and rejects
+any missing, duplicate, or overlapping identity. Every pure case runs on
+Windows and Ubuntu, and the actual TRX must equal compiled discovery.
+Ubuntu additionally runs the complete database subset with the same pinned
+PostgreSQL 18.7 service used by ordinary backend CI; its distinct TRX must
+equal that subset. Windows reports database delegation, not database success.
+The original retained identity checks, artifact replay, architecture checks
+and other required CI remain unchanged. The ordinary backend PostgreSQL
+qualification is still independently required; no Windows database,
+operational, production, or Trust qualification is inferred.
+
+### Retained-window race and merge ancestry boundaries
+
+History identities admit only the exact algorithm/value SHA-256 envelope that
+the checkpoint schema can persist; opaque digest members remain a separate Core
+concern. Reads recheck the complete captured roster after loading and again
+after final operation authorization. These are bounded current-state observations,
+not a distributed atomic guarantee between the external head/authorization
+providers and HTTP response publication. A committed tombstone observed in
+either interval withdraws the result. Revert resolves same-Branch parent DAGs
+above the oldest requested checkpoint, retaining the original 32-record lineage
+and metadata/body bounds. Every retained dependency is separately authorized;
+missing required links, cross-Branch links, duplicate parents and nondecreasing
+sequence edges are refused. Compacted ancestry before the oldest requested
+checkpoint is not reconstructed. Core still decides the selected single-parent
+inverse and conflicts. No operational retention policy or protected Merge is
+adopted.

@@ -13,6 +13,7 @@ const playwrightCli = fileURLToPath(new URL('../../node_modules/@playwright/test
 const playwrightArgs = process.argv.slice(2);
 const staticSuiteFiles = [
   'tests/ui/projectide-workbench.spec.ts',
+  'tests/ui/projectide-local-tests.spec.ts',
   'tests/ui/angular-smoke.spec.ts',
   'tests/ui/core-workflow-localization.spec.ts',
   'tests/ui/penpot-responsive.spec.ts',
@@ -48,6 +49,7 @@ try {
     'tests/ui/student-council-pilot-helpers.node-test.mjs',
     'tests/ui/group-keyboard-observation.node-test.mjs',
     'tests/ui/search-drawer-observation.node-test.mjs',
+    'tests/ui/files-attempt-reporter.node-test.mjs',
     'tests/ui/public-https-golden-path-helpers.node-test.mjs',
     'tests/ui/student-council-pilot-origin-guard.node-test.mjs'
   ]);
