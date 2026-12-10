@@ -10,11 +10,9 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-[Authorize]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("login")]
-    [AllowAnonymous]
     [EnableRateLimiting(HttpSecurityPolicy.LoginRateLimitPolicy)]
     public async Task<ActionResult<LoginResponse>> Login(
         LoginRequest request,
@@ -41,7 +39,6 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     }
 
     [HttpPost("register-by-invite")]
-    [AllowAnonymous]
     [EnableRateLimiting(HttpSecurityPolicy.InviteRateLimitPolicy)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<LoginResponse>> RegisterByInvite(
@@ -91,7 +88,6 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     }
 
     [HttpGet("status")]
-    [AllowAnonymous]
     public async Task<IActionResult> Status(CancellationToken cancellationToken)
     {
         if (User.Identity?.IsAuthenticated != true)

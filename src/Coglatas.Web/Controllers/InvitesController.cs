@@ -8,7 +8,6 @@ namespace Coglatas.Web.Controllers;
 
 [ApiController]
 [Route("api/invites")]
-[Authorize]
 public sealed class InvitesController(IAuthService authService) : ControllerBase
 {
     // A recipient validates the invite token before creating an authenticated session.

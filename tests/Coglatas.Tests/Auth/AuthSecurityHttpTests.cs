@@ -86,6 +86,34 @@ public sealed class AuthSecurityHttpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task InvalidInviteCannotEstablishAuthenticatedSession(bool registerByInvite)
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        const string inviteEmail = "invitee@example.com";
+        await app.SeedInviteAsync(inviteEmail);
+        var invalidToken = new string('0', 64);
+
+        var path = registerByInvite ? "/api/auth/register-by-invite" : "/api/invites/accept";
+        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        request.Content = registerByInvite
+            ? JsonContent.Create(new RegisterByInviteRequest(invalidToken, "Invitee", inviteEmail, "InvitePassword123"))
+            : JsonContent.Create(new AcceptInviteRequest(invalidToken, "Invitee", "InvitePassword123"));
+        request.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
+
+        using var refused = await app.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+
+        using var currentUser = await app.Client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, currentUser.StatusCode);
+        using var status = await app.Client.GetAsync("/api/auth/status");
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        using var anonymous = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
+        Assert.False(anonymous.RootElement.GetProperty("isAuthenticated").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task InviteCanBeValidatedAndAcceptedBeforeAnAuthenticatedSession(bool registerByInvite)
     {
         await using var app = await AuthSecurityTestApp.CreateAsync();
