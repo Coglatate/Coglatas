@@ -96,8 +96,8 @@ def parse_advisories(payload: dict, queries: list[dict]) -> dict:
         if not isinstance(result, dict) or set(result) - {"vulns", "next_page_token"}:
             raise ValueError("Unexpected OSV result shape")
         # Never treat a truncated response as a complete observation.
-        if result.get("next_page_token"):
-            raise ValueError("Incomplete paginated OSV result; manual review required")
+        if "next_page_token" in result and result["next_page_token"] != "":
+            raise ValueError("Incomplete or invalid paginated OSV result; manual review required")
         records = result.get("vulns", [])
         if not isinstance(records, list):
             raise ValueError("Invalid OSV advisory list")

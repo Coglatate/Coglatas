@@ -58,7 +58,14 @@ def fetch_release(name: str, version: str) -> dict:
         raw = response.read(LIMIT + 1)
     if len(raw) > LIMIT:
         raise ValueError("PyPI release metadata exceeds budget")
-    result = json.loads(raw)
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate PyPI release JSON key")
+            result[key] = value
+        return result
+    result = json.loads(raw, object_pairs_hook=unique_pairs)
     if not isinstance(result, dict):
         raise ValueError("Invalid PyPI release metadata")
     return result
@@ -305,7 +312,9 @@ def main() -> None:
     if (any(root_receipt.get(key) != value for key, value in
             (("sourceSha", sha), ("treeSha", tree), ("runId", run), ("attempt", attempt),
              ("wheelSha256", policy["root"]["wheelSha256"]), ("status", "WHEEL_METADATA_INSPECTED"),
-             ("policySha256", digest(root_policy_file)), ("executed", False), ("installed", False)))
+             ("policySha256", digest(root_policy_file))))
+            or root_receipt.get("executed") is not False
+            or root_receipt.get("installed") is not False
             or root_receipt.get("publisherLicenseBlobMatched") is not True
             or root_receipt.get("licenseApproval") != "NOT_EVALUATED"):
         raise ValueError("Missing current-run root wheel inspection")
