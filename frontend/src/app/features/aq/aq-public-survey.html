@@ -79,7 +79,7 @@
         }
         <form #responseForm tabindex="-1" aria-labelledby="aq-survey-title" (submit)="submit($event)">
           <fieldset [disabled]="state() === 'sending'" class="aq-grid aq-form-fields">
-            @if (form.nameMode !== 'anonymous') {
+            @if (pageIndex() === 0 && form.nameMode !== 'anonymous') {
               <label>{{ copy.name }} @if (form.nameMode === 'requiredName') { ({{ copy.required }}) }
                 <input type="text" autocomplete="name" [required]="form.nameMode === 'requiredName'"
                   [value]="displayName()" (input)="displayName.set($any($event.target).value)">
@@ -88,12 +88,23 @@
                 <label><input type="checkbox" [checked]="consent()" (change)="consent.set($any($event.target).checked)"> {{ copy.consent }}</label>
               }
             }
-            @for (field of form.fields; track field.fieldKey; let i = $index) {
-              <app-aq-survey-question [field]="field" [index]="i" [answer]="answers().get(field.fieldKey)"
-                [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
+            @if (pages().length > 1) {
+              <p role="status">{{ copy.page }} {{ pageIndex() + 1 }} / {{ pages().length }}</p>
             }
-            <button type="submit" class="aq-primary aq-submit">{{ state() === 'sending' ? copy.submitting :
-              form.requiresConfirmation ? copy.review : copy.submit }}</button>
+            @if (responsePage(); as page) {
+              @if (page.section; as section) {
+                <h2>{{ displayLabel(section.label, section.labelTranslations) }}</h2>
+              }
+              @for (field of page.fields; track field.fieldKey; let i = $index) {
+                <app-aq-survey-question [field]="field" [index]="page.start + i" [answer]="answers().get(field.fieldKey)"
+                  [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
+              }
+            }
+            @if (pageIndex() > 0) {
+              <button type="button" (click)="openResponsePage(pageIndex() - 1)">{{ copy.previousSection }}</button>
+            }
+            <button type="submit" class="aq-primary aq-submit">{{ pageIndex() + 1 < pages().length ? copy.nextSection :
+              state() === 'sending' ? copy.submitting : form.requiresConfirmation ? copy.review : copy.submit }}</button>
           </fieldset>
         </form>
       }

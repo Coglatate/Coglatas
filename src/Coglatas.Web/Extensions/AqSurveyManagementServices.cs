@@ -10,6 +10,12 @@ public static class AqSurveyManagementServices
         services.AddSingleton(provider => new AqDraftArchivalPolicy(
             provider.GetRequiredService<IConfiguration>().GetValue<bool>("AQ:EnableQuestionDraftArchival")));
         services.AddScoped<IAqSurveyManagementStore, AqSurveyManagementRepository>();
+        services.AddScoped<AqManagedEventAuthorization>();
+        services.AddScoped<AqReceptionNoticeAuthorization>();
+        services.AddSingleton(provider => new AqReceptionStopNoticePolicy(
+            provider.GetService<IHostEnvironment>()?.IsEnvironment("Test") == true &&
+            provider.GetRequiredService<IConfiguration>().GetValue<bool>(AqReceptionStopNoticePolicy.ConfigurationKey)));
+        services.AddScoped<AqReceptionStopNoticeProcessor>();
         services.AddScoped<AqSurveyManagementService>();
     }
 }

@@ -23,3 +23,17 @@ An authorized database operator may invoke `aq_maintenance.aq_reconcile_response
 Pass the tenant ID, the opaque UUID of the reviewed evidence, and a JSON object mapping an erased legacy acceptance audit row ID to its proven target ID. Leave the map empty when all accepted rows remain. The function checks a one-to-one association between legacy acceptance audits and current canonical rows or reviewed mappings. It counts voided acceptances. Existing post-cutover counters cover later erasures. The function returns `unresolved` if a historical acceptance cannot be associated with a target, evidence duplicates an acceptance, a retained acceptance is missing an audit, or an erased mapping does not belong to the tenant and matching legacy audit. The tenant's unresolved caps remain unavailable while its history is incomplete.
 
 The function locks the tenant's existing campaigns before their targets. It adds each legacy contribution to the applicable post-cutover counts and writes one summary audit in the same transaction. The summary includes the reviewed reference, a digest of the accepted audit registrations and their target mappings, and counts. A rerun against reconciled scopes returns `alreadyReconciled` and preserves the prior result.
+
+## Admission measurements
+
+The process-local `Coglatas.Aq` meter exposes
+`coglatas.aq.admission.duration` in seconds when a listener subscribes. Its
+only tag is `outcome`, with values `success`, `rejected`, `error` and
+`canceled`. Each observed request at the service boundary contributes one
+sample. Success includes receipt replays. Use the database's cumulative
+accepted counts to reconcile new durable submissions. HTTP requests stopped
+before reaching the admission service are outside this metric.
+
+Retain the same listener configuration across all arms of a performance
+comparison. Collection and access to operational monitoring are configured
+separately from the application instrument.

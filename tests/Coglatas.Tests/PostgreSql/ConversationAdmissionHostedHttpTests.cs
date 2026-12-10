@@ -104,12 +104,13 @@ public sealed class ConversationAdmissionHostedHttpTests
             IReadOnlyDictionary<string, string?>? configurationOverrides = null,
             Action<RateLimiterOptions>? configureRateLimiting = null,
             IClock? clock = null,
-            bool seedLegacyUsers = false)
+            bool seedLegacyUsers = false,
+            string? environmentName = null)
         {
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
             Directory.CreateDirectory(keyPath);
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environmentName ?? Environments.Development });
             builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             if (logProvider is not null) builder.Logging.AddProvider(logProvider);

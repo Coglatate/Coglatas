@@ -261,6 +261,28 @@ public sealed class AqPublishedSchemaTests
     }
 
     [Fact]
+    public void NewBranchPreparationRejectsInventedSectionsWhileHistoricalSnapshotsRemainReadable()
+    {
+        var (_, definition, target) = NewPublicationScope();
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var previous = PublishedSurveySchema.Compose(target, common, extra, "legacy", PublishedAt);
+        target.Publish(target.VersionNo, previous);
+        var inventedSection = BranchRules.Replace("\"fieldKey\":\"details\",", "\"fieldKey\":\"details\",\"sectionKey\":\"invented\",",
+            StringComparison.Ordinal);
+
+        var error = Assert.Throws<ArgumentException>(() => SurveyBranchPublication.Prepare(
+            target, previous, common, extra, 2, "branch", inventedSection, PublishedAt));
+        Assert.Contains("must match its field section", error.Message);
+
+        var oldMetadata = SurveyBranchSnapshot.Read(inventedSection,
+            PublishedSurveySchema.ReadFields(common.SnapshotJson, extra.SnapshotJson));
+        var oldDigest = PublishedSurveySchema.ComputeDigest(common.SnapshotJson, extra.SnapshotJson, oldMetadata);
+        Assert.Equal(oldMetadata.Json, PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson,
+            extra.SnapshotJson, oldMetadata.Json, oldDigest)?.Json);
+    }
+
+    [Fact]
     public void PreparingABranchRevisionRejectsStaleOrMismatchedComponentIdentity()
     {
         var (_, definition, target) = NewPublicationScope();
@@ -280,6 +302,30 @@ public sealed class AqPublishedSchemaTests
             SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "legacy", BranchRules, PublishedAt));
         Assert.Throws<ArgumentException>(() =>
             SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "next", BranchRules, PublishedAt.AddMinutes(-1)));
+    }
+
+    [Fact]
+    public void InactiveBranchRevisionRetainsThePinnedPublicAppearance()
+    {
+        var (_, definition, target) = NewPublicationScope();
+        var common = FormVersion.Publish(definition, 1, [new("rating", "Rating", SurveyFieldType.Number, true, [])], PublishedAt);
+        var extra = TargetQuestionSetVersion.Publish(target, 1, [new("details", "Details", SurveyFieldType.Text, true, [])], PublishedAt);
+        var (previous, appearance) = PublishedSurveyAppearance.Compose(target, common, extra, "legacy", PublishedAt,
+            null, null, null, new FormDesignLayer(Radius: FormDesignRadius.Large), "Published notice", renderTheme: true);
+        target.Publish(target.VersionNo, previous);
+
+        var revision = SurveyBranchPublication.Prepare(target, previous, common, extra, 2, "branch", BranchRules, PublishedAt);
+        var inactive = PublishedSurveySchema.AssembleInactiveBranch(target, common, revision);
+        var retained = PublishedSurveyAppearance.ReadSnapshot(target, inactive, Assert.IsType<string>(inactive.AppearanceSnapshotJson));
+
+        Assert.Equal(appearance.Theme, retained.Theme);
+        Assert.Equal(appearance.DescriptionMarkdown, retained.DescriptionMarkdown);
+        Assert.True(retained.RenderTheme);
+        Assert.Equal(appearance.WriteSnapshot(), previous.AppearanceSnapshotJson);
+        Assert.Throws<InvalidOperationException>(() =>
+            PublishedSurveyAppearance.ReadSnapshot(target, previous, retained.WriteSnapshot()));
+        Assert.Equal(previous.Id, target.PublishedSchemaId);
+        Assert.Throws<InvalidOperationException>(() => target.Publish(target.VersionNo, inactive));
     }
 
     [Fact]

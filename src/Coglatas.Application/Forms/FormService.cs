@@ -532,7 +532,7 @@ public sealed class FormService(
 
         var unanswered = members
             .Where(member => !respondentIds.Contains(member.UserId))
-            .OrderBy(member => member.DisplayName)
+            .OrderBy(member => member.DisplayName, StringComparer.CurrentCulture)
             .Select(member => new UnansweredUserResponse(member.UserId, member.DisplayName, member.ScopeRole))
             .ToList();
 

@@ -18,6 +18,7 @@ public sealed record AqQrArtifact<T>(T Value, AqQrArtifactFormat Format);
 public sealed partial class AqSurveyManagementService
 {
     private const string QrGenerationAction = "aq.distribution.qr.generate";
+    private const string TargetLinkCopyAction = "aq.distribution.link.copy";
 
     public Task<Result<AqChangedCode>> ChangeProgramCodeAsync(
         Guid eventId, AqChangeCodeRequest request, bool rotate, CancellationToken cancellationToken) =>
@@ -82,6 +83,14 @@ public sealed partial class AqSurveyManagementService
 
     public Task<Result<T>> GenerateSurveyQrArtifactAsync<T>(Guid campaignId, Guid? targetId,
         Func<IReadOnlyList<AqPresentationQrEntry>, Result<AqQrArtifact<T>>> generate, CancellationToken cancellationToken) =>
+        GenerateSurveyQrArtifactAsync(campaignId, targetId, null, generate, cancellationToken);
+
+    public Task<Result<T>> GenerateSelectedSurveyQrArtifactAsync<T>(Guid campaignId, Guid[]? targetIds,
+        Func<IReadOnlyList<AqPresentationQrEntry>, Result<AqQrArtifact<T>>> generate, CancellationToken cancellationToken) =>
+        GenerateSurveyQrArtifactAsync(campaignId, null, targetIds ?? [], generate, cancellationToken);
+
+    private Task<Result<T>> GenerateSurveyQrArtifactAsync<T>(Guid campaignId, Guid? targetId, Guid[]? selectedTargetIds,
+        Func<IReadOnlyList<AqPresentationQrEntry>, Result<AqQrArtifact<T>>> generate, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
             var scoped = await RequireCampaignAsync(campaignId, Manage, token);
@@ -89,7 +98,13 @@ public sealed partial class AqSurveyManagementService
                 return Failure<T>(scoped.ErrorDetail!);
 
             var (scope, campaign) = scoped.Value;
-            var entries = await ListQrEntriesAsync(campaign, targetId, token);
+            if (selectedTargetIds is { Length: > AssignmentLimit })
+                return Failure<T>(new("ExportTooLarge", "The selected QR batch exceeds the supported size."));
+            if (selectedTargetIds is not null && (selectedTargetIds.Length == 0 ||
+                selectedTargetIds.Contains(Guid.Empty) || selectedTargetIds.Distinct().Count() != selectedTargetIds.Length))
+                return Invalid<T>("Select a non-empty set of distinct survey targets.");
+
+            var entries = await ListQrEntriesAsync(campaign, targetId, selectedTargetIds, token);
             if (!entries.IsSuccess)
                 return Failure<T>(entries.ErrorDetail!);
 
@@ -97,6 +112,31 @@ public sealed partial class AqSurveyManagementService
             var items = entries.Value!;
             return await CompleteQrGenerationAsync(scope, entityType, targetId ?? campaign.Id,
                 items.Select(entry => entry.CodeGenerationRef).ToArray(), generate(items), token);
+        }, cancellationToken);
+
+    public Task<Result<bool>> RecordTargetLinkCopyAsync(Guid campaignId, Guid targetId, Guid codeGenerationRef,
+        CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var scoped = await RequireCampaignAsync(campaignId, Manage, token);
+            if (!scoped.IsSuccess)
+                return Failure<bool>(scoped.ErrorDetail!);
+
+            var (scope, campaign) = scoped.Value;
+            var entries = await ListQrEntriesAsync(campaign, targetId, null, token);
+            if (!entries.IsSuccess || entries.Value!.Single().CodeGenerationRef != codeGenerationRef)
+                return NotFound<bool>();
+
+            await audit.LogAsync(new AuditLogEntry(scope.Actor, TargetLinkCopyAction, nameof(SurveyTarget), targetId,
+                WorkspaceId: scope.Project.WorkspaceId, GroupId: scope.Project.GroupId, ProjectId: scope.Project.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["format"] = "url",
+                    ["outcome"] = "browser-reported-copy",
+                    ["codeGenerationRefs"] = new[] { codeGenerationRef }
+                },
+                TenantId: scope.Project.TenantId), token);
+            return Success(true);
         }, cancellationToken);
 
     private async Task<Result<T>> CompleteQrGenerationAsync<T>(EventScope scope, string entityType, Guid entityId,
@@ -138,15 +178,19 @@ public sealed partial class AqSurveyManagementService
     }
 
     private async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
-        SurveyCampaign campaign, Guid? targetId, CancellationToken cancellationToken)
+        SurveyCampaign campaign, Guid? targetId, Guid[]? selectedTargetIds, CancellationToken cancellationToken)
     {
         if (!campaign.IsPublished)
             return NotFound<IReadOnlyList<AqPresentationQrEntry>>();
 
         var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaign.Id && x.PublishedSchemaId != null
-            && (!targetId.HasValue || x.Id == targetId), null, AssignmentLimit + 1, cancellationToken);
+            && (!targetId.HasValue || x.Id == targetId) && (selectedTargetIds == null ||
+                x.TenantId == campaign.TenantId && x.EventId == campaign.EventId && selectedTargetIds.Contains(x.Id)),
+            null, AssignmentLimit + 1, cancellationToken);
         if (items.Count > AssignmentLimit)
             return Failure<IReadOnlyList<AqPresentationQrEntry>>(new("ExportTooLarge", "The selected QR batch exceeds the supported size."));
+        if (selectedTargetIds is not null && items.Count != selectedTargetIds.Length)
+            return NotFound<IReadOnlyList<AqPresentationQrEntry>>();
 
         var targetIds = items.Select(x => x.Id).ToArray();
         var presentationIds = items.Select(x => x.PresentationId).ToArray();
@@ -170,7 +214,7 @@ public sealed partial class AqSurveyManagementService
                 continue;
             entries.Add(new AqPresentationQrEntry(presentation.Title, code, binding.Id));
         }
-        return entries.Count == 0
+        return entries.Count == 0 || selectedTargetIds is not null && entries.Count != selectedTargetIds.Length
             ? NotFound<IReadOnlyList<AqPresentationQrEntry>>()
             : Success<IReadOnlyList<AqPresentationQrEntry>>(entries.OrderBy(x => x.Title, StringComparer.Ordinal).ToArray());
     }

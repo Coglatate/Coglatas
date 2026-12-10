@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqManagement } from './aq-management';
 
@@ -21,8 +22,12 @@ describe('AqManagement reception initialization', () => {
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
-        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {} } },
-        { provide: AuthSessionFacade, useValue: { csrfCacheKey: () => 'synthetic-organizer' } },
+        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {}, registerProtectedStateClearer: () => () => {} } },
+        { provide: AuthSessionFacade, useValue: {
+          csrfCacheKey: () => 'synthetic-organizer',
+          currentUser: () => ({ userId: 'synthetic-organizer' }),
+          currentTenant: () => ({ tenantId: 'synthetic-tenant', isAvailable: true }),
+        } },
         { provide: CsrfTokenService, useValue: {
           ensureToken: () => of({ headerName: 'X-CSRF-TOKEN', token: 'synthetic-token' }),
         } },
@@ -66,9 +71,39 @@ describe('AqManagement reception initialization', () => {
     const [start, end, zone] = inputs;
     const startAt = '2026-11-29T08:00:00+09:00';
     const endAt = '2026-11-29T09:30:00+09:00';
-    enterValue(start, startAt);
+    enterValue(start, 'invalid start');
     enterValue(end, endAt);
     enterValue(zone, 'Asia/Tokyo');
+    form.requestSubmit();
+    harness.detectChanges();
+    const rejection = form.querySelector<HTMLElement>('[role=alert]')!;
+    expect(rejection.id).toBe('aq-initial-reception-error');
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+    expect(start.getAttribute('aria-describedby')).toBe('aq-initial-reception-hint ' + rejection.id);
+    expect(end.getAttribute('aria-invalid')).toBeNull();
+    expect(zone.getAttribute('aria-invalid')).toBeNull();
+    http.expectNone({ method: 'PATCH', url: settingsPath });
+
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      harness.detectChanges();
+      expect(form.lang).toBe('en');
+      expect(start.labels?.[0].textContent).toContain('Responses open');
+      expect(rejection.textContent).toContain('an end time after the start time');
+      expect(start.getAttribute('aria-describedby')).toBe('aq-initial-reception-hint ' + rejection.id);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(form.lang).toBe('ja');
+      expect(start.labels?.[0].textContent).toContain('受付開始');
+      expect(rejection.textContent).toContain('終了を開始より後');
+      http.expectNone({ method: 'PATCH', url: settingsPath });
+    } finally {
+      i18n.setLocale(originalLocale);
+    }
+
+    enterValue(start, startAt);
     form.requestSubmit();
 
     const patch = http.expectOne({ method: 'PATCH', url: settingsPath });
@@ -95,6 +130,19 @@ describe('AqManagement reception initialization', () => {
 
     expect(root.textContent).not.toContain('受付の初期設定');
     expect(root.querySelector('#aq-management-reception')).not.toBeNull();
+    const preferencePath = eventPath + '/reception-notice-subscription';
+    http.expectOne({ method: 'GET', url: preferencePath })
+      .flush({ data: { available: true, enabled: false, versionNo: 0 } });
+    harness.detectChanges();
+    const toggle = root.querySelector<HTMLButtonElement>('app-aq-reception-notice-toggle [role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
+    const preference = http.expectOne({ method: 'PUT', url: preferencePath });
+    expect(preference.request.headers.get('X-CSRF-TOKEN')).toBe('synthetic-token');
+    expect(preference.request.body).toEqual({ expectedVersionNo: 0, enabled: true });
+    preference.flush({ data: { available: true, enabled: true, versionNo: 1 } });
+    harness.detectChanges();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 

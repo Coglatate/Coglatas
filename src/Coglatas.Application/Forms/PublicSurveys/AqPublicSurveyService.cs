@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,21 +10,29 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.PublicSurveys;
 
-public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUser currentUser, IClock clock)
+public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUser currentUser, IClock clock,
+    AqPublicAttemptPolicy? attemptPolicy = null, IAqPublicAttemptCodec? attempts = null)
 {
     public const int DefaultPageSize = 25;
     public const int MaximumPageSize = 100;
     public const string ResponseCapacityExhausted = "responseCapacityExhausted";
+    public const int MaximumAttemptReferenceLength = 2048;
+    private const int AttemptFormatVersion = 1;
+    private static readonly TimeSpan AttemptLifetime = TimeSpan.FromHours(2);
     private const int MaximumRespondentNameLength = 120;
+    private static readonly Meter AdmissionMeter = new("Coglatas.Aq");
+    private static readonly Histogram<double> AdmissionDuration = AdmissionMeter.CreateHistogram<double>(
+        "coglatas.aq.admission.duration", "s", "Time spent processing a public survey admission request.");
     private static readonly JsonSerializerOptions PublicFieldOptions = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
-    public Task<AqPublicProgram?> ReadProgramAsync(string code, string? cursor, int pageSize, CancellationToken cancellationToken) =>
-        store.ReadProgramAsync(Hash(code), cursor, pageSize, cancellationToken);
+    public Task<AqPublicProgram?> ReadProgramAsync(string code, string? cursor, int pageSize,
+        CancellationToken cancellationToken, AqProgramFilters? filters = null) =>
+        store.ReadProgramAsync(Hash(code), cursor, pageSize, cancellationToken, filters);
 
-    public async Task<AqPublicForm?> ReadFormAsync(string code, CancellationToken cancellationToken)
+    public async Task<AqPublicForm?> ReadFormAsync(string code, CancellationToken cancellationToken, bool requestAttempt = false)
     {
         var survey = await store.ReadTargetAsync(Hash(code), GetSession(), cancellationToken);
         if (survey is null)
@@ -30,7 +40,8 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             return null;
         }
         var fields = survey.Fields.Select(ToPublicField).ToArray();
-        var receptionReason = ClosedReason(survey, clock.UtcNow);
+        var now = clock.UtcNow;
+        var receptionReason = ClosedReason(survey, now);
         if (receptionReason is null && IsCapacityExhausted(survey))
             receptionReason = ResponseCapacityExhausted;
         var appearance = ReadPublishedAppearance(survey);
@@ -55,8 +66,32 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 theme.ActionBackground.ToString(), theme.ActionText.ToString(),
                 JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()),
                 JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString())));
+                JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString())),
+            requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null);
     }
+
+    private AqPublicAttempt? IssueAttempt(AqPublicSurveyTarget survey, DateTimeOffset now)
+    {
+        if (attemptPolicy?.Enabled != true || attempts is null || survey.EntryGenerationId == Guid.Empty ||
+            survey.Schema.BranchSnapshotJson is not null)
+            return null;
+
+        var seed = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        var expires = now + AttemptLifetime;
+        var binding = new AqPublicAttemptBinding(AttemptFormatVersion, survey.Target.TenantId, survey.Target.Id,
+            survey.Schema.Id, survey.EntryGenerationId, survey.Schema.VersionRef, survey.Schema.SchemaDigest,
+            SurveyAttemptOrder.CurrentAlgorithmVersion, seed, now, expires);
+        return new AqPublicAttempt(attempts.Protect(binding), binding.OrderAlgorithmVersion, seed, expires);
+    }
+
+    private static bool IsCurrentAttempt(AqPublicAttemptBinding? binding, AqPublicSurveyTarget survey, DateTimeOffset now) =>
+        binding is not null && binding.FormatVersion == AttemptFormatVersion &&
+        binding.TenantId == survey.Target.TenantId && binding.TargetId == survey.Target.Id &&
+        binding.PublishedSchemaId == survey.Schema.Id && binding.EntryGenerationId == survey.EntryGenerationId &&
+        binding.VersionRef == survey.Schema.VersionRef && binding.SchemaDigest == survey.Schema.SchemaDigest &&
+        binding.OrderAlgorithmVersion == SurveyAttemptOrder.CurrentAlgorithmVersion &&
+        binding.ExpiresAtUtc - binding.IssuedAtUtc == AttemptLifetime &&
+        now >= binding.IssuedAtUtc && now < binding.ExpiresAtUtc && survey.Schema.BranchSnapshotJson is null;
 
     private static PublishedSurveyAppearance? ReadPublishedAppearance(AqPublicSurveyTarget survey)
     {
@@ -74,25 +109,54 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         }
     }
 
-    public Task<AqPublicCommandResult> SubmitAsync(
+    public async Task<AqPublicCommandResult> SubmitAsync(
         string code, string? idempotencyKey, AqPublicSubmissionInput input,
         string requestId, CancellationToken cancellationToken)
     {
-        if (idempotencyKey is null)
+        long? start = AdmissionDuration.Enabled ? Stopwatch.GetTimestamp() : null;
+        var outcome = "error";
+        try
         {
-            return Task.FromResult(AqPublicCommandResult.Reject("MissingIdempotencyKey"));
+            if (idempotencyKey is null)
+            {
+                outcome = "rejected";
+                return AqPublicCommandResult.Reject("MissingIdempotencyKey");
+            }
+            if (idempotencyKey.Length is < 8 or > 128 ||
+                idempotencyKey.All(character => character == ' ') ||
+                idempotencyKey.Any(character => character is < ' ' or > '~'))
+            {
+                outcome = "rejected";
+                return AqPublicCommandResult.Reject("InvalidIdempotencyKey");
+            }
+            if (input.AttemptReference is { } reference && (
+                reference.Length is < 1 or > MaximumAttemptReferenceLength ||
+                reference.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_'))))
+            {
+                outcome = "rejected";
+                return AqPublicCommandResult.Reject("ValidationFailed");
+            }
+            var session = input.AccountOptIn ? GetSession() : null;
+            var result = await store.SubmitAsync(
+                Hash(code), Hash(idempotencyKey), session,
+                (survey, receipt) => Decide(survey, receipt, session, input, requestId),
+                cancellationToken);
+            outcome = result.Receipt is null ? "rejected" : "success";
+            return result;
         }
-        if (idempotencyKey.Length is < 8 or > 128 ||
-            idempotencyKey.All(character => character == ' ') ||
-            idempotencyKey.Any(character => character is < ' ' or > '~'))
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromResult(AqPublicCommandResult.Reject("InvalidIdempotencyKey"));
+            outcome = "canceled";
+            throw;
         }
-        var session = input.AccountOptIn ? GetSession() : null;
-        return store.SubmitAsync(
-            Hash(code), Hash(idempotencyKey), session,
-            (survey, receipt) => Decide(survey, receipt, session, input, requestId),
-            cancellationToken);
+        finally
+        {
+            if (start is { } timestamp)
+            {
+                AdmissionDuration.Record(Stopwatch.GetElapsedTime(timestamp).TotalSeconds,
+                    new KeyValuePair<string, object?>("outcome", outcome));
+            }
+        }
     }
 
     private AqPublicWriteDecision Decide(
@@ -114,7 +178,10 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             input.VersionRef, input.SchemaDigest, input.Name, input.AccountOptIn, linkedAccount,
             Answers = canonicalAnswers.OrderBy(pair => pair.Key, StringComparer.Ordinal)
         });
-        var intentDigest = Hash(intent);
+        // Keep the existing hash exactly for legacy clients and existing committed receipts.
+        var intentDigest = input.AttemptReference is { } reference
+            ? Hash(JsonSerializer.Serialize(new { Intent = intent, AttemptReference = reference }))
+            : Hash(intent);
         var now = clock.UtcNow;
         if (receipt is not null && receipt.CanReplayAt(now))
         {
@@ -133,6 +200,13 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
         {
             return Reject("InvalidStateTransition", "publicationChanged");
         }
+        if (input.AttemptReference is not null && attemptPolicy?.Enabled != true)
+            return Reject("ValidationFailed");
+
+        var attemptBinding = input.AttemptReference is { } attempt ? attempts?.Unprotect(attempt) : null;
+        if (input.AttemptReference is not null && !IsCurrentAttempt(attemptBinding, survey, now))
+            return Reject("InvalidStateTransition", "attemptUnavailable");
+
         if (ClosedReason(survey, now) is { } closedReason)
             return Reject("InvalidStateTransition", closedReason);
         if (input.AccountOptIn && !CanOptIn(survey))
@@ -153,6 +227,8 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
             return Reject("ValidationFailed");
         }
         var acceptedAt = clock.UtcNow;
+        if (attemptBinding is not null && !IsCurrentAttempt(attemptBinding, survey, acceptedAt))
+            return Reject("InvalidStateTransition", "attemptUnavailable");
         if (acceptedAt < survey.Schema.PublishedAtUtc)
         {
             return Reject("InvalidStateTransition");

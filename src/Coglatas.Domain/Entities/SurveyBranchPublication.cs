@@ -4,7 +4,8 @@ namespace Coglatas.Domain.Entities;
 public sealed class SurveyBranchPublication
 {
     private SurveyBranchPublication(Guid previousSchemaId, long expectedTargetVersionNo, Guid commonVersionId,
-        TargetQuestionSetVersion additionalVersion, string versionRef, SurveyBranchSnapshot branches, string schemaDigest)
+        TargetQuestionSetVersion additionalVersion, string versionRef, SurveyBranchSnapshot branches, string schemaDigest,
+        PublishedSurveyAppearance? appearance)
     {
         PreviousSchemaId = previousSchemaId;
         ExpectedTargetVersionNo = expectedTargetVersionNo;
@@ -13,6 +14,7 @@ public sealed class SurveyBranchPublication
         VersionRef = versionRef;
         Branches = branches;
         SchemaDigest = schemaDigest;
+        Appearance = appearance;
     }
 
     public Guid PreviousSchemaId { get; }
@@ -22,6 +24,7 @@ public sealed class SurveyBranchPublication
     public string VersionRef { get; }
     public SurveyBranchSnapshot Branches { get; }
     public string SchemaDigest { get; }
+    internal PublishedSurveyAppearance? Appearance { get; }
 
     public static SurveyBranchPublication Prepare(SurveyTarget target, PublishedSurveySchema previousSchema,
         FormVersion common, TargetQuestionSetVersion previousAdditional, int revisionNumber, string versionRef,
@@ -48,10 +51,13 @@ public sealed class SurveyBranchPublication
 
         PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson, previousAdditional.SnapshotJson, null,
             previousSchema.SchemaDigest);
-        var branches = SurveyBranchSnapshot.Read(ruleJson,
+        var branches = SurveyBranchSnapshot.ReadForReviewedDraft(ruleJson,
             PublishedSurveySchema.ReadFields(common.SnapshotJson, previousAdditional.SnapshotJson));
+        var appearance = previousSchema.AppearanceSnapshotJson is { } appearanceJson
+            ? PublishedSurveyAppearance.ReadSnapshot(target, previousSchema, appearanceJson)
+            : null;
         var next = previousAdditional.CopyForBranchPublication(target, revisionNumber, publicationTime);
         return new SurveyBranchPublication(previousSchema.Id, target.VersionNo, common.Id, next, versionRef, branches,
-            PublishedSurveySchema.ComputeDigest(common.SnapshotJson, next.SnapshotJson, branches));
+            PublishedSurveySchema.ComputeDigest(common.SnapshotJson, next.SnapshotJson, branches), appearance);
     }
 }
