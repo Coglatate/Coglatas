@@ -233,19 +233,19 @@ public sealed class ProjectHistoryRuntimeTests
             Assert.False(await reader.DeleteAsync(history.After));
             Assert.Equal(history.AfterSource.Data, (await reader.ExportAsync(history.After)).Value);
 
-            var deleteDecisions = 0;
-            history.Allowed = (operation, _) => operation != Operations.Delete || ++deleteDecisions == 1;
+            var rollbackDeleteDecisions = 0;
+            history.Allowed = (operation, _) => operation != Operations.Delete || ++rollbackDeleteDecisions == 1;
             Assert.False(await reader.DeleteAsync(history.After));
-            Assert.Equal(2, deleteDecisions);
+            Assert.Equal(2, rollbackDeleteDecisions);
             Assert.True(await store.IsCurrentAsync(captured, null, default));
 
             history.Allowed = (_, _) => true;
             var changedInput = new ProjectHistorySource(history.After.Context, history.After.SourceDigest, history.Before.InputDigest);
             Assert.False(await reader.DeleteAsync(changedInput));
-            deleteDecisions = 0;
-            history.Allowed = (operation, _) => operation != Operations.Delete || ++deleteDecisions <= 2;
+            var committedDeleteDecisions = 0;
+            history.Allowed = (operation, _) => operation != Operations.Delete || ++committedDeleteDecisions <= 2;
             Assert.True(await reader.DeleteAsync(history.After));
-            Assert.Equal(2, deleteDecisions);
+            Assert.Equal(2, committedDeleteDecisions);
             history.Allowed = (_, _) => true;
             Assert.False(await reader.DeleteAsync(history.After));
             Assert.Equal(history.BeforeSource.Data, (await reader.ExportAsync(history.Before)).Value);
