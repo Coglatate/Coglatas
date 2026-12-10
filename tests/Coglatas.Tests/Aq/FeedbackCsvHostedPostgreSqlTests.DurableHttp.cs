@@ -118,6 +118,65 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                     row.Action == IFeedbackExportStoredMutationBoundary.CancellationAuditAction));
             });
 
+    [PostgreSqlFact]
+    public Task DurableExportHttpEnrollmentRollsBackWhenRequiredAuditFails() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test",
+                    enableDurableFeedbackExports: true);
+                var (project, activity) = await AqPostgreSqlScenario.SeedEventAsync(database, host);
+                var (presentationId, _) = await SeedAsync(database, host, project, activity);
+                await host.LoginAsync();
+
+                var route = $"/api/v1/core/presentations/{presentationId:D}/feedback-export";
+                var selection = new FeedbackCsvRequest("detail", ["questionLabel"]);
+                const string key = "durable-enrollment-rollback";
+
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    CREATE FUNCTION test_aq_durable_enrollment_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'Synthetic durable enrollment failure' USING ERRCODE = '23514';
+                    END;
+                    $$;
+                    CREATE CONSTRAINT TRIGGER test_aq_durable_enrollment_failure
+                    AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                    WHEN (NEW."Action" = 'SurveyFeedbackStoredExportRequested')
+                    EXECUTE FUNCTION test_aq_durable_enrollment_failure();
+                    """);
+                try
+                {
+                    using var rejected = await PostAsync(host.Client, route, key, selection);
+                    Assert.Equal(HttpStatusCode.InternalServerError, rejected.StatusCode);
+                    Assert.DoesNotContain("Synthetic durable enrollment failure", await rejected.Content.ReadAsStringAsync());
+                    await using var rolledBack = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                    Assert.False(await rolledBack.Set<SurveyFeedbackExportRequest>().AnyAsync());
+                    Assert.False(await rolledBack.IdempotencyRecords.AnyAsync());
+                    Assert.False(await rolledBack.AuditLogs.AnyAsync(row => row.Action == IFeedbackExportEnrollment.AuditAction));
+                }
+                finally
+                {
+                    await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                        DROP TRIGGER test_aq_durable_enrollment_failure ON audit_logs;
+                        DROP FUNCTION test_aq_durable_enrollment_failure();
+                        """);
+                }
+
+                using var recovered = await PostAsync(host.Client, route, key, selection);
+                Assert.Equal(HttpStatusCode.Accepted, recovered.StatusCode);
+                using var replay = await PostAsync(host.Client, route, key, selection);
+                Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
+                Assert.Equal(await recovered.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+
+                var id = (await ReadExportDataAsync(recovered)).GetProperty("exportRequestId").GetGuid();
+                await AssertExportStatusAsync(host.Client, $"/api/v1/core/presentation-feedback-exports/{id:D}", "queued", 0);
+                await using var committed = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                Assert.Equal(id, (await committed.Set<SurveyFeedbackExportRequest>().SingleAsync()).Id);
+                Assert.Equal(id, (await committed.IdempotencyRecords.SingleAsync()).ResourceId);
+                Assert.Equal(id, (await committed.AuditLogs.SingleAsync(row =>
+                    row.Action == IFeedbackExportEnrollment.AuditAction)).EntityId);
+            });
+
     private static void MapExportAttempt(WebApplication host) =>
         host.MapPost("/fixture/feedback-exports/{id:guid}/attempt", async (Guid id, FeedbackCsvService exports,
             FeedbackExportWorkExecutor worker, CancellationToken token) =>
