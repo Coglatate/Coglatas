@@ -9,6 +9,7 @@ using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.VisualBasic.FileIO;
 
 namespace Coglatas.Web.Controllers;
@@ -35,6 +36,7 @@ public sealed class AqRosterImportController(
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaximumBytes + 4096)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaximumBytes)]
+    [RosterMultipartForm]
     [ProducesResponseType<ApiSuccessEnvelope<AqRosterPreview>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
@@ -78,6 +80,43 @@ public sealed class AqRosterImportController(
             return Invalid("The roster CSV contains too many rows.");
 
         return Respond(await management.PreviewRosterAsync(eventId, normalized.Rows, normalized.Diagnostics, _previewCodec, cancellationToken));
+    }
+
+    // Read the bounded form before MVC creates any form value providers.
+    private sealed class RosterMultipartFormAttribute : Attribute, IAsyncResourceFilter, IOrderedFilter
+    {
+        // RequestSizeLimit and RequestFormLimits run first.
+        public int Order => 1000;
+
+        public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
+        {
+            var request = context.HttpContext.Request;
+            if (!request.HasFormContentType)
+            {
+                await next();
+                return;
+            }
+
+            IFormCollection? form;
+            try
+            {
+                form = await request.ReadFormAsync(request.HttpContext.RequestAborted);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
+            {
+                form = null;
+            }
+
+            if (form is null || !IsSingleFileForm(form))
+            {
+                context.Result = new BadRequestObjectResult(ApiEnvelope.Error(
+                    context.HttpContext, StatusCodes.Status400BadRequest, "ValidationFailed",
+                    "Provide one bounded CSV or XLSX file."));
+                return;
+            }
+
+            await next();
+        }
     }
 
     private static bool IsSingleFileForm(IFormCollection form) =>

@@ -1691,6 +1691,25 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         });
 
+    [PostgreSqlFact]
+    public Task RosterPreviewRejectsUnexpectedFormFieldsAtTheHttpBoundary() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (_, host, _, activity) =>
+        {
+            await host.LoginAsync();
+            using var multipart = new MultipartFormDataContent();
+            multipart.Add(new StringContent("presentationId,role,personRef,pendingRosterRef"), "file", "roster.csv");
+            multipart.Add(new StringContent("Unexpected field"), "note");
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                $"/api/v1/core/events/{activity.Id:D}/presentations/import-preview");
+            request.Content = multipart;
+            request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(host.Client));
+
+            using var response = await host.Client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("ValidationFailed", payload.RootElement.GetProperty("error").GetProperty("code").GetString());
+        });
+
     private static async Task<JsonElement> PreviewAsync(HttpClient client, string eventRoute, string csv)
     {
         using var multipart = new MultipartFormDataContent();
