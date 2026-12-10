@@ -9,14 +9,22 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FeedbackCsvRequest(string? Mode, IReadOnlyList<string>? Columns);
 
-public sealed record FeedbackCsvQueued(Guid ExportRequestId, string State);
+public sealed record FeedbackCsvQueued(Guid ExportRequestId, string State)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Execution { get; init; }
+}
 
 public sealed record FeedbackCsvRequestReceipt(FeedbackCsvQueued Data, string RequestId);
 
 public sealed record FeedbackCsvStatus(
     Guid ExportRequestId,
     string State,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AttemptCount { get; init; }
+}
 
 public sealed record FeedbackCsvGrantReceipt(Guid GrantId, DateTimeOffset ExpiresAt);
 

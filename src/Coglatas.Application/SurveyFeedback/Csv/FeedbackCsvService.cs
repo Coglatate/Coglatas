@@ -22,9 +22,20 @@ public sealed class FeedbackCsvService(
     private static readonly TimeSpan PackageLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromMinutes(5);
 
-    public async Task<Result<FeedbackCsvRequestReceipt>> RequestAsync(
-        Guid presentationId, FeedbackCsvRequest request, string? key, string requestId, CancellationToken cancellationToken)
+    public Task<Result<FeedbackCsvRequestReceipt>> RequestAsync(
+        Guid presentationId, FeedbackCsvRequest request, string? key, string requestId, CancellationToken cancellationToken) =>
+        RequestAsync(presentationId, request, key, requestId, null, cancellationToken);
+
+    public Task<Result<FeedbackCsvRequestReceipt>> RequestStoredAsync(Guid presentationId,
+        FeedbackCsvRequest request, string? key, string requestId, IFeedbackExportEnrollment enrollment,
+        CancellationToken cancellationToken) =>
+        RequestAsync(presentationId, request, key, requestId, enrollment, cancellationToken);
+
+    private async Task<Result<FeedbackCsvRequestReceipt>> RequestAsync(
+        Guid presentationId, FeedbackCsvRequest request, string? key, string requestId,
+        IFeedbackExportEnrollment? enrollment, CancellationToken cancellationToken)
     {
+        var durable = enrollment is not null;
         var actor = await CurrentActorAsync(cancellationToken);
         if (actor is null)
             return SurveyFeedbackService.AuthenticationRequired<FeedbackCsvRequestReceipt>();
@@ -45,8 +56,11 @@ public sealed class FeedbackCsvService(
             return Result<FeedbackCsvRequestReceipt>.Failure(keyError);
 
         var newId = Guid.NewGuid();
+        var fingerprint = durable
+            ? Digest(new { presentationId, request.Mode, request.Columns, Execution = "durable" })
+            : Digest(new { presentationId, request.Mode, request.Columns });
         var intent = new CreateIdempotencyContext(actor.TenantId, actor.UserId, "survey.feedback.csv.request",
-            key!, Digest(new { presentationId, request.Mode, request.Columns }), nameof(SurveyFeedbackExportRequest), newId);
+            key!, fingerprint, nameof(SurveyFeedbackExportRequest), newId);
         try
         {
             var outcome = await idempotency.ExecuteAsync(intent, async token =>
@@ -58,8 +72,18 @@ public sealed class FeedbackCsvService(
                 var entity = SurveyFeedbackExportRequest.Prepare(newId, actor.TenantId, presentationId, actor.UserId,
                     request.Mode!, JsonSerializer.Serialize(request.Columns), built.Value!.SourceDigest,
                     requestId, clock.UtcNow.Add(PackageLifetime));
-                repository.AddRequest(entity);
-                await AuditAsync(actor, access.Value!, "SurveyFeedbackCsvRequested", entity.Id, token);
+                if (enrollment is null)
+                {
+                    repository.AddRequest(entity);
+                    await AuditAsync(actor, access.Value!, "SurveyFeedbackCsvRequested", entity.Id, token);
+                }
+                else
+                {
+                    var currentAccess = await AuthorizeAsync(actor, presentationId, request.Mode, token);
+                    if (!currentAccess.IsSuccess)
+                        throw new FeedbackCsvRejectedException(currentAccess.ErrorDetail!);
+                    await enrollment.StageAsync(entity, currentAccess.Value!, token);
+                }
                 return entity;
             }, (recordId, token) => repository.FindRequestAsync(actor.TenantId, actor.UserId, recordId, token),
                 cancellationToken);
@@ -68,14 +92,62 @@ public sealed class FeedbackCsvService(
                 return IdempotencyFailure<FeedbackCsvRequestReceipt>(outcome.Disposition);
 
             var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
-            return current.IsSuccess
-                ? Result<FeedbackCsvRequestReceipt>.Success(new(new FeedbackCsvQueued(export.Id, "queued"), export.ReceiptRequestId))
-                : Forward<FeedbackCsvRequestReceipt, PresentationFeedbackScope>(current);
+            if (!current.IsSuccess)
+                return Forward<FeedbackCsvRequestReceipt, PresentationFeedbackScope>(current);
+            if (durable && (clock.UtcNow >= export.ExpiresAtUtc ||
+                await repository.IsLegacyRequestAsync(actor.TenantId, actor.UserId, export.Id, cancellationToken)))
+                return Expired<FeedbackCsvRequestReceipt>();
+
+            return Result<FeedbackCsvRequestReceipt>.Success(new(
+                new FeedbackCsvQueued(export.Id, "queued") { Execution = durable ? "durable" : null },
+                export.ReceiptRequestId));
         }
         catch (FeedbackCsvRejectedException rejected)
         {
             return Result<FeedbackCsvRequestReceipt>.Failure(rejected.Detail);
         }
+    }
+
+    public async Task<Result<FeedbackExportExecutionKey?>> FindStoredKeyAsync(Guid id, CancellationToken token)
+    {
+        var access = await FindAuthorizedRequestAsync(id, token);
+        if (!access.IsSuccess)
+            return Forward<FeedbackExportExecutionKey?, AuthorizedExport>(access);
+
+        var export = access.Value!;
+        var key = await IsLegacyRequestAsync(export, token)
+            ? null : new FeedbackExportExecutionKey(export.Actor.TenantId, export.Actor.UserId, id);
+        return Result<FeedbackExportExecutionKey?>.Success(key);
+    }
+
+    public async Task<Result<FeedbackCsvStatus>> StoredStatusAsync(FeedbackExportExecutionKey key,
+        IFeedbackExportExecutionStore executions, CancellationToken token)
+    {
+        var execution = await executions.ReadAsync(key, token);
+        if (execution is null)
+            return SurveyFeedbackService.NotFound<FeedbackCsvStatus>();
+
+        var state = execution.State;
+        if (clock.UtcNow >= execution.ExpiresAtUtc)
+            state = SurveyFeedbackExportExecutionState.Expired;
+        else if (state is SurveyFeedbackExportExecutionState.Queued or SurveyFeedbackExportExecutionState.Building
+                 or SurveyFeedbackExportExecutionState.Ready)
+        {
+            var source = await ((IFeedbackExportWorkSource)this).ReadAsync(key, token);
+            if (!source.IsSuccess && source.ErrorDetail?.Code is not ("ExportExpired" or "ExportTooLarge" or "ConcurrentModification"))
+                return Forward<FeedbackCsvStatus, FeedbackExportWorkInput>(source);
+
+            state = clock.UtcNow >= execution.ExpiresAtUtc
+                ? SurveyFeedbackExportExecutionState.Expired
+                : source.IsSuccess ? execution.State : SurveyFeedbackExportExecutionState.Revoked;
+        }
+
+        return Result<FeedbackCsvStatus>.Success(new FeedbackCsvStatus(key.ExportRequestId,
+            state.ToString().ToLowerInvariant(),
+            state == SurveyFeedbackExportExecutionState.Ready ? execution.ExpiresAtUtc : null)
+        {
+            AttemptCount = execution.AttemptCount
+        });
     }
 
     public async Task<Result<FeedbackCsvStatus>> StatusAsync(Guid id, CancellationToken cancellationToken)

@@ -2,6 +2,7 @@ using Coglatas.Application.Common;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
+using Coglatas.Web.SurveyFeedback;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -19,7 +20,7 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
 [ProducesResponseType<RateLimitResponse>(StatusCodes.Status429TooManyRequests, "application/json")]
-public sealed class FeedbackCsvController(FeedbackCsvService exports) : ControllerBase
+public sealed class FeedbackCsvController(FeedbackCsvService exports, FeedbackExportTestRuntime? durable = null) : ControllerBase
 {
     internal const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -37,7 +38,9 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
         if (!key.IsSuccess)
             return Fail(key);
 
-        var result = await exports.RequestAsync(id, request, key.Value, HttpContext.TraceIdentifier, cancellationToken);
+        var result = durable is null
+            ? await exports.RequestAsync(id, request, key.Value, HttpContext.TraceIdentifier, cancellationToken)
+            : await durable.CreateAsync(id, request, key.Value, HttpContext.TraceIdentifier, cancellationToken);
         return result.IsSuccess
             ? StatusCode(StatusCodes.Status202Accepted, new ApiSuccessEnvelope<FeedbackCsvQueued>(
                 result.Value!.RequestId, result.Value.Data, Array.Empty<object>()))
@@ -52,7 +55,9 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     public async Task<IActionResult> GetStatus(Guid id, CancellationToken cancellationToken)
     {
-        var result = await exports.StatusAsync(id, cancellationToken);
+        var result = durable is null
+            ? await exports.StatusAsync(id, cancellationToken)
+            : await durable.StatusAsync(id, cancellationToken);
         return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
     }
 
@@ -70,7 +75,9 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
         if (!key.IsSuccess)
             return Fail(key);
 
-        var result = await exports.GrantAsync(id, key.Value, HttpContext.TraceIdentifier, cancellationToken);
+        var result = durable is null
+            ? await exports.GrantAsync(id, key.Value, HttpContext.TraceIdentifier, cancellationToken)
+            : await durable.GrantAsync(id, key.Value, HttpContext.TraceIdentifier, cancellationToken);
         return result.IsSuccess
             ? StatusCode(StatusCodes.Status201Created, new ApiSuccessEnvelope<FeedbackCsvGrantReceipt>(
                 result.Value!.RequestId, result.Value.Data, Array.Empty<object>()))
@@ -97,7 +104,9 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
         if (representation is not { } exportFormat)
             return Fail(Result<FeedbackCsvFile>.Failure(new ApplicationErrorDetail("ValidationFailed", "Select csv, json, xlsx or pdf.")));
 
-        var result = await exports.DownloadAsync(id, grantId, exportFormat, cancellationToken);
+        var result = durable is null
+            ? await exports.DownloadAsync(id, grantId, exportFormat, cancellationToken)
+            : await durable.DownloadAsync(id, grantId, exportFormat, cancellationToken);
         if (!result.IsSuccess)
             return Fail(result);
 
@@ -109,6 +118,25 @@ public sealed class FeedbackCsvController(FeedbackCsvService exports) : Controll
             FeedbackExportFormat.Pdf => File(content, "application/pdf", "presentation-feedback.pdf"),
             _ => File(content, "text/csv; charset=utf-8", "presentation-feedback.csv")
         };
+    }
+
+    [HttpPost("presentation-feedback-exports/{id:guid}/cancel")]
+    [RequestSizeLimit(4096)]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvStatus>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
+    {
+        if (durable is null)
+            return Fail(Result<FeedbackCsvStatus>.Failure(new ApplicationErrorDetail("NotFound", "The export is no longer available.")));
+
+        var result = await durable.CancelAsync(id, cancellationToken);
+        return result.IsSuccess
+            ? Ok(ApiEnvelope.Success(HttpContext, new FeedbackCsvStatus(id, "cancelled", null)
+            {
+                AttemptCount = result.Value!.AttemptCount
+            }))
+            : Fail(result);
     }
 
     private IActionResult Fail<T>(Result<T> result)
