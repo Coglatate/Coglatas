@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Realtime;
 using Coglatas.Web.Configuration;
+using Coglatas.Web.Controllers;
 using Coglatas.Web.Realtime;
 using Coglatas.Web.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -103,7 +104,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 }
 
                 // Restoring initiation and the same key ring must not
-                // resurrect old session authority or an old challenge.
+                // resurrect old session authority.
                 await using var restored = await OidcTestHost.CreateAsync(database, graph,
                     new LiveRealtimeClock { MonitorEnabled = true, DispatchEnabled = false }, keyRing);
                 using var stale = restored.CreateBrowser(CopyCanonicalCookie(issuedCookie));
