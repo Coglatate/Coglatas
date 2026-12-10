@@ -64,6 +64,65 @@ public sealed class AuthSecurityHttpTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("POST", "/api/auth/logout")]
+    [InlineData("POST", "/api/auth/change-password")]
+    [InlineData("GET", "/api/auth/me")]
+    public async Task ProtectedAuthActionsRejectAnonymousRequests(string method, string path)
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (request.Method == HttpMethod.Post)
+        {
+            request.Content = JsonContent.Create(new ChangePasswordRequest("Password123", "Replacement123"));
+            request.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
+        }
+
+        using var response = await app.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InviteCanBeValidatedAndAcceptedBeforeAnAuthenticatedSession(bool registerByInvite)
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        const string inviteEmail = "invitee@example.com";
+        var inviteToken = await app.SeedInviteAsync(inviteEmail);
+
+        using var status = await app.Client.GetAsync("/api/auth/status");
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        using var anonymous = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
+        Assert.False(anonymous.RootElement.GetProperty("isAuthenticated").GetBoolean());
+
+        using var invalid = await app.Client.GetAsync($"/api/invites/validate?token={new string('0', 64)}");
+        Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
+
+        using var validation = await app.Client.GetAsync($"/api/invites/validate?token={inviteToken}");
+        Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
+        var validated = await validation.Content.ReadFromJsonAsync<InviteValidationResponse>();
+        Assert.NotNull(validated);
+        Assert.True(validated.Valid);
+        Assert.Equal(inviteEmail, validated.Email);
+
+        var path = registerByInvite ? "/api/auth/register-by-invite" : "/api/invites/accept";
+        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        request.Content = registerByInvite
+            ? JsonContent.Create(new RegisterByInviteRequest(inviteToken, "Invitee", inviteEmail, "InvitePassword123"))
+            : JsonContent.Create(new AcceptInviteRequest(inviteToken, "Invitee", "InvitePassword123"));
+        request.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
+
+        using var accepted = await app.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+        using var currentUser = await app.Client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, currentUser.StatusCode);
+        using var identity = JsonDocument.Parse(await currentUser.Content.ReadAsStringAsync());
+        Assert.Equal(inviteEmail, identity.RootElement.GetProperty("email").GetString());
+    }
+
     [Fact]
     public async Task CsrfTokenRequestSucceedsBehindTrustedForwardedHttps()
     {
@@ -420,6 +479,44 @@ public sealed class AuthSecurityHttpTests
                 body,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
             return tokenResponse?.Token ?? throw new InvalidOperationException("CSRF token response was empty.");
+        }
+
+        public async Task<string> SeedInviteAsync(string email)
+        {
+            await using var scope = App.Services.CreateAsyncScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            scope.ServiceProvider.GetRequiredService<ICurrentTenantAccessor>().SetPlatformScope();
+            var tenant = new Tenant
+            {
+                Name = "Auth HTTP Tenant",
+                DisplayName = "Auth HTTP Tenant",
+                Slug = "default",
+                Status = TenantStatus.Active
+            };
+            var workspace = new Workspace
+            {
+                TenantId = tenant.Id,
+                Name = "Auth HTTP Workspace",
+                Slug = "auth-http-workspace",
+                Status = WorkspaceStatus.Active,
+                CreatedByUserId = UserId
+            };
+            var token = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+            dbContext.Tenants.Add(tenant);
+            dbContext.Workspaces.Add(workspace);
+            dbContext.Invites.Add(new Invite
+            {
+                TenantId = tenant.Id,
+                WorkspaceId = workspace.Id,
+                Email = email,
+                NormalizedEmail = email.ToUpperInvariant(),
+                TokenHash = scope.ServiceProvider.GetRequiredService<ITokenHasher>().HashToken(token),
+                Role = WorkspaceRole.Member,
+                ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+                InvitedByUserId = UserId
+            });
+            await dbContext.SaveChangesAsync();
+            return token;
         }
 
         private static async Task<Guid> SeedUserAsync(IServiceProvider services)
