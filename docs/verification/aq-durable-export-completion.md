@@ -115,6 +115,23 @@ execution transitions. Session, capability, and project authority are read in
 the transaction and can change after the final check. No HTTP route or worker
 activation is part of this cancellation command.
 
+## Inactive checkpoint reconciliation
+
+A future authorized caller can select up to 100 maintenance candidates for
+one tenant and requester, ordered by request expiry and identity. Each
+candidate uses a separate request lock and version-conditioned transaction.
+Current time is sampled under the lock. Expiry takes precedence over retry
+exhaustion. Exhausted queued work and expired leases with no remaining
+attempts become Failed. Live leases, terminal checkpoints, and legacy
+requests stay outside this maintenance operation.
+
+The operation retains reservations and completed manifest identities.
+Concurrent claim replacement changes the version and excludes the stale
+candidate from the current pass. An interrupted pass can run again in a
+fresh context. The result contains selected, expired, and exhausted counts.
+Production scheduling, cross-tenant fairness, and operational authority
+require separate composition.
+
 ## Verification
 
 The focused tests cover verified receipt immutability, exact persisted artifact

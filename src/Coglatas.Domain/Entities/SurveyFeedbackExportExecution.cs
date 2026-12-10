@@ -281,6 +281,13 @@ public sealed record SurveyFeedbackExportExecution
     public SurveyFeedbackExportExecution? TryFail(Guid token, DateTimeOffset now) =>
         OwnsClaim(token, now) ? Transition(SurveyFeedbackExportExecutionState.Failed, now) : null;
 
+    public SurveyFeedbackExportExecution? TryFailExhausted(int maximumAttempts, DateTimeOffset now) =>
+        maximumAttempts > 0 && AttemptCount >= maximumAttempts && CanAdvance(now) &&
+        (State == SurveyFeedbackExportExecutionState.Queued ||
+         (State == SurveyFeedbackExportExecutionState.Building && ClaimExpiresAtUtc <= now))
+            ? Transition(SurveyFeedbackExportExecutionState.Failed, now)
+            : null;
+
     // The caller is responsible for the current requester/operator authority.
     public SurveyFeedbackExportExecution? TryCancel(DateTimeOffset now) =>
         CanAdvance(now) && State is SurveyFeedbackExportExecutionState.Queued or SurveyFeedbackExportExecutionState.Building

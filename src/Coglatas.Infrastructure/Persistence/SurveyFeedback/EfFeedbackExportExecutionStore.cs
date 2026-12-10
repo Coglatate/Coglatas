@@ -111,6 +111,11 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
         CancellationToken token) =>
         AdvanceAsync(key, expectedVersion, (state, now) => state.TryExpire(now), token);
 
+    internal Task<SurveyFeedbackExportExecution?> TryReconcileAsync(FeedbackExportExecutionKey key, long expectedVersion,
+        int maximumAttempts, CancellationToken token) =>
+        AdvanceAsync(key, expectedVersion, (state, now) => state.TryExpire(now) ??
+            state.TryFailExhausted(maximumAttempts, now), token);
+
     private Task<SurveyFeedbackExportExecution?> AdvanceAsync(FeedbackExportExecutionKey key,
         long expectedVersion, Func<SurveyFeedbackExportExecution, DateTimeOffset, SurveyFeedbackExportExecution?> transition,
         CancellationToken token) =>
