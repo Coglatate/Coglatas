@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 12),
-        (typeof(AqSurveyManagementController), 62),
+        (typeof(AqSurveyManagementController), 63),
         (typeof(FeedbackCsvController), 5),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -201,6 +201,13 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(history.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", history.GetProperty("policySource").GetString());
             }
+            var capacityHealth = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/survey-capacity-health" &&
+                row.GetProperty("method").GetString() == "GET");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, capacityHealth.GetProperty("controller").GetString());
+            Assert.False(capacityHealth.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(capacityHealth.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", capacityHealth.GetProperty("policySource").GetString());
             var targetReportCount = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() ==
                     "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count" &&

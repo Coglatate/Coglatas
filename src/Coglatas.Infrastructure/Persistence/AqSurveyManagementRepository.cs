@@ -57,6 +57,24 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         Rows<T>().AnyAsync(predicate, cancellationToken);
 
+    public async Task<IReadOnlyList<AqEventCapacityCounters>> ReadEventCapacityAsync(
+        Guid eventId, CancellationToken cancellationToken)
+    {
+        var campaigns = Rows<SurveyCampaign>().Where(row => row.EventId == eventId)
+            .Select(row => new { IsTarget = false, row.ResponseCapacityHistoryReconciled, row.ResponseLimit, row.AcceptedResponseCount });
+        var targets = Rows<SurveyTarget>().Where(row => row.EventId == eventId)
+            .Select(row => new { IsTarget = true, row.ResponseCapacityHistoryReconciled, row.ResponseLimit, row.AcceptedResponseCount });
+
+        // Both levels come from the same statement snapshot. Project counts only.
+        return await campaigns.Concat(targets).GroupBy(row => row.IsTarget)
+            .Select(group => new AqEventCapacityCounters(group.Key, group.LongCount(),
+                group.LongCount(row => !row.ResponseCapacityHistoryReconciled),
+                group.LongCount(row => row.ResponseCapacityHistoryReconciled && row.ResponseLimit != null &&
+                    row.AcceptedResponseCount >= row.ResponseLimit),
+                group.Sum(row => (decimal)row.AcceptedResponseCount)))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public async Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken) =>
         await Rows<SurveyQuestionDraft>().Where(draft => draft.ArchivedAtUtc != null &&
                 (forTarget ? draft.SurveyTargetId == ownerId : draft.FormDefinitionId == ownerId))
