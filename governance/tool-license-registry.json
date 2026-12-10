@@ -76,6 +76,28 @@
         "qualityStatus": "NOT_EVALUATED",
         "releaseAdmission": "NOT_EVALUATED",
         "limitation": "Compiler input participation is not proof of per-rule execution or SAST equivalence."
+      },
+      "securityCategoryObservation": {
+        "sourceSha": "7fd5f80ae641c7ae4fc527299879a006aee286b5",
+        "treeSha": "f4d1f49c69d6936fb19265287d631e69da9502cd",
+        "runId": "48504915338",
+        "attempt": "1",
+        "jobId": "149008240345",
+        "artifactId": "16382162498",
+        "archiveSha256": "437f6d7d8c216e0d30a886b5b1e4ba2b9a2dd3bc903a3aca3005af31fccb3134",
+        "archiveBytes": 2001,
+        "archiveDigestVerified": true,
+        "receiptSha256": "011e44789813dabb87fb7607d9ba2add4db0212dc2c498cc94c0f573dc990a81",
+        "sourceProjects": 5,
+        "trackedSourceCsFiles": 788,
+        "trackedCompiledCsFiles": 788,
+        "securityDescriptorInstances": 475,
+        "securityDescriptorInstancesReportedSuppressed": 0,
+        "reportedSecurityDiagnostics": 5,
+        "reportedSuppressedSecurityDiagnostics": 0,
+        "qualityStatus": "NOT_EVALUATED",
+        "releaseAdmission": "NOT_EVALUATED",
+        "limitation": "Project-instance counts, not distinct-rule execution coverage. Five reported diagnostics require disposition; no CodeQL equivalence or clearance."
       }
     },
     {

@@ -62,8 +62,17 @@ The full manual independent coverage candidate retains native Windows/Linux
 .NET, Angular, Python, GCP, Node/Pilot and operational measurement and
 evidence checks. Product coverage is restricted to C# and active Angular
 product source. Operational/test coverage is diagnostic only; it has no
-percentage target. A separate temporary product-native qualification is
-running on `a71f54fa`, without Python/Node/GCP coverage instrumentation.
+percentage target. The separate [product-native qualification](https://github.com/Coglatate/Coglatas/actions/runs/48500670347)
+on `a71f54fa` passed the Windows portable (160 tests), Linux full
+backend (4,701 tests) and Angular (2,361 tests) cohorts without
+Python/Node/GCP coverage instrumentation. Native records and receipt
+bindings were independently verified from the three downloaded archives.
+The retirement candidate adopts the tested producers and evidence binder
+in `.github/workflows/product-coverage-quality.yml`, with a manual-only
+reviewed ancestor SHA input and no automatic branch trigger. The exact
+Angular test counts are a frozen migration guard, to be reviewed when the
+test population changes. See
+[qsec-mig-product-coverage-adoption-20261210.md](qsec-mig-product-coverage-adoption-20261210.md).
 The full manual workflow and its historical report obligations are not
 deleted or waived. The four previously reviewed source, coverage and duplication scope values
 are preserved in `governance/quality-analysis-scope.properties`. They are
@@ -187,6 +196,15 @@ The SDK controls now produce genuine compiler SARIF, including a
 synthetic source-suppression fixture, and validate the same reader
 used for the product inventory before building the product. Product
 suppression policy, source, and thresholds remain unchanged.
+
+At `7fd5f80a`, the five-project SDK inventory successfully executed
+and the downloaded receipt was independently matched to the recorded
+archive digest. The inventory contains all 788 tracked C# compiler
+inputs. It records 475 Security-category descriptor instances across
+projects, zero observed descriptor suppression flags, and five reported
+Security diagnostics (zero reported suppressed). These are aggregate
+observations, not unique-rule coverage or clearance. Disposition,
+rule applicability and license review remain open.
 
 ## Changed C# coverage inventory (candidate)
 
