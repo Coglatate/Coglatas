@@ -68,9 +68,26 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await host.LoginAsync();
             var campaignPath = $"/api/v1/core/survey-campaigns/{campaign.Id:D}";
             var targetPath = $"/api/v1/core/survey-targets/{first.TargetId:D}";
+            var healthPath = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
             using (var unscoped = await host.Client.GetAsync(targetPath))
                 Assert.Equal(HttpStatusCode.NotFound, unscoped.StatusCode);
+            using (var unscoped = await host.Client.GetAsync(healthPath))
+                Assert.Equal(HttpStatusCode.NotFound, unscoped.StatusCode);
             await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            using (var health = await GetDataAsync(host.Client, healthPath))
+            {
+                var rollup = health.RootElement.GetProperty("data");
+                Assert.Equal(new[] { "archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets" },
+                    rollup.EnumerateObject().Select(property => property.Name).Order());
+                Assert.False(rollup.GetProperty("archived").GetBoolean());
+                Assert.Equal("2", rollup.GetProperty("cumulativeAcceptedCount").GetString());
+                Assert.True(rollup.GetProperty("capacityTotalsAgree").GetBoolean());
+                Assert.Equal(1, rollup.GetProperty("campaigns").GetProperty("exhaustedCount").GetInt32());
+                Assert.Equal(2, rollup.GetProperty("targets").GetProperty("scopeCount").GetInt32());
+                Assert.DoesNotContain(first.TargetId.ToString(), rollup.GetRawText(), StringComparison.Ordinal);
+            }
+            using (var anonymous = await guestA.GetAsync(healthPath))
+                Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using var managedCampaign = await GetDataAsync(host.Client, campaignPath);
             using var managedTarget = await GetDataAsync(host.Client, targetPath);
             Assert.Equal("2", managedCampaign.RootElement.GetProperty("data").GetProperty("responseCapacity")
@@ -90,6 +107,15 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using var lowered = await SubmitAsync(guestA, second.TargetCode, "synthetic-after-lower", Payload(second));
             await AssertCapacityExhaustedAsync(lowered);
             Assert.Equal(2, campaign.AcceptedResponseCount);
+
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE survey_targets SET "AcceptedResponseCount" = "AcceptedResponseCount" + 1 WHERE "Id" = {first.TargetId};
+                """);
+            using (var health = await GetDataAsync(host.Client, healthPath))
+                Assert.False(health.RootElement.GetProperty("data").GetProperty("capacityTotalsAgree").GetBoolean());
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE survey_targets SET "AcceptedResponseCount" = "AcceptedResponseCount" - 1 WHERE "Id" = {first.TargetId};
+                """);
 
             var replacement = await StopAndRotateAsync(database, host, first);
             using var revoked = await SubmitAsync(guestA, first.TargetCode, firstKey.Key, Payload(first));
@@ -259,6 +285,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.False(capacity.GetProperty("historyReconciled").GetBoolean());
                 Assert.False(capacity.TryGetProperty("cumulativeAcceptedCount", out _));
             }
+            using var health = await GetDataAsync(host.Client, $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health");
+            var rollup = health.RootElement.GetProperty("data");
+            Assert.Equal(JsonValueKind.Null, rollup.GetProperty("cumulativeAcceptedCount").ValueKind);
+            Assert.Equal(JsonValueKind.Null, rollup.GetProperty("capacityTotalsAgree").ValueKind);
+            Assert.Equal(1, rollup.GetProperty("campaigns").GetProperty("unreconciledCount").GetInt32());
+            Assert.Equal(1, rollup.GetProperty("targets").GetProperty("unreconciledCount").GetInt32());
         });
 
     [PostgreSqlFact]

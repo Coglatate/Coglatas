@@ -154,6 +154,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.MapGet("/api/v1/core/events/{eventId:guid}/presentations", Results.NoContent);
         app.MapGet("/api/v1/core/events/{eventId:guid}/program-readiness", Results.NoContent);
+        app.MapGet("/api/v1/core/events/{eventId:guid}/survey-capacity-health", Results.NoContent);
         app.MapGet("/api/v1/core/workspaces/{workspaceId:guid}/survey-forms", Results.NoContent);
         app.MapGet("/api/v1/core/events/{eventId:guid}/feedback-settings", () =>
             Results.Json(new { code = "DomainNotFound" }, statusCode: StatusCodes.Status404NotFound));
@@ -166,6 +167,7 @@ public sealed class AngularSpaFallbackTests : IDisposable
         [
             "/api/v1/core/events/malformed-resource-id/presentations",
             "/api/v1/core/events/malformed-resource-id/program-readiness",
+            "/api/v1/core/events/malformed-resource-id/survey-capacity-health",
             "/api/v1/core/events/malformed-resource-id/reception-notice-subscription",
             "/api/v1/core/events/malformed-resource-id/survey-appearance",
             "/api/v1/core/presentations/malformed-resource-id/feedback-settings",

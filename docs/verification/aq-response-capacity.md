@@ -26,6 +26,8 @@ The function locks the tenant's existing campaigns before their targets. It adds
 
 ## Admission measurements
 
+`GET /api/v1/core/events/{eventId}/survey-capacity-health` gives current Event managers a private, uncached summary for their Event, including archived Events. One query counts campaign and target scopes, unreconciled histories and exhausted reconciled scopes. The cumulative accepted total comes from campaign counters and is null when any campaign has unresolved history. The response flags disagreement between campaign and target totals when both scope types are fully reconciled. Replayed requests do not add to these counters. The response contains no submission, survey target, account or storage identifiers. Authorization is checked before and after the read.
+
 The process-local `Coglatas.Aq` meter exposes
 `coglatas.aq.admission.duration` in seconds when a listener subscribes. Its
 only tag is `outcome`, with values `success`, `rejected`, `error` and

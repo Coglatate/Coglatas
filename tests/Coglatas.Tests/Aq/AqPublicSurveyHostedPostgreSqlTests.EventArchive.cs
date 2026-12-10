@@ -43,6 +43,16 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await AssertErrorAsync(fresh, HttpStatusCode.NotFound, "NotFound");
 
             Assert.Equal(before, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+            var healthPath = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
+            using (var denied = await host.Client.GetAsync(healthPath))
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            using (var health = await GetDataAsync(host.Client, healthPath))
+            {
+                var data = health.RootElement.GetProperty("data");
+                Assert.True(data.GetProperty("archived").GetBoolean());
+                Assert.Equal("1", data.GetProperty("cumulativeAcceptedCount").GetString());
+            }
             await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             var savedEvent = await db.ActivityEvents.IgnoreQueryFilters().SingleAsync(row => row.Id == activity.Id);
             Assert.Equal(EventStatus.Archived, savedEvent.Status);
@@ -149,6 +159,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, foreign, foreignProject);
             await foreign.LoginAsync();
             Assert.NotEqual(host.Tenant.Id, foreign.Tenant.Id);
+            var capacityHealthPath = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
+            using (var wrongTenant = await foreign.Client.GetAsync(capacityHealthPath))
+                await AssertErrorAsync(wrongTenant, HttpStatusCode.NotFound, "NotFound");
             foreach (var (route, format, reference) in historyRoutes)
             {
                 using var history = await GetDataAsync(host.Client, route);
@@ -169,6 +182,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 && row.SubjectUserId == host.Actor.Id && row.ScopeId == project.WorkspaceId && row.CapabilityKey == "survey.manage");
             grant.RevokedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
+            using (var revoked = await host.Client.GetAsync(capacityHealthPath))
+                await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
             foreach (var (route, _, _) in historyRoutes)
             {
                 using var revoked = await host.Client.GetAsync(route);
