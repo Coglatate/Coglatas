@@ -802,7 +802,7 @@ export class FilesPageComponent {
 
   handleInspectorTabKeydown(event: KeyboardEvent, currentTab: FileInspectorTab): void {
     const currentIndex = this.inspectorTabs.indexOf(currentTab);
-    let targetIndex = currentIndex;
+    let targetIndex: number;
 
     switch (event.key) {
       case 'ArrowRight':

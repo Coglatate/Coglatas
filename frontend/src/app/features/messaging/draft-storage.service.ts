@@ -49,7 +49,7 @@ export class DraftStorageService {
     }
 
     const keys: string[] = [];
-    let length = 0;
+    let length: number;
     try {
       length = storage.length;
     } catch {

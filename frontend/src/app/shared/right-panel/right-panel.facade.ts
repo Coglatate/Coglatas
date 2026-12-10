@@ -665,7 +665,7 @@ export class RightPanelFacade {
       this.showUnavailable();
       return;
     }
-    let navigated = false;
+    let navigated: boolean;
     try {
       navigated = await this.router.navigateByUrl(route);
     } catch {

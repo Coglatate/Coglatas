@@ -699,7 +699,7 @@ function saveBlob(response: HttpResponse<Blob>, fallbackName: string): boolean {
 function safeFileName(contentDisposition: string | null, fallbackName: string): string {
   const utf8 = contentDisposition ? /filename\*=UTF-8''([^;]+)/iu.exec(contentDisposition)?.[1] : undefined;
   const plain = contentDisposition ? /filename="?([^";]+)"?/iu.exec(contentDisposition)?.[1] : undefined;
-  let candidate = fallbackName;
+  let candidate: string;
   try {
     candidate = utf8 ? decodeURIComponent(utf8) : plain ?? fallbackName;
   } catch {

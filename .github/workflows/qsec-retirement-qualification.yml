@@ -117,6 +117,8 @@ jobs:
     name: Exact Main frontend lint control
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      QSEC_CONTROL_BASE: 393669485fa9c90855882c250579aecb3c927219
     steps:
       - name: Checkout qualification helper at the candidate revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -127,7 +129,7 @@ jobs:
       - name: Checkout the unmodified audited Main control
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: 393669485fa9c90855882c250579aecb3c927219
+          ref: ${{ env.QSEC_CONTROL_BASE }}
           persist-credentials: false
           path: main-control
 
@@ -136,7 +138,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C candidate rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C main-control rev-parse HEAD)" = "393669485fa9c90855882c250579aecb3c927219"
+          test "$(git -C main-control rev-parse HEAD)" = "$QSEC_CONTROL_BASE"
           for path in package.json package-lock.json frontend/package.json frontend/package-lock.json tools/frontend-inspections/package.json tools/frontend-inspections/package-lock.json tools/frontend-inspections/baseline.json tools/frontend-inspections/eslint.config.mjs tools/frontend-inspections/stylelint.config.mjs; do
             cmp "candidate/$path" "main-control/$path"
           done
@@ -160,7 +162,7 @@ jobs:
         run: python3 candidate/scripts/ci/test-report-frontend-lint-counts.py
 
       - name: Execute the exact Main lint ratchet with native evidence capture
-        run: python3 candidate/scripts/ci/run-main-lint-control.py main-control
+        run: python3 candidate/scripts/ci/run-main-lint-control.py main-control --expected-base "$QSEC_CONTROL_BASE"
 
       - name: Verify and report the complete control rule debt inventory
         if: always()

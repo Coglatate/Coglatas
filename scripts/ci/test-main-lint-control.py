@@ -33,23 +33,45 @@ class MainControlTests(unittest.TestCase):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
     def test_exact_control_inserts_capture_without_modifying_source(self):
-        with patch.object(module, "MAIN", self.sha), patch.object(module, "RUNNER_BLOB", self.blob):
-            cwd, source = module.prepare(self.root)
+        with patch.object(module, "RUNNER_BLOB", self.blob):
+            cwd, source = module.prepare(self.root, self.sha)
         self.assertEqual(cwd, self.runner.parent)
         self.assertIn(module.CAPTURE, source)
         self.assertIn(self.runner.as_uri(), source)
         self.assertEqual(self.runner.read_text(encoding="utf-8"), self.source)
 
     def test_wrong_revision_refused(self):
-        with patch.object(module, "MAIN", "0" * 40):
+        with self.assertRaisesRegex(ValueError, "revision mismatch"):
+            module.prepare(self.root, "0" * 40)
+
+    def test_new_exact_base_with_same_runner_is_accepted(self):
+        self.git("commit", "--allow-empty", "-qm", "new audited base")
+        new_base = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(new_base, self.sha)
+        with patch.object(module, "RUNNER_BLOB", self.blob):
+            _, source = module.prepare(self.root, new_base)
+            self.assertIn(module.CAPTURE, source)
             with self.assertRaisesRegex(ValueError, "revision mismatch"):
-                module.prepare(self.root)
+                module.prepare(self.root, self.sha)
+
+    def test_symbolic_or_abbreviated_base_refused(self):
+        for invalid in ("HEAD", "main", self.sha[:8], "g" * 40, ""):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "full Main control SHA"):
+                module.prepare(self.root, invalid)
+
+    def test_different_committed_runner_refused(self):
+        self.runner.write_text(self.source + "// changed\n", encoding="utf-8")
+        self.git("add", module.RELATIVE)
+        self.git("commit", "-qm", "different runner")
+        with patch.object(module, "RUNNER_BLOB", self.blob):
+            with self.assertRaisesRegex(ValueError, "blob mismatch"):
+                module.prepare(self.root, self.git("rev-parse", "HEAD"))
 
     def test_mutated_runner_refused(self):
         self.runner.write_text(self.source + "// changed\n", encoding="utf-8")
-        with patch.object(module, "MAIN", self.sha), patch.object(module, "RUNNER_BLOB", self.blob):
+        with patch.object(module, "RUNNER_BLOB", self.blob):
             with self.assertRaisesRegex(ValueError, "blob mismatch"):
-                module.prepare(self.root)
+                module.prepare(self.root, self.sha)
 
 
 if __name__ == "__main__":
