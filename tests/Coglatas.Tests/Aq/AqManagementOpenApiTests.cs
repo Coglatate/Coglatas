@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(74, operations.Length);
+        Assert.Equal(76, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -87,6 +87,16 @@ public sealed class AqManagementOpenApiTests
             .GetProperty("get").GetProperty("responses");
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canReadHistory", out _));
+        const string formHistory = "/api/v1/core/forms/{formId}/history";
+        var formHistoryPage = EnvelopeData(root, paths.GetProperty(formHistory).GetProperty("get").GetProperty("responses"), "200");
+        var historyEntry = Resolve(root, formHistoryPage.GetProperty("items").GetProperty("items")).GetProperty("properties");
+        Assert.True(historyEntry.TryGetProperty("actorRef", out _));
+        Assert.True(historyEntry.TryGetProperty("publicationId", out _));
+        Assert.False(historyEntry.TryGetProperty("metadataJson", out _));
+        var historicalPublication = paths.GetProperty(formHistory + "/publications/{publicationId}")
+            .GetProperty("get").GetProperty("responses");
+        Assert.True(EnvelopeData(root, historicalPublication, "200").TryGetProperty("fields", out _));
         var templates = paths.GetProperty("/api/v1/core/survey-templates");
         Assert.True(EnvelopeData(root, templates.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
         Assert.True(EnvelopeData(root, templates.GetProperty("post").GetProperty("responses"), "201").TryGetProperty("versionId", out _));

@@ -32,6 +32,7 @@ import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
 import { AqQrHistory } from './aq-qr-history';
+import { AqFormHistory } from './aq-form-history';
 import { AqQrShare } from './aq-qr-share';
 import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqReceptionNoticeToggle } from './aq-reception-notice-toggle';
@@ -383,7 +384,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
   templateUrl: './aq-management.html',
 })

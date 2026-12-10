@@ -23,6 +23,28 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
 
+    public async Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
+        string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var versions = Rows<FormVersion>().Where(version => version.FormDefinitionId == formId);
+        var rows = Rows<AuditLog>().Where(entry => entry.EntityType == "AqSurveyManagement" &&
+            ((entry.EntityId == formId && formActions.Contains(entry.Action)) ||
+                (publicationActions.Contains(entry.Action) &&
+                    versions.Any(version => version.Id == entry.EntityId && version.TenantId == entry.TenantId))));
+        if (after is { } id)
+        {
+            var anchor = rows.Where(entry => entry.Id == id);
+            rows = from entry in rows
+                   from position in anchor
+                   where entry.CreatedAt < position.CreatedAt ||
+                       entry.CreatedAt == position.CreatedAt && entry.Id.CompareTo(position.Id) < 0
+                   select entry;
+        }
+
+        return await rows.OrderByDescending(entry => entry.CreatedAt).ThenByDescending(entry => entry.Id)
+            .Take(take).ToListAsync(cancellationToken);
+    }
+
     private static async Task<IReadOnlyList<T>> PageRowsAsync<T>(
         IQueryable<T> rows, Guid? after, int take, CancellationToken cancellationToken) where T : Entity
     {
