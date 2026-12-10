@@ -9,9 +9,16 @@ import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqAppearanceSettings } from './aq-appearance-settings';
+import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
-interface SurveySummary { id: string; title: string; versionNo?: number; canPublishFirstVersion?: boolean }
+interface SurveySummary {
+  id: string;
+  title: string;
+  versionNo?: number;
+  canPublishFirstVersion?: boolean;
+  canReadHistory?: boolean;
+}
 type TemplateScope = 'personal' | 'workspace' | 'tenant';
 interface TemplateSummary {
   id: string;
@@ -67,7 +74,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings],
+  imports: [RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -178,6 +185,9 @@ const copy = {
               <span>{{ form.title }}</span>
               <button type="button" [disabled]="busy()" [attr.aria-label]="labels().edit + ' · ' + form.title"
                 (click)="editing.set(form)">{{ labels().edit }}</button>
+              @if (form.canReadHistory) {
+                <app-aq-form-history [formId]="form.id" [title]="form.title" />
+              }
             </li>
           } @empty { <li>{{ labels().empty }}</li> }
         </ul>
