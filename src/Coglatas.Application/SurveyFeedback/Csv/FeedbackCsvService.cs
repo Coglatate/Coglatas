@@ -111,7 +111,10 @@ public sealed class FeedbackCsvService(
         }
     }
 
-    public async Task<Result<FeedbackExportExecutionKey?>> FindStoredKeyAsync(Guid id, CancellationToken token)
+    public Task<Result<FeedbackExportExecutionKey?>> FindStoredKeyAsync(Guid id, CancellationToken token) =>
+        repository.ReadCurrentAuthorizationAsync(cancellation => ReadStoredKeyAsync(id, cancellation), token);
+
+    private async Task<Result<FeedbackExportExecutionKey?>> ReadStoredKeyAsync(Guid id, CancellationToken token)
     {
         var access = await FindAuthorizedRequestAsync(id, token);
         if (!access.IsSuccess)
@@ -123,7 +126,11 @@ public sealed class FeedbackCsvService(
         return Result<FeedbackExportExecutionKey?>.Success(key);
     }
 
-    public async Task<Result<FeedbackCsvStatus>> StoredStatusAsync(FeedbackExportExecutionKey key,
+    public Task<Result<FeedbackCsvStatus>> StoredStatusAsync(FeedbackExportExecutionKey key,
+        IFeedbackExportExecutionStore executions, CancellationToken token) =>
+        repository.ReadCurrentAuthorizationAsync(cancellation => ReadStoredStatusAsync(key, executions, cancellation), token);
+
+    private async Task<Result<FeedbackCsvStatus>> ReadStoredStatusAsync(FeedbackExportExecutionKey key,
         IFeedbackExportExecutionStore executions, CancellationToken token)
     {
         var access = await FindAuthorizedRequestAsync(key.ExportRequestId, token);
