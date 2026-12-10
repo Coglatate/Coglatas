@@ -24,10 +24,25 @@ def run(*args):
     return subprocess.check_output(args)
 
 
+def evidence_directory(directory, scratch=None):
+    """Use an existing evidence directory, bounded by runner scratch in hosted CI."""
+    directory = Path(directory)
+    if directory.is_symlink():
+        raise ValueError("Evidence directory must not be a symlink")
+    resolved = directory.resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError("Evidence directory must be a directory")
+    if scratch is not None:
+        anchor = Path(scratch).resolve(strict=True)
+        if resolved == anchor or not resolved.is_relative_to(anchor):
+            raise ValueError("Evidence directory must be below runner scratch")
+    return resolved
+
+
 def write_json(path, value):
-    if ".." in str(path):
-        raise Exception("Invalid file path")
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Each generated report has one fixed name and must be a new file.
+    with path.open("x", encoding="utf-8") as output:
+        output.write(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
 
 
 def inventory(report):
@@ -96,7 +111,8 @@ def list_tests(path, specs, *options):
         [*PLAYWRIGHT, "--list", "--reporter=json", *options, *spec_arguments(specs)],
         stdout=subprocess.PIPE, check=False,
     )
-    path.write_bytes(process.stdout)
+    with path.open("xb") as output:
+        output.write(process.stdout)
     if process.returncode:
         raise ValueError(f"Playwright discovery exited {process.returncode}; see {path.name}")
     report = read_json(path)
@@ -113,7 +129,8 @@ def select(out):
                           "package.json", "package-lock.json", ".npmrc", ".gitattributes",
                           "playwright.config.ts", "scripts/ci/npm-ci-retry.sh",
                           "scripts/ci/verify-npm-lockfile.mjs")
-    (out / "source-git-tree.txt").write_bytes(source_manifest)
+    with (out / "source-git-tree.txt").open("xb") as output:
+        output.write(source_manifest)
     spec_paths = run("git", "ls-files", "tests/ui/projectide-*.spec.ts").decode().splitlines()
     if not all(PROJECTIDE_SPEC.fullmatch(path) for path in spec_paths):
         raise ValueError("Unrecognized ProjectIDE spec path")
@@ -123,9 +140,8 @@ def select(out):
     additional = sorted(set(spec_paths) - set(shared_paths))
     if not additional:
         raise ValueError("No supplemental ProjectIDE specs were selected")
-    (out / "spec-arguments.txt").write_text(
-        "\n".join(spec_arguments(additional)) + "\n", encoding="utf-8",
-    )
+    with (out / "spec-arguments.txt").open("x", encoding="utf-8") as output:
+        output.write("\n".join(spec_arguments(additional)) + "\n")
     full = list_tests(out / "canonical-list.raw.json", spec_paths)
     shared = list_tests(out / "shared-list.raw.json", shared_paths)
     project = os.environ["BROWSER_PROJECT"]
@@ -299,6 +315,8 @@ def report(out):
 
 def reconcile(root):
     artifacts = {path.name: path for path in root.iterdir() if path.is_dir()}
+    if any(path.is_symlink() for path in artifacts.values()):
+        raise ValueError("Shard artifact directories must not be symlinks")
     if artifacts.keys() != SHARD_NAMES:
         raise ValueError(f"Unexpected shard artifacts: {sorted(artifacts.keys() ^ SHARD_NAMES)}")
     canonical = None
@@ -372,4 +390,7 @@ def reconcile(root):
 
 if __name__ == "__main__":
     mode, directory = sys.argv[1:]
-    {"select": select, "serve": serve, "report": report, "reconcile": reconcile}[mode](Path(directory))
+    scratch = os.environ["RUNNER_TEMP"] if os.environ.get("GITHUB_ACTIONS") == "true" else None
+    {"select": select, "serve": serve, "report": report, "reconcile": reconcile}[mode](
+        evidence_directory(directory, scratch)
+    )
