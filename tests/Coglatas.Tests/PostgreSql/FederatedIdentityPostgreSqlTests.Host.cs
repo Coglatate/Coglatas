@@ -214,7 +214,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private sealed record HostAvailability(bool Available);
 
     private sealed class OidcTestHost(WebApplication app, int port,
-        X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel) : IAsyncDisposable
+        X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel, bool ownsProvider) : IAsyncDisposable
     {
         public SyntheticGoogleProvider Provider { get; } = provider;
         public IServiceProvider Services => app.Services;
@@ -236,7 +236,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         }
 
         public static async Task<OidcTestHost> CreateAsync(string database, Graph graph, LiveRealtimeClock? realtimeClock = null,
-            DirectoryInfo? fixtureKeyRing = null, bool googleEnabled = true)
+            DirectoryInfo? fixtureKeyRing = null, bool googleEnabled = true,
+            SyntheticGoogleProvider? sharedProvider = null)
         {
             var certificate = CreateCertificate();
             SyntheticGoogleProvider? provider = null;
@@ -244,13 +245,14 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             WebApplication? app = null;
             try
             {
-                provider = new SyntheticGoogleProvider();
+                provider = sharedProvider ?? new SyntheticGoogleProvider();
                 backchannel = new HttpClient(provider, disposeHandler: false);
                 app = BuildApplication(database, graph, certificate, provider, backchannel, realtimeClock, fixtureKeyRing, googleEnabled);
                 await app.StartAsync();
                 var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
                 // Transfer ownership only after successful startup.
-                return new OidcTestHost(app, new Uri(address).Port, certificate, provider, backchannel);
+                return new OidcTestHost(app, new Uri(address).Port, certificate, provider, backchannel,
+                    ownsProvider: sharedProvider is null);
             }
             catch
             {
@@ -262,7 +264,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 finally
                 {
                     backchannel?.Dispose();
-                    provider?.Dispose();
+                    if (sharedProvider is null) provider?.Dispose();
                     certificate.Dispose();
                 }
 
@@ -454,7 +456,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             finally
             {
                 backchannel.Dispose();
-                Provider.Dispose();
+                if (ownsProvider) Provider.Dispose();
                 certificate.Dispose();
             }
         }
