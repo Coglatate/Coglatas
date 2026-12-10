@@ -382,7 +382,12 @@ jobs:
       - name: Bind focused Python report and classify changed physical rows
         env:
           QSEC_BASE_SHA: a173af80574fb8da4ff7802d7fc8ae492c3a96d1
+          PYTHONPATH: ${{ runner.temp }}/qsec-gap-coverage
+          COVERAGE_FILE: ${{ runner.temp }}/qsec-gap.coverage
+          COVERAGE_CORE: pytrace
         run: |
+          set -euo pipefail
+          export SONAR_PYTHON_SOURCE_ROOT="$PWD"
           python3 -B - <<'PY'
           import json
           import os
@@ -392,7 +397,7 @@ jobs:
           sys.path.insert(0, str(Path("scripts/ci").resolve()))
           from inventory_changed_native_lines import (
               SCOPE, changed_lines, cobertura, exclusion_patterns, git, language,
-              python_gap_diagnostic, summarize, validate_sources,
+              python_gap_diagnostic, summarize, validate_sources, reconcile_python_parser_gaps,
           )
           from verify_native_coverage_evidence import digest, owned_file, report_points, validate_identity
 
@@ -450,6 +455,22 @@ jobs:
                   != gap["nativeUnclassifiedLines"]):
               raise ValueError("Incomplete or inconsistent focused native inventory")
 
+          # Reuse the exact, already acquired coverage tool and same-run database.
+          # This is a diagnostic cross-check, not a change to the native denominator.
+          import coverage
+          target = Path(os.environ["RUNNER_TEMP"]).resolve() / "qsec-gap-coverage"
+          if coverage.__version__ != "7.17.0" or not Path(coverage.__file__).resolve().is_relative_to(target):
+              raise ValueError("Unexpected coverage parser identity")
+          database = Path(os.environ["COVERAGE_FILE"])
+          if database.is_symlink() or not database.is_file() or not database.stat().st_size:
+              raise ValueError("Missing original coverage database")
+          data_hash = digest(database)
+          cov = coverage.Coverage(data_file=str(database), config_file=str(paths["config"]))
+          cov.load()
+          parser_gap = reconcile_python_parser_gaps(root, gap, files, cov.analysis2)
+          if digest(database) != data_hash:
+              raise ValueError("Coverage parser modified original data")
+
           receipt = {
               "schemaVersion": 1,
               "status": "FOCUSED_PYTHON_DIAGNOSTIC_ONLY",
@@ -461,6 +482,9 @@ jobs:
               "inputSha256": {key: digest(path) for key, path in paths.items()},
               "nativeChangedLineInventory": native,
               "pythonGapDiagnostic": gap,
+              "parserDiagnostic": parser_gap,
+              "coverageParserVersion": coverage.__version__,
+              "coverageDatabaseSha256": data_hash,
               "qualityStatus": "NOT_EVALUATED",
               "releaseAdmission": "NOT_EVALUATED",
               "limitation": "Focused migration tests only; all in-scope changed Python rows remain visible. Not the full Python, GCP, or multi-language coverage cohort. Do not combine this receipt with another run.",
@@ -471,6 +495,7 @@ jobs:
               stream.write("\n")
           print(json.dumps({"native": native, "gap": {k: v for k, v in gap.items() if k != "files"},
                             "qualityStatus": receipt["qualityStatus"]}, sort_keys=True))
+          print(json.dumps({"focusedPythonParserDiagnostic": {k: v for k, v in parser_gap.items() if k != "files"}}, sort_keys=True))
           per_file = [
               {"path": row["path"],
                "changedLines": row["changedLines"],

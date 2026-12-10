@@ -10,7 +10,7 @@ from inventory_changed_native_lines import (
     COHORTS, lcov, cobertura, compile_pattern, exclusion_patterns,
     inventory, relative_source, summarize, compare_operational,
     validate_runner_cohort, RUNNER_SUBJECT, proven_noncode_rows, python_gap_diagnostic,
-    bind_manifest, validate_sources,
+    bind_manifest, validate_sources, reconcile_python_parser_gaps,
 )
 from inventory_changed_csharp_coverage import MANIFEST
 from verify_native_coverage_evidence import digest
@@ -126,6 +126,68 @@ class NativeLinesTests(unittest.TestCase):
         self.assertEqual(diagnostic["files"][0]["unvisitedNativeLines"], [3])
         self.assertEqual(diagnostic["files"][1]["remainingUnclassifiedLines"], [2])
         self.assertEqual(diagnostic["status"], "DIAGNOSTIC_ONLY_NOT_EXECUTABLE_DENOMINATOR")
+
+    def test_parser_reconciles_native_hits_and_preserves_unknown_physical_rows(self):
+        path = self.root / "a.py"
+        path.write_text("x = (\n    1\n)\ny = 2  # excluded\nz = 3\n", encoding="utf-8")
+        changes = {"a.py": {1, 2, 3, 4, 5}}
+        native = {"a.py": {1: 1, 5: 0}}
+        gap = python_gap_diagnostic(changes, native, lambda name: path.read_bytes())
+        result = reconcile_python_parser_gaps(
+            self.root, gap, native, lambda name: (name, [1, 5], [4], [5], "5"))
+        self.assertEqual(result["remainingUnclassifiedLines"], 3)
+        self.assertEqual(result["statementLinesWithoutNativeRecord"], 0)
+        self.assertEqual(result["parserExcludedLines"], 1)
+        self.assertEqual(result["otherUnclassifiedPhysicalLines"], 2)
+        self.assertEqual(result["filesWithReconciledNativeReport"], 1)
+        self.assertEqual(result["files"][0]["otherUnclassifiedPhysicalLines"], [2, 3])
+        self.assertEqual(gap["unvisitedNativeLines"], 1)
+
+    def test_parser_missing_report_cannot_credit_statement(self):
+        path = self.root / "a.py"
+        path.write_text("x = 1\n", encoding="utf-8")
+        gap = python_gap_diagnostic({"a.py": {1}}, {}, lambda name: path.read_bytes())
+        result = reconcile_python_parser_gaps(
+            self.root, gap, {}, lambda name: (name, [1], [], [], ""))
+        self.assertEqual(result["statementLinesWithoutNativeRecord"], 1)
+        self.assertEqual(result["filesWithoutNativeReport"], 1)
+        self.assertEqual(gap["nativeUnclassifiedLines"], 1)
+
+    def test_parser_report_line_set_and_hit_mismatch_refused(self):
+        path = self.root / "a.py"
+        path.write_text("x = 1\ny = 2\n", encoding="utf-8")
+        native = {"a.py": {1: 1}}
+        gap = python_gap_diagnostic({"a.py": {1, 2}}, native, lambda name: path.read_bytes())
+        for statements, missing in (([1, 2], [2]), ([1], [1])):
+            with self.subTest(statements=statements, missing=missing):
+                with self.assertRaisesRegex(ValueError, "execution data disagree"):
+                    reconcile_python_parser_gaps(
+                        self.root, gap, native,
+                        lambda name: (name, statements, [], missing, ""))
+
+    def test_parser_wrong_source_and_malformed_line_sets_refused(self):
+        path = self.root / "a.py"
+        path.write_text("x = 1\ny = 2\n", encoding="utf-8")
+        gap = python_gap_diagnostic({"a.py": {1, 2}}, {}, lambda name: path.read_bytes())
+        for record, message in (
+            ((str(self.root / "b.py"), [1], [], [], ""), "source identity"),
+            ((str(path), [True], [], [], ""), "Invalid parser"),
+            ((str(path), [1, 1], [], [], ""), "Invalid parser"),
+            ((str(path), [3], [], [], ""), "Invalid parser"),
+            ((str(path), [1], [1], [], ""), "exclusion inventory"),
+            ((str(path), [1], [], [2], ""), "exclusion inventory"),
+        ):
+            with self.subTest(record=record), self.assertRaisesRegex(ValueError, message):
+                reconcile_python_parser_gaps(self.root, gap, {}, lambda name: record)
+
+    def test_parser_gap_total_mismatch_refused(self):
+        path = self.root / "a.py"
+        path.write_text("x = 1\n", encoding="utf-8")
+        gap = python_gap_diagnostic({"a.py": {1}}, {}, lambda name: path.read_bytes())
+        gap["remainingUnclassifiedLines"] = 0
+        with self.assertRaisesRegex(ValueError, "gap totals differ"):
+            reconcile_python_parser_gaps(
+                self.root, gap, {}, lambda name: (name, [1], [], [1], "1"))
 
     def test_zero_denominator_has_no_ratio(self):
         self.assertIsNone(summarize({"a.py": {1}}, {})["visitedLineRatio"])

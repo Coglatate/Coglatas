@@ -319,6 +319,61 @@ def python_gap_diagnostic(changes: dict[str, set[int]], files: dict[str, dict[in
     }
 
 
+
+def reconcile_python_parser_gaps(root: Path, gap: dict, files: dict, analyze) -> dict:
+    """Diagnostic-only reconciliation with a caller-supplied coverage analysis2.
+
+    The original native counts and denominator remain unchanged. A parser
+    statement in a file missing from the native report never becomes a hit.
+    Other physical rows are not asserted to be nonexecutable.
+    """
+    rows = []
+    for item in gap["files"]:
+        if not item["changedLines"]:
+            continue
+        name = relative_source(item["path"])
+        path = root / name
+        raw = owned_file(root, name).read_bytes()
+        length = len(raw.split(b"\n")) - int(raw.endswith(b"\n"))
+        filename, statements, excluded, missing, _ = analyze(str(path))
+        if Path(filename).resolve() != path.resolve():
+            raise ValueError("Parser source identity differs")
+        def line_set(values):
+            if (not isinstance(values, list)
+                    or any(type(n) is not int or not 1 <= n <= length for n in values)
+                    or len(set(values)) != len(values)):
+                raise ValueError("Invalid parser line inventory")
+            return set(values)
+        statements, excluded, missing = map(line_set, (statements, excluded, missing))
+        if statements & excluded or missing - statements:
+            raise ValueError("Parser statement and exclusion inventory differs")
+        native = files.get(name, {})
+        if name in files and (statements != set(native)
+                              or missing != {line for line, hits in native.items() if not hits}):
+            raise ValueError("Native report and parser execution data disagree: " + name)
+        remaining = line_set(item["remainingUnclassifiedLines"])
+        if remaining & native.keys():
+            raise ValueError("Parser gap overlaps native report")
+        rows.append({
+            "path": name,
+            "nativeReportPresent": name in files,
+            "statementLinesWithoutNativeRecord": sorted(remaining & statements),
+            "parserExcludedLines": sorted(remaining & excluded),
+            "otherUnclassifiedPhysicalLines": sorted(remaining - statements - excluded),
+        })
+    totals = {key: sum(len(row[key]) for row in rows) for key in
+              ("statementLinesWithoutNativeRecord", "parserExcludedLines",
+               "otherUnclassifiedPhysicalLines")}
+    if sum(totals.values()) != gap["remainingUnclassifiedLines"]:
+        raise ValueError("Parser gap totals differ")
+    return {"status": "PARSER_DIAGNOSTIC_ONLY_NOT_EXECUTABLE_DENOMINATOR",
+            "remainingUnclassifiedLines": gap["remainingUnclassifiedLines"],
+            **totals,
+            "filesWithReconciledNativeReport": sum(row["nativeReportPresent"] for row in rows),
+            "filesWithoutNativeReport": sum(not row["nativeReportPresent"] for row in rows),
+            "files": rows}
+
+
 def inventory(changes: dict, cohorts: dict, excluded: list[re.Pattern]) -> dict:
     included = {name: lines for name, lines in changes.items()
                 if not any(pattern.fullmatch(name) for pattern in excluded)}

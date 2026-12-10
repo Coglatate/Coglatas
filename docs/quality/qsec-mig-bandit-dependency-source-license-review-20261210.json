@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "status": "SOURCE_LICENSE_NOTICES_REVIEWED_ACTIVATION_PENDING",
+  "sourceSha": "315b744bd56efe6e9456190386a78daed48dfa4b",
+  "baseSha": "a173af80574fb8da4ff7802d7fc8ae492c3a96d1",
+  "reviewedOn": "2026-12-10",
+  "parentIssue": 2633,
+  "frozenNoticePolicy": {
+    "path": "governance/python-sast-review-candidate.json",
+    "gitBlobSha1": "fe0ee0bc6b7e99dc05323b8d7d9d20de394e3246"
+  },
+  "packages": [
+    {
+      "name": "markdown-it-py",
+      "version": "4.3.0",
+      "upstream": "executablebooks/markdown-it-py",
+      "tag": "v4.3.0",
+      "commit": "d504583a458edfa399ee800074244fceec288862",
+      "license": "MIT",
+      "noticeObligations": "Preserve both project and inherited markdown-it copyright/permission notices.",
+      "matchedNotices": [
+        {
+          "sourcePath": "LICENSE",
+          "sourceGitBlobSha1": "582ddf59e08277fe6e78cee924d2c84805fe36fe",
+          "sourceBytes": 1078,
+          "sourceSha256": "4a2260d6e2cd0f5a151a1e86dbfe7d3ed552b1e2beabf9941c1ba5c49cbce484",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/executablebooks/markdown-it-py/blob/d504583a458edfa399ee800074244fceec288862/LICENSE",
+          "matchingFrozenWheelNotice": "markdown_it_py-4.3.0.dist-info/licenses/LICENSE"
+        },
+        {
+          "sourcePath": "LICENSE.markdown-it",
+          "sourceGitBlobSha1": "7ffa058cb78f8fb9beb974d9fd429004d2d2e585",
+          "sourceBytes": 1073,
+          "sourceSha256": "792c48c5a849a15fdf9e37e8bcf9e6d1dd13b32b46c642a748a0a46a9919d473",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/executablebooks/markdown-it-py/blob/d504583a458edfa399ee800074244fceec288862/LICENSE.markdown-it",
+          "matchingFrozenWheelNotice": "markdown_it_py-4.3.0.dist-info/licenses/LICENSE.markdown-it"
+        }
+      ],
+      "unmatchedPreviouslyFrozenNotices": [],
+      "status": "SOURCE_LICENSE_TERMS_REVIEWED_ACTIVATION_PENDING"
+    },
+    {
+      "name": "mdurl",
+      "version": "0.1.2",
+      "upstream": "executablebooks/mdurl",
+      "tag": "0.1.2",
+      "commit": "596bf1c8752de45fa576a52c315d6d8cc5bb1a4e",
+      "license": "MIT",
+      "noticeObligations": "Preserve the combined project and inherited Node/Joyent notices.",
+      "matchedNotices": [
+        {
+          "sourcePath": "LICENSE",
+          "sourceGitBlobSha1": "2a920c59d8abdd485a774087915986448495fd7c",
+          "sourceBytes": 2338,
+          "sourceSha256": "7c605df6e28667a9603118e98274f64a49ce3eed0d26fccce9534a345e0ef955",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/executablebooks/mdurl/blob/596bf1c8752de45fa576a52c315d6d8cc5bb1a4e/LICENSE",
+          "matchingFrozenWheelNotice": "mdurl-0.1.2.dist-info/LICENSE"
+        }
+      ],
+      "unmatchedPreviouslyFrozenNotices": [],
+      "status": "SOURCE_LICENSE_TERMS_REVIEWED_ACTIVATION_PENDING"
+    },
+    {
+      "name": "pygments",
+      "version": "2.21.0",
+      "upstream": "pygments/pygments",
+      "tag": "2.21.0",
+      "commit": "a43b45dcf081b6010c6ab4428f149f7f6d2499c4",
+      "license": "BSD-2-Clause",
+      "noticeObligations": "Preserve the copyright, conditions, disclaimer and referenced AUTHORS list; reproduce notices for binary redistribution.",
+      "matchedNotices": [
+        {
+          "sourcePath": "AUTHORS",
+          "sourceGitBlobSha1": "4794e296f491b1f4b59244eaff5251c07e01a817",
+          "sourceBytes": 11048,
+          "sourceSha256": "71a83872ad82f57be692cf827e048e2cd51d45169cfa1ea3f28706d97a872c0f",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/pygments/pygments/blob/a43b45dcf081b6010c6ab4428f149f7f6d2499c4/AUTHORS",
+          "matchingFrozenWheelNotice": "pygments-2.21.0.dist-info/licenses/AUTHORS"
+        },
+        {
+          "sourcePath": "LICENSE",
+          "sourceGitBlobSha1": "446a1a805c8a949579fb8a9799f2bec7777349dc",
+          "sourceBytes": 1331,
+          "sourceSha256": "a9d66f1d526df02e29dce73436d34e56e8632f46c275bbdffc70569e882f9f17",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/pygments/pygments/blob/a43b45dcf081b6010c6ab4428f149f7f6d2499c4/LICENSE",
+          "matchingFrozenWheelNotice": "pygments-2.21.0.dist-info/licenses/LICENSE"
+        }
+      ],
+      "unmatchedPreviouslyFrozenNotices": [],
+      "status": "SOURCE_LICENSE_TERMS_REVIEWED_ACTIVATION_PENDING"
+    },
+    {
+      "name": "rich",
+      "version": "15.0.0",
+      "upstream": "Textualize/rich",
+      "tag": "v15.0.0",
+      "commit": "6ac483cbea39cab124dfd3483bba70ffafb71050",
+      "license": "MIT",
+      "noticeObligations": "Retain applicable copyright and permission notice in copies or substantial portions.",
+      "matchedNotices": [
+        {
+          "sourcePath": "LICENSE",
+          "sourceGitBlobSha1": "4415505566f261c802b671426be529a31f914137",
+          "sourceBytes": 1056,
+          "sourceSha256": "deed7c17a4318158190a3ea239cc879a5a50271cebb98ae7025f48fbe58dca15",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/Textualize/rich/blob/6ac483cbea39cab124dfd3483bba70ffafb71050/LICENSE",
+          "matchingFrozenWheelNotice": "rich-15.0.0.dist-info/licenses/LICENSE"
+        }
+      ],
+      "unmatchedPreviouslyFrozenNotices": [],
+      "status": "SOURCE_LICENSE_TERMS_REVIEWED_ACTIVATION_PENDING"
+    },
+    {
+      "name": "stevedore",
+      "version": "5.10.0",
+      "upstream": "openstack/stevedore",
+      "tag": "5.10.0",
+      "commit": "c9f616a6d47e1751c9f54a16d6e2be1f866d5320",
+      "license": "Apache-2.0",
+      "noticeObligations": "Retain applicable copyright/license/NOTICE information; apply Apache redistribution, modification and patent conditions. Reconcile packaged AUTHORS separately.",
+      "matchedNotices": [
+        {
+          "sourcePath": "LICENSE",
+          "sourceGitBlobSha1": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+          "sourceBytes": 11358,
+          "sourceSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "sourceBlobIdentityVerified": true,
+          "sourceUrl": "https://github.com/openstack/stevedore/blob/c9f616a6d47e1751c9f54a16d6e2be1f866d5320/LICENSE",
+          "matchingFrozenWheelNotice": "stevedore-5.10.0.dist-info/licenses/LICENSE"
+        }
+      ],
+      "unmatchedPreviouslyFrozenNotices": [
+        {
+          "bytes": 2860,
+          "path": "stevedore-5.10.0.dist-info/licenses/AUTHORS",
+          "sha256": "98ca7d18500d131b111a5a006a77a7187d04958e1c8dcb9d6bba595146f70b24"
+        }
+      ],
+      "status": "SOURCE_LICENSE_TERMS_REVIEWED_ACTIVATION_PENDING"
+    }
+  ],
+  "reviewSummary": {
+    "additionalPackagesReviewed": 5,
+    "additionalSourceMatchedNotices": 7,
+    "additionalFrozenNotices": 8,
+    "allSevenPackagePrimaryLicenseTextsReconciledWithHistoricalReviews": true,
+    "allPreviouslyFrozenNoticesMatchedWithHistoricalReviews": 9,
+    "allPreviouslyFrozenNotices": 10,
+    "remainingFrozenNotice": "stevedore AUTHORS",
+    "separateNativeComponentNoticePending": "libyaml 0.2.6",
+    "licenseApproval": "NOT_EVALUATED"
+  },
+  "historicalReviews": [
+    "docs/quality/qsec-mig-bandit-closure-evidence-20261209.json",
+    "docs/quality/qsec-mig-pyyaml-libyaml-source-review-20261210.json"
+  ],
+  "limits": [
+    "Exact upstream tags resolved to the listed commits. Returned UTF-8 source notices were independently checked against Git blob SHA-1 and byte length, and SHA-256 compared to the frozen notice policy. This is not a fresh replay of the wheel archives.",
+    "Only source notice terms and source-to-frozen-notice identity were reviewed. No determination of all bundled materials, actual binary provenance, upstream build invocation, attestations, or package/plugin security.",
+    "Stevedore AUTHORS was not found among the top-level source notice blobs; provenance remains unresolved. Do not assume that it is missing from the wheel.",
+    "Preserve separate libyaml notice and resolve native component provenance, native advisory review, dependency/plugin license and attestation review before activation. Do not install or execute the candidate based on this record."
+  ],
+  "installed": false,
+  "executed": false,
+  "releaseAdmission": "NOT_EVALUATED"
+}

@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_FOCUSED_DIAGNOSTIC_ONLY",
+  "sourceSha": "315b744bd56efe6e9456190386a78daed48dfa4b",
+  "treeSha": "aba2e171a9fe02b5993b3b728b7551854a3b5a6b",
+  "baseSha": "a173af80574fb8da4ff7802d7fc8ae492c3a96d1",
+  "runId": "48455853297",
+  "attempt": "1",
+  "jobId": 148843615314,
+  "jobConclusion": "success",
+  "workflowConclusion": "failure",
+  "coverageTool": "coverage.py 7.17.0 without C extension",
+  "executedTestFiles": 13,
+  "executedTests": 285,
+  "changedPythonFileEntries": 15,
+  "changedPythonFilesWithAddedRows": 13,
+  "changedPythonLines": 2931,
+  "mappedChangedLines": 2064,
+  "visitedChangedLines": 1779,
+  "unvisitedChangedLines": 285,
+  "nativeUnclassifiedLines": 867,
+  "provenBlankOrCommentOnlyUnclassifiedLines": 309,
+  "remainingUnclassifiedLines": 558,
+  "filesWithoutNativePoints": 0,
+  "files": [
+    {
+      "path": "scripts/ci/inventory_changed_native_lines.py",
+      "changedLines": 420,
+      "mappedChangedLines": 287,
+      "unvisitedNativeLines": 59,
+      "provenBlankOrCommentOnlyLines": 46,
+      "remainingUnclassifiedLines": 87
+    },
+    {
+      "path": "scripts/ci/inventory_changed_csharp_coverage.py",
+      "changedLines": 226,
+      "mappedChangedLines": 152,
+      "unvisitedNativeLines": 39,
+      "provenBlankOrCommentOnlyLines": 23,
+      "remainingUnclassifiedLines": 51
+    },
+    {
+      "path": "scripts/ci/inventory_sdk_security.py",
+      "changedLines": 369,
+      "mappedChangedLines": 248,
+      "unvisitedNativeLines": 36,
+      "provenBlankOrCommentOnlyLines": 33,
+      "remainingUnclassifiedLines": 88
+    },
+    {
+      "path": "scripts/ci/inspect_python_sast_wheel.py",
+      "changedLines": 195,
+      "mappedChangedLines": 140,
+      "unvisitedNativeLines": 34,
+      "provenBlankOrCommentOnlyLines": 22,
+      "remainingUnclassifiedLines": 33
+    },
+    {
+      "path": "scripts/ci/evaluate_quality_shadow.py",
+      "changedLines": 216,
+      "mappedChangedLines": 156,
+      "unvisitedNativeLines": 31,
+      "provenBlankOrCommentOnlyLines": 27,
+      "remainingUnclassifiedLines": 33
+    },
+    {
+      "path": "scripts/ci/inventory_python_sast_closure.py",
+      "changedLines": 376,
+      "mappedChangedLines": 277,
+      "unvisitedNativeLines": 26,
+      "provenBlankOrCommentOnlyLines": 31,
+      "remainingUnclassifiedLines": 68
+    },
+    {
+      "path": "scripts/ci/report-frontend-lint-counts.py",
+      "changedLines": 86,
+      "mappedChangedLines": 62,
+      "unvisitedNativeLines": 16,
+      "provenBlankOrCommentOnlyLines": 10,
+      "remainingUnclassifiedLines": 14
+    },
+    {
+      "path": "scripts/ci/qualify-sdk-security-analyzers.py",
+      "changedLines": 207,
+      "mappedChangedLines": 135,
+      "unvisitedNativeLines": 10,
+      "provenBlankOrCommentOnlyLines": 19,
+      "remainingUnclassifiedLines": 53
+    },
+    {
+      "path": "scripts/ci/qualify_frontend_runner_coverage.py",
+      "changedLines": 179,
+      "mappedChangedLines": 138,
+      "unvisitedNativeLines": 9,
+      "provenBlankOrCommentOnlyLines": 18,
+      "remainingUnclassifiedLines": 23
+    },
+    {
+      "path": "scripts/ci/run-main-lint-control.py",
+      "changedLines": 46,
+      "mappedChangedLines": 31,
+      "unvisitedNativeLines": 7,
+      "provenBlankOrCommentOnlyLines": 11,
+      "remainingUnclassifiedLines": 4
+    },
+    {
+      "path": "scripts/ci/verify_native_coverage_evidence.py",
+      "changedLines": 215,
+      "mappedChangedLines": 163,
+      "unvisitedNativeLines": 7,
+      "provenBlankOrCommentOnlyLines": 25,
+      "remainingUnclassifiedLines": 27
+    },
+    {
+      "path": "scripts/ci/inventory_python_sast_review.py",
+      "changedLines": 227,
+      "mappedChangedLines": 157,
+      "unvisitedNativeLines": 6,
+      "provenBlankOrCommentOnlyLines": 26,
+      "remainingUnclassifiedLines": 44
+    },
+    {
+      "path": "scripts/ci/inventory_exact_line_duplication.py",
+      "changedLines": 169,
+      "mappedChangedLines": 118,
+      "unvisitedNativeLines": 5,
+      "provenBlankOrCommentOnlyLines": 18,
+      "remainingUnclassifiedLines": 33
+    },
+    {
+      "path": "scripts/ci/check-coglatas-rename.py",
+      "changedLines": 0,
+      "mappedChangedLines": 0,
+      "unvisitedNativeLines": 0,
+      "provenBlankOrCommentOnlyLines": 0,
+      "remainingUnclassifiedLines": 0
+    },
+    {
+      "path": "scripts/ci/check-publication-readiness.py",
+      "changedLines": 0,
+      "mappedChangedLines": 0,
+      "unvisitedNativeLines": 0,
+      "provenBlankOrCommentOnlyLines": 0,
+      "remainingUnclassifiedLines": 0
+    }
+  ],
+  "artifact": {
+    "id": 16358153933,
+    "name": "qsec-focused-python-gap",
+    "bytes": 10754,
+    "githubReportedArchiveSha256": "8674610499f79ed3897cdab03a53f806428a0124175723dc9cb4e1d1cad9cf7b"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED",
+  "limitations": [
+    "Based on actual hosted logs and GitHub-reported artifact metadata; archive bytes and detailed receipt were not independently replayed.",
+    "Focused cohort only; no claim of full coverage or executable-code denominator.",
+    "Comparison uses different revisions with implementation and test changes, not a controlled same-source experiment.",
+    "Overall qualification still fails inherited Main frontend lint. No SAST activation or approval."
+  ],
+  "comparison": {
+    "priorSourceSha": "2739659a9b9ae9a1c05c85eebfc1a7a5fd07750a",
+    "priorRunId": "48454740264",
+    "priorVisitedChangedLines": 1693,
+    "additionalVisitedNativeRows": 86,
+    "additionalExecutedTests": 18,
+    "measuredChangedRowDenominatorUnchanged": false,
+    "sourceImplementationUnchanged": false
+  }
+}
