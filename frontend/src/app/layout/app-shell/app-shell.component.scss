@@ -56,7 +56,7 @@
     var(--coglatas-shell-right-panel-expanded-width);
 }
 
-@media (min-width: 861px) {
+@media (width >= 861px) {
   .app-shell--right-collapsed {
     grid-template-columns: var(--app-shell-feature-menu-width) minmax(0, 1fr);
   }
@@ -95,7 +95,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .app-shell,
   .app-shell--right-expanded,
   .app-shell--feature-menu-collapsed {

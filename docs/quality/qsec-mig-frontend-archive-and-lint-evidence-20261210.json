@@ -1,0 +1,419 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_VERIFIED_ARTIFACTS_REMEDIATION_PENDING",
+  "sourceSha": "a37b63546e51f8acbc1133f621542c4fc9f85a5d",
+  "treeSha": "5855e483d88bb8f2ad491f08762f6b7bbf73babb",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "reviewedOn": "2026-12-10",
+  "parentIssue": 2633,
+  "licenseEvidence": {
+    "runId": "48509353442",
+    "jobId": 149023314188,
+    "artifactId": 16385530340,
+    "archiveBytes": 1292,
+    "archiveSha256": "feecaa9dff03d21de971bed6b86c883dab682c5087de313a21c1f09f2fb524a1",
+    "receiptSha256": "3a70e35ae430e435ae76ebce485a3344ce948bd7f334fe040208d4f37ed3190c",
+    "archiveDigestIndependentlyVerified": true,
+    "receipt": {
+      "attempt": "1",
+      "executed": false,
+      "installed": false,
+      "licenseApproval": "NOT_EVALUATED",
+      "lockBlobSha1": "747797ca0ec19ebda39b58f3364f5efd0c7eefc8",
+      "lockPath": "tools/frontend-inspections/package-lock.json",
+      "lockSha256": "ed76c983edf49deef58f0648abe41fc81b0a9d4b14f710ee7941d9094cd297f4",
+      "packages": [
+        {
+          "archiveBytes": 2718,
+          "archiveIntegrity": "sha512-ovssysQTa+luh7A5Weu3Rta6FJlFBBbInjOh722LIt6klpU2/HtdUbszju/G4devcvk8PGt7FCLv5wftu3THUA==",
+          "archiveSha256": "910d8e7b8ea8e1b944c7cf6410934d4461e0ed87bbdf075fa331ea6e266fbe2e",
+          "dependencyParents": [
+            {
+              "path": "node_modules/stylelint",
+              "requested": "^1.0.0",
+              "version": "17.16.0"
+            }
+          ],
+          "legacyLicenses": [
+            {
+              "type": "MIT",
+              "url": "http://www.opensource.org/licenses/MIT"
+            }
+          ],
+          "licenseApproval": "NOT_EVALUATED",
+          "lockLicense": null,
+          "name": "svg-tags",
+          "notices": [
+            {
+              "bytes": 1079,
+              "matchesReviewedSourceBlob": true,
+              "path": "package/LICENSE",
+              "sha256": "4fa26a349d96c6bf268296011d84a70d18a1e85dfbef9a3c3f785c97e28d1f5d"
+            }
+          ],
+          "packageLicense": null,
+          "sourceNoticeBlobSha1": "2fe39398bd588089e82b3e6cb707c61e3006ebec",
+          "sourceNoticeMatched": true,
+          "version": "1.0.0"
+        },
+        {
+          "archiveBytes": 445769,
+          "archiveIntegrity": "sha512-/kmVISmrwVwtyYU40iQUOp3SUPk2dhNCMsZBQX0R1/jZ8maaXJ/oZIzUOiyOqcgtLnETFKYChbJ5iDC/eWmFHg==",
+          "archiveSha256": "7d9d31b03e67c0b31a101b6a07c4d705b2d1fa181f2d4591120ebeafbfb90276",
+          "dependencyParents": [
+            {
+              "path": "node_modules/@microsoft/eslint-formatter-sarif",
+              "requested": "latest",
+              "version": "3.1.0"
+            }
+          ],
+          "legacyLicenses": null,
+          "licenseApproval": "NOT_EVALUATED",
+          "lockLicense": "LGPL-2.1+",
+          "name": "jschardet",
+          "notices": [
+            {
+              "bytes": 26461,
+              "matchesReviewedSourceBlob": true,
+              "path": "package/LICENSE",
+              "sha256": "9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9"
+            }
+          ],
+          "packageLicense": "LGPL-2.1+",
+          "sourceNoticeBlobSha1": "19e307187ac8b9abc086be686dc81b0f09523ef1",
+          "sourceNoticeMatched": true,
+          "version": "3.1.4"
+        }
+      ],
+      "releaseAdmission": "NOT_EVALUATED",
+      "runId": "48509353442",
+      "schemaVersion": 1,
+      "sourceSha": "a37b63546e51f8acbc1133f621542c4fc9f85a5d",
+      "status": "NOTICE_INVENTORY_COMPLETE_REVIEW_PENDING",
+      "treeSha": "5855e483d88bb8f2ad491f08762f6b7bbf73babb"
+    }
+  },
+  "lintEvidence": {
+    "mainControl": {
+      "runId": "48509353442",
+      "jobId": 149023313992,
+      "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+      "artifactId": 16384458915,
+      "bytes": 2258860,
+      "sha256": "5f1ba714b2059896d0f29f260dda0d0a3d4ab5d7a2a47456b684befdb8757c6b",
+      "summarySha256": "965f4a12a0df79eec77569eb269804d2a35f15cfa5a3f6f152b6f97941bf6b31",
+      "ruleDebtSha256": "3cc8aa6cac6d348f7c61f36e6c327f7acdd679f021b97dc70695927c4a2f6c79",
+      "eslintFindings": 82744,
+      "stylelintFindings": 3445,
+      "eslintRegressions": 147,
+      "stylelintRegressions": 12
+    },
+    "candidate": {
+      "runId": "48509353349",
+      "jobId": 149023313745,
+      "sourceSha": "a37b63546e51f8acbc1133f621542c4fc9f85a5d",
+      "artifactId": 16383869884,
+      "bytes": 2247575,
+      "sha256": "2206679f66a3b91f98c208d8bf75ef4b026096dc312b547a96ace956f617aebf",
+      "summarySha256": "a5adfc850da880e316b9026ee4f7a034d929ef126b6e3af9976848f98aaec9d7",
+      "ruleDebtSha256": "82ed297f8d1e547f35eac5380c2cc56e38d0bed7a1afef51aed0c514168b0ddb",
+      "eslintFindings": 82728,
+      "stylelintFindings": 3044,
+      "eslintRegressions": 145,
+      "stylelintRegressions": 3
+    },
+    "archiveDigestsIndependentlyVerified": true,
+    "sharedRuleBaselineMismatches": 0,
+    "sharedRuleIncreases": 0,
+    "mainOnlyZeroBaselineRulesAbsentInCandidate": 4,
+    "remainingStylelintRegressions": [
+      {
+        "rule": "media-feature-range-notation",
+        "current": 105,
+        "baseline": 73
+      },
+      {
+        "rule": "selector-class-pattern",
+        "current": 2548,
+        "baseline": 2133
+      },
+      {
+        "rule": "selector-pseudo-element-no-unknown",
+        "current": 58,
+        "baseline": 53
+      }
+    ]
+  },
+  "remediation": {
+    "targetRule": "media-feature-range-notation",
+    "convertedExpressions": 42,
+    "files": [
+      {
+        "path": "frontend/src/app/layout/top-bar/top-bar.component.scss",
+        "sourceBlobSha1": "23c38ddd39c60238585a1c8527db0da07d60f9dd",
+        "convertedRangeExpressions": 9,
+        "changes": [
+          {
+            "line": 176,
+            "from": "@media (min-width: 861px) {",
+            "to": "@media (width >= 861px) {"
+          },
+          {
+            "line": 206,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 229,
+            "from": "@media (max-width: 420px) {",
+            "to": "@media (width <= 420px) {"
+          },
+          {
+            "line": 245,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 270,
+            "from": "@media (min-width: 521px) and (max-width: 860px) {",
+            "to": "@media (width >= 521px) and (width <= 860px) {"
+          },
+          {
+            "line": 274,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 305,
+            "from": "@media (min-width: 861px) {",
+            "to": "@media (width >= 861px) {"
+          },
+          {
+            "line": 314,
+            "from": "@media (min-width: 861px) {",
+            "to": "@media (width >= 861px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/channel-messaging-page/channel-messaging-page.component.scss",
+        "sourceBlobSha1": "2824047de0a791ed8765174c967efae305a2a267",
+        "convertedRangeExpressions": 7,
+        "changes": [
+          {
+            "line": 206,
+            "from": "@media (min-width: 1200px) {",
+            "to": "@media (width >= 1200px) {"
+          },
+          {
+            "line": 247,
+            "from": "@media (min-width: 861px) and (max-width: 1199px) {",
+            "to": "@media (width >= 861px) and (width <= 1199px) {"
+          },
+          {
+            "line": 267,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 347,
+            "from": "@media (max-width: 860px) and (max-height: 600px) {",
+            "to": "@media (width <= 860px) and (height <= 600px) {"
+          },
+          {
+            "line": 353,
+            "from": "@media (max-width: 360px) {",
+            "to": "@media (width <= 360px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/dm-page/dm-page.component.scss",
+        "sourceBlobSha1": "8a0901dbfaaf9ca215dda913354e28d0db14e7a4",
+        "convertedRangeExpressions": 7,
+        "changes": [
+          {
+            "line": 30,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 201,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 277,
+            "from": "@media (min-width: 861px) and (max-width: 1199px) {",
+            "to": "@media (width >= 861px) and (width <= 1199px) {"
+          },
+          {
+            "line": 291,
+            "from": "@media (min-width: 1200px) and (max-width: 1535px) {",
+            "to": "@media (width >= 1200px) and (width <= 1535px) {"
+          },
+          {
+            "line": 301,
+            "from": "@media (max-width: 360px) {",
+            "to": "@media (width <= 360px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/workspaces/workspace-dashboard-page/workspace-dashboard-page.component.scss",
+        "sourceBlobSha1": "dbfdac006fd1e3d5e638135eb3bc911215775baa",
+        "convertedRangeExpressions": 4,
+        "changes": [
+          {
+            "line": 202,
+            "from": "@media (min-width: 861px) {",
+            "to": "@media (width >= 861px) {"
+          },
+          {
+            "line": 288,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 294,
+            "from": "@media (max-width: 520px) {",
+            "to": "@media (width <= 520px) {"
+          },
+          {
+            "line": 335,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/files/files-page/files-page.component.scss",
+        "sourceBlobSha1": "3851278211c34d19c0d4c58496397252de5f311c",
+        "convertedRangeExpressions": 4,
+        "changes": [
+          {
+            "line": 383,
+            "from": "@media (max-width: 1100px) {",
+            "to": "@media (width <= 1100px) {"
+          },
+          {
+            "line": 393,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 415,
+            "from": "@media (max-width: 320px) {",
+            "to": "@media (width <= 320px) {"
+          },
+          {
+            "line": 428,
+            "from": "@media (max-width: 600px) {",
+            "to": "@media (width <= 600px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/admin/audit-findings-page/audit-findings-page.component.scss",
+        "sourceBlobSha1": "e015353d42162d3ac7b1764c9013226adab39212",
+        "convertedRangeExpressions": 3,
+        "changes": [
+          {
+            "line": 332,
+            "from": "@media (max-width: 1100px) {",
+            "to": "@media (width <= 1100px) {"
+          },
+          {
+            "line": 342,
+            "from": "@media (max-width: 900px) {",
+            "to": "@media (width <= 900px) {"
+          },
+          {
+            "line": 355,
+            "from": "@media (max-width: 480px) {",
+            "to": "@media (width <= 480px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/layout/app-shell/app-shell.component.scss",
+        "sourceBlobSha1": "fef28d6dda7f4b3966ecb77c2974c02641d8b441",
+        "convertedRangeExpressions": 2,
+        "changes": [
+          {
+            "line": 59,
+            "from": "@media (min-width: 861px) {",
+            "to": "@media (width >= 861px) {"
+          },
+          {
+            "line": 98,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/auth/login-page/login-page.component.scss",
+        "sourceBlobSha1": "fdb34068d049d04685bb080fc0c0144efcf2e60e",
+        "convertedRangeExpressions": 2,
+        "changes": [
+          {
+            "line": 143,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 151,
+            "from": "@media (max-width: 480px) {",
+            "to": "@media (width <= 480px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/message-composer/message-composer.component.scss",
+        "sourceBlobSha1": "06f685df48679b36941faff309078b0d6e512037",
+        "convertedRangeExpressions": 2,
+        "changes": [
+          {
+            "line": 248,
+            "from": "@media (max-width: 860px) {",
+            "to": "@media (width <= 860px) {"
+          },
+          {
+            "line": 267,
+            "from": "@media (max-width: 560px) {",
+            "to": "@media (width <= 560px) {"
+          }
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/message-item/message-item.component.scss",
+        "sourceBlobSha1": "fdca8593e401a36f99ff5306fa8d11c077795380",
+        "convertedRangeExpressions": 2,
+        "changes": [
+          {
+            "line": 313,
+            "from": "@media (hover: none), (max-width: 30rem) {",
+            "to": "@media (hover: none), (width <= 30rem) {"
+          },
+          {
+            "line": 339,
+            "from": "@media (max-width: 30rem) {",
+            "to": "@media (width <= 30rem) {"
+          }
+        ]
+      }
+    ],
+    "expectedRemainingRuleFindings": 63,
+    "qualification": "PENDING",
+    "semantics": "Use inclusive CSS range syntax with identical features, units, values, conjunctions, media-list alternatives and boundaries. No changes to selector or declaration bodies. Browser/compiler behavior and whole-repository lint must still be qualified."
+  },
+  "limitations": [
+    "The exact three downloaded artifact ZIP hashes match GitHub metadata. The license receipt records upstream archive inspection; raw npm tarballs were not independently downloaded in this checkpoint.",
+    "svg-tags archive legacy MIT metadata and source license notice match; missing lock field is not proof of missing license. jschardet archive LGPL-2.1+ declaration and source notice match; actual redistribution obligations and packaging boundary remain pending.",
+    "Current and historical source receipts are not new-head CI results. No dependency update, new scanner activation, threshold/baseline change or approval.",
+    "The predicted 42 removed findings are a source-edit count, not an executed lint result. Review responsive breakpoints and compiler/browser support before adoption."
+  ],
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

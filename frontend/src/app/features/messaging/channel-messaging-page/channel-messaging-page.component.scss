@@ -203,7 +203,7 @@
   background: var(--coglatas-color-bg-surface);
 }
 
-@media (min-width: 1200px) {
+@media (width >= 1200px) {
   .messaging-page__main--participants {
     grid-template-columns: minmax(0, 1fr) 300px;
     column-gap: 16px;
@@ -244,7 +244,7 @@
   background: var(--coglatas-color-bg-canvas);
 }
 
-@media (min-width: 861px) and (max-width: 1199px) {
+@media (width >= 861px) and (width <= 1199px) {
   .messaging-page__layout--thread-open {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -264,7 +264,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .messaging-page {
     gap: 10px;
     min-height: calc(100dvh - 32px);
@@ -344,13 +344,13 @@
   }
 }
 
-@media (max-width: 860px) and (max-height: 600px) {
+@media (width <= 860px) and (height <= 600px) {
   .messaging-page__conversation > app-message-composer {
     position: static;
   }
 }
 
-@media (max-width: 360px) {
+@media (width <= 360px) {
   .messaging-page__main {
     padding-inline: 6px;
   }

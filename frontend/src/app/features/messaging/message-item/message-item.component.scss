@@ -310,7 +310,7 @@
   font-weight: 600;
 }
 
-@media (hover: none), (max-width: 30rem) {
+@media (hover: none), (width <= 30rem) {
   .message {
     padding-right: 10px;
   }
@@ -336,7 +336,7 @@
   }
 }
 
-@media (max-width: 30rem) {
+@media (width <= 30rem) {
   .message {
     padding: 9px 8px;
   }

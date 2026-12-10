@@ -40,7 +40,7 @@
       "purpose": "existing isolated local lint toolchain",
       "state": "existing-review-pending",
       "source": "tools/frontend-inspections/package-lock.json",
-      "pending": "Direct MIT/Apache-2.0 metadata checked previously; verify exact transitive licenses and notices, including missing svg-tags metadata and LGPL entry.",
+      "pending": "Exact svg-tags 1.0.0 and jschardet 3.1.4 locked archives were inspected in the hosted metadata-only job; both source notices matched and the retained receipt ZIP was independently verified. Full transitive license and actual distribution-boundary obligations, including LGPL-2.1+, remain pending.",
       "noticeReview": {
         "reviewedOn": "2026-12-10",
         "sourceSha": "b49ef40229d184be18a4e0156cf4161078da0c74",
@@ -56,7 +56,7 @@
             "sourceLicense": "MIT",
             "sourceCommit": "e63a73b6f5f7c042d0d0c21a575baa405cfa0187",
             "sourceNoticeBlobSha1": "2fe39398bd588089e82b3e6cb707c61e3006ebec",
-            "limitation": "Source snapshot is not a verified release tag; actual locked archive notice match pending."
+            "limitation": "Source snapshot is not a verified release tag; exact locked archive LICENSE matches its reviewed Git blob. Full package review pending."
           },
           {
             "name": "jschardet",
@@ -68,7 +68,8 @@
             "limitation": "Use is distinct from redistribution. Review actual archive, distribution boundaries and any bundled materials."
           }
         ],
-        "archiveReview": "PENDING_HOSTED_METADATA_ONLY_EXECUTION",
+        "archiveReview": "HOSTED_NOTICE_MATCH_VERIFIED_REVIEW_PENDING",
+        "verifiedArchiveEvidence": "docs/quality/qsec-mig-frontend-archive-and-lint-evidence-20261210.json",
         "licenseApproval": "NOT_EVALUATED"
       }
     },

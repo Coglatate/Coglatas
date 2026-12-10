@@ -27,7 +27,7 @@
 .dm-page__workspace--group { grid-template-columns: 266px minmax(0, 1fr) 300px; }
 .dm-page__group-details { min-width: 0; max-height: calc(100dvh - 13rem); overflow-y: auto; overscroll-behavior: contain; }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .dm-page__workspace--group { grid-template-columns: minmax(0, 1fr); }
   .dm-page__group-details { max-height: none; overflow: visible; }
 }
@@ -198,7 +198,7 @@
   background: var(--coglatas-color-bg-canvas);
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .dm-page__workspace {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -274,7 +274,7 @@
   }
 }
 
-@media (min-width: 861px) and (max-width: 1199px) {
+@media (width >= 861px) and (width <= 1199px) {
   .dm-page__workspace {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -288,7 +288,7 @@
   }
 }
 
-@media (min-width: 1200px) and (max-width: 1535px) {
+@media (width >= 1200px) and (width <= 1535px) {
   .dm-page__workspace--thread-open {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -298,7 +298,7 @@
   }
 }
 
-@media (max-width: 360px) {
+@media (width <= 360px) {
   .dm-page__main {
     padding-inline: 6px;
   }

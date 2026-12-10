@@ -199,7 +199,7 @@ h1 {
   font-weight: 800;
 }
 
-@media (min-width: 861px) {
+@media (width >= 861px) {
   .workspace-dashboard__attention--empty {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -285,13 +285,13 @@ h1 {
   }
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .workspace-dashboard__loading {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 520px) {
+@media (width <= 520px) {
   .workspace-dashboard {
     gap: 14px;
   }
@@ -332,7 +332,7 @@ h1 {
   }
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .workspace-dashboard__attention--empty {
     gap: 4px;
     padding: 12px;
