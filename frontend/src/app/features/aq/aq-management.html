@@ -354,6 +354,9 @@
         <button type="button" data-testid="aq-more-forms" [disabled]="busy() || forms.loading()"
           (click)="loadMoreForms()">{{ copy.moreForms }}</button>
       }
+      @if (editingKind() === 'common' && selectedFormTitle()) {
+        <app-aq-form-history [formId]="formId()" [title]="selectedFormTitle()" />
+      }
       @if (formId() || editingKind() === 'target') {
         <h3>{{ editingKind() === 'common' ? '共通設問の編集' : '発表の追加設問の編集' }}</h3>
         @if (editingKind() === 'target') {
