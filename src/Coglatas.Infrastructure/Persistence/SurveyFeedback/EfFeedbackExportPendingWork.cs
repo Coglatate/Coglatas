@@ -12,10 +12,18 @@ namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 /// Selection never enrolls legacy synchronous exports and does not authorize
 /// execution or replace compare-and-set claim acquisition.
 /// </summary>
-public sealed class EfFeedbackExportPendingWork(AppDbContext dbContext, IClock clock) : IFeedbackExportPendingWork
+public sealed class EfFeedbackExportPendingWork(AppDbContext dbContext, IClock clock)
+    : IFeedbackExportPendingWork, IFeedbackExportPendingWorkPages
 {
     public async Task<IReadOnlyList<FeedbackExportExecutionKey>> ListAsync(Guid tenantId, Guid requesterId,
         int maximumAttempts, int limit, CancellationToken token)
+    {
+        var page = await ListPageAsync(tenantId, requesterId, maximumAttempts, null, limit, token);
+        return page.Select(item => item.Key).ToArray();
+    }
+
+    public async Task<IReadOnlyList<FeedbackExportPendingWorkPosition>> ListPageAsync(Guid tenantId, Guid requesterId,
+        int maximumAttempts, FeedbackExportPendingWorkPosition? after, int limit, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
@@ -24,9 +32,16 @@ public sealed class EfFeedbackExportPendingWork(AppDbContext dbContext, IClock c
         if (tenantId == Guid.Empty || requesterId == Guid.Empty || dbContext.ActiveTenantId != tenantId)
             return [];
 
+        if (after is { } cursor &&
+            (cursor.Key is not { } key || key.TenantId != tenantId || key.RequesterId != requesterId ||
+                key.ExportRequestId == Guid.Empty || cursor.MaximumAttempts != maximumAttempts ||
+                cursor.ExpiresAtUtc == default || cursor.ExpiresAtUtc.Offset != TimeSpan.Zero ||
+                cursor.ExpiresAtUtc.Ticks % 10 != 0))
+            throw new ArgumentException("The pending-work continuation must match the requested scope and retry policy.", nameof(after));
+
         var now = clock.UtcNow.ToUniversalTime();
         now = new DateTimeOffset(now.Ticks - now.Ticks % 10, TimeSpan.Zero);
-        return await dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking().Where(row =>
+        var query = dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking().Where(row =>
                 row.TenantId == tenantId && row.RequesterId == requesterId && row.ExpiresAtUtc > now &&
                 dbContext.Tenants.Any(tenant => tenant.Id == row.TenantId &&
                     tenant.Status == TenantStatus.Active && tenant.DeletedAt == null) &&
@@ -36,9 +51,24 @@ public sealed class EfFeedbackExportPendingWork(AppDbContext dbContext, IClock c
                 EF.Property<DateTimeOffset?>(row, TransitionColumn) <= now &&
                 (EF.Property<int?>(row, StateColumn) == (int)SurveyFeedbackExportExecutionState.Queued ||
                  (EF.Property<int?>(row, StateColumn) == (int)SurveyFeedbackExportExecutionState.Building &&
-                    EF.Property<DateTimeOffset?>(row, LeaseColumn) <= now)))
-            .OrderBy(row => row.ExpiresAtUtc).ThenBy(row => row.Id)
-            .Take(limit).Select(row => new FeedbackExportExecutionKey(row.TenantId, row.RequesterId, row.Id))
+                    EF.Property<DateTimeOffset?>(row, LeaseColumn) <= now)));
+
+        // The position is independent of whether that request still exists in
+        // the eligible set. A cancelled or expired prior candidate cannot
+        // prevent traversal of later work. Revisit new earlier work next sweep.
+        if (after is { } position)
+        {
+            var expiry = position.ExpiresAtUtc;
+            var requestId = position.Key.ExportRequestId;
+            query = query.Where(row => row.ExpiresAtUtc > expiry ||
+                (row.ExpiresAtUtc == expiry && row.Id.CompareTo(requestId) > 0));
+        }
+
+        var rows = await query.OrderBy(row => row.ExpiresAtUtc).ThenBy(row => row.Id)
+            .Take(limit).Select(row => new { row.TenantId, row.RequesterId, row.Id, row.ExpiresAtUtc })
             .ToArrayAsync(token);
+        return rows.Select(row => new FeedbackExportPendingWorkPosition(
+            new FeedbackExportExecutionKey(row.TenantId, row.RequesterId, row.Id),
+            row.ExpiresAtUtc, maximumAttempts)).ToArray();
     }
 }
