@@ -1,0 +1,94 @@
+name: Google OIDC cryptography dependency lock qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-bcl-cryptography-20261210']
+
+permissions:
+  contents: read
+
+jobs:
+  locks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind exact dependency-only candidate
+        run: |
+          candidate='1b04bdc6eadee1fae052500772c71e38a289c790'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-bcl-cryptography-lock-validation.yml'
+          test "$(git diff --name-only f19f963173ee3a25038e424a0df8c816ed9f2c10 "$candidate")" = 'src/Coglatas.Web/Coglatas.Web.csproj'
+      - name: Generate NuGet locks on the isolated branch
+        run: |
+          dotnet restore Coglatas.slnx --force-evaluate --disable-parallel -p:RestoreLockedMode=false --verbosity minimal
+      - name: Require only the reviewed dependency graph change
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, hashlib
+          from pathlib import Path
+          paths = {
+              'src/Coglatas.Web/packages.lock.json',
+              'tests/Coglatas.Architecture.Tests/packages.lock.json',
+              'tests/Coglatas.Tests/packages.lock.json',
+          }
+          changed = set(subprocess.check_output(['git', 'diff', '--name-only'], text=True).splitlines())
+          assert changed == paths, sorted(changed)
+          for path in sorted(paths):
+              old = json.loads(subprocess.check_output(['git', 'show', 'HEAD:' + path]))
+              new = json.loads(Path(path).read_text())
+              assert old.keys() == new.keys()
+              assert old['version'] == new['version']
+              assert old['dependencies'].keys() == new['dependencies'].keys()
+              for target in old['dependencies']:
+                  before = old['dependencies'][target]
+                  after = new['dependencies'][target]
+                  assert before.keys() == after.keys(), (path, target, sorted(set(after) ^ set(before)))
+                  name = 'Microsoft.Bcl.Cryptography'
+                  assert before[name]['resolved'] == '10.0.2'
+                  assert after[name]['resolved'] == '10.0.16'
+                  assert after[name]['contentHash'] and after[name]['contentHash'] != before[name]['contentHash']
+                  assert before[name].get('dependencies', {}) == after[name].get('dependencies', {})
+                  if path.startswith('src/'):
+                      assert after[name]['type'] == 'Direct'
+                      assert after[name]['requested'] == '[10.0.16, )'
+                  else:
+                      assert after[name]['type'] == 'Transitive'
+                  for package in before:
+                      if package == name:
+                          continue
+                      expected = json.loads(json.dumps(before[package]))
+                      if package == 'coglatas.web' and expected['type'] == 'Project':
+                          expected['dependencies'][name] = '[10.0.16, )'
+                      assert expected == after[package], (path, target, package)
+              print('LOCK_SHA256', hashlib.sha256(Path(path).read_bytes()).hexdigest(), path)
+          PY
+      - name: Verify generated locked restore
+        run: |
+          sha256sum src/Coglatas.Web/packages.lock.json tests/Coglatas.Architecture.Tests/packages.lock.json tests/Coglatas.Tests/packages.lock.json > /tmp/oidc-locks.sha256
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          sha256sum --check /tmp/oidc-locks.sha256
+      - name: Build generated locked graph
+        run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1
+      - name: Verify architecture
+        run: dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj --configuration Release --no-build --no-restore --disable-build-servers -m:1
+      - name: Preserve exact generated lock files
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-cryptography-generated-locks
+          path: |
+            src/Coglatas.Web/packages.lock.json
+            tests/Coglatas.Architecture.Tests/packages.lock.json
+            tests/Coglatas.Tests/packages.lock.json
+          if-no-files-found: error
+          retention-days: 7
