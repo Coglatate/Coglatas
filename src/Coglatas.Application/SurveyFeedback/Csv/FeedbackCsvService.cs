@@ -82,6 +82,9 @@ public sealed class FeedbackCsvService(
                     var currentAccess = await AuthorizeAsync(actor, presentationId, request.Mode, token);
                     if (!currentAccess.IsSuccess)
                         throw new FeedbackCsvRejectedException(currentAccess.ErrorDetail!);
+                    if (currentAccess.Value != access.Value)
+                        throw new FeedbackCsvRejectedException(new ApplicationErrorDetail(
+                            "ConcurrentModification", "The presentation changed during export preparation."));
                     await enrollment.StageAsync(entity, currentAccess.Value!, token);
                 }
                 return entity;
@@ -123,8 +126,18 @@ public sealed class FeedbackCsvService(
     public async Task<Result<FeedbackCsvStatus>> StoredStatusAsync(FeedbackExportExecutionKey key,
         IFeedbackExportExecutionStore executions, CancellationToken token)
     {
+        var access = await FindAuthorizedRequestAsync(key.ExportRequestId, token);
+        if (!access.IsSuccess)
+            return Forward<FeedbackCsvStatus, AuthorizedExport>(access);
+
+        var export = access.Value!;
+        if (export.Actor.TenantId != key.TenantId || export.Actor.UserId != key.RequesterId)
+            return SurveyFeedbackService.NotFound<FeedbackCsvStatus>();
+
         var execution = await executions.ReadAsync(key, token);
-        if (execution is null)
+        if (execution is null || execution.PresentationId != export.Request.PresentationId ||
+            execution.ExpiresAtUtc != export.Request.ExpiresAtUtc ||
+            !string.Equals(execution.SourceDigest, export.Request.SourceDigest, StringComparison.Ordinal))
             return SurveyFeedbackService.NotFound<FeedbackCsvStatus>();
 
         var state = execution.State;
