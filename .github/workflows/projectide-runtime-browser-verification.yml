@@ -73,6 +73,10 @@ jobs:
           set -euo pipefail
           npm --prefix frontend run build:hosted
           test -f src/Coglatas.Web/wwwroot/angular-app.marker
+          # The hosted copier replaces wwwroot, including its tracked empty-directory marker.
+          # Restore only that known marker; retain the strict full tracked-source diff check.
+          git restore --source=HEAD --worktree -- src/Coglatas.Web/wwwroot/.gitkeep
+          git diff --exit-code HEAD --
           dotnet restore Coglatas.slnx --locked-mode
           dotnet build Coglatas.slnx -c Release --no-restore -warnaserror
       - name: Run the unchanged desktop and mobile Runtime journey against real Kestrel and PostgreSQL
