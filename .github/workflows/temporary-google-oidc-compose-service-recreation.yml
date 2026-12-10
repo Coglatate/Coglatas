@@ -65,7 +65,7 @@ jobs:
               # Never echo raw command output, paths, or credential material.
               for secret in (marker, rotated_marker):
                   assert secret.decode() not in result.stdout and secret.decode() not in result.stderr
-              if success and result.returncode:
+              if success is True and result.returncode:
                   output = result.stdout + '\n' + result.stderr
                   signals = re.findall(r'\bOIDC_MOUNT_(?:UID|PATH|ENV|READ|WRITE|DIGEST|COMPLETE)\b', output)
                   categories = [kind for kind, fragment in [
@@ -77,7 +77,7 @@ jobs:
                   ] if fragment in output.lower()]
                   raise AssertionError(f'Controlled command failed: {label or args[0]}; '
                                        f'exit={result.returncode}; stages={signals}; categories={categories}')
-              if not success and result.returncode == 0:
+              if success is False and result.returncode == 0:
                   raise AssertionError('Invalid controlled configuration was accepted')
               return result
 
@@ -279,7 +279,7 @@ jobs:
                       up('postgres')
                       deadline = time.monotonic() + 90
                       while time.monotonic() < deadline:
-                          probe = sql('SELECT 1', success=False)
+                          probe = sql('SELECT 1', success=None)
                           if probe.returncode == 0 and probe.stdout.strip() == '1':
                               break
                           time.sleep(1)
