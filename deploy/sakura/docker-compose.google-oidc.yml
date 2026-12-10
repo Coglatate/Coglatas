@@ -1,0 +1,15 @@
+# Explicit opt-in; never include in the ordinary deployment by default.
+services:
+  web:
+    environment:
+      Authentication__Google__Enabled: "${COGLATAS_GOOGLE_OIDC_ENABLED:-false}"
+      Authentication__Google__ConnectionId: "${COGLATAS_GOOGLE_OIDC_CONNECTION_ID:-}"
+      Authentication__Google__ClientId: "${COGLATAS_GOOGLE_OIDC_CLIENT_ID:-}"
+      Authentication__Google__PublicOrigin: "${COGLATAS_GOOGLE_OIDC_PUBLIC_ORIGIN:-}"
+      Authentication__Google__ClientSecretFile: /run/secrets/coglatas_google_oidc_client_secret
+    secrets:
+      - coglatas_google_oidc_client_secret
+
+secrets:
+  coglatas_google_oidc_client_secret:
+    file: "${COGLATAS_GOOGLE_OIDC_CLIENT_SECRET_FILE:?set the protected absolute client-secret file path}"

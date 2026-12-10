@@ -23,18 +23,51 @@ connections; this does not establish dynamic multi-provider host registration.
 | Authentication:Google:Enabled | False (default); do not enable until all release gates pass |
 | Authentication:Google:ConnectionId | Approved persisted connection UUID in the intended tenant |
 | Authentication:Google:ClientId | Exact approved OAuth client ID matching the persisted connection |
-| Authentication:Google:ClientSecret | Protected maintainer-owned secret configuration; never repository, logs or browser |
+| Authentication:Google:ClientSecret | Legacy protected configuration provider (mutually exclusive with file source) |
+| Authentication:Google:ClientSecretFile | Absolute read-only runtime secret path; preferred for Compose; mutually exclusive with direct secret |
 | Authentication:Google:PublicOrigin | Exact canonical HTTPS origin, with no path, userinfo, query or fragment |
 | Realtime:EnableFederatedSessionMonitor | False (default); separate authorization and capacity qualification required before enabling |
 
 The maintainer may use the existing protected deployment configuration provider
 (including environment-variable mapping with double underscores), not a
-committed configuration file containing credentials. The current production
-Compose templates do not automatically forward these OIDC configuration
-keys from their interpolation environment; a separately reviewed protected
-configuration injection mechanism is required. Do not put the OAuth secret
-in a tracked Compose file, command-line argument or unredacted config output. The client secret must
-not be placed in the database connection row or a frontend environment file.
+committed configuration file containing credentials. The explicit candidate
+overlays `deploy/onprem/compose.google-oidc.yml` and
+`deploy/sakura/docker-compose.google-oidc.yml` mount a maintainer-owned file
+only into the app/web runtime at
+`/run/secrets/coglatas_google_oidc_client_secret`. No secret bytes are
+interpolated into the Compose environment, build or migration service.
+Ordinary deployments do not include the overlay. Do not enable initiation
+until the school approves the pilot.
+
+Set `COGLATAS_GOOGLE_OIDC_FILE_CONFIG=true` in Sakura's existing owner-only
+deployment environment file to persist overlay selection across deployments.
+For on-prem, explicitly include the tracked overlay alongside the base
+Compose file every time the deployment is rendered or updated. Supply only
+the nonsecret connection ID, client ID and public origin via
+`COGLATAS_GOOGLE_OIDC_CONNECTION_ID`, `COGLATAS_GOOGLE_OIDC_CLIENT_ID` and
+`COGLATAS_GOOGLE_OIDC_PUBLIC_ORIGIN`. The overlay defaults
+`COGLATAS_GOOGLE_OIDC_ENABLED` to false; changing it is a separately
+authorized action. The monitor remains independently disabled by default.
+
+The host file reference is `COGLATAS_GOOGLE_OIDC_CLIENT_SECRET_FILE`. Keep the
+file outside the source tree, backups/log exports and frontend build context,
+in a protected directory. Local Compose file-backed secrets are bind mounts:
+provision an owner-only regular file readable by the actual non-root runtime
+UID (verify the deployed image UID rather than assuming it). Do not grant
+world/group read access to fix a mount problem. Check read-only access from
+the real container without printing file contents. The file contains exactly
+the credential in UTF-8, optionally followed by one LF or CRLF, without a
+BOM or additional whitespace; the loader bounds reads to 4096 bytes and
+fails closed on invalid, missing, unreadable or ambiguous sources.
+It resolves at startup, not on each request; a maintainer-controlled secret
+rotation requires replacement/restart of the hosts and the approved
+connection revision/rollback procedure. Disabling initiation does not read
+the secret or revoke existing sessions.
+
+Never provide both sources, put the OAuth secret in a tracked file,
+command-line argument, raw rendered configuration output, database connection
+row or frontend environment. Docker daemon/host administrators remain in
+the trust boundary. File protection and actual deployment are separate gates.
 
 The OAuth client uses the school-approved internal web application audience and
 the exact redirect URI composed of the public origin and

@@ -6,6 +6,7 @@ DEPLOY_ENV="${COGLATAS_DEPLOY_ENV:-/srv/coglatas/deploy/.env}"
 LICENSE_FILE="${SYNCFUSION_LICENSE_FILE:-/srv/coglatas/app/secrets/syncfusion-license.txt}"
 COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.yml"
 TRYCLOUDFLARE_COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.trycloudflare.yml"
+GOOGLE_OIDC_COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.google-oidc.yml"
 PROCESS_EDGE_MODE="${COGLATAS_EDGE_MODE:-}"
 EDGE_MODE=""
 EDGE_MODE_SOURCE=""
@@ -82,6 +83,15 @@ esac
 require_owner_only_file "$DEPLOY_ENV" "Deployment environment file"
 require_owner_only_file "$LICENSE_FILE" "Syncfusion license file"
 
+# Persist the optional secret-mount selection outside the worktree. It does
+# not enable Google initiation; the overlay defaults to disabled.
+GOOGLE_OIDC_FILE_CONFIG="$(read_deploy_env_value COGLATAS_GOOGLE_OIDC_FILE_CONFIG)"
+case "$GOOGLE_OIDC_FILE_CONFIG" in
+  ""|false|0) GOOGLE_OIDC_FILE_CONFIG=false ;;
+  true|1) GOOGLE_OIDC_FILE_CONFIG=true ;;
+  *) fail "COGLATAS_GOOGLE_OIDC_FILE_CONFIG must be true, false, 1, or 0." ;;
+esac
+
 PERSISTED_EDGE_MODE="$(read_deploy_env_value COGLATAS_EDGE_MODE)"
 if (( $# == 1 )); then
   EDGE_MODE="$1"
@@ -136,6 +146,10 @@ compose=(docker compose --env-file "$DEPLOY_ENV" --project-name deploy -f "$COMP
 if [[ "$EDGE_MODE" == "trycloudflare" ]]; then
   compose+=(-f "$TRYCLOUDFLARE_COMPOSE_FILE")
 fi
+if [[ "$GOOGLE_OIDC_FILE_CONFIG" == "true" ]]; then
+  test -f "$GOOGLE_OIDC_COMPOSE_FILE" || fail "Missing tracked Google OIDC Compose overlay."
+  compose+=(-f "$GOOGLE_OIDC_COMPOSE_FILE")
+fi
 
 validate_rendered_contract() {
   local rendered
@@ -144,19 +158,52 @@ validate_rendered_contract() {
 
   "${compose[@]}" config --format json > "$rendered"
 
-  python3 - "$EDGE_MODE" "$rendered" "$BUNDLED_CADDY_FILE" "$CADDY_FILE" <<'PY'
+  python3 - "$EDGE_MODE" "$rendered" "$BUNDLED_CADDY_FILE" "$CADDY_FILE" "$GOOGLE_OIDC_FILE_CONFIG" "$SOURCE_DIR" <<'PY'
 import json
 from pathlib import Path
+import stat
 import re
 import sys
 
-mode, path, bundled_caddyfile, caddyfile = sys.argv[1:]
+mode, path, bundled_caddyfile, caddyfile, oidc_file_config, source_dir = sys.argv[1:]
 with open(path, encoding="utf-8") as handle:
     config = json.load(handle)
 
 services = config["services"]
 web = services["web"]
 env = web.get("environment", {})
+
+# Validate only the file reference and deployment boundaries, never its bytes.
+secret_name = "coglatas_google_oidc_client_secret"
+file_key = "Authentication__Google__ClientSecretFile"
+value_key = "Authentication__Google__ClientSecret"
+if value_key in env:
+    raise SystemExit("Google OIDC: raw client secret must not be in rendered environment")
+if oidc_file_config == "true":
+    if env.get(file_key) != "/run/secrets/" + secret_name:
+        raise SystemExit("Google OIDC: expected dedicated runtime secret file")
+    if env.get("Authentication__Google__Enabled") not in ("true", "false"):
+        raise SystemExit("Google OIDC: enabled must be true or false")
+    mounts = web.get("secrets", [])
+    if not any(m.get("source") == secret_name and m.get("target", secret_name) == secret_name for m in mounts):
+        raise SystemExit("Google OIDC: dedicated secret mount is missing")
+    source = config.get("secrets", {}).get(secret_name, {}).get("file", "")
+    try:
+        file = Path(source)
+        if (not file.is_absolute() or file.is_symlink() or not file.is_file()
+                or file.resolve().is_relative_to(Path(source_dir).resolve())
+                or stat.S_IMODE(file.stat().st_mode) & 0o077):
+            raise ValueError()
+    except (OSError, ValueError):
+        raise SystemExit("Google OIDC: use an owner-only regular secret file outside the source tree") from None
+    if any(
+        any(m.get("source") == secret_name for m in service.get("secrets", []))
+        for name, service in services.items() if name != "web"
+    ):
+        raise SystemExit("Google OIDC: secret mount must be limited to the web service")
+else:
+    if file_key in env or "Authentication__Google__Enabled" in env:
+        raise SystemExit("Google OIDC: unexpected configuration outside explicit overlay")
 
 required = {
     "Security__RequireHttps": "true",

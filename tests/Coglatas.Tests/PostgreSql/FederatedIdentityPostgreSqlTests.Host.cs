@@ -155,6 +155,35 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             }
         });
 
+    [PostgreSqlFact]
+    public Task HostedOidcCodeFlowUsesProtectedFileClientSecret() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
+            var directory = Directory.CreateTempSubdirectory("oidc-host-secret-");
+            try
+            {
+                var file = Path.Combine(directory.FullName, "credential");
+                await File.WriteAllTextAsync(file, HostClientSecret + "\n", new UTF8Encoding(false));
+                await using var host = await OidcTestHost.CreateAsync(database, graph, clientSecretFile: file);
+                using var browser = host.CreateBrowser();
+                var challenge = await StartChallengeAsync(browser, host.Provider, Token);
+                using var callback = await browser.GetAsync(challenge.Callback);
+                Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+                Assert.Equal(HostSuccessPath, callback.Headers.Location?.OriginalString);
+                host.AssertBoundedCookie(callback);
+                var userId = await ReadCanonicalUserAsync(browser);
+                await AssertCommittedAsync(database, graph, userId);
+                // Synthetic provider checks the exact confidential client secret
+                // at code redemption, not only the authorization URL.
+                Assert.Equal(1, host.Provider.ExchangeCount);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        });
+
     private static async Task<Guid> ReadCanonicalUserAsync(HttpClient browser)
     {
         using var response = await browser.GetAsync("/api/auth/host-test");
@@ -233,7 +262,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12, ""), "");
         }
 
-        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph)
+        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph, string? clientSecretFile = null)
         {
             var certificate = CreateCertificate();
             SyntheticGoogleProvider? provider = null;
@@ -243,7 +272,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             {
                 provider = new SyntheticGoogleProvider();
                 backchannel = new HttpClient(provider, disposeHandler: false);
-                app = BuildApplication(database, graph, certificate, provider, backchannel);
+                app = BuildApplication(database, graph, certificate, provider, backchannel, clientSecretFile);
                 await app.StartAsync();
                 var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
                 // Transfer ownership only after successful startup.
@@ -270,7 +299,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         // Resources remain owned by OidcTestHost for the entire Kestrel lifetime.
         // No captured disposable is released by this builder method.
         private static WebApplication BuildApplication(string database, Graph graph,
-            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel)
+            X509Certificate2 certificate, SyntheticGoogleProvider provider, HttpClient backchannel, string? clientSecretFile)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
             builder.WebHost.UseKestrel().ConfigureKestrel(options =>
@@ -281,7 +310,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 ["Authentication:Google:Enabled"] = "true",
                 ["Authentication:Google:ConnectionId"] = graph.ConnectionId.ToString("D"),
                 ["Authentication:Google:ClientId"] = HostClientId,
-                ["Authentication:Google:ClientSecret"] = HostClientSecret,
+                ["Authentication:Google:ClientSecret"] = clientSecretFile is null ? HostClientSecret : null,
+                ["Authentication:Google:ClientSecretFile"] = clientSecretFile,
                 ["Authentication:Google:PublicOrigin"] = HostOrigin,
                 ["Tenancy:AppMode"] = "OnPremSingleTenant",
                 ["Tenancy:TenantResolutionStrategy"] = "ConfigDefault",

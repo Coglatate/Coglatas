@@ -41,7 +41,7 @@ internal static class GoogleOidcHost
 
         var connectionValue = configuration["Authentication:Google:ConnectionId"];
         var clientId = configuration["Authentication:Google:ClientId"];
-        var secret = configuration["Authentication:Google:ClientSecret"];
+        var secret = GoogleOidcClientSecret.Resolve(configuration);
         var publicOrigin = configuration["Authentication:Google:PublicOrigin"];
         if (!Guid.TryParse(connectionValue, out var connectionId) || connectionId == Guid.Empty ||
             string.IsNullOrWhiteSpace(clientId) || clientId.Length > 512 ||
