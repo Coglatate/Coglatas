@@ -10,11 +10,44 @@ public sealed class EfCreateIdempotencyCoordinator(
     AppDbContext dbContext,
     ITaskExecutionScopeRepository? taskExecutionScopes = null) : ICreateIdempotencyCoordinator
 {
-    public async Task<IdempotentCreateResult<T>> ExecuteAsync<T>(
+    public Task<IdempotentCreateResult<T>> ExecuteAsync<T>(
         CreateIdempotencyContext context,
         Func<CancellationToken, Task<T>> stageCreation,
         Func<Guid, CancellationToken, Task<T?>> loadCommittedResource,
         CancellationToken cancellationToken = default)
+        where T : class =>
+        ExecuteCoreAsync(context, stageCreation, loadCommittedResource, null, cancellationToken);
+
+    internal Task<IdempotentCreateResult<T>> ExecuteGuardedAsync<T>(
+        CreateIdempotencyContext context,
+        Func<CancellationToken, Task<T>> stageCreation,
+        Func<Guid, CancellationToken, Task<T?>> loadCommittedResource,
+        Func<T, CancellationToken, Task> beforeCommit,
+        CancellationToken cancellationToken)
+        where T : class
+    {
+        if (!dbContext.Database.IsRelational())
+            throw new InvalidOperationException("Guarded idempotent creation requires a database transaction.");
+
+        return ExecuteCoreAsync(context, stageCreation, loadCommittedResource, beforeCommit, cancellationToken);
+    }
+
+    internal async Task<IdempotentCreateResult<T>> ReadCommittedAsync<T>(CreateIdempotencyContext context,
+        Func<Guid, CancellationToken, Task<T?>> loadCommittedResource, CancellationToken token)
+        where T : class
+    {
+        var record = await FindAsync(context, Hash(context.ClientRequestIdentity), token);
+        return record is null
+            ? new IdempotentCreateResult<T>(IdempotentCreateDisposition.ReplayUnavailable, null)
+            : await ReconcileAsync(record, context, loadCommittedResource, token);
+    }
+
+    private async Task<IdempotentCreateResult<T>> ExecuteCoreAsync<T>(
+        CreateIdempotencyContext context,
+        Func<CancellationToken, Task<T>> stageCreation,
+        Func<Guid, CancellationToken, Task<T?>> loadCommittedResource,
+        Func<T, CancellationToken, Task>? beforeCommit,
+        CancellationToken cancellationToken)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(stageCreation);
@@ -62,6 +95,7 @@ public sealed class EfCreateIdempotencyCoordinator(
             return await ReconcileAsync(winner, context, loadCommittedResource, cancellationToken);
         }
 
+        var commitStarted = false;
         try
         {
             var value = await stageCreation(cancellationToken);
@@ -70,12 +104,18 @@ public sealed class EfCreateIdempotencyCoordinator(
             {
                 await taskExecutionScopes.FlushPendingSourcePolicyDocumentsAsync(cancellationToken);
             }
+            if (beforeCommit is not null)
+                await beforeCommit(value, cancellationToken);
+            commitStarted = true;
             await transaction.CommitAsync(cancellationToken);
             return new IdempotentCreateResult<T>(IdempotentCreateDisposition.Created, value);
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            // A guarded caller reconciles an uncertain commit against a fresh context.
+            // Rolling back after a successful but unacknowledged commit can mask the failure.
+            if (!commitStarted || beforeCommit is null)
+                await transaction.RollbackAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
             taskExecutionScopes?.ClearPendingSourcePolicyDocuments();
             throw;
