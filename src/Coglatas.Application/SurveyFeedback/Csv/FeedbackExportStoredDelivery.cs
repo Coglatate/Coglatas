@@ -79,6 +79,10 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
             current.Scope.TenantId != key.TenantId || current.Scope.ResultsStopped)
             return null;
 
+        var grant = await boundary.FindGrantAsync(key, grantId, token);
+        if (grant is null || grant.Id != grantId || grant.Key != key)
+            return null;
+
         var execution = await executions.ReadAsync(key, token);
         if (execution is not { State: SurveyFeedbackExportExecutionState.Ready, CompletedClaimToken: { } claim } ||
             execution.TenantId != key.TenantId || execution.RequesterId != key.RequesterId ||
@@ -91,9 +95,8 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
         if (manifest is null || manifest.ClaimToken != claim)
             return null;
 
-        var grant = await boundary.FindGrantAsync(key, grantId, token);
         var now = clock.UtcNow;
-        return grant is not null && grant.Id == grantId && grant.Key == key && grant.CompletedClaimToken == claim &&
+        return grant.CompletedClaimToken == claim &&
             string.Equals(grant.SourceDigest, execution.SourceDigest, StringComparison.Ordinal) &&
             now >= execution.LastTransitionAtUtc && now < grant.ExpiresAtUtc && grant.ExpiresAtUtc <= execution.ExpiresAtUtc
             ? new Admission(execution, grant, current.Scope, manifest)
