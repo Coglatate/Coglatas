@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Coglatas.Tests.PostgreSql;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Coglatas.Tests.SecurityArchitecture;
@@ -95,6 +96,49 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                 prior = historical, current, aqTables
             });
         });
+    }
+
+    [PostgreSqlFact]
+    public async Task CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary()
+    {
+        await SecurityArchitectureRlsRelationCatalogue.WithHistoricalDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                var boundaries = new (string Migration, string Version, bool Reservations, bool Bindings, bool Grants)[]
+                {
+                    ("20261209093500_AddInactiveSurveyFeedbackExportExecution", "aq-workspace-appearance-v11", false, false, false),
+                    ("20261209095000_AddInactiveSurveyFeedbackExportArtifactReservations", "aq-export-artifact-reservations-v12", true, false, false),
+                    ("20261210033013_AddSurveyTestPublicationBindings", "aq-test-publication-binding-v13", true, true, false),
+                    ("20261210090000_AddInactiveSurveyFeedbackExportCompletion", "aq-test-publication-binding-v13", true, true, false),
+                    ("20261210100000_AddInactiveSurveyFeedbackExportStoredGrants", "aq-stored-export-grants-v14", true, true, true),
+                };
+
+                async Task AssertBoundaryAsync((string Migration, string Version, bool Reservations, bool Bindings, bool Grants) boundary)
+                {
+                    await PostgreSqlMigrationTestDatabase.MigrateAsync(database, boundary.Migration);
+                    var catalogue = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
+                    Assert.Equal(boundary.Migration, catalogue.LatestMigration);
+                    Assert.Equal(boundary.Version, catalogue.Version);
+                    Assert.Equal(boundary.Reservations, catalogue.Relations.Any(row => row.Name == "survey_feedback_export_artifact_reservations"));
+                    Assert.Equal(boundary.Bindings, catalogue.Relations.Any(row => row.Name == "survey_test_publication_bindings"));
+                    Assert.Equal(boundary.Grants, catalogue.Relations.Any(row => row.Name == "survey_feedback_export_stored_grants"));
+                    await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, catalogue);
+                }
+
+                foreach (var boundary in boundaries)
+                    await AssertBoundaryAsync(boundary);
+
+                // Empty intermediate tables can be downgraded without discarding data.
+                // Populated downgrade refusals remain covered by the existing feature tests.
+                foreach (var boundary in boundaries.Reverse().Skip(1))
+                    await AssertBoundaryAsync(boundary);
+
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+                var final = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
+                Assert.Equal(SecurityArchitectureRlsRelationCatalogue.StoredExportGrantVersion, final.Version);
+                await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                Assert.False(context.Database.HasPendingModelChanges());
+            });
     }
 
     [PostgreSqlFact]

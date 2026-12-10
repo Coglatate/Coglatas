@@ -15,6 +15,9 @@ public static class AqSurveyManagementServices
         services.AddSingleton(provider => new AqReceptionStopNoticePolicy(
             provider.GetService<IHostEnvironment>()?.IsEnvironment("Test") == true &&
             provider.GetRequiredService<IConfiguration>().GetValue<bool>(AqReceptionStopNoticePolicy.ConfigurationKey)));
+        services.AddSingleton(provider => new AqTestPublicationPolicy(
+            provider.GetService<IHostEnvironment>()?.IsEnvironment("Test") == true &&
+            provider.GetRequiredService<IConfiguration>().GetValue<bool>(AqTestPublicationPolicy.ConfigurationKey)));
         services.AddScoped<AqReceptionStopNoticeProcessor>();
         services.AddScoped<AqSurveyManagementService>();
     }

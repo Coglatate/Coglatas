@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
@@ -31,7 +32,9 @@ public sealed partial class AqSurveyManagementService(
     AqDraftArchivalPolicy archivalPolicy,
     AqReceptionStopNoticePolicy receptionStopNotices,
     IFileActivityService fileActivity,
-    IWorkspaceAuthorizationService workspaces)
+    IWorkspaceAuthorizationService workspaces,
+    IUserSessionService sessions,
+    AqTestPublicationPolicy testPublications)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";

@@ -7282,6 +7282,63 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyTestPublicationBinding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BranchGraphVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CommonVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FormDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LinearPublicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublishedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SchemaDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SurveyTargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "SurveyTargetId", "Revision")
+                        .IsUnique();
+
+                    b.HasIndex("BranchGraphVersionId", "TenantId", "FormDefinitionId", "CommonVersionId");
+
+                    b.HasIndex("LinearPublicationId", "TenantId", "SurveyTargetId", "FormDefinitionId", "CommonVersionId");
+
+                    b.ToTable("survey_test_publication_bindings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_survey_test_publication_bindings_digest", " \"SchemaDigest\" ~ '^[0-9a-f]{64}$' ");
+
+                            t.HasCheckConstraint("CK_survey_test_publication_bindings_revision", " \"Revision\" > 0 ");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyWorkspaceAppearance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11196,6 +11253,23 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TemplateId", "TenantId")
                         .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SurveyTestPublicationBinding", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.SurveyCommonBranchGraphVersion", null)
+                        .WithMany()
+                        .HasForeignKey("BranchGraphVersionId", "TenantId", "FormDefinitionId", "CommonVersionId")
+                        .HasPrincipalKey("Id", "TenantId", "FormDefinitionId", "CommonVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coglatas.Domain.Entities.PublishedSurveySchema", null)
+                        .WithMany()
+                        .HasForeignKey("LinearPublicationId", "TenantId", "SurveyTargetId", "FormDefinitionId", "CommonVersionId")
+                        .HasPrincipalKey("Id", "TenantId", "SurveyTargetId", "FormDefinitionId", "FormVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
