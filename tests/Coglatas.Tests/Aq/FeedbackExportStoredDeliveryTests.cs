@@ -119,20 +119,20 @@ public sealed class FeedbackExportStoredDeliveryTests
     private sealed class Fixture : IFeedbackExportWorkSource, IFeedbackExportExecutionStore,
         IFeedbackExportStoredDeliveryBoundary, IFileStorageService, IClock
     {
-        private readonly Guid grantId = Guid.NewGuid();
-        private readonly Dictionary<string, byte[]> files = [];
-        private readonly FeedbackExportStoredDelivery service;
-        private readonly PresentationFeedbackScope scope;
-        private readonly AuthorizationContext context;
+        private readonly Guid _grantId = Guid.NewGuid();
+        private readonly Dictionary<string, byte[]> _files = [];
+        private readonly FeedbackExportStoredDelivery _service;
+        private readonly PresentationFeedbackScope _scope;
+        private readonly AuthorizationContext _context;
 
         public Fixture()
         {
             var key = new FeedbackExportExecutionKey(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
             Request = SurveyFeedbackExportRequest.Prepare(key.ExportRequestId, key.TenantId, Guid.NewGuid(), key.RequesterId,
                 "aggregate", "[]", new string('A', 64), "request-1", UtcNow.AddMinutes(30));
-            scope = new PresentationFeedbackScope(key.TenantId, Request.PresentationId, Guid.NewGuid(),
+            _scope = new PresentationFeedbackScope(key.TenantId, Request.PresentationId, Guid.NewGuid(),
                 Guid.NewGuid(), Guid.NewGuid(), "Synthetic presentation", UtcNow, UtcNow.AddHours(1), null, false);
-            context = new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
+            _context = new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
                 "request-1", RedactionAuthorizationState.Allowed);
             var building = SurveyFeedbackExportExecution.Queue(Request, UtcNow).TryClaim(UtcNow, TimeSpan.FromMinutes(2))!;
             var manifests = Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format =>
@@ -141,14 +141,14 @@ public sealed class FeedbackExportStoredDeliveryTests
                 var manifest = new SurveyFeedbackExportArtifactManifest(key.TenantId, key.ExportRequestId,
                     building.ClaimToken!.Value, format, Guid.NewGuid(), content.Length,
                     Convert.ToHexString(SHA256.HashData(content)), Request.SourceDigest);
-                files.Add($"aq-exports/{key.TenantId:N}/{key.ExportRequestId:N}/{manifest.ClaimToken:N}/{manifest.ArtifactId:N}." +
+                _files.Add($"aq-exports/{key.TenantId:N}/{key.ExportRequestId:N}/{manifest.ClaimToken:N}/{manifest.ArtifactId:N}." +
                     format.ToString().ToLowerInvariant(), content);
                 return manifest;
             }).ToArray();
             Execution = building.TryComplete(building.ClaimToken!.Value, UtcNow, manifests)!;
-            Grant = new FeedbackExportStoredGrant(grantId, key, Execution.CompletedClaimToken!.Value, Request.SourceDigest,
+            Grant = new FeedbackExportStoredGrant(_grantId, key, Execution.CompletedClaimToken!.Value, Request.SourceDigest,
                 UtcNow.AddMinutes(5));
-            service = new FeedbackExportStoredDelivery(this, this, this, new FeedbackExportArtifactStorage(this, this), this);
+            _service = new FeedbackExportStoredDelivery(this, this, this, new FeedbackExportArtifactStorage(this, this), this);
         }
 
         public SurveyFeedbackExportRequest Request { get; }
@@ -168,12 +168,12 @@ public sealed class FeedbackExportStoredDeliveryTests
 
         public Task<Result<FeedbackCsvFile>> DownloadAsync(
             SurveyFeedbackExportArtifactFormat format = SurveyFeedbackExportArtifactFormat.Csv) =>
-            service.DownloadAsync(Key, grantId, format, CancellationToken.None);
+            _service.DownloadAsync(Key, _grantId, format, CancellationToken.None);
 
         Task<Result<FeedbackExportWorkInput>> IFeedbackExportWorkSource.ReadAsync(
             FeedbackExportExecutionKey key, CancellationToken token) =>
             Task.FromResult(SourceAuthorized
-                ? Result<FeedbackExportWorkInput>.Success(new(Request, scope, new(0, 0, 0, [], [], []), context))
+                ? Result<FeedbackExportWorkInput>.Success(new(Request, _scope, new(0, 0, 0, [], [], []), _context))
                 : Result<FeedbackExportWorkInput>.Failure("CapabilityDenied"));
 
         public Task<SurveyFeedbackExportExecution?> ReadAsync(FeedbackExportExecutionKey key, CancellationToken token) =>
@@ -187,7 +187,7 @@ public sealed class FeedbackExportStoredDeliveryTests
         {
             Assert.Equal(Grant, grant);
             Assert.Equal(Execution.VersionNo, readyVersion);
-            Assert.Equal(scope, currentScope);
+            Assert.Equal(_scope, currentScope);
             AuditedFormats.Add(format);
             OnAudit?.Invoke();
             return Task.FromResult(AuditCommitted);
@@ -197,7 +197,7 @@ public sealed class FeedbackExportStoredDeliveryTests
         {
             OpenedKeys.Add(storageKey);
             OnOpen?.Invoke();
-            return Task.FromResult<Stream>(new MemoryStream(CorruptStorage ? [42, 7, 19] : files[storageKey]));
+            return Task.FromResult<Stream>(new MemoryStream(CorruptStorage ? [42, 7, 19] : _files[storageKey]));
         }
 
         public Task<SurveyFeedbackExportExecution?> TryQueueAsync(FeedbackExportExecutionKey key, CancellationToken token) =>

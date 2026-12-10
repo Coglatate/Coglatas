@@ -1,7 +1,6 @@
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
-using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 

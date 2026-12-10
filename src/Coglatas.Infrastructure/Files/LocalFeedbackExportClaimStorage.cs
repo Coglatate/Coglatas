@@ -19,7 +19,7 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
 {
     private const string LockName = ".claim-lock";
     internal const string DirectoryName = "aq-exports";
-    private readonly LocalFileStorageService storage = new(options);
+    private readonly LocalFileStorageService _storage = new(options);
 
     public async Task<Result> SaveAsync(string storageKey, Stream stream, string contentType,
         CancellationToken cancellationToken = default)
@@ -35,7 +35,7 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
             if (claimLock.Length != 0)
                 return Unavailable();
 
-            return await storage.SaveExportArtifactAsync(storageKey, stream, cancellationToken);
+            return await _storage.SaveExportArtifactAsync(storageKey, stream, cancellationToken);
         }
         catch (Exception error) when (IsStorageFailure(error))
         {
@@ -76,7 +76,7 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
             foreach (var artifactKey in keys)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                storage.DeleteExportArtifact(artifactKey);
+                _storage.DeleteExportArtifact(artifactKey);
                 DeleteInterruptedUploads(claimDirectory, Path.GetFileName(artifactKey), cancellationToken);
             }
             return Result.Success();
@@ -91,13 +91,13 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
     public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default)
     {
         ValidateRead(storageKey, cancellationToken);
-        return storage.OpenReadAsync(storageKey, cancellationToken);
+        return _storage.OpenReadAsync(storageKey, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default)
     {
         ValidateRead(storageKey, cancellationToken);
-        return storage.ExistsAsync(storageKey, cancellationToken);
+        return _storage.ExistsAsync(storageKey, cancellationToken);
     }
 
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default) =>
@@ -168,7 +168,7 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
     {
         for (DirectoryInfo? directory = new(claimDirectory); directory is not null; directory = directory.Parent)
         {
-            using var handle = new SafeFileHandle((IntPtr)NativeOpen(directory.FullName, 0), ownsHandle: true);
+            using var handle = new SafeFileHandle(NativeOpen(directory.FullName, 0), ownsHandle: true);
             if (handle.IsInvalid || NativeSync(handle) != 0)
                 throw new IOException("The claim retirement marker could not be persisted.");
 
