@@ -19,7 +19,7 @@ import re
 
 from inventory_changed_csharp_coverage import changed_lines, git
 from inventory_changed_native_lines import compile_pattern, relative_source
-from verify_native_coverage_evidence import digest, owned_file
+from verify_native_coverage_evidence import digest, owned_file, validate_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 SCOPE = "governance/quality-analysis-scope.properties"
@@ -132,6 +132,7 @@ def main() -> None:
     if git(root, "rev-parse", "HEAD").decode().strip() != sha:
         raise ValueError("Checkout differs from run SHA")
     tree = git(root, "rev-parse", "HEAD^{tree}").decode().strip()
+    validate_identity(sha, tree, run, attempt)
     policy = owned_file(root, SCOPE)
     if policy.read_bytes() != git(root, "show", sha + ":" + SCOPE):
         raise ValueError("Duplication scope differs from Git")

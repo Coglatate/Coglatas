@@ -2,10 +2,15 @@
 """Synthetic positive and refusal tests for native evidence completeness."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import verify_native_coverage_evidence as verifier
 from verify_native_coverage_evidence import collect, load_json, POLICY, ROOT
 
 SHA, TREE = "a" * 40, "b" * 40
@@ -134,6 +139,96 @@ class EvidenceTests(unittest.TestCase):
         self.write("frontend/coverage/frontend/lcov.info", b"DA:1,1\n")
         with self.assertRaisesRegex(ValueError, "no source"):
             self.collect()
+
+
+    def test_count_preserving_report_substitution_refused(self):
+        self.policy["requiredReports"][0]["id"] = "unknown-report"
+        with self.assertRaisesRegex(ValueError, "Incomplete or unexpected"):
+            self.collect()
+
+    def test_count_preserving_receipt_substitution_refused(self):
+        self.policy["requiredReceipts"][0]["id"] = "unknown-receipt"
+        with self.assertRaisesRegex(ValueError, "Incomplete or unexpected"):
+            self.collect()
+
+    def test_duplicate_report_identity_refused(self):
+        self.policy["requiredReports"][0]["id"] = self.policy["requiredReports"][1]["id"]
+        with self.assertRaisesRegex(ValueError, "Incomplete or unexpected"):
+            self.collect()
+
+    def test_distinct_ids_must_not_reuse_evidence_path(self):
+        self.policy["requiredReports"][0]["path"] = self.policy["requiredReports"][1]["path"]
+        with self.assertRaisesRegex(ValueError, "Duplicate evidence file path"):
+            self.collect()
+
+    def test_native_bytes_rewritten_claim_refused(self):
+        self.mutate_receipt(3, "originalBytesRewritten", True)
+        with self.assertRaisesRegex(ValueError, "Native report bytes were changed"):
+            self.collect()
+
+    def test_invalid_report_shapes_refused(self):
+        samples = (
+            ("lcov", b"SF:a.ts\nSF:b.ts\n", "Malformed LCOV"),
+            ("lcov", b"SF:a.ts\nDA:0,1\nend_of_record\n", "Invalid LCOV"),
+            ("lcov", b"end_of_record\n", "Unmatched LCOV"),
+            ("lcov", b"SF:a.ts\nDA:1,1\n", "Incomplete LCOV"),
+            ("opencover", b'<CoverageSession><SequencePoint vc="-1"/></CoverageSession>', "Negative coverage"),
+            ("cobertura", b"<wrong/>", "Unexpected coverage format"),
+        )
+        for kind, raw, message in samples:
+            with self.subTest(kind=kind, raw=raw):
+                self.write("fixture.report", raw)
+                with self.assertRaisesRegex(ValueError, message):
+                    verifier.report_points(self.root / "fixture.report", kind)
+
+    def test_invalid_ci_identity_refused(self):
+        for identity in (("not-a-sha", TREE, RUN, ATTEMPT), (SHA, TREE, "0", ATTEMPT)):
+            with self.subTest(identity=identity), self.assertRaises(ValueError):
+                collect(self.root, self.policy, *identity)
+
+    def test_owned_file_and_json_refuse_ambiguous_inputs(self):
+        for relative in ("../other", "/other", "a//b", "a\\b", "a:b"):
+            with self.subTest(relative=relative), self.assertRaises(ValueError):
+                verifier.owned_file(self.root, relative)
+        for raw in (b'{"id":1,"id":2}', b"[]"):
+            self.write("fixture.json", raw)
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                load_json(self.root / "fixture.json")
+
+    def test_main_binds_committed_policy_and_preserves_output(self):
+        self.write(POLICY, json.dumps(self.policy).encode())
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+        git("init", "-q")
+        git("config", "user.name", "Synthetic test")
+        git("config", "user.email", "test@example.invalid")
+        git("config", "core.autocrlf", "false")
+        git("add", POLICY)
+        git("-c", "commit.gpgsign=false", "commit", "-qm", "synthetic evidence policy")
+        sha, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+        for spec in self.policy["requiredReceipts"]:
+            relative = spec["path"]
+            receipt = load_json(self.root / relative)
+            receipt.update(sourceSha=sha, treeSha=tree)
+            self.write(relative, json.dumps(receipt).encode())
+        output = self.root / "artifacts/native-coverage-evidence/receipt.json"
+        args = ["verify_native_coverage_evidence.py", "--output", str(output)]
+        env = {"GITHUB_SHA": sha, "GITHUB_RUN_ID": RUN, "GITHUB_RUN_ATTEMPT": ATTEMPT}
+        with patch.object(verifier, "ROOT", self.root), patch.object(sys, "argv", args), patch.dict(os.environ, env):
+            verifier.main()
+            result = load_json(output)
+            self.assertEqual(result["sourceSha"], sha)
+            self.assertEqual(result["treeSha"], tree)
+            self.assertEqual(result["policySha256"], verifier.digest(self.root / POLICY))
+            self.assertEqual(result["qualityStatus"], "NOT_EVALUATED")
+            original = output.read_bytes()
+            with self.assertRaises(FileExistsError):
+                verifier.main()
+            self.assertEqual(output.read_bytes(), original)
+            self.write(POLICY, b"{}")
+            with self.assertRaisesRegex(ValueError, "policy differs from Git"):
+                verifier.main()
+            self.assertEqual(output.read_bytes(), original)
 
 
 if __name__ == "__main__":

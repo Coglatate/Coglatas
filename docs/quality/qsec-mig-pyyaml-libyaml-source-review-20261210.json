@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "status": "SOURCE_TERMS_REVIEWED_BINARY_PROVENANCE_PENDING",
+  "reviewedOn": "2026-12-10",
+  "parentIssue": 2633,
+  "sourceSha": "2739659a9b9ae9a1c05c85eebfc1a7a5fd07750a",
+  "baseSha": "a173af80574fb8da4ff7802d7fc8ae492c3a96d1",
+  "component": "PyYAML native libyaml dependency in frozen Bandit candidate",
+  "pyyaml": {
+    "version": "6.0.4",
+    "tagCommit": "575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc",
+    "license": "MIT",
+    "noticePath": "LICENSE",
+    "noticeGitBlobSha1": "2f1b8e15e5627d92f0521605c9870bc8e5505cb4",
+    "noticeBytes": 1101,
+    "noticeSha256": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4",
+    "frozenWheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+    "frozenWheelNoticePath": "pyyaml-6.0.4.dist-info/licenses/LICENSE",
+    "matchesPreviouslyFrozenNoticeDigest": true,
+    "tagEvidence": "https://api.github.com/repos/yaml/pyyaml/git/ref/tags/6.0.4",
+    "noticeSource": "https://github.com/yaml/pyyaml/blob/575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc/LICENSE"
+  },
+  "libyaml": {
+    "version": "0.2.6",
+    "tagCommit": "fc96aa689026e314f2177e69a2903ef045aec571",
+    "license": "MIT",
+    "noticePath": "License",
+    "noticeGitBlobSha1": "3d82c281ee8ceb45368153139f5935bd8d39c816",
+    "noticeBytes": 1101,
+    "noticeSha256": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29",
+    "noticeDiffersFromPyYAML": true,
+    "tagEvidence": "https://api.github.com/repos/yaml/libyaml/git/ref/tags/0.2.6",
+    "noticeSource": "https://github.com/yaml/libyaml/blob/fc96aa689026e314f2177e69a2903ef045aec571/License",
+    "versionSource": "https://github.com/yaml/libyaml/blob/fc96aa689026e314f2177e69a2903ef045aec571/configure.ac"
+  },
+  "buildEvidence": {
+    "workflow": "https://github.com/yaml/pyyaml/blob/575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc/.github/workflows/ci.yaml",
+    "script": "https://github.com/yaml/pyyaml/blob/575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc/packaging/build/libyaml.sh",
+    "defaultRepository": "https://github.com/yaml/libyaml",
+    "defaultRef": "0.2.6",
+    "staticBuild": true,
+    "dispatchInputsCanOverrideRepositoryAndRef": true,
+    "conclusion": "Publisher source defaults and static build recipe are consistent with the historical wheel native-member observation, but do not identify the actual published wheel build invocation."
+  },
+  "noticeReview": "Both upstream MIT notices allow use and modification subject to retaining the applicable copyright and permission notices with copies or substantial portions. Preserve each distinct component notice before adoption or redistribution; a PyYAML notice alone is not proof of libyaml notice coverage.",
+  "limits": [
+    "Both upstream notice hashes were independently recomputed from UTF-8 text after checking the expected Git blob SHA-1 and byte length.",
+    "Comparison is to the previously frozen wheel-notice digest, not a new independent wheel download.",
+    "The frozen inventory recognizes one PyYAML notice; absence of another recognized notice does not establish absence from all wheel bytes or a licensing violation.",
+    "Exact binary provenance, native advisory review, complete bundled notice reconciliation, other dependency and plugin licenses, and activation approval remain pending."
+  ],
+  "installed": false,
+  "executed": false,
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

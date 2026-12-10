@@ -18,6 +18,14 @@ from ci_safe_xml import parse_xml_file
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = "governance/native-coverage-evidence.json"
+REQUIRED_REPORT_IDS = frozenset({
+    "dotnet-windows", "dotnet-linux", "angular", "python", "gcp-python", "node",
+    "node-pilot", "node-operational", "node-operational-converted", "frontend-lint-runner",
+})
+REQUIRED_RECEIPT_IDS = frozenset({
+    "windows-native", "linux-native", "linux-binaries", "node-native",
+    "node-conversion", "frontend-lint-runner-receipt",
+})
 
 
 def digest(path: Path) -> str:
@@ -129,6 +137,14 @@ def collect(root: Path, policy: dict, sha: str, tree: str, run: str, attempt: st
     validate_identity(sha, tree, run, attempt)
     if policy["schemaVersion"] != 1 or policy["status"] != "qualification-only":
         raise ValueError("Invalid evidence policy")
+    # The migration contract requires these distinct cohorts, not just their counts.
+    for entries, expected in ((policy["requiredReports"], REQUIRED_REPORT_IDS),
+                              (policy["requiredReceipts"], REQUIRED_RECEIPT_IDS)):
+        if len(entries) != len(expected) or {spec["id"] for spec in entries} != expected:
+            raise ValueError("Incomplete or unexpected native evidence inventory")
+    paths = [spec["path"] for key in ("requiredReports", "requiredReceipts") for spec in policy[key]]
+    if len(paths) != len(set(paths)):
+        raise ValueError("Duplicate evidence file path")
     reports, receipts, seen = [], [], set()
     for spec in policy["requiredReports"]:
         if spec["id"] in seen:
