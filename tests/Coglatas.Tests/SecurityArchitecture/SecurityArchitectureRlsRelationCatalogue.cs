@@ -13,8 +13,10 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string DraftsVersion = "aq-question-drafts-v4";
     private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
-    internal const string TestPublicationBindingVersion = "aq-test-publication-binding-v12";
-    private const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
+    internal const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
+    internal const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
+    internal const string TestPublicationBindingVersion = "aq-test-publication-binding-v13";
+    private const string ExportArtifactReservationVersion = "aq-export-artifact-reservations-v12";
     private const string ReceptionStopIntentVersion = "aq-reception-stop-intents-v10";
     private const string ReceptionNoticeVersion = "aq-reception-notices-v9";
     private const string EventAppearanceVersion = "aq-event-appearance-v8";
@@ -49,9 +51,16 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string WorkspaceAppearanceMigration = "20261206112201_AddSurveyWorkspaceAppearances";
     private static readonly AqTable WorkspaceAppearanceTable =
         new("survey_workspace_appearances", WorkspaceAppearanceMigration, ["workspaces"], []);
+    private const string ExportExecutionMigration = "20261209093500_AddInactiveSurveyFeedbackExportExecution";
+    private const string ExportArtifactReservationMigration = "20261209095000_AddInactiveSurveyFeedbackExportArtifactReservations";
+    private static readonly AqTable ExportArtifactReservationTable =
+        new("survey_feedback_export_artifact_reservations", ExportArtifactReservationMigration, ["survey_feedback_export_requests"], []);
     private const string TestPublicationBindingMigration = "20261210033013_AddSurveyTestPublicationBindings";
     private static readonly AqTable TestPublicationBindingTable = new("survey_test_publication_bindings",
         TestPublicationBindingMigration, ["published_survey_schemas", "survey_common_branch_graph_versions"], ["UPDATE", "DELETE"]);
+    private const string StoredExportGrantMigration = "20261210100000_AddInactiveSurveyFeedbackExportStoredGrants";
+    private static readonly AqTable StoredExportGrantTable =
+        new("survey_feedback_export_stored_grants", StoredExportGrantMigration, ["survey_feedback_export_requests"], []);
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -330,11 +339,29 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Append(new Relation(WorkspaceAppearanceTable.Name, "r", "uuid"));
         }
 
+        if (migrations.Contains(ExportExecutionMigration))
+            Assert.Equal(WorkspaceAppearanceVersion, version);
+
+        if (migrations.Contains(ExportArtifactReservationMigration))
+        {
+            Assert.Contains(ExportExecutionMigration, migrations);
+            Assert.Equal(WorkspaceAppearanceVersion, version);
+            version = ExportArtifactReservationVersion;
+            expected = expected.Append(new Relation(ExportArtifactReservationTable.Name, "r", "uuid"));
+        }
+
         if (migrations.Contains(TestPublicationBindingMigration))
         {
-            Assert.Equal(WorkspaceAppearanceVersion, version);
+            Assert.Equal(ExportArtifactReservationVersion, version);
             version = TestPublicationBindingVersion;
             expected = expected.Append(new Relation(TestPublicationBindingTable.Name, "r", "uuid"));
+        }
+
+        if (migrations.Contains(StoredExportGrantMigration))
+        {
+            Assert.Equal(TestPublicationBindingVersion, version);
+            version = StoredExportGrantVersion;
+            expected = expected.Append(new Relation(StoredExportGrantTable.Name, "r", "uuid"));
         }
 
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
@@ -366,13 +393,20 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
         var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion or
-            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or
-            WorkspaceAppearanceVersion or TestPublicationBindingVersion;
+            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion;
         AqTable[] tables = catalogue.Version switch
         {
+            StoredExportGrantVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+                .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
+                ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, ExportArtifactReservationTable,
+                TestPublicationBindingTable, StoredExportGrantTable],
             TestPublicationBindingVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
                 .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
-                ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, TestPublicationBindingTable],
+                ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, ExportArtifactReservationTable,
+                TestPublicationBindingTable],
+            ExportArtifactReservationVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+                .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
+                ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, ExportArtifactReservationTable],
             WorkspaceAppearanceVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
                 .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
                 ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable],

@@ -584,7 +584,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
         result = observe(fixture())
         self.assertEqual("PASS", result["outcome"])
         self.assertEqual(sum(evidence.EXPECTED.values()), result["observedCaseCount"])
-        self.assertEqual(354, result["observedCaseCount"])
+        self.assertEqual(355, result["observedCaseCount"])
         self.assertEqual([], result["missingMethods"])
         for row in result["cases"]:
             expected = {"method", "caseDigest", "outcome"} | ({"verifierCaseId"} if row["method"] in evidence.THEORY_CASES else set())
@@ -617,7 +617,8 @@ class ExecutionEvidenceTests(unittest.TestCase):
     def test_unregistered_native_probe_reproduces_closed_catalogue_rejection(self):
         root = fixture()
         for identity in ("SecurityArchitectureSignalRReadOnlyReconnectTests.ReadOnlyReconnectRetainsReadsButDeniesThreadWriteUntilCurrentRoleRestoration",
-                         "SecurityArchitectureRlsSurveyFixtureTests.SeedBuildsSeparateValidSurveyAndOrdinaryFormGraphs"):
+                         "SecurityArchitectureRlsSurveyFixtureTests.SeedBuildsSeparateValidSurveyAndOrdinaryFormGraphs",
+                         "SecurityArchitectureRlsSourceReferenceTests.CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary"):
             with self.subTest(identity=identity):
                 method = evidence.PREFIX + identity
                 self.assertEqual(1, evidence.EXPECTED[method])
@@ -625,6 +626,46 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 with patch.object(evidence, "EXPECTED", original_catalogue):
                     with self.assertRaisesRegex(ValueError, "Unclassified or duplicate SEC-ARCH test case"):
                         observe(root)
+
+    def test_combined_migration_boundary_requires_one_successful_native_case(self):
+        method = evidence.PREFIX + "SecurityArchitectureRlsSourceReferenceTests.CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary"
+        self.assertEqual(1, evidence.EXPECTED[method])
+        for mutation, expected in (("missing", "UNVERIFIED"), ("NotExecuted", "UNVERIFIED"),
+                                   ("Failed", "FAIL"), ("Aborted", "ERROR"), ("duplicate", None)):
+            with self.subTest(mutation=mutation):
+                root = fixture()
+                definitions = root.find(Q + "TestDefinitions")
+                definition = next(item for item in definitions if
+                    item.find(Q + "TestMethod").attrib["className"] + "." +
+                    item.find(Q + "TestMethod").attrib["name"] == method)
+                results = root.find(Q + "Results")
+                row = next(item for item in results if item.attrib["testId"] == definition.attrib["id"])
+                if mutation == "missing":
+                    results.remove(row)
+                    definitions.remove(definition)
+                elif mutation == "duplicate":
+                    extra_definition, extra_result = copy.deepcopy(definition), copy.deepcopy(row)
+                    extra_definition.attrib["id"] = "duplicate-combined-boundary"
+                    extra_definition.find(Q + "Execution").attrib["id"] = "duplicate-combined-boundary"
+                    extra_result.attrib.update(testId="duplicate-combined-boundary", executionId="duplicate-combined-boundary")
+                    definitions.append(extra_definition)
+                    results.append(extra_result)
+                else:
+                    row.attrib["outcome"] = mutation
+                recalculate(root)
+                if mutation == "duplicate":
+                    with self.assertRaisesRegex(ValueError, "Unclassified or duplicate SEC-ARCH test case"):
+                        observe(root)
+                else:
+                    result = observe(root)
+                    self.assertEqual(expected, result["outcome"])
+                    self.assertEqual(355, result["requiredCaseCount"])
+                    if mutation == "missing":
+                        self.assertIn(method, result["missingMethods"])
+                    else:
+                        selected = [item for item in result["cases"] if item["method"] == method]
+                        self.assertEqual(1, len(selected))
+                        self.assertEqual(expected, selected[0]["outcome"])
 
     def test_readonly_reconnect_mapping_preserves_missing_skipped_failed_and_error_outcomes(self):
         method = evidence.PREFIX + "SecurityArchitectureSignalRReadOnlyReconnectTests.ReadOnlyReconnectRetainsReadsButDeniesThreadWriteUntilCurrentRoleRestoration"
@@ -646,7 +687,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
                 recalculate(root)
                 result = observe(root)
                 self.assertEqual(expected, result["outcome"])
-                self.assertEqual(354, result["requiredCaseCount"])
+                self.assertEqual(355, result["requiredCaseCount"])
                 if outcome == "missing":
                     self.assertIn(method, result["missingMethods"])
                 else:

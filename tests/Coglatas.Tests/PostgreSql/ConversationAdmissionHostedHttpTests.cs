@@ -10,6 +10,7 @@ using Coglatas.Infrastructure;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
+using Coglatas.Web.SurveyFeedback;
 using Coglatas.Web.Extensions;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
@@ -105,7 +106,9 @@ public sealed class ConversationAdmissionHostedHttpTests
             Action<RateLimiterOptions>? configureRateLimiting = null,
             IClock? clock = null,
             bool seedLegacyUsers = false,
-            string? environmentName = null)
+            string? environmentName = null,
+            bool enableDurableFeedbackExports = false,
+            Action<WebApplication>? configureFixture = null)
         {
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
@@ -139,6 +142,8 @@ public sealed class ConversationAdmissionHostedHttpTests
             builder.Services.AddApplication().AddInfrastructure(builder.Configuration).AddWebServices(builder.Configuration);
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
+            if (enableDurableFeedbackExports)
+                FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, temporaryRoot);
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
@@ -168,6 +173,7 @@ public sealed class ConversationAdmissionHostedHttpTests
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             app.UseMiddleware<FileUploadFormBoundaryMiddleware>();
+            configureFixture?.Invoke(app);
             app.MapControllers();
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
