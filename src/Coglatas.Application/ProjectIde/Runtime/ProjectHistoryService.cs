@@ -28,7 +28,8 @@ public sealed record ProjectHistorySource
     // whose opaque members would disappear when that exact identity is persisted.
     private static void RequireExactDigest(ContentDigest digest, string parameterName)
     {
-        if (!digest.Data.Equals(SourceJson.FromObject(new { algorithm = ContentDigest.Algorithm, value = digest.Value })))
+        var canonical = SourceJson.Parse(JsonSerializer.SerializeToUtf8Bytes(new { algorithm = ContentDigest.Algorithm, value = digest.Value }));
+        if (!digest.Data.Equals(canonical))
             throw new ArgumentException("History requires the exact SHA-256 digest envelope.", parameterName);
     }
 }
