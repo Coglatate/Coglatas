@@ -1309,14 +1309,12 @@ export class FilesPageComponent {
     textarea.style.opacity = '0';
     document.body.append(textarea);
     textarea.select();
-    let copied = false;
     try {
-      copied = document.execCommand('copy');
+      return document.execCommand('copy');
     } finally {
       textarea.remove();
       active?.focus({ preventScroll: true });
     }
-    return copied;
   }
 
   private failPreviewForContentType(): void {

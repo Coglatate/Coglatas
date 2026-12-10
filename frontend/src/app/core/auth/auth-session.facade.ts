@@ -5,7 +5,7 @@ import { catchError, defer, finalize, map, Observable, of, switchMap, tap, throw
 
 import { AppCapability } from '../../shared/navigation/navigation.models';
 import { TenantScopedStateFacade } from '../tenant/tenant-scoped-state.facade';
-import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
+import { ActiveWorkspaceFacade, WorkspaceSummary } from '../workspace/active-workspace.facade';
 import {
   AuthStatusResponseDto,
   CurrentTenantResponseDto,
@@ -16,7 +16,6 @@ import {
   mapCurrentUserResponse
 } from './auth-session.api';
 import { CsrfTokenService } from './csrf-token.service';
-import { WorkspaceSummary } from '../workspace/active-workspace.facade';
 
 export type AuthSessionStatus = 'anonymous' | 'active' | 'expired';
 

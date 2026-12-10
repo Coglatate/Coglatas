@@ -21,7 +21,7 @@
 }
 .aq-page legend { padding-inline: .25rem; font-weight: 650; }
 .aq-page label { display: block; min-inline-size: 0; }
-.aq-page input:not([type=checkbox], [type=radio]), .aq-page textarea, .aq-page select {
+.aq-page input:not([type="checkbox"], [type="radio"]), .aq-page textarea, .aq-page select {
   display: block;
   inline-size: 100%;
   box-sizing: border-box;
@@ -33,13 +33,13 @@
   border-radius: .4rem;
   padding: .4rem .6rem;
 }
-.aq-page input:is([type=checkbox], [type=radio]) { accent-color: var(--coglatas-color-action-primary); }
+.aq-page input:is([type="checkbox"], [type="radio"]) { accent-color: var(--coglatas-color-action-primary); }
 .aq-page textarea { min-block-size: 5rem; resize: vertical; }
 .aq-page button { font: inherit; padding: .4rem .9rem; min-block-size: 2.75rem; border-radius: .4rem; overflow-wrap: anywhere; }
 .aq-page button:not(:disabled) { cursor: pointer; }
 .aq-page button:not(:disabled):hover { background: var(--coglatas-color-bg-hover); }
 .aq-page :focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
-.aq-page [role=alert] { border-inline-start: 3px solid var(--coglatas-color-danger); background: var(--coglatas-color-danger-subtle); padding: .7rem; }
+.aq-page [role="alert"] { border-inline-start: 3px solid var(--coglatas-color-danger); background: var(--coglatas-color-danger-subtle); padding: .7rem; }
 .aq-notice { background: var(--coglatas-color-bg-surface-subtle); padding: .8rem 1rem; border-radius: .5rem; }
 .aq-progress { display: grid; gap: .35rem; margin-block: 1rem; }
 .aq-progress p { margin: 0; }

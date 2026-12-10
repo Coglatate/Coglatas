@@ -145,7 +145,6 @@ export class WorkspaceMembersPageComponent implements OnDestroy {
       this.facade.openMemberDetail(this.workspaceId, event.row.id);
       this.changeDetector.detectChanges();
       this.detailPanel?.nativeElement.focus();
-      return;
     }
   }
 

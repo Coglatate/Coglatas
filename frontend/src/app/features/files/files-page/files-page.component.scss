@@ -95,6 +95,7 @@
 }
 .files-page .files-page__preview--expanded {
   --files-image-viewport-height: min(60dvh, 34rem);
+
   box-sizing: border-box; position: fixed; z-index: 41;
   inset: 16px; margin-inline: auto; width: min(1184px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain;

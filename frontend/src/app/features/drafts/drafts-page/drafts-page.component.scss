@@ -7,7 +7,7 @@
 .drafts__editor, .drafts__links, .drafts__notice { padding: 1rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .65rem; background: var(--coglatas-color-bg-surface); }
 .drafts__actions, .drafts__toggle { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .drafts__toggle { min-height: 2.75rem; }
-.drafts input:not([type=checkbox]), .drafts textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: .65rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .4rem; background: var(--coglatas-color-bg-control); color: inherit; font: inherit; }
+.drafts input:not([type="checkbox"]), .drafts textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: .65rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .4rem; background: var(--coglatas-color-bg-control); color: inherit; font: inherit; }
 .drafts textarea { resize: vertical; }
 .drafts button { min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .4rem; background: var(--coglatas-color-bg-control); color: inherit; font: inherit; cursor: pointer; }
 .drafts button:disabled { opacity: .6; cursor: default; }

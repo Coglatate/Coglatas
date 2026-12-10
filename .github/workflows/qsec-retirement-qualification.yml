@@ -368,3 +368,33 @@ jobs:
           path: artifacts/qsec-python-regression/
           if-no-files-found: error
           retention-days: 7
+
+  frontend-product-regression:
+    name: Product Angular build and regression tests
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up repository frontend Node toolchain
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+
+      - name: Install repository-pinned npm
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+
+      - name: Install Angular dependencies with reviewed lifecycle policy
+        run: bash scripts/ci/npm-ci-retry.sh frontend
+
+      - name: Build production Angular artifact
+        run: npm --prefix frontend run build
+
+      - name: Execute full Angular unit suite without extra tooling coverage
+        env:
+          CI: "true"
+        run: npm --prefix frontend test

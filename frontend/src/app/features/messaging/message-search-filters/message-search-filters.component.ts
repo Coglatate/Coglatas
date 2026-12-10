@@ -1,5 +1,4 @@
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { MessagingTextKey } from '../messaging.types';
 import { ChangeDetectionStrategy, Component, ElementRef, EventEmitter, Input, OnDestroy, Output, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -17,7 +16,8 @@ import {
 import {
   MessagingConversationListItem,
   MessagingInboxView,
-  MessagingInboxViewModel
+  MessagingInboxViewModel,
+  MessagingTextKey
 } from '../messaging.types';
 
 type MessageSearchStatus = 'idle' | 'invalid' | 'loading' | 'ready' | 'empty' | 'error';

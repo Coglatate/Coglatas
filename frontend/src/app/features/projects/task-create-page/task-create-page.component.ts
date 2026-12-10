@@ -612,7 +612,6 @@ export class TaskCreatePageComponent {
               return;
             case 'optionsRetry':
               (this.optionsRetry()?.nativeElement ?? this.errorSummary()?.nativeElement)?.focus();
-              return;
           }
         },
       },

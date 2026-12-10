@@ -58,6 +58,7 @@
   flex-wrap: wrap;
   gap: 0.35rem;
   min-height: 100%;
+
   // Constrain action renderers to their grid cell so adjacent cells stay clickable.
   min-width: 0;
   max-width: 100%;
