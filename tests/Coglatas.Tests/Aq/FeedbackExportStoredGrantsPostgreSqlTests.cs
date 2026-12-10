@@ -171,6 +171,35 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task StoredGrantRejectsAnIncompletePersistedReadyManifest() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(5));
+            var clock = new TestClock();
+            await using var db = GrantContext(database, key.TenantId, out var tenant, out var options);
+            var ready = await CompleteForGrantAsync(db, key, clock);
+            var scope = CancellationScope(ready, project, activity);
+            var issuer = CreateGrantIssuer(db, options, tenant, key, clock, new GrantSource(db, scope, key));
+
+            // Simulate historic damage inside the disposable test database.
+            // Restore the production guard before running the application path.
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                ALTER TABLE survey_feedback_export_artifact_reservations
+                    DISABLE TRIGGER trg_aq_completed_export_reservation;
+                DELETE FROM survey_feedback_export_artifact_reservations
+                    WHERE "ExportRequestId" = @id AND "Format" = 0;
+                ALTER TABLE survey_feedback_export_artifact_reservations
+                    ENABLE TRIGGER trg_aq_completed_export_reservation;
+                """, ("id", key.ExportRequestId));
+
+            Assert.Equal("NotFound",
+                (await issuer.IssueAsync(key, StoredGrantKey, "corrupt-manifest", CancellationToken.None)).ErrorDetail?.Code);
+            Assert.Empty(await db.Set<SurveyFeedbackExportStoredGrant>().ToArrayAsync());
+            Assert.Empty(await db.IdempotencyRecords.Where(row => row.Operation == StoredGrantOperation).ToArrayAsync());
+            Assert.Empty(await db.AuditLogs.Where(row => row.Action == StoredGrantAction).ToArrayAsync());
+        });
+
+    [PostgreSqlFact]
     public Task StoredGrantRollsBackAfterDeferredAuditFailureAndReconcilesLostCommit() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
