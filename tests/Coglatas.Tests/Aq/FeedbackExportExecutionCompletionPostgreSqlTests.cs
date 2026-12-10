@@ -348,8 +348,13 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             return Result.Success();
         }
 
-        public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream(_files[storageKey], writable: false));
+        public Func<byte[], byte[]>? TransformRead { get; set; }
+
+        public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default)
+        {
+            var bytes = _files[storageKey];
+            return Task.FromResult<Stream>(new MemoryStream(TransformRead?.Invoke(bytes) ?? bytes, writable: false));
+        }
 
         public Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default) =>
             Task.FromResult(_files.ContainsKey(storageKey));

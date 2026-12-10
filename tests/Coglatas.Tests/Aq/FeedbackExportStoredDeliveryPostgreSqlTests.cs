@@ -9,6 +9,7 @@ using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Coglatas.Tests.Aq;
 
@@ -55,6 +56,29 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
                 Assert.True(result.IsSuccess, result.ErrorDetail?.Code);
                 Assert.Equal(Encoding.UTF8.GetBytes("Synthetic completion artifact: " + format), result.Value!.Content);
             }
+
+            files.TransformRead = bytes => bytes[..^1];
+            var wrongLength = await delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None);
+            Assert.Equal("NotFound", wrongLength.ErrorDetail?.Code);
+            files.TransformRead = bytes => bytes.Select(value => (byte)(value ^ 1)).ToArray();
+            var wrongDigest = await delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None);
+            Assert.Equal("NotFound", wrongDigest.ErrorDetail?.Code);
+            files.TransformRead = null;
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                CREATE FUNCTION test_stored_delivery_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'Synthetic delivery audit commit failure' USING ERRCODE = '23514';
+                END;
+                $$;
+                CREATE CONSTRAINT TRIGGER test_stored_delivery_audit_failure
+                AFTER INSERT ON audit_logs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                WHEN (NEW."Action" = 'SurveyFeedbackCsvDeliveryAuthorized')
+                EXECUTE FUNCTION test_stored_delivery_audit_failure();
+                """);
+            var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+                delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
 
             clock.UtcNow = grant.ExpiresAtUtc;
             var expired = await delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None);
