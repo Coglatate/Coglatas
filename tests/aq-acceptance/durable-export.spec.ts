@@ -43,7 +43,7 @@ test('requester sees the completed attempt and downloads all four protected form
   const request = await prepare(page);
   // Only the disposable test host exposes one real session-bound worker attempt.
   const attempt = await csrfAwareRequest(page.request, 'POST', `/fixture/feedback-exports/${request}/attempt`, { data: {} });
-  expect(attempt.status()).toBe(200);
+  expect(attempt.status()).toBe(204);
   await expect(page.getByRole('status').filter({ hasText: 'Ready' })).toContainText('Attempts 1');
   for (const format of ['CSV', 'JSON', 'XLSX', 'PDF']) {
     const download = page.waitForEvent('download');
