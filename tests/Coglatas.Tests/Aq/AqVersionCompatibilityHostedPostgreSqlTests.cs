@@ -73,8 +73,11 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.NotEqual(initialForm.GetProperty("schemaDigest").GetString(), currentForm.GetProperty("schemaDigest").GetString());
             Assert.Equal(initialForm.GetProperty("localMarkerKey").GetString(), currentForm.GetProperty("localMarkerKey").GetString());
             var replay = await SubmitAsync(guest, publicRoute, initialForm, "correction-intent-one", 2, HttpStatusCode.Created);
-            Assert.Equal(first.GetProperty("requestId").GetString(), replay.GetProperty("requestId").GetString());
-            await SubmitAsync(guest, publicRoute, initialForm, "correction-stale-key", 5, HttpStatusCode.Conflict);
+            Assert.True(JsonElement.DeepEquals(first, replay));
+            var crossVersion = await SubmitAsync(guest, publicRoute, currentForm, "correction-intent-one", 2, HttpStatusCode.Conflict);
+            Assert.Equal("IdempotencyConflict", crossVersion.GetProperty("error").GetProperty("code").GetString());
+            var stale = await SubmitAsync(guest, publicRoute, initialForm, "correction-stale-key", 5, HttpStatusCode.Conflict);
+            Assert.Equal("InvalidStateTransition", stale.GetProperty("error").GetProperty("code").GetString());
             await SubmitAsync(guest, publicRoute, currentForm, "correction-intent-two", 4, HttpStatusCode.Created);
 
             var feedback = await GetDataAsync(host.Client, feedbackRoute);
@@ -117,7 +120,22 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             Assert.Equal(priorField.Id, nextField.CompatiblePreviousFieldId);
             Assert.Equal(priorField.Id, nextField.CompatibilityRootFieldId);
             Assert.Equal(2, await db.Set<PublishedSurveySchema>().CountAsync(x => x.SurveyTargetId == survey.Target.Id));
-            Assert.Equal(2, await db.Set<FormSubmission>().CountAsync(x => x.SurveyTargetId == survey.Target.Id));
+            var submissions = await db.Set<FormSubmission>().AsNoTracking()
+                .Where(row => row.SurveyTargetId == survey.Target.Id).ToArrayAsync();
+            Assert.Equal(2, submissions.Length);
+            var original = Assert.Single(submissions, row => row.FormVersionId == survey.Common.Id);
+            var replacement = Assert.Single(submissions, row => row.FormVersionId == newCommonId);
+            Assert.NotNull(original.PublishedSurveySchemaId);
+            Assert.NotNull(replacement.PublishedSurveySchemaId);
+            Assert.NotEqual(original.PublishedSurveySchemaId, replacement.PublishedSurveySchemaId);
+            var receipts = await db.Set<SubmissionIdempotency>().AsNoTracking()
+                .Where(row => row.SurveyTargetId == survey.Target.Id).ToArrayAsync();
+            Assert.Equal(2, receipts.Length);
+            var originalRecord = Assert.Single(receipts, row => row.FormSubmissionId == original.Id);
+            var originalReceipt = JsonSerializer.Deserialize<AqPublicReceipt>(originalRecord.ReceiptJson);
+            Assert.NotNull(originalReceipt);
+            Assert.Equal(first.GetProperty("requestId").GetString(), originalReceipt.RequestId);
+            Assert.Single(receipts, row => row.FormSubmissionId == replacement.Id);
 
             await SubmitAsync(guest, publicRoute, currentForm, "correction-intent-three", 6, HttpStatusCode.Created);
             await AssertPublicationFeedbackAsync(host.Client, feedbackRoute, initialForm, currentForm);
