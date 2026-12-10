@@ -33,7 +33,7 @@ internal static class GoogleOidcClientSecret
             if (length is <= 0 or > MaxFileBytes)
                 throw InvalidConfiguration();
             using var stream = File.OpenRead(path);
-            var count = stream.ReadAtLeast(bytes, bytes.Length, throwIfEndOfStream: false);
+            var count = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
             if (count is <= 0 or > MaxFileBytes)
                 throw InvalidConfiguration();
             var value = new UTF8Encoding(false, true).GetString(bytes, 0, count);
