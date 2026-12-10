@@ -307,14 +307,14 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         });
 
     private static async Task<PreparedCompletion> PrepareCompletionAsync(AppDbContext db,
-        FeedbackExportExecutionKey key, TestClock clock, TimeSpan? lease = null)
+        FeedbackExportExecutionKey key, TestClock clock, TimeSpan? lease = null, CompletionStorage? files = null)
     {
         var store = new EfFeedbackExportExecutionStore(db, clock);
         var queued = Assert.IsType<SurveyFeedbackExportExecution>(await store.TryQueueAsync(key, CancellationToken.None));
         var claim = Assert.IsType<SurveyFeedbackExportExecution>(await store.TryClaimAsync(key, queued.VersionNo,
             lease ?? TimeSpan.FromMinutes(2), CancellationToken.None));
         var batch = CompletionBatch(claim);
-        var storage = new FeedbackExportArtifactStorage(new CompletionStorage(), clock);
+        var storage = new FeedbackExportArtifactStorage(files ?? new CompletionStorage(), clock);
         var reserved = storage.Reserve(claim, batch);
         Assert.True(reserved.IsSuccess);
         var receipt = Assert.IsType<FeedbackExportReservationReceipt>(await new EfFeedbackExportReservationStore(db, clock)
