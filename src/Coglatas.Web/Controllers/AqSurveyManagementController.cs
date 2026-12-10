@@ -151,6 +151,17 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> WorkspaceForms(Guid workspaceId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct));
 
+    [HttpGet("forms/{formId:guid}/history")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> FormHistory(Guid formId, CancellationToken ct, string? category = null,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ReadFormHistoryAsync(formId, category, cursor, pageSize, ct));
+
+    [HttpGet("forms/{formId:guid}/history/publications/{publicationId:guid}")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqVersionDetail>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> FormHistoryPublication(Guid formId, Guid publicationId, CancellationToken ct) =>
+        Respond(await service.ReadFormHistoryPublicationAsync(formId, publicationId, ct));
+
     [HttpPost("forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqFormCreated>>(StatusCodes.Status201Created, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

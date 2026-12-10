@@ -1413,7 +1413,7 @@ After authorizing access to the attachment, `GET /api/attachments/{attachmentId}
 The signed-in workspace catalogue reads `GET /api/v1/core/workspaces/{workspaceId}/survey-forms`.
 The route lists only survey forms owned directly by that workspace and supports the existing cursor and page-size conventions. It requires the same workspace form-creation authority and `survey.questions.edit` grant as the existing protected form command. The Angular page creates drafts with `POST /api/v1/core/forms` using a workspace owner and then reloads the catalogue.
 
-Each workspace catalogue row exposes `canPublishFirstVersion` for the current workspace publishing authority and initial form revision. The draft editor uses the existing question-draft route for revision-checked edits and restoration. The first publication sends both expected form and draft revisions to the existing versions POST. That endpoint reauthorizes the workspace capability, then publishes the reviewed saved questions as a new immutable version. Later publication choices remain on the existing AQ management surface.
+Each workspace catalogue row exposes `canPublishFirstVersion` for the current workspace publishing authority and initial form revision. `canReadHistory` controls whether the workspace catalogue offers the protected history view. The draft editor uses the existing question-draft route for revision-checked edits and restoration. The first publication sends both expected form and draft revisions to the existing versions POST. That endpoint reauthorizes the workspace capability, then publishes the reviewed saved questions as a new immutable version. Later publication choices remain on the existing AQ management surface.
 
 Authorized common survey draft replacements can include `branch: { rules: [...] }`. Each rule source names a distinct existing `fieldKey` and supplies `transitions` or a `fallback` in the existing version 1 branch-preview grammar. Supply an empty `transitions` array for a fallback-only source. The server derives question order and section membership from the same saved draft. Omit `branch` to preserve the saved rules or send `branch: { rules: null }` to clear them. An empty rule list is invalid. Question edits that would invalidate the rules require replacing them or clearing them in the same draft replacement.
 
@@ -1428,6 +1428,22 @@ An editor authorized for both the common form and target can GET `/api/v1/core/s
 Common branch graph versions are available at `/api/v1/core/forms/{formId}/versions/{versionId}/branch-graphs`. Form editors can list explicit graph versions for the immutable common version. To bind a graph, a publisher must send the current form and draft revisions, plus the frozen review ID and digest. The snapshot must match the active reviewed draft and the common version's canonical fields. Several different snapshots can bind to the same common version. Repeating the same valid binding returns the existing ID. Target composition preview accepts `graphVersionId` and its `snapshotDigest` in place of a direct `snapshotId` selection. A graph must belong to the target's pinned common version. Binding a graph creates no default and does not update any target or public publication.
 
 Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
+
+## Protected survey form history
+
+`GET /api/v1/core/forms/{formId}/history` returns a bounded page of canonical
+survey form audit events, newest first. Current authority over the owning scope and active
+`survey.questions.edit` and `survey.manage` grants are required. The optional
+`category` is `provenance`, `draft`, or `publication`. The optional cursor is
+bound to the caller, tenant, form, and category. The page size is 1 through 100.
+
+Entries report their recorded time, operation, actor reference when retained,
+and draft revision when recorded. Publication entries reference a persisted
+version of the requested form. Read that version's immutable question keys and
+labels at `GET /api/v1/core/forms/{formId}/history/publications/{publicationId}`,
+which applies the same current authorization. History reflects the audit events
+that were actually persisted. Audit payloads, template-source metadata, and
+submitted answers are excluded from the history response.
 
 ## Protected AQ QR history after archival
 
