@@ -8,7 +8,8 @@ services:
       Authentication__Google__PublicOrigin: "${COGLATAS_GOOGLE_OIDC_PUBLIC_ORIGIN:-}"
       Authentication__Google__ClientSecretFile: /run/secrets/coglatas_google_oidc_client_secret
     secrets:
-      - coglatas_google_oidc_client_secret
+      - source: coglatas_google_oidc_client_secret
+        target: /run/secrets/coglatas_google_oidc_client_secret
 
 secrets:
   coglatas_google_oidc_client_secret:
