@@ -56,7 +56,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 .AddScoped<CurrentTenantService>()
                 .AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<CurrentTenantService>())
                 .AddScoped<ICurrentTenantAccessor>(sp => sp.GetRequiredService<CurrentTenantService>())
-                .AddScoped<ICurrentUser, AnonymousCurrentUser>()
+                .AddScoped<ICurrentUser>(_ => new AnonymousCurrentUser())
                 .AddSingleton<IClock>(clock)
                 .AddDbContext<AppDbContext>(options => options.UseNpgsql(database))
                 .AddScoped<ISessionRepository, SessionRepository>()
@@ -66,7 +66,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 .AddScoped<IUnitOfWork>(sp => new EfUnitOfWork(sp.GetRequiredService<AppDbContext>()))
                 .AddScoped<UserSessionService>()
                 .AddSingleton(metrics)
-                .AddScoped<IReadOnlySessionAuthority, MeasuredPersistedAuthority>()
+                .AddScoped<IReadOnlySessionAuthority>(sp => new MeasuredPersistedAuthority(
+                    sp.GetRequiredService<UserSessionService>(), metrics))
                 .BuildServiceProvider();
 
             using var monitor = new FederatedRealtimeSessionMonitor(
