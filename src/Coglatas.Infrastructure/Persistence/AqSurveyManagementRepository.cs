@@ -80,6 +80,16 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                 (forTarget ? draft.SurveyTargetId == ownerId : draft.FormDefinitionId == ownerId))
             .MaxAsync(draft => (long?)draft.Revision, cancellationToken) ?? 0;
 
+    public Task<PublishedSurveySchema?> FindLinearPublicationWithFieldsAsync(
+        Guid targetId, Guid publicationId, CancellationToken cancellationToken) =>
+        Rows<PublishedSurveySchema>().Include(row => row.Fields).SingleOrDefaultAsync(row => row.Id == publicationId &&
+            row.SurveyTargetId == targetId && row.BranchSnapshotJson == null, cancellationToken);
+
+    public Task<SurveyTestPublicationBinding?> FindCurrentTestPublicationAsync(
+        Guid targetId, CancellationToken cancellationToken) =>
+        Rows<SurveyTestPublicationBinding>().Where(row => row.SurveyTargetId == targetId)
+            .OrderByDescending(row => row.Revision).FirstOrDefaultAsync(cancellationToken);
+
     public Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken) =>
         Rows<FormVersion>().Include(x => x.Fields)
             .SingleOrDefaultAsync(x => x.Id == versionId && x.FormDefinitionId == formId, cancellationToken);
