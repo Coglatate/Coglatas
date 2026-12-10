@@ -11,6 +11,8 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from ci_safe_xml import parse_xml_bytes, parse_xml_file
+
 SCRIPT = Path(__file__).with_name("check-nuget-lock-policy.py")
 REPO = SCRIPT.parents[2]
 spec = importlib.util.spec_from_file_location("nuget_lock_policy", SCRIPT)
@@ -73,6 +75,12 @@ class NugetLockPolicyTests(unittest.TestCase):
         file.parent.mkdir(parents=True)
         file.write_text('<Project Sdk="Microsoft.NET.Sdk"></Project>\n')
         self.assertEqual([], policy.validate(self.root))
+
+    def test_document_type_in_project_manifest_is_rejected(self):
+        project = self.root / "tools/XmlFixture/XmlFixture.csproj"
+        project.parent.mkdir(parents=True)
+        project.write_text('<!DOCTYPE Project><Project Sdk="Microsoft.NET.Sdk"/>', encoding="utf-8")
+        self.assert_violation("invalid project XML: XML document type declarations are forbidden")
 
     def test_missing_lockfile_is_rejected(self):
         (self.root / "tests/Coglatas.Tests/packages.lock.json").unlink()
@@ -280,6 +288,53 @@ class NugetLockPolicyTests(unittest.TestCase):
             project.unlink()
         self.assert_violation("no PackageReference project files inspected")
 
+
+
+class SafeXmlTests(unittest.TestCase):
+    def test_namespace_attributes_text_tail_and_comments_match_elementtree(self):
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>'
+               '<TestRun xmlns="urn:trx" xmlns:m="urn:metadata" m:kind="test">'
+               'before<!--ignored--><Results><UnitTestResult outcome="Passed"/>'
+               '</Results>after<Label>caf&#233; &amp; test</Label></TestRun>')
+        expected = ET.tostring(ET.fromstring(xml))
+        for value in (xml, xml.encode("utf-8")):
+            with self.subTest(input_type=type(value).__name__):
+                self.assertEqual(expected, ET.tostring(parse_xml_bytes(value)))
+
+    def test_file_parser_preserves_multichunk_and_declared_encoding(self):
+        xml = '<Project><Description>' + 'x' * 70000 + '</Description><Tail>caf&#233;</Tail></Project>'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.xml"
+            for encoding in ("utf-8", "utf-16"):
+                with self.subTest(encoding=encoding):
+                    path.write_bytes(xml.encode(encoding))
+                    expected = ET.tostring(ET.parse(path).getroot())
+                    self.assertEqual(expected, ET.tostring(parse_xml_file(path)))
+
+    def test_document_type_is_refused_for_bytes_text_and_files(self):
+        # A harmless declaration is sufficient to exercise the closed format.
+        xml = '<!DOCTYPE Project><Project/>'
+        for encoding in ("utf-8", "utf-16"):
+            with self.subTest(encoding=encoding), tempfile.TemporaryDirectory() as directory:
+                data = xml.encode(encoding)
+                path = Path(directory) / "fixture.xml"
+                path.write_bytes(data)
+                with self.assertRaisesRegex(ET.ParseError, "document type declarations are forbidden"):
+                    parse_xml_bytes(data)
+                with self.assertRaisesRegex(ET.ParseError, "document type declarations are forbidden"):
+                    parse_xml_file(path)
+        with self.assertRaisesRegex(ET.ParseError, "document type declarations are forbidden"):
+            parse_xml_bytes(xml)
+
+    def test_malformed_or_truncated_xml_remains_a_parse_error(self):
+        for data in (b'<Project>', b'<Project><Item></Project>', b'<Project/><Extra/>'):
+            with self.subTest(data=data):
+                with self.assertRaises(ET.ParseError):
+                    parse_xml_bytes(data)
+
+    def test_declaration_like_text_does_not_trigger_a_false_positive(self):
+        xml = '<Project><!-- <!DOCTYPE example> --><Description>&lt;!DOCTYPE example&gt;</Description></Project>'
+        self.assertEqual(ET.tostring(ET.fromstring(xml)), ET.tostring(parse_xml_bytes(xml)))
 
 
 if __name__ == "__main__":
