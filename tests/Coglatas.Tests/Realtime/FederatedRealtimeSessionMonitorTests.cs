@@ -217,6 +217,71 @@ public sealed class FederatedRealtimeSessionMonitorTests
         Assert.Equal(1, fixture.Monitor.TrackedCount);
     }
 
+    [Fact]
+    public async Task FullCapacitySweepCoversAllConnectionsAndDrainsInvalidation()
+    {
+        await using var fixture = new Fixture();
+        var capacity = FederatedRealtimeSessionMonitor.Capacity;
+        var batch = FederatedRealtimeSessionMonitor.BatchSize;
+        var attempts = new ConcurrentDictionary<int, int>();
+        for (var index = 0; index < capacity; index++)
+        {
+            var connection = index;
+            Assert.True(await fixture.TrackAsync("full-" + connection,
+                () => attempts.AddOrUpdate(connection, 1, (_, count) => count + 1)));
+        }
+
+        fixture.Reader.Delay = TimeSpan.FromMilliseconds(25);
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        for (var processed = 0; processed < capacity; processed += batch)
+        {
+            await fixture.Monitor.SweepAsync(default);
+            Assert.Equal(capacity + Math.Min(capacity, processed + batch), fixture.Reader.Reads);
+            Assert.Equal(capacity, fixture.Monitor.TrackedCount);
+            Assert.Empty(attempts);
+        }
+
+        // Revisit the entire full-capacity registry after an authoritative
+        // revision denial, not merely the first eligible batch.
+        fixture.Reader.Observation = new(SessionValidationResult.Failure("FederatedSessionAuthorityChanged"));
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        for (var processed = 0; processed < capacity; processed += batch)
+        {
+            await fixture.Monitor.SweepAsync(default);
+            Assert.Equal(capacity * 2 + Math.Min(capacity, processed + batch), fixture.Reader.Reads);
+            Assert.Equal(Math.Max(0, capacity - processed - batch), fixture.Monitor.TrackedCount);
+        }
+
+        Assert.Equal(capacity, attempts.Count);
+        Assert.All(attempts.Values, count => Assert.Equal(1, count));
+        Assert.Equal(capacity * 3, fixture.Reader.Scopes.Distinct().Count());
+        Assert.InRange(fixture.Reader.PeakConcurrent, 1, FederatedRealtimeSessionMonitor.MaximumConcurrentReads);
+        await fixture.Monitor.SweepAsync(default);
+        Assert.Equal(capacity * 3, fixture.Reader.Reads);
+    }
+
+    [Fact]
+    public async Task ConcurrentAdmissionAndSweepShareTheSameReadLimit()
+    {
+        await using var fixture = new Fixture();
+        var batch = FederatedRealtimeSessionMonitor.BatchSize;
+        for (var index = 0; index < batch; index++)
+            Assert.True(await fixture.TrackAsync("existing-" + index, () => Assert.Fail("Unexpected abort")));
+
+        fixture.Time.Advance(TimeSpan.FromSeconds(10));
+        fixture.Reader.Delay = TimeSpan.FromMilliseconds(25);
+        var sweep = fixture.Monitor.SweepAsync(default);
+        var admissions = Enumerable.Range(0, batch).Select(index =>
+            fixture.TrackAsync("new-" + index, () => Assert.Fail("Unexpected abort"))).ToArray();
+        Assert.All(await Task.WhenAll(admissions), admitted => Assert.True(admitted));
+        await sweep;
+
+        Assert.Equal(batch * 3, fixture.Reader.Reads);
+        Assert.Equal(batch * 2, fixture.Monitor.TrackedCount);
+        Assert.Equal(batch * 3, fixture.Reader.Scopes.Distinct().Count());
+        Assert.InRange(fixture.Reader.PeakConcurrent, 1, FederatedRealtimeSessionMonitor.MaximumConcurrentReads);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly ServiceProvider _services;
