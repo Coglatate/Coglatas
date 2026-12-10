@@ -8,6 +8,7 @@ using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.ProjectIde.Runtime;
 using Coglatas.Domain.Entities;
+using Coglatas.Domain.Enums;
 using Coglatas.Domain.ProjectIde;
 using Coglatas.Infrastructure;
 using Coglatas.Infrastructure.Persistence;
@@ -75,6 +76,26 @@ public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
                                 scope.ServiceProvider.GetRequiredService<IFileStorageService>(), tenant.Id, email, password);
                             user = await writer.Users.SingleAsync(item => item.NormalizedEmail == email.ToUpperInvariant());
                             project = await writer.Projects.SingleAsync(item => item.TenantId == tenant.Id && item.Slug == "browser-smoke-project");
+                            // The broad smoke seed grants this actor two active Workspaces.
+                            // The unchanged Runtime journey has no Workspace selection step.
+                            // Hold the primary project, actor and membership constant; archive only
+                            // the unrelated synthetic secondary Workspace in this disposable DB.
+                            var activeWorkspaces = writer.Workspaces.Where(workspace =>
+                                workspace.TenantId == tenant.Id && workspace.DeletedAt == null &&
+                                workspace.Status == WorkspaceStatus.Active &&
+                                writer.WorkspaceMembers.Any(member => member.WorkspaceId == workspace.Id &&
+                                    member.UserId == user.Id && member.Status == MembershipStatus.Active));
+                            var before = await activeWorkspaces.Select(workspace => workspace.Id).ToArrayAsync();
+                            Assert.Equal(SystemRole.User, user.SystemRole);
+                            Assert.Contains(project.WorkspaceId, before);
+                            Assert.Equal(2, before.Length);
+                            var secondary = await writer.Workspaces.SingleAsync(workspace =>
+                                workspace.TenantId == tenant.Id && workspace.Slug == "browser-smoke-workspace-secondary");
+                            Assert.NotEqual(project.WorkspaceId, secondary.Id);
+                            Assert.Contains(secondary.Id, before);
+                            secondary.Status = WorkspaceStatus.Archived;
+                            await writer.SaveChangesAsync();
+                            Assert.Equal(project.WorkspaceId, Assert.Single(await activeWorkspaces.Select(workspace => workspace.Id).ToArrayAsync()));
                             producerSession = new Session { UserId = user.Id, SessionKeyHash = Guid.NewGuid().ToString("N"),
                                 ExpiresAt = DateTimeOffset.UtcNow.AddHours(1), LastSeenAt = DateTimeOffset.UtcNow };
                             writer.Sessions.Add(producerSession);
@@ -118,6 +139,9 @@ public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
                         originalSpec = "tests/ui/projectide-runtime-recordings.browser.ts",
                         realCookieLogin = browserPassed,
                         database = "DISPOSABLE_POSTGRESQL",
+                        fixtureWorkspaceSelection = "SINGLE_ACTIVE_AUTHORIZED_WORKSPACE",
+                        fixtureActiveWorkspaceCountBefore = 2,
+                        fixtureActiveWorkspaceCountAfter = 1,
                         operationalProviderActivation = false,
                         exitCode = outcome,
                         cases
