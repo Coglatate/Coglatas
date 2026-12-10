@@ -49,6 +49,36 @@ class SbomComponentInventoryAuditTests(unittest.TestCase):
     def report(self):
         return json.loads(self.out.read_text(encoding="utf-8"))
 
+    def test_fresh_report_accepts_literal_dots_and_preserves_existing_files(self):
+        self.write_components([])
+        self.out = self.root / "inventory..report.json"
+        self.assertEqual(0, self.run_audit().returncode)
+        original = self.out.read_bytes()
+        self.assertNotEqual(0, self.run_audit().returncode)
+        self.assertEqual(original, self.out.read_bytes())
+
+    def test_report_is_confined_to_the_sbom_directory(self):
+        self.write_components([])
+        original = self.sbom.read_bytes()
+        with tempfile.TemporaryDirectory() as outside:
+            self.out = Path(outside) / "report.json"
+            self.assertNotEqual(0, self.run_audit().returncode)
+            self.assertFalse(self.out.exists())
+        self.out = self.sbom
+        self.assertNotEqual(0, self.run_audit().returncode)
+        self.assertEqual(original, self.sbom.read_bytes())
+
+    def test_report_does_not_follow_linked_output(self):
+        self.write_components([])
+        target = self.root / "untouched.txt"
+        target.write_text("unchanged")
+        try:
+            self.out.symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"Symbolic links unavailable: {exc}")
+        self.assertNotEqual(0, self.run_audit().returncode)
+        self.assertEqual("unchanged", target.read_text())
+
     def test_complete_package_identity_has_no_warning(self):
         self.write_components(
             [

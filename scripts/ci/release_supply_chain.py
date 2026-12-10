@@ -510,8 +510,31 @@ def build_rego_policy(
     )
 
 
+def fresh_output(root: Path, path: Path) -> Path:
+    """Confine new generated evidence to the caller's selected artifact directory."""
+    anchor = root.absolute()
+    resolved = anchor.resolve(strict=True)
+    try:
+        relative = path.absolute().relative_to(anchor)
+    except ValueError:
+        fail("output must remain in the artifact directory")
+    if not relative.parts or ".." in relative.parts:
+        fail("output must name a file in the artifact directory")
+    target = resolved
+    for part in relative.parts:
+        target = target / part
+        if target.is_symlink():
+            fail("output must not traverse symlinks")
+    if target.exists():
+        fail("output must be a new file")
+    return target
+
+
 def write_policy_command(args: argparse.Namespace) -> None:
-    evidence_path = Path(args.evidence).resolve()
+    source = Path(args.evidence)
+    if source.is_symlink():
+        fail("release signing evidence must not be a symlink")
+    evidence_path = source.resolve()
     evidence = read_json(evidence_path)
     verify_evidence_values(evidence=evidence, evidence_dir=evidence_path.parent)
     predicate = read_json(Path(args.predicate).resolve())
@@ -520,11 +543,15 @@ def write_policy_command(args: argparse.Namespace) -> None:
         predicate_type=args.predicate_type,
         predicate=predicate,
     )
-    output = Path(args.output).resolve()
-    if '..' in args.output:
-        raise ReleaseEvidenceError('Invalid file path')
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(policy, encoding="utf-8")
+    output = fresh_output(source.parent, Path(args.output))
+    if output.suffix != ".rego":
+        fail("policy output must have the .rego extension")
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8") as handle:
+            handle.write(policy)
+    except OSError as exc:
+        raise ReleaseEvidenceError("could not create fresh policy evidence") from exc
 
 
 def verify_statement_values(
