@@ -315,6 +315,65 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(any(call[:2] == ["container", "ls"] and "--filter" not in call for call in self.state["calls"]))
 
+    def add_unattached_scanner(self, project: str, identifier: str, **labels):
+        self.state["container"][identifier] = {
+            "Id": identifier, "Config": {"Labels": {
+                "coglatas.security.scanner-project": project, **labels,
+            }},
+            "State": {"Status": "created"},
+            "Mounts": [],
+        }
+
+    def test_security_finds_created_scanner_without_network_or_mount_and_preserves_other_attempt(self):
+        current = f"coglatas-security-{RUN}-{ATTEMPT}-zap"
+        other = f"coglatas-security-{RUN}-1-zap"
+        self.add_unattached_scanner(current, "a" * 64)
+        self.add_unattached_scanner(other, "b" * 64)
+        result = self.invoke("security-scan", GITHUB_JOB="security-scan")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn("a" * 64, self.state["container"])
+        self.assertIn("b" * 64, self.state["container"])
+        self.assertTrue(any(
+            call[:2] == ["container", "ls"]
+            and f"label=coglatas.security.scanner-project={current}" in call
+            and "--all" in call and "--no-trunc" in call
+            for call in self.state["calls"]
+        ))
+
+    def test_security_refuses_scanner_with_conflicting_compose_owner(self):
+        current = f"coglatas-security-{RUN}-{ATTEMPT}-zap"
+        self.add_unattached_scanner(current, "a" * 64, **{"com.docker.compose.project": "unrelated"})
+        result = self.invoke("security-scan", GITHUB_JOB="security-scan")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("scanner-compose-owner-mismatch", result.stderr)
+        self.assertIn("a" * 64, self.state["container"])
+        self.assertFalse(any(call[1] == "rm" for call in self.state["calls"]))
+
+    def test_security_retained_unattached_scanner_fails_residual_check(self):
+        current = f"coglatas-security-{RUN}-{ATTEMPT}-zap"
+        self.add_unattached_scanner(current, "a" * 64)
+        self.state["retain"] = "a" * 64
+        result = self.invoke("security-scan", GITHUB_JOB="security-scan")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("residual-scanner-container", result.stderr)
+        self.assertIn("a" * 64, self.state["container"])
+
+    def test_scanner_launches_bind_the_exact_lane_owner_at_creation(self):
+        for relative_path, expected in (
+            ("scripts/ci/run-security-runtime-smoke.sh", 1),
+            ("scripts/security/schemathesis-runner.sh", 4),
+            ("scripts/security/zap-runner.sh", 3),
+        ):
+            with self.subTest(path=relative_path):
+                lines = (ROOT / relative_path).read_text(encoding="utf-8").splitlines()
+                launches = [line for line in lines if "docker run --rm" in line and not line.lstrip().startswith("#")]
+                self.assertEqual(expected, len(launches))
+                for launch in launches:
+                    self.assertIn(
+                        '--label "coglatas.security.scanner-project=${project:?scanner project is required}"',
+                        launch,
+                    )
+
     def test_hung_docker_process_is_killed_with_failure_within_fixed_deadline(self):
         self.state["hang"] = "container"
         started = time.monotonic()

@@ -173,7 +173,11 @@ def owns_scanner_mount(record: dict, state: Path | None) -> bool:
 
 def cleanup_project(project: str, state: Path | None) -> None:
     owner = f"com.docker.compose.project={project}"
-    containers = set(listed("container", owner))
+    compose_containers = set(listed("container", owner))
+    scanner_owner = f"coglatas.security.scanner-project={project}"
+    scanner_containers = set(listed("container", scanner_owner)) if state is not None else set()
+    containers = compose_containers | scanner_containers
+    require(len(containers) <= 100, "resource-list-limit")
     networks = set(listed("network", owner))
     if state is not None:
         networks.update(listed("network", f"coglatas.security.project={project}"))
@@ -185,7 +189,14 @@ def cleanup_project(project: str, state: Path | None) -> None:
         if record is None:
             containers.remove(resource)
             continue
-        require(container_labels(record).get("com.docker.compose.project") == project, "container-owner-mismatch")
+        labels = container_labels(record)
+        if resource in compose_containers:
+            require(labels.get("com.docker.compose.project") == project, "container-owner-mismatch")
+        if resource in scanner_containers:
+            # A created-but-not-started scanner has no network endpoint yet.
+            # Its immutable create-time marker must match this exact lane.
+            require(labels.get("coglatas.security.scanner-project") == project, "scanner-owner-mismatch")
+            require(labels.get("com.docker.compose.project") in {None, project}, "scanner-compose-owner-mismatch")
     for resource in sorted(networks):
         record = inspected("network", resource)
         if record is None:
@@ -201,13 +212,15 @@ def cleanup_project(project: str, state: Path | None) -> None:
         for endpoint in endpoints:
             require(isinstance(endpoint, str) and re.fullmatch(r"[a-f0-9]{64}", endpoint) is not None, "invalid-endpoint-id")
             if endpoint not in containers:
-                # Standalone scanner/curl containers lack Compose labels. They
-                # must be attached to this owned network AND bind its exact
-                # per-run credential subtree. Merely sharing a network is not
-                # permission to remove an unrelated container.
+                # Preserve the guarded endpoint fallback for unlabelled
+                # standalone containers: the exact owned network and credential
+                # subtree must both match. A conflicting owner label is refusal.
                 container = inspected("container", endpoint)
                 if container is None:
                     continue
+                labels = container_labels(container)
+                require(labels.get("coglatas.security.scanner-project") in {None, project}, "scanner-owner-mismatch")
+                require(labels.get("com.docker.compose.project") in {None, project}, "container-owner-mismatch")
                 require(owns_scanner_mount(container, state), "unowned-network-endpoint")
                 containers.add(endpoint)
     retained_volumes = []
@@ -228,6 +241,7 @@ def cleanup_project(project: str, state: Path | None) -> None:
     for kind in ("container", "network", "volume"):
         require(not listed(kind, owner), "residual-owned-resource")
     if state is not None:
+        require(not listed("container", scanner_owner), "residual-scanner-container")
         require(not listed("network", f"coglatas.security.project={project}"), "residual-scanner-network")
 
 
