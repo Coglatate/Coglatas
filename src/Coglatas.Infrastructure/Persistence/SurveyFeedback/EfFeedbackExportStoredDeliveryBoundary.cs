@@ -14,13 +14,28 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
     AppDbContext dbContext, IClock clock, ICurrentUser currentUser,
     IFeedbackExportWorkSource source, IAuditLogger audit) : IFeedbackExportStoredDeliveryBoundary
 {
-    public Task<FeedbackExportStoredGrant?> FindGrantAsync(
+    public async Task<FeedbackExportStoredGrant?> FindGrantAsync(
         FeedbackExportExecutionKey key, Guid grantId, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return IsCurrentRequester(key)
-            ? EfFeedbackExportStoredGrantQueries.FindAsync(dbContext, key, grantId, token)
-            : Task.FromResult<FeedbackExportStoredGrant?>(null);
+        if (!IsCurrentRequester(key))
+            return null;
+
+        var grant = await EfFeedbackExportStoredGrantQueries.FindAsync(dbContext, key, grantId, token);
+        if (grant is null)
+            return null;
+
+        try
+        {
+            var execution = await new EfFeedbackExportExecutionStore(dbContext, clock).ReadAsync(key, token);
+            return execution is not null && EfFeedbackExportStoredGrantQueries.Matches(grant, execution, clock.UtcNow)
+                ? grant
+                : null;
+        }
+        catch (FeedbackExportCheckpointInvalidException)
+        {
+            return null;
+        }
     }
 
     public async Task<bool> TryRecordAuthorizationAsync(FeedbackExportStoredGrant grant, long readyVersion,
@@ -43,11 +58,20 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
             throw new InvalidOperationException("Stored export delivery requires an isolated unit of work.");
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(token);
-        var execution = await new EfFeedbackExportExecutionStore(dbContext, clock).ReadForUpdateAsync(key, token);
+        SurveyFeedbackExportExecution? execution;
+        try
+        {
+            execution = await new EfFeedbackExportExecutionStore(dbContext, clock).ReadForUpdateAsync(key, token);
+        }
+        catch (FeedbackExportCheckpointInvalidException)
+        {
+            return false;
+        }
+
         if (execution is null || execution.VersionNo != readyVersion || execution.PresentationId != scope.Id)
             return false;
 
-        var persisted = await FindGrantAsync(key, grant.Id, token);
+        var persisted = await EfFeedbackExportStoredGrantQueries.FindAsync(dbContext, key, grant.Id, token);
         if (persisted != grant || !EfFeedbackExportStoredGrantQueries.Matches(grant, execution, clock.UtcNow) ||
             !await HasCurrentAuthorityAsync(execution, key, scope, token))
             return false;
