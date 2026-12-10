@@ -41,6 +41,8 @@ public sealed class FeedbackExportStoredDeliveryTests
             grant with { Id = Guid.NewGuid() },
             grant with { CompletedClaimToken = Guid.NewGuid() },
             grant with { SourceDigest = new string('B', 64) },
+            grant with { ManifestDigest = null },
+            grant with { ManifestDigest = new string('F', 64) },
             grant with { ExpiresAtUtc = fixture.UtcNow },
             grant with { ExpiresAtUtc = fixture.Request.ExpiresAtUtc.AddTicks(1) }
         })
@@ -52,6 +54,51 @@ public sealed class FeedbackExportStoredDeliveryTests
         fixture.Grant = null;
         AssertDenied(await fixture.DownloadAsync());
         Assert.Empty(fixture.OpenedKeys);
+        Assert.Empty(fixture.AuditedFormats);
+    }
+
+    [Fact]
+    public async Task RejectsMismatchedSourceAuthorizationContextBeforeReadingStorage()
+    {
+        var fixture = new Fixture();
+        var key = fixture.Key;
+        var contexts = new[]
+        {
+            new AuthorizationContext(Guid.NewGuid(), key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-1", RedactionAuthorizationState.Allowed),
+            new AuthorizationContext(key.RequesterId, Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-1", RedactionAuthorizationState.Allowed),
+            new AuthorizationContext(key.RequesterId, key.TenantId, "Files", RedactionPurpose.ExportBuild,
+                "request-1", RedactionAuthorizationState.Allowed),
+            new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.NormalOperation,
+                "request-1", RedactionAuthorizationState.Allowed),
+            new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-1", RedactionAuthorizationState.Denied),
+            new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-1", RedactionAuthorizationState.Unknown)
+        };
+
+        foreach (var context in contexts)
+        {
+            fixture.Context = context;
+            AssertDenied(await fixture.DownloadAsync());
+        }
+
+        Assert.Empty(fixture.OpenedKeys);
+        Assert.Empty(fixture.AuditedFormats);
+    }
+
+    [Fact]
+    public async Task DeniesWhenSourceContextChangesDuringRead()
+    {
+        var fixture = new Fixture();
+        fixture.OnOpen = () => fixture.Context = new AuthorizationContext(fixture.Key.RequesterId,
+            fixture.Key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild, "request-1",
+            RedactionAuthorizationState.Denied);
+
+        AssertDenied(await fixture.DownloadAsync());
+
+        Assert.Single(fixture.OpenedKeys);
         Assert.Empty(fixture.AuditedFormats);
     }
 
@@ -123,7 +170,6 @@ public sealed class FeedbackExportStoredDeliveryTests
         private readonly Dictionary<string, byte[]> _files = [];
         private readonly FeedbackExportStoredDelivery _service;
         private readonly PresentationFeedbackScope _scope;
-        private readonly AuthorizationContext _context;
 
         public Fixture()
         {
@@ -132,7 +178,7 @@ public sealed class FeedbackExportStoredDeliveryTests
                 "aggregate", "[]", new string('A', 64), "request-1", UtcNow.AddMinutes(30));
             _scope = new PresentationFeedbackScope(key.TenantId, Request.PresentationId, Guid.NewGuid(),
                 Guid.NewGuid(), Guid.NewGuid(), "Synthetic presentation", UtcNow, UtcNow.AddHours(1), null, false);
-            _context = new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
+            Context = new AuthorizationContext(key.RequesterId, key.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
                 "request-1", RedactionAuthorizationState.Allowed);
             var building = SurveyFeedbackExportExecution.Queue(Request, UtcNow).TryClaim(UtcNow, TimeSpan.FromMinutes(2))!;
             var manifests = Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format =>
@@ -147,7 +193,7 @@ public sealed class FeedbackExportStoredDeliveryTests
             }).ToArray();
             Execution = building.TryComplete(building.ClaimToken!.Value, UtcNow, manifests)!;
             Grant = new FeedbackExportStoredGrant(_grantId, key, Execution.CompletedClaimToken!.Value, Request.SourceDigest,
-                UtcNow.AddMinutes(5));
+                UtcNow.AddMinutes(5)) { ManifestDigest = FeedbackExportStoredGrant.ComputeManifestDigest(Execution) };
             _service = new FeedbackExportStoredDelivery(this, this, this, new FeedbackExportArtifactStorage(this, this), this);
         }
 
@@ -155,6 +201,7 @@ public sealed class FeedbackExportStoredDeliveryTests
         public FeedbackExportExecutionKey Key => new(Request.TenantId, Request.RequesterId, Request.Id);
         public SurveyFeedbackExportExecution Execution { get; set; }
         public FeedbackExportStoredGrant? Grant { get; set; }
+        public AuthorizationContext Context { get; set; }
         public DateTimeOffset UtcNow { get; set; } = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
         public Action? OnOpen { get; set; }
         public Action? OnAudit { get; set; }
@@ -173,7 +220,7 @@ public sealed class FeedbackExportStoredDeliveryTests
         Task<Result<FeedbackExportWorkInput>> IFeedbackExportWorkSource.ReadAsync(
             FeedbackExportExecutionKey key, CancellationToken token) =>
             Task.FromResult(SourceAuthorized
-                ? Result<FeedbackExportWorkInput>.Success(new(Request, _scope, new(0, 0, 0, [], [], []), _context))
+                ? Result<FeedbackExportWorkInput>.Success(new(Request, _scope, new(0, 0, 0, [], [], []), Context))
                 : Result<FeedbackExportWorkInput>.Failure("CapabilityDenied"));
 
         public Task<SurveyFeedbackExportExecution?> ReadAsync(FeedbackExportExecutionKey key, CancellationToken token) =>

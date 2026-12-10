@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Security.Redaction;
 using Coglatas.Domain.Entities;
 
 namespace Coglatas.Application.SurveyFeedback.Csv;
@@ -12,6 +15,15 @@ public sealed record FeedbackExportStoredGrant(Guid Id, FeedbackExportExecutionK
     Guid CompletedClaimToken, string SourceDigest, DateTimeOffset ExpiresAtUtc)
 {
     public string? ManifestDigest { get; init; }
+
+    // Preserve the persisted v1 encoding and include all four manifest identities.
+    public static string ComputeManifestDigest(SurveyFeedbackExportExecution execution)
+    {
+        var manifest = string.Join('\n', execution.Artifacts.OrderBy(artifact => artifact.Format)
+            .Select(artifact => FormattableString.Invariant(
+                $"v1:{artifact.TenantId:N}:{artifact.ExportRequestId:N}:{artifact.ClaimToken:N}:{(int)artifact.Format}:{artifact.ArtifactId:N}:{artifact.ContentLength}:{artifact.ContentSha256}:{artifact.SourceDigest}")));
+        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(manifest)));
+    }
 }
 
 public interface IFeedbackExportStoredDeliveryBoundary
@@ -76,7 +88,10 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
         var request = current.Request;
         if (request.Id != key.ExportRequestId || request.TenantId != key.TenantId ||
             request.RequesterId != key.RequesterId || current.Scope.Id != request.PresentationId ||
-            current.Scope.TenantId != key.TenantId || current.Scope.ResultsStopped)
+            current.Scope.TenantId != key.TenantId || current.Scope.ResultsStopped ||
+            current.Context.ActorId != key.RequesterId || current.Context.TenantId != key.TenantId ||
+            current.Context.ModuleKey != "SurveyFeedback" || current.Context.Purpose != RedactionPurpose.ExportBuild ||
+            current.Context.AuthorizationState != RedactionAuthorizationState.Allowed)
             return null;
 
         var grant = await boundary.FindGrantAsync(key, grantId, token);
@@ -98,6 +113,7 @@ public sealed class FeedbackExportStoredDelivery(IFeedbackExportWorkSource sourc
         var now = clock.UtcNow;
         return grant.CompletedClaimToken == claim &&
             string.Equals(grant.SourceDigest, execution.SourceDigest, StringComparison.Ordinal) &&
+            string.Equals(grant.ManifestDigest, FeedbackExportStoredGrant.ComputeManifestDigest(execution), StringComparison.Ordinal) &&
             now >= execution.LastTransitionAtUtc && now < grant.ExpiresAtUtc && grant.ExpiresAtUtc <= execution.ExpiresAtUtc
             ? new Admission(execution, grant, current.Scope, manifest)
             : null;

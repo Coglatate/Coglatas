@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -37,11 +35,6 @@ internal static class EfFeedbackExportStoredGrantQueries
 
     // The restored Ready checkpoint guarantees four distinct formats and immutable
     // reservation identities. Include all fields of those manifests in canonical order.
-    internal static string ComputeManifestDigest(SurveyFeedbackExportExecution execution)
-    {
-        var manifest = string.Join('\n', execution.Artifacts.OrderBy(artifact => artifact.Format)
-            .Select(artifact => FormattableString.Invariant(
-                $"v1:{artifact.TenantId:N}:{artifact.ExportRequestId:N}:{artifact.ClaimToken:N}:{(int)artifact.Format}:{artifact.ArtifactId:N}:{artifact.ContentLength}:{artifact.ContentSha256}:{artifact.SourceDigest}")));
-        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(manifest)));
-    }
+    internal static string ComputeManifestDigest(SurveyFeedbackExportExecution execution) =>
+        FeedbackExportStoredGrant.ComputeManifestDigest(execution);
 }
