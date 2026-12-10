@@ -29,7 +29,11 @@ connections; this does not establish dynamic multi-provider host registration.
 
 The maintainer may use the existing protected deployment configuration provider
 (including environment-variable mapping with double underscores), not a
-committed configuration file containing credentials. The client secret must
+committed configuration file containing credentials. The current production
+Compose templates do not automatically forward these OIDC configuration
+keys from their interpolation environment; a separately reviewed protected
+configuration injection mechanism is required. Do not put the OAuth secret
+in a tracked Compose file, command-line argument or unredacted config output. The client secret must
 not be placed in the database connection row or a frontend environment file.
 
 The OAuth client uses the school-approved internal web application audience and
@@ -76,12 +80,19 @@ does not replace administrator policy, age-based access rules or consent.
   provisional parameters, not guaranteed termination SLAs.
 - [ ] In the actual deployment topology, qualify shared Data Protection
   keys and cookies, canonical host/tenant routing, cross-replica operation,
-  restart/failover and Realtime delivery. Separate listeners in one test
-  process with independently issued sessions qualified shared persisted
-  authority only, not cross-instance cookie or event delivery.
+  restart/failover and Realtime delivery. Synthetic same-runner tests with
+  independent OS processes and shared test keys qualified persisted local
+  session revocation, restart and abrupt worker loss with surviving and
+  replacement-node admission; they do not qualify production key storage,
+  actual VM/edge routing, backplane delivery or provider-side behavior.
 - [ ] Review application, reverse-proxy, CDN and observability logging. Redact
   authorization codes, state, invite tokens, cookies, credentials and identity
   payloads. The application redaction tests do not qualify external log sinks.
+  The bundled Sakura Caddy candidate routes Google OIDC paths to a private
+  error logger that removes the request object (URI and headers). Independently
+  qualify the rendered proxy and its failure logs before pilot enablement.
+  Operator-provided proxies, tunnel/CDN services and downstream log collectors
+  require separate verification.
 
 ## 3. Controlled test-tenant qualification
 

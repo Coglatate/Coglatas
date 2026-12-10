@@ -3,8 +3,8 @@
 Status: **Synthetic-provider host, real browser and bounded local session
 termination qualified on isolated verification candidates. Integrated product
 PR remains draft; production activation is not approved.** Product Head
-`9c882904` passed ordinary PR CI. See the evidence in PR #2727 and requalify
-any later integrated head before release.
+`c56c16f4` passed all 17 ordinary PR CI jobs. See the evidence in PR #2727
+and requalify any later integrated head before release.
 
 ## Identity and authorization boundaries
 
@@ -126,11 +126,16 @@ Native and real Angular Chromium/WebKit synthetic-provider cases proved
 autonomous local expiry/revision termination on the earlier qualified
 monitor candidate. The subsequent abort-retry revision passed the full
 product regression and independent two-Kestrel-host tests against shared
-PostgreSQL. The two-host tests use independent cookies, key rings and
-registries within one test process, not a scale-out event backplane or
-production load balancer. Real provider-side suspension propagation,
-production capacity, failover and shared key-ring/cookie behavior remain
-unqualified. No Google directory synchronization is implemented.
+PostgreSQL. The original two-host tests use independent cookies, key rings and
+registries within one test process. Later verification-only tests on the
+current product baseline use independent OS processes, a shared synthetic
+key ring and a common migrated PostgreSQL database. They qualified local
+session revocation, normal restart, abrupt worker loss, surviving and
+replacement node cookie admission, and connection-revision invalidation
+while the surviving processes remain alive. These are same-runner tests,
+not a scale-out event backplane, production load balancer or separate-VM
+qualification. Real provider-side suspension propagation, production
+capacity and production key protection remain unqualified. No Google directory synchronization is implemented.
 
 ## Evidence
 
@@ -153,6 +158,9 @@ unqualified. No Google directory synchronization is implemented.
 | f7f1607c, ordinary PR CI 48339882727 | 17/17 jobs, 4,779/4,779 backend, 12/12 architecture, 2,378/2,378 Angular |
 | 9c882904, ordinary PR CI 48430827334 | 17/17 jobs, 4,782/4,782 backend, 12/12 architecture, 2,378/2,378 Angular, zero changed-file ReSharper findings |
 | 1fe179cd, run 48438656783 | 143/143 selected backend, 12/12 architecture; two-host persisted-authority and synthetic full-capacity/concurrent-read controls; zero skips |
+| c56c16f4, [ordinary PR CI 48499077471](https://github.com/Coglatate/Coglatas/actions/runs/48499077471) | 17/17 jobs, 4,784 backend, 12 architecture, 2,378 Angular and 461 browser tests; Actor Replacement 17/17 criteria, exact tree and cleanup |
+| 6eb75143, [run 48500577995](https://github.com/Coglatate/Coglatas/actions/runs/48500577995) | 145/145 selected backend, 12/12 architecture, zero skips; shared-cookie and persisted revocation across independent OS processes; one verification-only compiler warning |
+| ef185dc0, [run 48504639578](https://github.com/Coglatate/Coglatas/actions/runs/48504639578) | Warning-free Release build, 146/146 selected backend, 12/12 architecture, zero skips; previous shared-cookie case and abrupt process loss, replacement and persisted revision denial; test evidence SHA-256 verified |
 
 The ten inspection findings concern fixture resource lifetime, naming and
 redundant initialization/imports; corrective code is present after
