@@ -4,8 +4,8 @@
 
 | Tool | Role | Execution |
 | --- | --- | --- |
-| ESLint + angular-eslint | Maintained Angular Web / TypeScript quality checks | The retirement branch restores the existing rule-count enforcement; hosted qualification pending. |
-| Stylelint | Maintained Web CSS and SCSS quality checks | The retirement branch restores the existing rule-count enforcement; hosted qualification pending. |
+| ESLint + angular-eslint | Maintained Angular Web / TypeScript quality checks | Retirement candidate: actual hosted enforcement executes, but the existing ceiling fails; Main still has suspended enforcement. |
+| Stylelint | Maintained Web CSS and SCSS quality checks | Retirement candidate: actual hosted enforcement executes, but the existing ceiling fails; Main still has suspended enforcement. |
 | ReSharper InspectCode CLI | Fast JetBrains inspection lane for .NET pull-request feedback | Every PR; runs only when .NET/config inputs changed, scopes ordinary changes to affected projects, reports `WARNING` or higher with solution-wide analysis and duplicate Roslyn analyzer execution disabled, and fails on findings in files changed by the PR |
 | Qodana Community for .NET | Deep JetBrains/ReSharper repository inspection and project-model validation | Trusted `main` pushes and manual dispatch; full repository scan with strict Critical/unresolved/project-model guards |
 
@@ -33,6 +33,13 @@ is required before claiming complete frontend scope. The initial actual run
 failed 159 existing rule ceilings; the exact Main control also exceeded
 159 ceilings. Native per-rule reconciliation succeeded on e9298f7b; inherited debt remediation is tracked in #2670. Candidate delta repair remains subject to real CI. The failed result is not a passing quality gate.
 
+At retirement revision `a593b957`, the audited Main `39366948` control
+measured 82,744 ESLint and 3,445 Stylelint findings (159 over-ceiling
+rules). Candidate lint measured 82,728 and 3,044 findings (148
+rules). Both actually executed and failed the retained ceilings. The
+Angular production build and 176 test files / 2,361 tests passed.
+See #2670 and #2633 for remaining debt and exact-source evidence.
+
 The frontend debt baseline must not be increased, suppressed, or silently
 renamed to manufacture a green result. Re-enabling enforcement should be
 addressed through a separate, reviewed plan with an explicit owner, debt
@@ -51,9 +58,14 @@ Historical activation instructions and past measurement decisions are retained
 in [the pre-retirement revision](https://github.com/Coglatate/Coglatas/blob/fe9576cfe2544c9b0cf36a94897c842478148a8e/docs/quality/static-analysis-strategy.md).
 They are historical evidence, not instructions to resume analysis.
 
-The independent coverage candidate retains native Windows/Linux .NET,
-Angular, Python, GCP, Node/Pilot and operational measurement and evidence checks.
-The four previously reviewed source, coverage and duplication scope values
+The full manual independent coverage candidate retains native Windows/Linux
+.NET, Angular, Python, GCP, Node/Pilot and operational measurement and
+evidence checks. Product coverage is restricted to C# and active Angular
+product source. Operational/test coverage is diagnostic only; it has no
+percentage target. A separate temporary product-native qualification is
+running on `a71f54fa`, without Python/Node/GCP coverage instrumentation.
+The full manual workflow and its historical report obligations are not
+deleted or waived. The four previously reviewed source, coverage and duplication scope values
 are preserved in `governance/quality-analysis-scope.properties`. They are
 migration inputs, not an enforced gate. Scanner-free measurement is
 unqualified until actual exact-revision evidence passes. Replacement SAST,
@@ -154,7 +166,20 @@ rule IDs can identify multiple descriptors (SARIF 2.1 sections 3.27.6 and
 3.52.5). Indexed results are mapped to the exact descriptor; invalid or
 ambiguous references fail closed. Aggregate suppression metadata is
 inventory evidence only, not proof of effective rule coverage or approval
-of existing suppressions. Product inventory qualification remains pending.
+of existing suppressions. The actual five-project inventory completed at
+`a593b957` and included all 788 tracked C# source files in compiler inputs.
+The retained artifact 16379536908 is bound to run 48499227359 and was
+independently matched to its archive digest. Compile participation is not
+rule coverage. Product SAST adoption, rule mapping, license review and
+suppression disposition remain pending.
+
+The next inventory candidate separates Security-category descriptor and
+reported-result counts from all-category suppression aggregates. Counts of
+suppressed descriptors and suppressed results are different quantities;
+neither proves effective rule coverage. Duplicate descriptor IDs are
+preserved by index; rule IDs, diagnostic messages, locations and suppression
+justifications remain private. Zero counts are inventory observations,
+not a security pass.
 
 Roslyn's descriptor suppression flag is normalized from its documented
 string representation; contradictory or unknown metadata is refused.

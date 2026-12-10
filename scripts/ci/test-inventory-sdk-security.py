@@ -34,6 +34,57 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(result["categories"], {"security": 1})
         self.assertNotIn("private", json.dumps(result))
 
+    def test_security_descriptor_and_diagnostic_counts_are_independent(self):
+        document = copy.deepcopy(GOOD)
+        run = document["runs"][0]
+        rules = run["tool"]["driver"]["rules"]
+        rules[0]["properties"].update({"isEverSuppressed": "true", "suppressionKinds": ["external"]})
+        rules.extend([
+            {"id": "CA5394", "properties": {"category": "Security"}},
+            {"id": "CA0001", "properties": {"category": "Design", "isEverSuppressed": True,
+                                             "suppressionKinds": ["external", "inSource"]}},
+            {"id": "CA0002", "properties": {"category": "Security", "isEverSuppressed": True,
+                                             "suppressionKinds": ["inSource"]}},
+        ])
+        run["results"][0]["ruleIndex"] = 0
+        run["results"].extend([
+            {"ruleId": "CA5394", "ruleIndex": 1, "level": "note",
+             "suppressions": [{"kind": "inSource", "justification": "private"}]},
+            {"ruleId": "CA0001", "ruleIndex": 2, "level": "warning",
+             "suppressions": [{"kind": "external"}]},
+        ])
+        row = aggregate_sarif(document)
+        self.assertEqual(row["securityDescriptorInventory"], {
+            "descriptors": 3, "distinctRuleIds": 2, "duplicateRuleIds": 1,
+            "everSuppressed": 2, "external": 1, "inSource": 1,
+        })
+        self.assertEqual(row["securityDiagnosticInventory"], {
+            "reported": 2, "reportedSuppressed": 1, "levels": {"note": 1, "warning": 1},
+        })
+        self.assertEqual(row["reportedSuppressed"], 2)
+        self.assertEqual(row["descriptorSuppression"], {"everSuppressed": 3, "external": 2, "inSource": 2})
+        for private in ("CA5394", "CA0001", "CA0002", "private"):
+            self.assertNotIn(private, json.dumps(row))
+
+    def test_no_security_descriptors_or_results_is_not_evidence_of_execution(self):
+        document = copy.deepcopy(GOOD)
+        run = document["runs"][0]
+        run["tool"]["driver"]["rules"][0]["properties"]["category"] = "Design"
+        row = aggregate_sarif(document)
+        self.assertEqual(row["securityDescriptorInventory"], {
+            "descriptors": 0, "distinctRuleIds": 0, "duplicateRuleIds": 0,
+            "everSuppressed": 0, "external": 0, "inSource": 0,
+        })
+        self.assertEqual(row["securityDiagnosticInventory"],
+                         {"reported": 0, "reportedSuppressed": 0, "levels": {}})
+
+    def test_malformed_result_suppressions_refused(self):
+        for value in (True, "external", {}, None, [1]):
+            document = copy.deepcopy(GOOD)
+            document["runs"][0]["results"][0]["suppressions"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "suppression list"):
+                aggregate_sarif(document)
+
     def test_empty_compiler_run_is_valid_inventory_not_gate_pass(self):
         document = copy.deepcopy(GOOD)
         document["runs"][0]["results"] = []

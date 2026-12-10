@@ -140,6 +140,7 @@ def aggregate_sarif(document: dict) -> dict:
         raise ValueError("Invalid diagnostic descriptor list")
     by_id = {}
     descriptor_suppression = Counter()
+    security_descriptors, security_descriptor_suppression = Counter(), Counter()
     for index, descriptor in enumerate(descriptors):
         if not isinstance(descriptor, dict):
             raise ValueError("Invalid diagnostic descriptor")
@@ -154,11 +155,16 @@ def aggregate_sarif(document: dict) -> dict:
         descriptor_suppression["everSuppressed"] += suppressed
         descriptor_suppression["external"] += "external" in kinds
         descriptor_suppression["inSource"] += "inSource" in kinds
+        if props.get("category") == "Security":
+            security_descriptors[rule] += 1
+            security_descriptor_suppression["everSuppressed"] += suppressed
+            security_descriptor_suppression["external"] += "external" in kinds
+            security_descriptor_suppression["inSource"] += "inSource" in kinds
     results = run.get("results", [])
     if not isinstance(results, list):
         raise ValueError("Invalid diagnostic result list")
-    levels, categories = Counter(), Counter()
-    ca_count = suppressed_count = 0
+    levels, categories, security_levels = Counter(), Counter(), Counter()
+    ca_count = suppressed_count = security_suppressed_count = 0
     for item in results:
         if not isinstance(item, dict):
             raise ValueError("Invalid diagnostic result")
@@ -171,13 +177,19 @@ def aggregate_sarif(document: dict) -> dict:
         levels[level] += 1
         ca_count += bool(re.fullmatch(r"CA[0-9]+", rule))
         category = descriptor.get("properties", {}).get("category", "")
+        suppressions = item.get("suppressions", [])
+        if not isinstance(suppressions, list) or any(not isinstance(entry, dict) for entry in suppressions):
+            raise ValueError("Invalid diagnostic suppression list")
+        suppressed = bool(suppressions)
         if category == "Security":
             categories["security"] += 1
+            security_levels[level] += 1
+            security_suppressed_count += suppressed
         elif category:
             categories["other-described"] += 1
         else:
             categories["unclassified"] += 1
-        suppressed_count += bool(item.get("suppressions"))
+        suppressed_count += suppressed
     return {
         "diagnostics": len(results),
         "caDiagnostics": ca_count,
@@ -187,6 +199,20 @@ def aggregate_sarif(document: dict) -> dict:
         "descriptorCount": len(descriptors),
         "duplicateRuleIdCount": sum(len(indices) > 1 for indices in by_id.values()),
         "descriptorSuppression": dict(sorted(descriptor_suppression.items())),
+        # Descriptor metadata is not evidence that every rule executed.
+        # Publish counts only; never publish product rule IDs, messages or paths.
+        "securityDescriptorInventory": {
+            "descriptors": sum(security_descriptors.values()),
+            "distinctRuleIds": len(security_descriptors),
+            "duplicateRuleIds": sum(count > 1 for count in security_descriptors.values()),
+            **{key: security_descriptor_suppression[key]
+               for key in ("everSuppressed", "external", "inSource")},
+        },
+        "securityDiagnosticInventory": {
+            "reported": categories["security"],
+            "reportedSuppressed": security_suppressed_count,
+            "levels": dict(sorted(security_levels.items())),
+        },
         "compilerVersion": driver["version"],
     }
 

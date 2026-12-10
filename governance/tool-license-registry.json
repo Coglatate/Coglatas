@@ -58,7 +58,25 @@
         "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets",
         "https://github.com/Coglatate/Coglatas/actions/runs/47644919402/artifacts/15985717481",
         "https://github.com/Coglatate/Coglatas/actions/runs/47656772548/artifacts/15990188744"
-      ]
+      ],
+      "latestProductInventory": {
+        "sourceSha": "a593b957e18e2ba4d0f549ab7dfa606e00a9003d",
+        "treeSha": "d340f6d16e243cca7b59db3209f4a5e661a5d89e",
+        "runId": "48499227359",
+        "attempt": "1",
+        "jobId": "148989085572",
+        "artifactId": "16379536908",
+        "archiveSha256": "6adb335572ecd8250d5efb705dfd087e67ba7d1ddb3a06709a54f10fb7d061d1",
+        "archiveBytes": 1878,
+        "archiveDigestVerified": true,
+        "sourceProjects": 5,
+        "trackedSourceCsFiles": 788,
+        "trackedCompiledCsFiles": 788,
+        "trackedCsFilesNotInCompileInputs": 0,
+        "qualityStatus": "NOT_EVALUATED",
+        "releaseAdmission": "NOT_EVALUATED",
+        "limitation": "Compiler input participation is not proof of per-rule execution or SAST equivalence."
+      }
     },
     {
       "id": "semgrep-ce",
