@@ -34,7 +34,7 @@ using Microsoft.Extensions.Options;
 
 namespace Coglatas.Tests.Web;
 
-public sealed class DevelopmentRuntimeHttpPostgreSqlTests
+public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
 {
     private const string PrimaryTenantSlug = "runtime-recording-primary";
     private const string OtherTenantSlug = "runtime-recording-other";

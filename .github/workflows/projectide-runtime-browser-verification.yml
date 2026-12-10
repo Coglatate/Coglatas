@@ -1,0 +1,111 @@
+# One isolated Development browser composition. NO MERGE into any product branch.
+name: ProjectIDE Runtime real browser verification (NO MERGE)
+on:
+  push:
+    branches:
+      - 'verification/projectide-runtime-browser-2273-20261210'
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7@sha256:e754b839f447639b7004895f4d8a4bfcb4e9dbe3a1bc035f27f646562a16fd61
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      COGLATAS_RUNTIME_BROWSER_SOURCE: '8f84c8d3c72d158d9508b2323d0eef698942a21c'
+      COGLATAS_RUNTIME_BROWSER_TREE: 'e19f9d4ae271cc61e7da5f7cfe227bc4a5d0fb74'
+    steps:
+      - name: Checkout exact isolated candidate without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind original product, test spec and test-only fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$COGLATAS_RUNTIME_BROWSER_SOURCE"
+          test "$(git rev-parse HEAD^\{tree\})" = "$COGLATAS_RUNTIME_BROWSER_TREE"
+          printf '%s\n' '.github/workflows/projectide-runtime-browser-verification.yml' 'tests/Coglatas.Tests/Web/DevelopmentRuntimeBrowserQualification.cs' 'tests/Coglatas.Tests/Web/DevelopmentRuntimeHttpPostgreSqlTests.cs' | sort > "$RUNNER_TEMP/expected-runtime-fixture-paths"
+          git diff --name-only HEAD^ HEAD | sort > "$RUNNER_TEMP/actual-runtime-fixture-paths"
+          diff -u "$RUNNER_TEMP/expected-runtime-fixture-paths" "$RUNNER_TEMP/actual-runtime-fixture-paths"
+      - name: Use repository SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Use repository Node runtime
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26'
+      - name: Install locked frontend dependencies and Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh .
+          bash scripts/ci/npm-ci-retry.sh frontend
+          node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Build actual hosted Angular bundle and isolated .NET fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix frontend run build:hosted
+          test -f src/Coglatas.Web/wwwroot/angular-app.marker
+          dotnet restore Coglatas.slnx --locked-mode
+          dotnet build Coglatas.slnx -c Release --no-restore -warnaserror
+      - name: Run the unchanged desktop and mobile Runtime journey against real Kestrel and PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          export COGLATAS_RUNTIME_BROWSER_ROOT="$PWD"
+          export COGLATAS_RUNTIME_BROWSER_FIXTURE="$(git rev-parse HEAD)"
+          export COGLATAS_RUNTIME_BROWSER_RECEIPT="$RUNNER_TEMP/runtime-browser-safe/receipt.json"
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj -c Release --no-build --no-restore \
+            --filter 'FullyQualifiedName=Coglatas.Tests.Web.DevelopmentRuntimeHttpPostgreSqlTests.Runtime_browser_qualifies_both_chromium_projects'
+          git diff --exit-code HEAD --
+          python3 -B - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          p = Path(os.environ["COGLATAS_RUNTIME_BROWSER_RECEIPT"])
+          r = json.loads(p.read_text())
+          assert r["sourceHead"] == os.environ["COGLATAS_RUNTIME_BROWSER_SOURCE"]
+          assert r["sourceTree"] == os.environ["COGLATAS_RUNTIME_BROWSER_TREE"]
+          assert r["fixtureHead"] == os.environ["COGLATAS_RUNTIME_BROWSER_FIXTURE"]
+          assert r["exitCode"] == 0 and r["actualEntryPointExecuted"] is False
+          assert r["operationalProviderActivation"] is False and r["realCookieLogin"] is True
+          assert r["servedIndexSha256"] == hashlib.sha256(Path("src/Coglatas.Web/wwwroot/index.html").read_bytes()).hexdigest()
+          assert len(r["cases"]) == 2
+          assert {v["Project"] for v in r["cases"]} == {"chromium-desktop", "chromium-mobile"}
+          assert all(v["Status"] == "passed" and v["Retry"] == 0 for v in r["cases"])
+          print("Exact unchanged Runtime browser journey: two Chromium projects, first-attempt PASS")
+          PY
+      - name: Retain only the allowlisted receipt
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: projectide-runtime-real-browser-receipt
+          path: ${{ runner.temp }}/runtime-browser-safe/receipt.json
+          if-no-files-found: error
+          retention-days: 14
