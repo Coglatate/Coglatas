@@ -24,12 +24,15 @@ services:
     build:
       context: ../../..
       dockerfile: infra/docker/backend-dev.Dockerfile
+      args:
+        DEV_UID: "${COGLATAS_DEV_UID:-1000}"
+        DEV_GID: "${COGLATAS_DEV_GID:-1000}"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://0.0.0.0:8080
       DOTNET_USE_POLLING_FILE_WATCHER: "true"
       DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER: "true"
-      NUGET_PACKAGES: /root/.nuget/packages
+      NUGET_PACKAGES: /home/coglatas-dev/.nuget/packages
       BACKEND_USE_WATCH: ${BACKEND_USE_WATCH:-false}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-coglatas_dev};Username=${POSTGRES_USER:-coglatas};Password=${POSTGRES_PASSWORD:-coglatas_dev_password}
       Tenancy__AppMode: OnPremSingleTenant
@@ -59,7 +62,7 @@ services:
       - "${COGLATAS_PORT:-8080}:8080"
     volumes:
       - ../../../:/workspace
-      - coglatas_dev_nuget:/root/.nuget/packages
+      - coglatas_dev_nuget_nonroot:/home/coglatas-dev/.nuget/packages
       - coglatas_dev_backend_data:/workspace/src/Coglatas.Web/data
     depends_on:
       postgres:
@@ -75,6 +78,9 @@ services:
     build:
       context: ../../..
       dockerfile: infra/docker/frontend-dev.Dockerfile
+      args:
+        DEV_UID: "${COGLATAS_DEV_UID:-1000}"
+        DEV_GID: "${COGLATAS_DEV_GID:-1000}"
     environment:
       CHOKIDAR_USEPOLLING: "true"
       WATCHPACK_POLLING: "true"
@@ -83,15 +89,18 @@ services:
       - "${FRONTEND_PORT:-4200}:4200"
     volumes:
       - ../../../frontend:/workspace/frontend
-      - coglatas_dev_frontend_node_modules:/workspace/frontend/node_modules
-      - coglatas_dev_frontend_npm_cache:/home/node/.npm
+      - coglatas_dev_frontend_node_modules_nonroot:/workspace/frontend/node_modules
+      - coglatas_dev_frontend_npm_cache_nonroot:/home/coglatas-dev/.npm
     depends_on:
       backend:
         condition: service_started
 
 volumes:
   coglatas_dev_pgdata:
-  coglatas_dev_nuget:
+  coglatas_dev_nuget_nonroot:
+    name: "${COMPOSE_PROJECT_NAME:-coglatas}_coglatas_dev_nuget_nonroot_${COGLATAS_DEV_UID:-1000}_${COGLATAS_DEV_GID:-1000}_v2"
   coglatas_dev_backend_data:
-  coglatas_dev_frontend_node_modules:
-  coglatas_dev_frontend_npm_cache:
+  coglatas_dev_frontend_node_modules_nonroot:
+    name: "${COMPOSE_PROJECT_NAME:-coglatas}_coglatas_dev_frontend_node_modules_nonroot_${COGLATAS_DEV_UID:-1000}_${COGLATAS_DEV_GID:-1000}_v2"
+  coglatas_dev_frontend_npm_cache_nonroot:
+    name: "${COMPOSE_PROJECT_NAME:-coglatas}_coglatas_dev_frontend_npm_cache_nonroot_${COGLATAS_DEV_UID:-1000}_${COGLATAS_DEV_GID:-1000}_v2"
