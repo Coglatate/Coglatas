@@ -65,7 +65,7 @@ describe('TenantSwitchFacade', () => {
   });
 
   it('uses CSRF-protected tenant switch and refreshes verified session context', () => {
-    const emitted: Array<AuthCurrentTenant | null> = [];
+    const emitted: (AuthCurrentTenant | null)[] = [];
     rightPanel.setMode('expanded');
     rightPanel.setSelectedTab('members');
 
@@ -122,7 +122,7 @@ describe('TenantSwitchFacade', () => {
   });
 
   it('does not send the tenant switch mutation when CSRF token acquisition fails', () => {
-    const emitted: Array<AuthCurrentTenant | null> = [];
+    const emitted: (AuthCurrentTenant | null)[] = [];
 
     tenantSwitch.switchTenant('tenant-next').subscribe((tenant) => emitted.push(tenant));
 

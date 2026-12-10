@@ -1,3 +1,4 @@
+import { LowerCasePipe } from '@angular/common';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 
@@ -12,7 +13,8 @@ interface MemberRoleBadgeCellParams {
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-member-role-badge',
   standalone: true,
-  template: `<span [class]="'role-badge role-badge--' + role.toLowerCase()">{{ roleLabel() }}</span>`,
+  imports: [LowerCasePipe],
+  template: `<span [class]="'role-badge role-badge--' + (role | lowercase)">{{ roleLabel() }}</span>`,
   styles: [
     `
       .role-badge {

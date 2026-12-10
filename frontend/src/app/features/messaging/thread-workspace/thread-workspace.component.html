@@ -11,15 +11,15 @@
   @if (facade.threadTabs().length > 0) {
     <div class="workspace__tab-navigation">
       <div #tabStrip class="workspace__tabs" role="tablist" [attr.aria-label]="i18n.translate('messaging.workspace.tabs')">
-        @for (tab of facade.threadTabs(); track tab.identity.rootMessageId; let index = $index) {
+        @for (tab of facade.threadTabs(); track tab.identity.rootMessageId) {
           <button type="button" role="tab" class="workspace__tab"
             [attr.id]="'thread-tab-' + safeId(tab.identity.rootMessageId)"
             [attr.data-testid]="'thread-tab-' + safeId(tab.identity.rootMessageId)"
             [attr.aria-selected]="facade.thread().rootMessageId === tab.identity.rootMessageId"
             [attr.tabindex]="facade.thread().rootMessageId === tab.identity.rootMessageId ? 0 : -1"
             aria-controls="thread-workspace-panel"
-            (keydown)="onTabKeydown($event, index)" (click)="selectTab(tab.identity.rootMessageId)">
-            {{ tabLabel(tab.identity.rootMessageId, index) }}
+            (keydown)="onTabKeydown($event, $index)" (click)="selectTab(tab.identity.rootMessageId)">
+            {{ tabLabel(tab.identity.rootMessageId, $index) }}
           </button>
         }
       </div>

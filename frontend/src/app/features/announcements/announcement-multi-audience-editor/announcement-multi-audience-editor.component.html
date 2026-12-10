@@ -26,19 +26,19 @@
     >
       <h3>選択中の配信対象</h3>
       <ul>
-        @for (audience of selectedAudiences(); track audience.key; let index = $index) {
+        @for (audience of selectedAudiences(); track audience.key) {
           <li>
             <span>
               <strong>{{ audience.displayName }}</strong>
               <small>
                 {{ audience.scope === 'group' ? 'Group' : audience.scope === 'channel' ? 'Channel' : audience.scope }}
-                @if (index === 0) { · primary }
+                @if ($first) { · primary }
                 @if (audience.recipientCount !== undefined) {
                   · {{ audience.recipientCount.toLocaleString('ja-JP') }} recipients
                 }
               </small>
             </span>
-            @if (index > 0 && isEditable()) {
+            @if (!$first && isEditable()) {
               <button
                 type="button"
                 (click)="removeAudience(audience.key)"

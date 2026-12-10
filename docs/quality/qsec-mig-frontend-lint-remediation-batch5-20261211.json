@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_LINT_VERIFIED_REMEDIATION_PENDING",
+  "sourceSha": "5977fd7051a83417db47fbc752292819a5fc384e",
+  "treeSha": "b965589fa5e5cbec6dbb1036021e50735a7b52ce",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedOn": "2026-12-11",
+  "parentIssue": 2633,
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": "48560365194",
+    "jobId": 149200749265,
+    "artifactId": 16413031344,
+    "archiveBytes": 2258985,
+    "archiveSha256": "57f58dd852ac11f1c8f96454b4904daf5861e9017a595193ce94d375f83b2cb0",
+    "summarySha256": "965f4a12a0df79eec77569eb269804d2a35f15cfa5a3f6f152b6f97941bf6b31",
+    "ruleDebtSha256": "3cc8aa6cac6d348f7c61f36e6c327f7acdd679f021b97dc70695927c4a2f6c79",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "candidate": {
+    "sourceSha": "5977fd7051a83417db47fbc752292819a5fc384e",
+    "runId": "48560365311",
+    "jobId": 149200749270,
+    "artifactId": 16411208590,
+    "archiveBytes": 2245784,
+    "archiveSha256": "698a39c68fa1e52ff565ec7f00ab2a3fb44494a7b1409441f54568dbca5a0b88",
+    "summarySha256": "0836070bdf1f32e6087a08a4236f1496c5def0fdd64672507851fa7a51610c19",
+    "ruleDebtSha256": "81f81aef6f0e1e628c167a51dd07e757aafd823460373b86b0b213a761eafab2",
+    "eslintNativeSha256": "dc9059c9650556f84d96b09755876515da53158febd8ca3aad18f3ddd7b4fe50",
+    "stylelintNativeSha256": "5b80b121c2311206d5b3d5ab58792f0e183df845d7c612d53c4e1a5e8ee48056",
+    "eslintFindings": 82705,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 134,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "archiveDigestsIndependentlyVerified": true,
+    "sharedRuleRowsAgainstMain": 188,
+    "sharedRuleIncreasesAgainstMain": 0,
+    "sharedRuleBaselineMismatchesAgainstMain": 0,
+    "mainOnlyRules": [
+      "declaration-empty-line-before",
+      "prefer-arrow-callback",
+      "no-regex-spaces",
+      "no-multi-assign",
+      "no-useless-return",
+      "selector-attribute-quotes",
+      "scss/double-slash-comment-empty-line-before"
+    ],
+    "candidateOnlyRules": 0,
+    "previousCandidateSourceSha": "30f03816a4f4f367a4fff42adee52280477ae332",
+    "previousCandidateArchiveSha256": "d46f8a2ca0ba914ccca77c76fc31988ff94fad8316bc613619d1c6f56bf13268",
+    "previousCandidateSharedRuleRows": 188,
+    "previousCandidateSharedRuleIncreases": 0,
+    "previousCandidateSharedRuleBaselineMismatches": 0,
+    "previousCandidateOnlyRules": [
+      "prefer-arrow-callback"
+    ],
+    "previousCandidateEslintFindings": 82714,
+    "previousCandidateEslintRegressions": 139,
+    "remainingStylelint": [
+      {
+        "rule": "selector-class-pattern",
+        "current": 2548,
+        "baseline": 2133
+      },
+      {
+        "rule": "selector-pseudo-element-no-unknown",
+        "current": 58,
+        "baseline": 53
+      }
+    ]
+  },
+  "remediation": {
+    "status": "PENDING_HOSTED_QUALIFICATION",
+    "targets": [
+      {
+        "rule": "@angular-eslint/template/prefer-contextual-for-variables",
+        "current": 16,
+        "baseline": 13,
+        "targetedNativeDiagnostics": 3,
+        "projectedCurrent": 13
+      },
+      {
+        "rule": "@angular-eslint/prefer-host-metadata-property",
+        "current": 11,
+        "baseline": 10,
+        "targetedNativeDiagnostics": 1,
+        "projectedCurrent": 10
+      },
+      {
+        "rule": "@angular-eslint/template/prefer-built-in-pipes",
+        "current": 3,
+        "baseline": 2,
+        "targetedNativeDiagnostics": 1,
+        "projectedCurrent": 2
+      },
+      {
+        "rule": "@typescript-eslint/array-type",
+        "current": 20,
+        "baseline": 17,
+        "targetedNativeDiagnostics": 3,
+        "projectedCurrent": 17
+      }
+    ],
+    "files": [
+      {
+        "path": "frontend/src/app/features/announcements/announcement-editor/announcement-editor.component.html",
+        "sourceBlobSha1": "65ec884dcc83a56bd326cddd4ea3eaee6b3834be",
+        "rules": [
+          "@angular-eslint/template/prefer-contextual-for-variables"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/announcements/announcement-multi-audience-editor/announcement-multi-audience-editor.component.html",
+        "sourceBlobSha1": "1835a2bf3c8f606484ef89f1489de0a4e73360b8",
+        "rules": [
+          "@angular-eslint/template/prefer-contextual-for-variables"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/thread-workspace/thread-workspace.component.html",
+        "sourceBlobSha1": "f0f455bb9666837a543b6794720088145a85d198",
+        "rules": [
+          "@angular-eslint/template/prefer-contextual-for-variables"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/conversation-settings-panel/conversation-settings-panel.component.ts",
+        "sourceBlobSha1": "54fedcc973c833247a0240e088e06b7b2797d704",
+        "rules": [
+          "@angular-eslint/prefer-host-metadata-property"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/workspaces/member-role-badge/member-role-badge.component.ts",
+        "sourceBlobSha1": "d363d180205343ee319ac4c8f180f66b8a4ac621",
+        "rules": [
+          "@angular-eslint/template/prefer-built-in-pipes"
+        ]
+      },
+      {
+        "path": "frontend/src/app/core/realtime/realtime.facade.spec.ts",
+        "sourceBlobSha1": "42159251d45dcc73182414d85d40f458093bf925",
+        "rules": [
+          "@typescript-eslint/array-type"
+        ]
+      },
+      {
+        "path": "frontend/src/app/core/tenant/tenant-switch.facade.spec.ts",
+        "sourceBlobSha1": "98b9d1c76e8a7ac905d6a3f10d03ec53ca146820",
+        "rules": [
+          "@typescript-eslint/array-type",
+          "@typescript-eslint/array-type"
+        ]
+      }
+    ],
+    "constraints": [
+      "Use Angular contextual count, first-item and index variables in the same loops. Preserve labels, disabled states, tracking, keydown argument and click behavior.",
+      "Move the existing document Escape event binding into existing component host metadata without changing handler body or target.",
+      "Use Angular LowerCasePipe for the existing role class suffix with the typed string role; preserve CSS and role labels.",
+      "Array syntax changes preserve element types and runtime test logic. No test assertion, source scope, baseline, suppression or required-check change.",
+      "New or increased cross-rule findings, compiler results and actual behavior must be checked on the new revision; targeted counts are projections only. No scanner activation."
+    ],
+    "predictedRuleReductionsOnly": true
+  },
+  "validation": {
+    "priorAngularTests": 2361,
+    "priorAngularTestFiles": 176,
+    "priorToolingRegressionTests": 308,
+    "priorTargetedNodeTests": 76,
+    "priorTargetedNodeFailed": 0,
+    "priorTargetedNodeSkipped": 0,
+    "updatedHead": "NOT_EVALUATED",
+    "requireActualLintAndAngularQualification": true
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

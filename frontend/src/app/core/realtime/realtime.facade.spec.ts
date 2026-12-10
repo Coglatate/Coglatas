@@ -699,7 +699,7 @@ describe('RealtimeFacade', () => {
     const earlierCatchUp = new Promise<void>((resolve) => { releaseEarlierCatchUp = resolve; });
     let signalEarlierCatchUp!: () => void;
     const earlierCatchUpStarted = new Promise<void>((resolve) => { signalEarlierCatchUp = resolve; });
-    const observed: Array<{ route: string; denied: boolean }> = [];
+    const observed: { route: string; denied: boolean }[] = [];
     const originalSubscribe = transport.subscribe.bind(transport);
     transport.subscribe = async (request) => {
       if (request.subscriptionType === 'project' && request.resourceId === deniedProjectId) {
