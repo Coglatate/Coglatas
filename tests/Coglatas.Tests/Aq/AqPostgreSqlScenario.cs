@@ -10,7 +10,7 @@ namespace Coglatas.Tests.Aq;
 internal static class AqPostgreSqlScenario
 {
     public static Task WithHostedEventAsync(Func<string, AdmissionHost, Project, ActivityEvent, Task> scenario,
-        bool enableDraftArchival = false, bool enableReceptionStopNotices = false) =>
+        bool enableDraftArchival = false, bool enableReceptionStopNotices = false, bool enableTestPublicationRepin = false) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(),
             async database =>
@@ -22,8 +22,10 @@ internal static class AqPostgreSqlScenario
                     settings["AQ:EnableQuestionDraftArchival"] = "true";
                 if (enableReceptionStopNotices)
                     settings["AQ:EnableReceptionStopNotices"] = "true";
+                if (enableTestPublicationRepin)
+                    settings["AQ:EnableTestPublicationRepin"] = "true";
                 await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides: settings,
-                    environmentName: enableReceptionStopNotices ? "Test" : "Development");
+                    environmentName: enableReceptionStopNotices || enableTestPublicationRepin ? "Test" : "Development");
                 var (project, activity) = await SeedEventAsync(database, host);
                 await scenario(database, host, project, activity);
             });
