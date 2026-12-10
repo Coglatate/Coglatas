@@ -187,7 +187,9 @@ jobs:
           PY
 
       - name: Test exact composition and SARIF false-green controls
-        run: python3 -B -m unittest discover -s tests/ci -p test_projectide_entry_resharper.py -v
+        run: |
+          python3 -B -m unittest discover -s tests/ci -p test_projectide_entry_resharper.py -v
+          python3 -B -m unittest discover -s tests/ci -p test_projectide_resharper_integration_gate.py -v
 
       - name: Prepare exact independent project composition when selected
         env:

@@ -27,7 +27,7 @@ The original #1946 sequencing discrepancy remains historical evidence.
 
    ```sh
    python3 -B scripts/ci/projectide_resharper_integration_gate.py \
-     --repository NYGsatoshi/Coglatas --pr "$pr" \
+     --repository Coglatate/Coglatas --pr "$pr" \
      --expected-head "$head" --expected-base "$base" --expected-tree "$tree" \
      --run-id "$run" --attempt "$attempt" > "$receipt"
    ```
