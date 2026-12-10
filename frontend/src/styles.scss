@@ -106,53 +106,168 @@ strong {
   overflow-wrap: anywhere;
 }
 
-.files-page__search-form { display: grid; gap: 10px; }
+.files-page__search-form {
+  display: grid;
+  gap: 10px;
+}
+
 .files-page__search-heading,
-.files-page__filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.files-page__search-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px; }
-.files-page__search-controls label { display: grid; min-width: 0; }
+.files-page__filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.files-page__search-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 8px;
+}
+
+.files-page__search-controls label {
+  display: grid;
+  min-width: 0;
+}
+
 .files-page__search-controls input,
 .files-page__search-controls select,
 .files-page__search-submit,
-.files-page__search-clear { min-width: 0; min-height: 40px; }
+.files-page__search-clear {
+  min-width: 0;
+  min-height: 40px;
+}
 
 /* File-sharing dialog and badges are global so this focused enhancement does
    not push the Files component beyond its per-component style budget. */
 // Keep native AG column scrolling inside the Files inventory viewport.
 app-files-page .files-page__desktop-grid .app-data-grid__grid { width: 100%; }
-app-files-page .files-page__access-badge { width: fit-content; margin-top: 6px !important; border: 1px solid var(--coglatas-color-border-default); border-radius: 999px; padding: 3px 8px; font-size: .76rem; font-weight: 900; }
+
+app-files-page .files-page__access-badge {
+  width: fit-content;
+  margin-top: 6px !important;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: .76rem;
+  font-weight: 900;
+}
+
 app-files-page .files-page__sharing,
 app-files-page .files-page__sharing-section,
-app-files-page .files-page__sharing-add-controls { display: grid; gap: 10px; }
+app-files-page .files-page__sharing-add-controls {
+  display: grid;
+  gap: 10px;
+}
+
 app-files-page .files-page__sharing p,
 app-files-page .files-page__sharing h3,
 app-files-page .files-page__sharing-recipient-list { margin: 0; }
-app-files-page .files-page__sharing-error { color: var(--coglatas-color-danger); font-weight: 900; }
+
+app-files-page .files-page__sharing-error {
+  color: var(--coglatas-color-danger);
+  font-weight: 900;
+}
+
 app-files-page .files-page__sharing-policy,
-app-files-page .files-page__sharing-recipient-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-app-files-page .files-page__sharing-policy { justify-content: flex-start; font-weight: 900; }
-app-files-page .files-page__sharing-section { border-top: 1px solid var(--coglatas-color-border-default); padding-top: 12px; }
-app-files-page .files-page__sharing-recipient-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+app-files-page .files-page__sharing-recipient-list li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+app-files-page .files-page__sharing-policy {
+  justify-content: flex-start;
+  font-weight: 900;
+}
+
+app-files-page .files-page__sharing-section {
+  border-top: 1px solid var(--coglatas-color-border-default);
+  padding-top: 12px;
+}
+
+app-files-page .files-page__sharing-recipient-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
 app-files-page .files-page__sharing-recipient-list span { overflow-wrap: anywhere; }
-app-files-page .files-page__sharing-add-controls label { display: grid; gap: 4px; }
+
+app-files-page .files-page__sharing-add-controls label {
+  display: grid;
+  gap: 4px;
+}
+
 app-files-page .files-page__sharing-add-controls select,
 app-files-page .files-page__sharing-recipient-list button,
-app-files-page .files-page__sharing-add-controls button { min-height: 42px; font: inherit; }
+app-files-page .files-page__sharing-add-controls button {
+  min-height: 42px;
+  font: inherit;
+}
+
 app-files-page .files-page__sharing input:focus-visible,
 app-files-page .files-page__sharing button:focus-visible,
-app-files-page .files-page__sharing select:focus-visible { outline: 3px solid var(--coglatas-color-focus); outline-offset: 2px; }
+app-files-page .files-page__sharing select:focus-visible {
+  outline: 3px solid var(--coglatas-color-focus);
+  outline-offset: 2px;
+}
 
 /* The Announcement creation-flow controls are global only to stay within the
    editor component's established style budget. They remain scoped to its host. */
 app-announcement-editor .announcement-editor__progress,
 app-announcement-editor .announcement-editor__step,
-app-announcement-editor .announcement-editor__review-edits { display: grid; gap: 10px; min-width: 0; }
-app-announcement-editor .announcement-editor__progress { border: 1px solid var(--coglatas-color-border-default); border-radius: 8px; padding: 12px; background: var(--coglatas-color-bg-elevated); }
-app-announcement-editor .announcement-editor__progress p { margin: 0; color: var(--coglatas-color-text-primary); font-size: .88rem; font-weight: 900; }
-app-announcement-editor .announcement-editor__progress ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+app-announcement-editor .announcement-editor__review-edits {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+app-announcement-editor .announcement-editor__progress {
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--coglatas-color-bg-elevated);
+}
+
+app-announcement-editor .announcement-editor__progress p {
+  margin: 0;
+  color: var(--coglatas-color-text-primary);
+  font-size: .88rem;
+  font-weight: 900;
+}
+
+app-announcement-editor .announcement-editor__progress ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 app-announcement-editor .announcement-editor__progress button,
-app-announcement-editor .announcement-editor__review-edits button { display: inline-flex; min-width: 0; min-height: 44px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--coglatas-color-border-default); border-radius: 6px; padding: 7px 10px; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); font: inherit; font-weight: 800; overflow-wrap: anywhere; }
-app-announcement-editor .announcement-editor__progress button[aria-current='step'] { border-color: var(--coglatas-color-action-primary); background: var(--coglatas-color-bg-selected); }
+app-announcement-editor .announcement-editor__review-edits button {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: var(--coglatas-color-bg-control);
+  color: var(--coglatas-color-text-primary);
+  font: inherit;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+app-announcement-editor .announcement-editor__progress button[aria-current='step'] {
+  border-color: var(--coglatas-color-action-primary);
+  background: var(--coglatas-color-bg-selected);
+}
 app-announcement-editor .announcement-editor__progress button:disabled { opacity: .72; }
 app-announcement-editor [hidden] { display: none !important; }
 app-announcement-editor .announcement-editor__row--single { grid-template-columns: minmax(0, 1fr); }
@@ -183,20 +298,67 @@ app-announcement-editor .announcement-editor__step-actions { flex-wrap: wrap; }
   cursor: pointer;
   transition: background-color var(--coglatas-motion-duration-fast), border-color var(--coglatas-motion-duration-fast), color var(--coglatas-motion-duration-fast), transform var(--coglatas-motion-duration-fast);
 }
-.coglatas-button--primary { border-color: var(--coglatas-color-action-primary-fill); background: var(--coglatas-color-action-primary-fill); color: var(--coglatas-color-action-primary-text); }
-.coglatas-button--secondary { border-color: var(--coglatas-color-border-default); background: var(--coglatas-color-bg-elevated); color: var(--coglatas-color-text-primary); }
-.coglatas-button--quiet { border-color: transparent; background: transparent; color: var(--coglatas-color-action-primary); }
-.coglatas-button--danger { border-color: var(--coglatas-color-danger); background: var(--coglatas-color-danger-subtle); color: var(--coglatas-color-danger); }
-.coglatas-button:hover:not(:disabled) { border-color: var(--coglatas-color-action-primary); background: var(--coglatas-color-bg-selected); color: var(--coglatas-color-text-primary); }
+
+.coglatas-button--primary {
+  border-color: var(--coglatas-color-action-primary-fill);
+  background: var(--coglatas-color-action-primary-fill);
+  color: var(--coglatas-color-action-primary-text);
+}
+
+.coglatas-button--secondary {
+  border-color: var(--coglatas-color-border-default);
+  background: var(--coglatas-color-bg-elevated);
+  color: var(--coglatas-color-text-primary);
+}
+
+.coglatas-button--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--coglatas-color-action-primary);
+}
+
+.coglatas-button--danger {
+  border-color: var(--coglatas-color-danger);
+  background: var(--coglatas-color-danger-subtle);
+  color: var(--coglatas-color-danger);
+}
+
+.coglatas-button:hover:not(:disabled) {
+  border-color: var(--coglatas-color-action-primary);
+  background: var(--coglatas-color-bg-selected);
+  color: var(--coglatas-color-text-primary);
+}
 .coglatas-button--primary:focus-visible { outline-color: var(--coglatas-color-text-heading); }
-.coglatas-button--primary:hover:not(:disabled) { border-color: var(--coglatas-color-action-primary-fill); background: var(--coglatas-color-action-primary-fill-hover); color: var(--coglatas-color-action-primary-text); }
+
+.coglatas-button--primary:hover:not(:disabled) {
+  border-color: var(--coglatas-color-action-primary-fill);
+  background: var(--coglatas-color-action-primary-fill-hover);
+  color: var(--coglatas-color-action-primary-text);
+}
 .coglatas-button:active:not(:disabled) { transform: translateY(1px); }
-.coglatas-button:disabled, .coglatas-button[aria-disabled='true'] { cursor: not-allowed; opacity: .58; }
-.coglatas-action-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--coglatas-space-2); }
+
+.coglatas-button:disabled, .coglatas-button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: .58;
+}
+
+.coglatas-action-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--coglatas-space-2);
+}
+
 @media (max-width: 40rem) {
-  .coglatas-action-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .coglatas-action-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
   .coglatas-action-toolbar > .coglatas-button { width: 100%; }
 }
+
 @media (prefers-reduced-motion: reduce) { .coglatas-button { transition: none; } }
 
 @media (pointer: coarse) {

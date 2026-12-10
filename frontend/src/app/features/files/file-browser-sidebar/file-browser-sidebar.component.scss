@@ -1,38 +1,229 @@
-:host { display: block; color: var(--coglatas-color-text-secondary); }
-.browser { box-sizing: border-box; width: min(var(--browser-width), 100%); min-height: 100%; padding: 12px; border: 1px solid var(--coglatas-color-border-default); border-radius: 7px; background: var(--coglatas-color-bg-surface); transition: width 160ms ease; overflow: hidden; }
-.browser__heading, .browser__tree-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.browser__heading { min-height: 36px; color: var(--coglatas-color-text-primary); font-size: 17px; font-weight: 700; }
-.browser__heading button { margin-left: auto; border: 0; background: transparent; color: var(--coglatas-color-text-secondary); border-radius: 4px; padding: 6px; }
-.browser__shortcuts { display: grid; gap: 8px; margin: 8px 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--coglatas-color-border-default); }
-.browser__shortcuts button { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; line-height: 1.4; text-align: left; cursor: pointer; }
+:host {
+  display: block;
+  color: var(--coglatas-color-text-secondary);
+}
+
+.browser {
+  box-sizing: border-box;
+  width: min(var(--browser-width), 100%);
+  min-height: 100%;
+  padding: 12px;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 7px;
+  background: var(--coglatas-color-bg-surface);
+  transition: width 160ms ease;
+  overflow: hidden;
+}
+
+.browser__heading, .browser__tree-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.browser__heading {
+  min-height: 36px;
+  color: var(--coglatas-color-text-primary);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.browser__heading button {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--coglatas-color-text-secondary);
+  border-radius: 4px;
+  padding: 6px;
+}
+
+.browser__shortcuts {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--coglatas-color-border-default);
+}
+
+.browser__shortcuts button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
 .browser__shortcuts button:hover { background: var(--coglatas-color-bg-hover); }
-.browser__shortcuts button.is-active { background: var(--coglatas-color-bg-selected); color: var(--coglatas-color-action-primary); font-weight: 600; }
-.browser__tree-heading { margin: 8px 4px; color: var(--coglatas-color-text-primary); font-size: 12px; }
-.browser__tree-heading span, .browser__resize span, .browser__empty { color: var(--coglatas-color-text-secondary); font-size: 11px; }
-.browser__tree { display: grid; gap: 2px; }
-.browser__treeitem { display: flex; align-items: center; min-height: 38px; padding-left: calc((var(--tree-level) - 1) * 1rem); border: 2px solid transparent; border-radius: 4px; font-size: 12px; }
-.browser__treeitem.is-selected { background: var(--coglatas-color-bg-selected); color: var(--coglatas-color-action-primary); }
-.browser__treeitem:focus, .browser__treeitem.is-focused { border-color: var(--coglatas-color-focus); outline: none; }
-.browser__disclosure, .browser__folder, .browser__move { border: 0; background: transparent; color: inherit; cursor: pointer; }
-.browser__disclosure { display: grid; place-items: center; width: 26px; height: 30px; padding: 0; }
-.browser__disclosure:disabled { opacity: 0; cursor: default; }
+
+.browser__shortcuts button.is-active {
+  background: var(--coglatas-color-bg-selected);
+  color: var(--coglatas-color-action-primary);
+  font-weight: 600;
+}
+
+.browser__tree-heading {
+  margin: 8px 4px;
+  color: var(--coglatas-color-text-primary);
+  font-size: 12px;
+}
+
+.browser__tree-heading span, .browser__resize span, .browser__empty {
+  color: var(--coglatas-color-text-secondary);
+  font-size: 11px;
+}
+
+.browser__tree {
+  display: grid;
+  gap: 2px;
+}
+
+.browser__treeitem {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding-left: calc((var(--tree-level) - 1) * 1rem);
+  border: 2px solid transparent;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.browser__treeitem.is-selected {
+  background: var(--coglatas-color-bg-selected);
+  color: var(--coglatas-color-action-primary);
+}
+
+.browser__treeitem:focus, .browser__treeitem.is-focused {
+  border-color: var(--coglatas-color-focus);
+  outline: none;
+}
+
+.browser__disclosure, .browser__folder, .browser__move {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.browser__disclosure {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+}
+
+.browser__disclosure:disabled {
+  opacity: 0;
+  cursor: default;
+}
 .browser__disclosure .is-expanded { transform: rotate(90deg); }
-.browser__folder { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; padding: 6px 4px; text-align: left; }
-.browser__folder svg { color: var(--coglatas-color-action-primary); flex-shrink: 0; }
-.browser__folder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser__move { flex: 0 0 auto; min-width: 30px; min-height: 30px; border-radius: 4px; opacity: .68; }
-.browser__move:hover, .browser__move:focus-visible { background: var(--coglatas-color-bg-hover); opacity: 1; }
-.browser__resize { display: grid; gap: 4px; margin-top: 16px; }
-.browser__resize input { width: 100%; accent-color: var(--coglatas-color-action-primary); }
+
+.browser__folder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  padding: 6px 4px;
+  text-align: left;
+}
+
+.browser__folder svg {
+  color: var(--coglatas-color-action-primary);
+  flex-shrink: 0;
+}
+
+.browser__folder span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser__move {
+  flex: 0 0 auto;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 4px;
+  opacity: .68;
+}
+
+.browser__move:hover, .browser__move:focus-visible {
+  background: var(--coglatas-color-bg-hover);
+  opacity: 1;
+}
+
+.browser__resize {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.browser__resize input {
+  width: 100%;
+  accent-color: var(--coglatas-color-action-primary);
+}
 .browser--collapsed { padding-inline: 7px; }
-.browser--collapsed .browser__shortcuts button { justify-content: center; padding-inline: 0; }
-.browser--collapsed .browser__shortcuts span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--coglatas-color-focus); outline-offset: 2px; }
+
+.browser--collapsed .browser__shortcuts button {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.browser--collapsed .browser__shortcuts span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 3px solid var(--coglatas-color-focus);
+  outline-offset: 2px;
+}
+
 @media (max-width: 860px) {
   :host { min-width: 0; }
-  .browser { width: 100%; min-height: 0; padding: 4px; border-inline-end: 0; transition: none; }
+
+  .browser {
+    width: 100%;
+    min-height: 0;
+    padding: 4px;
+    border-inline-end: 0;
+    transition: none;
+  }
   .browser > :not(.browser__shortcuts) { display: none; }
-  .browser__shortcuts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; border: 0; }
-  .browser__shortcuts button { flex: 1; justify-content: center; min-height: 44px; padding: 8px 4px; gap: 4px; }
-  .browser--collapsed .browser__shortcuts span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+
+  .browser__shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .browser__shortcuts button {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 4px;
+    gap: 4px;
+  }
+
+  .browser--collapsed .browser__shortcuts span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
 }
