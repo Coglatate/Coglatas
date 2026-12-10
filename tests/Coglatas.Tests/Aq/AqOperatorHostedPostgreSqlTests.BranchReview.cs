@@ -1,10 +1,16 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
+using Coglatas.Application.Common;
+using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Tests.PostgreSql;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
 
@@ -292,6 +298,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 await AssertWriteStatus(HttpStatusCode.NotFound, graphRoute, new AqBindCommonBranchGraphRequest(
                     versionNo, secondGraph.Revision, secondChosen.GetProperty("snapshotId").GetGuid(), secondGraph.Digest));
                 Assert.Equal(2, (await GetAsync(host.Client, graphRoute)).GetProperty("items").GetArrayLength());
+                manage.RevokedAt = null;
+                await grantDb.SaveChangesAsync();
             }
 
             using (var wrongFormGraphs = await host.Client.GetAsync(
@@ -304,6 +312,12 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261206083250_AddSurveyBranchReviewSnapshots"));
             Assert.Equal(PostgresErrorCodes.CheckViolation, graphRollback.SqlState);
             Assert.Contains("while it contains graph versions", graphRollback.MessageText);
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+            var firstRepin = new AqRepinTestPublicationRequest(binding, firstGraph.Id, firstGraph.Digest,
+                firstChosen.GetProperty("candidateSchemaDigest").GetString(), 0);
+            var nextRepin = new AqRepinTestPublicationRequest(binding, secondGraph.Id, secondGraph.Digest,
+                secondChosen.GetProperty("candidateSchemaDigest").GetString(), 1);
+            await AssertTestPublicationRepinAsync(database, host, targetId, firstRepin, nextRepin);
             Assert.Equal(2, (await GetAsync(host.Client, graphRoute)).GetProperty("items").GetArrayLength());
             Assert.Equal(currentPublic.GetProperty("schemaDigest").GetString(),
                 (await GetAsync(guest, publicRoute)).GetProperty("schemaDigest").GetString());
@@ -333,5 +347,115 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var response = await SendAsync(host.Client, HttpMethod.Post, route, command);
                 Assert.Equal(expected, response.StatusCode);
             }
-        }, enableDraftArchival: true);
+        }, enableDraftArchival: true, enableTestPublicationRepin: true);
+
+    private static async Task AssertTestPublicationRepinAsync(string database, AdmissionHost host, Guid targetId,
+        AqRepinTestPublicationRequest initial, AqRepinTestPublicationRequest next)
+    {
+        await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var session = await db.Set<Session>().SingleAsync(row => row.UserId == host.Actor.Id && row.RevokedAt == null);
+        var badReview = await RepinAsync(initial with { CandidateSchemaDigest = new string('0', 64) });
+        Assert.False(badReview.IsSuccess);
+        var staleLinear = await RepinAsync(initial with
+        {
+            ReviewedLinearBinding = initial.ReviewedLinearBinding! with
+            {
+                TargetVersionNo = initial.ReviewedLinearBinding.TargetVersionNo - 1
+            }
+        });
+        Assert.Equal("RowVersionConflict", staleLinear.ErrorDetail!.Code);
+        Assert.Empty(await db.Set<SurveyTestPublicationBinding>().ToArrayAsync());
+        var first = await RepinAsync(initial);
+        Assert.True(first.IsSuccess, first.ErrorDetail?.Message);
+        Assert.Equal(1, first.Value!.Revision);
+        Assert.False((await RepinAsync(initial)).IsSuccess);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION test_fail_repin_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION 'Synthetic required repin audit failure';
+            END $$;
+            CREATE TRIGGER test_fail_repin_audit BEFORE INSERT ON audit_logs
+                FOR EACH ROW WHEN (NEW."Action" = 'aq.target.test-publication.repin')
+                EXECUTE FUNCTION test_fail_repin_audit();
+            """);
+        var auditError = await Assert.ThrowsAsync<DbUpdateException>(() => RepinAsync(next));
+        var postgres = Assert.IsType<PostgresException>(auditError.InnerException);
+        Assert.Contains("Synthetic required repin audit failure", postgres.MessageText);
+        Assert.Single(await db.Set<SurveyTestPublicationBinding>().ToArrayAsync());
+        Assert.Equal(1, await db.AuditLogs.CountAsync(row => row.Action == AqSurveyManagementService.TestPublicationRepinAction));
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER test_fail_repin_audit ON audit_logs; DROP FUNCTION test_fail_repin_audit();");
+
+        var competing = await Task.WhenAll(RepinAsync(next), RepinAsync(next));
+        var completed = Assert.Single(competing, outcome => outcome.IsSuccess);
+        Assert.Equal(2, completed.Value!.Revision);
+        var rows = await db.Set<SurveyTestPublicationBinding>().AsNoTracking().OrderBy(row => row.Revision).ToArrayAsync();
+        Assert.Equal([first.Value.Id, completed.Value.Id], rows.Select(row => row.Id));
+        Assert.Equal([initial.BranchGraphVersionId, next.BranchGraphVersionId], rows.Select(row => row.BranchGraphVersionId));
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(host.Tenant.Id, row.TenantId);
+            Assert.Equal(host.Actor.Id, row.PublishedByUserId);
+            Assert.Equal(initial.ReviewedLinearBinding!.PublicationId, row.LinearPublicationId);
+        });
+        var audits = await db.AuditLogs.Where(row => row.Action == AqSurveyManagementService.TestPublicationRepinAction)
+            .ToArrayAsync();
+        Assert.Equal(rows.Select(row => (Guid?)row.Id).Order(), audits.Select(row => row.EntityId).Order());
+        Assert.All(audits, row => Assert.Equal(host.Actor.Id, row.ActorUserId));
+
+        var manage = await db.Set<CapabilityGrant>().SingleAsync(row => row.SubjectUserId == host.Actor.Id &&
+            row.ScopeId == host.Workspace.Id && row.CapabilityKey == "survey.manage");
+        manage.ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1);
+        await db.SaveChangesAsync();
+        var expiredPublisher = await RepinAsync(next with { ExpectedTestRevision = 2 });
+        Assert.Equal("NotFound", expiredPublisher.ErrorDetail!.Code);
+        manage.ExpiresAt = null;
+        await db.SaveChangesAsync();
+
+        var foreignTenant = await RepinAsync(next with { ExpectedTestRevision = 2 }, Guid.NewGuid());
+        Assert.Equal("NotFound", foreignTenant.ErrorDetail!.Code);
+
+        session.RevokedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        var denied = await RepinAsync(next with { ExpectedTestRevision = 2 });
+        Assert.Equal("AuthenticationRequired", denied.ErrorDetail!.Code);
+        Assert.Equal(2, await db.Set<SurveyTestPublicationBinding>().CountAsync());
+        session.RevokedAt = null;
+        await db.SaveChangesAsync();
+
+        var remove = await Assert.ThrowsAsync<PostgresException>(() => db.Set<SurveyTestPublicationBinding>()
+            .Where(row => row.Id == first.Value.Id).ExecuteDeleteAsync());
+        Assert.Equal(PostgresErrorCodes.CheckViolation, remove.SqlState);
+        var rollback = await Assert.ThrowsAsync<PostgresException>(() => PostgreSqlMigrationTestDatabase.MigrateAsync(
+            database, "20261206112201_AddSurveyWorkspaceAppearances"));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
+        Assert.Contains("while it contains Test publication bindings", rollback.MessageText);
+
+        async Task<Result<AqTestPublicationSummary>> RepinAsync(AqRepinTestPublicationRequest command, Guid? tenantId = null)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            services.GetRequiredService<CurrentTenantService>().SetTenant(tenantId ?? host.Tenant.Id, host.Tenant.Slug);
+            var accessor = services.GetRequiredService<IHttpContextAccessor>();
+            var original = accessor.HttpContext;
+            accessor.HttpContext = new DefaultHttpContext
+            {
+                RequestServices = services,
+                User = new ClaimsPrincipal(new ClaimsIdentity([
+                    new(ClaimTypes.NameIdentifier, host.Actor.Id.ToString("D")),
+                    new("session_id", session.Id.ToString("D"))
+                ], "SyntheticTest"))
+            };
+            try
+            {
+                return await services.GetRequiredService<AqSurveyManagementService>()
+                    .RepinTestPublicationAsync(targetId, command, CancellationToken.None);
+            }
+            finally
+            {
+                accessor.HttpContext = original;
+            }
+        }
+    }
 }
