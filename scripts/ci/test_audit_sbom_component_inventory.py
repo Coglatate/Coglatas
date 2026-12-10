@@ -50,33 +50,46 @@ class SbomComponentInventoryAuditTests(unittest.TestCase):
         return json.loads(self.out.read_text(encoding="utf-8"))
 
     def test_fresh_report_accepts_literal_dots_and_preserves_existing_files(self):
-        self.write_components([])
+        self.write_components([{"type": "library", "name": "demo-lib", "version": "1.0.0",
+                                "purl": "pkg:npm/demo-lib@1.0.0"}])
         self.out = self.root / "inventory..report.json"
-        self.assertEqual(0, self.run_audit().returncode)
+        result = self.run_audit()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, self.report()["componentCount"])
         original = self.out.read_bytes()
-        self.assertNotEqual(0, self.run_audit().returncode)
+        refused = self.run_audit()
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("output must be a new file", refused.stderr)
         self.assertEqual(original, self.out.read_bytes())
 
     def test_report_is_confined_to_the_sbom_directory(self):
-        self.write_components([])
+        self.write_components([{"type": "library", "name": "demo-lib", "version": "1.0.0",
+                                "purl": "pkg:npm/demo-lib@1.0.0"}])
         original = self.sbom.read_bytes()
         with tempfile.TemporaryDirectory() as outside:
             self.out = Path(outside) / "report.json"
-            self.assertNotEqual(0, self.run_audit().returncode)
+            refused = self.run_audit()
+            self.assertNotEqual(0, refused.returncode)
+            self.assertIn("output must remain in the artifact directory", refused.stderr)
             self.assertFalse(self.out.exists())
         self.out = self.sbom
-        self.assertNotEqual(0, self.run_audit().returncode)
+        refused = self.run_audit()
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("output must be a new file", refused.stderr)
         self.assertEqual(original, self.sbom.read_bytes())
 
     def test_report_does_not_follow_linked_output(self):
-        self.write_components([])
+        self.write_components([{"type": "library", "name": "demo-lib", "version": "1.0.0",
+                                "purl": "pkg:npm/demo-lib@1.0.0"}])
         target = self.root / "untouched.txt"
         target.write_text("unchanged")
         try:
             self.out.symlink_to(target)
         except OSError as exc:
             self.skipTest(f"Symbolic links unavailable: {exc}")
-        self.assertNotEqual(0, self.run_audit().returncode)
+        refused = self.run_audit()
+        self.assertNotEqual(0, refused.returncode)
+        self.assertIn("output must not traverse symlinks", refused.stderr)
         self.assertEqual("unchanged", target.read_text())
 
     def test_complete_package_identity_has_no_warning(self):
@@ -153,6 +166,13 @@ class SbomComponentInventoryAuditTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         kinds = {item["kind"] for item in self.report()["warnings"]}
         self.assertIn("ambiguous-component-identity", kinds)
+
+    def test_empty_component_inventory_fails_closed_before_output(self):
+        self.write_components([])
+        result = self.run_audit()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("SBOM has no components", result.stderr)
+        self.assertFalse(self.out.exists())
 
     def test_malformed_component_fails_closed(self):
         self.write_components([{"type": "library", "version": "1.0.0"}])
