@@ -97,8 +97,8 @@ public sealed class FeedbackCsvService(
             var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
             if (!current.IsSuccess)
                 return Forward<FeedbackCsvRequestReceipt, PresentationFeedbackScope>(current);
-            if (durable && (clock.UtcNow >= export.ExpiresAtUtc ||
-                await repository.IsLegacyRequestAsync(actor.TenantId, actor.UserId, export.Id, cancellationToken)))
+            if (durable && (await repository.IsLegacyRequestAsync(actor.TenantId, actor.UserId, export.Id, cancellationToken) ||
+                clock.UtcNow >= export.ExpiresAtUtc))
                 return Expired<FeedbackCsvRequestReceipt>();
 
             return Result<FeedbackCsvRequestReceipt>.Success(new(
