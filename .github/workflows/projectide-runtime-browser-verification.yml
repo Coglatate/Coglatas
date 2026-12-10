@@ -34,8 +34,8 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
-      COGLATAS_RUNTIME_BROWSER_SOURCE: '8f84c8d3c72d158d9508b2323d0eef698942a21c'
-      COGLATAS_RUNTIME_BROWSER_TREE: 'e19f9d4ae271cc61e7da5f7cfe227bc4a5d0fb74'
+      COGLATAS_RUNTIME_BROWSER_SOURCE: '2c4dd38c0e3f74d4b459dd7c4d625bccbad69967'
+      COGLATAS_RUNTIME_BROWSER_TREE: 'a2a971810b9af1fd5467425ac5e436ab1ba0e8df'
     steps:
       - name: Checkout exact isolated candidate without retained credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
