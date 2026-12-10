@@ -21,6 +21,34 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
     private static readonly string SourceDigest = new('A', 64);
 
     [PostgreSqlFact]
+    public Task LegacyRequestLookupStopsRecognizingEnrolledRequestsAcrossContexts() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
+        {
+            var key = await SeedAsync(database, host, activity, Now.AddMinutes(30));
+            await using var reader = CreateTenantContext(database, key.TenantId);
+            var legacy = new EfFeedbackCsvRepository(reader);
+            Assert.True(await legacy.IsLegacyRequestAsync(
+                key.TenantId, key.RequesterId, key.ExportRequestId, CancellationToken.None));
+            Assert.False(await legacy.IsLegacyRequestAsync(
+                key.TenantId, Guid.NewGuid(), key.ExportRequestId, CancellationToken.None));
+
+            await using var otherTenant = CreateTenantContext(database, Guid.NewGuid());
+            Assert.False(await new EfFeedbackCsvRepository(otherTenant).IsLegacyRequestAsync(
+                key.TenantId, key.RequesterId, key.ExportRequestId, CancellationToken.None));
+
+            await using var writer = CreateTenantContext(database, key.TenantId);
+            var store = new EfFeedbackExportExecutionStore(writer, new TestClock());
+            var queued = Assert.IsType<SurveyFeedbackExportExecution>(
+                await store.TryQueueAsync(key, CancellationToken.None));
+            Assert.False(await legacy.IsLegacyRequestAsync(
+                key.TenantId, key.RequesterId, key.ExportRequestId, CancellationToken.None));
+
+            Assert.NotNull(await store.TryCancelAsync(key, queued.VersionNo, CancellationToken.None));
+            Assert.False(await legacy.IsLegacyRequestAsync(
+                key.TenantId, key.RequesterId, key.ExportRequestId, CancellationToken.None));
+        });
+
+    [PostgreSqlFact]
     public Task ConcurrentQueueAndClaimsUseOneVersionAndRecoverAfterExpiry() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, activity) =>
         {

@@ -147,6 +147,11 @@ public sealed class FeedbackCsvService(
             if (!finalScope.IsSuccess)
                 return Forward<FeedbackCsvGrantResponse, PresentationFeedbackScope>(finalScope);
 
+            if (!await IsLegacyRequestAsync(export, cancellationToken))
+                return SurveyFeedbackService.NotFound<FeedbackCsvGrantResponse>();
+            if (clock.UtcNow >= grant.ExpiresAtUtc)
+                return Expired<FeedbackCsvGrantResponse>();
+
             return Result<FeedbackCsvGrantResponse>.Success(
                 new(new FeedbackCsvGrantReceipt(grant.Id, grant.ExpiresAtUtc), grant.ReceiptRequestId));
         }
@@ -193,12 +198,24 @@ public sealed class FeedbackCsvService(
             return Expired<FeedbackCsvFile>();
 
         var current = await AuthorizeAsync(export.Actor, export.Request.PresentationId, export.Request.Mode, cancellationToken);
-        return current.IsSuccess ? package : Forward<FeedbackCsvFile, PresentationFeedbackScope>(current);
+        if (!current.IsSuccess)
+            return Forward<FeedbackCsvFile, PresentationFeedbackScope>(current);
+
+        if (!await IsLegacyRequestAsync(export, cancellationToken))
+            return SurveyFeedbackService.NotFound<FeedbackCsvFile>();
+
+        return clock.UtcNow < grant.ExpiresAtUtc ? package : Expired<FeedbackCsvFile>();
     }
+
+    private Task<bool> IsLegacyRequestAsync(AuthorizedExport export, CancellationToken cancellationToken) =>
+        repository.IsLegacyRequestAsync(export.Actor.TenantId, export.Actor.UserId, export.Request.Id, cancellationToken);
 
     private async Task<Result<FeedbackCsvFile>> RevalidatePackageAsync(
         AuthorizedExport export, FeedbackExportFormat format, CancellationToken cancellationToken)
     {
+        if (!await IsLegacyRequestAsync(export, cancellationToken))
+            return SurveyFeedbackService.NotFound<FeedbackCsvFile>();
+
         if (clock.UtcNow >= export.Request.ExpiresAtUtc)
             return Expired<FeedbackCsvFile>();
 
@@ -207,6 +224,9 @@ public sealed class FeedbackCsvService(
         var built = await BuildAsync(export.Actor, export.Request.PresentationId, request, format, cancellationToken);
         if (!built.IsSuccess)
             return built;
+
+        if (!await IsLegacyRequestAsync(export, cancellationToken))
+            return SurveyFeedbackService.NotFound<FeedbackCsvFile>();
 
         return clock.UtcNow < export.Request.ExpiresAtUtc &&
             string.Equals(export.Request.SourceDigest, built.Value!.SourceDigest, StringComparison.Ordinal)

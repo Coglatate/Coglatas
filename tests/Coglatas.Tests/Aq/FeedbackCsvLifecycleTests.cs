@@ -156,6 +156,76 @@ public sealed class FeedbackCsvLifecycleTests
     }
 
     [Fact]
+    public async Task LegacyRoutesRejectEnrolledRequestsAndExistingGrantsAcrossFormats()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var request = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "request-key", "request-1", CancellationToken.None);
+        var requestId = request.Value!.Data.ExportRequestId;
+        var grant = await service.GrantAsync(requestId, "download-key", "grant-1", CancellationToken.None);
+        var reads = fixture.SourceReads;
+        var audits = fixture.Audits.Count;
+
+        fixture.IsLegacyRequest = false;
+        var status = await service.StatusAsync(requestId, CancellationToken.None);
+        Assert.Equal("NotFound", status.ErrorDetail?.Code);
+        foreach (var key in new[] { "download-key", "different-key" })
+        {
+            var denied = await service.GrantAsync(requestId, key, "grant-2", CancellationToken.None);
+            Assert.Equal("NotFound", denied.ErrorDetail?.Code);
+        }
+
+        foreach (var format in Enum.GetValues<FeedbackExportFormat>())
+        {
+            var denied = await service.DownloadAsync(requestId, grant.Value!.Data.GrantId, format, CancellationToken.None);
+            Assert.Equal("NotFound", denied.ErrorDetail?.Code);
+            Assert.Null(denied.Value);
+        }
+
+        Assert.Single(fixture.Grants);
+        Assert.Equal(reads, fixture.SourceReads);
+        Assert.Equal(audits, fixture.Audits.Count);
+    }
+
+    [Fact]
+    public async Task LegacyDownloadWithholdsBytesWhenEnrollmentOccursDuringProjection()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var request = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "request-key", "request-1", CancellationToken.None);
+        var requestId = request.Value!.Data.ExportRequestId;
+        var grant = await service.GrantAsync(requestId, "download-key", "grant-1", CancellationToken.None);
+        fixture.OnRead = () => fixture.IsLegacyRequest = false;
+
+        var denied = await service.DownloadAsync(requestId, grant.Value!.Data.GrantId, CancellationToken.None);
+        Assert.Equal("NotFound", denied.ErrorDetail?.Code);
+        Assert.Null(denied.Value);
+        Assert.DoesNotContain(fixture.Audits, entry => entry.Action == "SurveyFeedbackCsvDeliveryAuthorized");
+    }
+
+    [Fact]
+    public async Task LegacyDownloadRechecksGrantExpiryAfterTheFinalModeLookup()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var request = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "request-key", "request-1", CancellationToken.None);
+        var requestId = request.Value!.Data.ExportRequestId;
+        var grant = (await service.GrantAsync(requestId, "download-key", "grant-1", CancellationToken.None)).Value!.Data;
+        fixture.OnLegacyLookup = () =>
+        {
+            if (fixture.Audits.Any(entry => entry.Action == "SurveyFeedbackCsvDeliveryAuthorized"))
+                fixture.UtcNow = grant.ExpiresAt;
+        };
+
+        var denied = await service.DownloadAsync(requestId, grant.GrantId, CancellationToken.None);
+        Assert.Equal("ExportExpired", denied.ErrorDetail?.Code);
+        Assert.Null(denied.Value);
+    }
+
+    [Fact]
     public async Task InactiveWorkerSourceReusesSessionCapabilityAndCanonicalFingerprint()
     {
         var fixture = new Fixture();
@@ -276,8 +346,10 @@ public sealed class FeedbackCsvLifecycleTests
         public bool Reviewer { get; set; } = true;
         public bool DetailCapability { get; set; } = true;
         public bool GrantOnly { get; set; }
+        public bool IsLegacyRequest { get; set; } = true;
         public int SourceReads { get; private set; }
         public Action? OnRead { get; set; }
+        public Action? OnLegacyLookup { get; set; }
         public List<AuditLogEntry> Audits { get; } = [];
         public List<SurveyFeedbackExportRequest> Requests { get; } = [];
         public List<SurveyFeedbackExportGrant> Grants { get; } = [];
@@ -337,6 +409,13 @@ public sealed class FeedbackCsvLifecycleTests
             CancellationToken cancellationToken) =>
             Task.FromResult(Requests.SingleOrDefault(item => item.TenantId == tenantId &&
                 item.RequesterId == requesterId && item.Id == requestId));
+
+        public async Task<bool> IsLegacyRequestAsync(
+            Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken)
+        {
+            OnLegacyLookup?.Invoke();
+            return IsLegacyRequest && await FindRequestAsync(tenantId, requesterId, requestId, cancellationToken) is not null;
+        }
 
         public Task<SurveyFeedbackExportGrant?> FindGrantAsync(Guid tenantId, Guid requesterId, Guid exportRequestId,
             Guid grantId, CancellationToken cancellationToken) =>

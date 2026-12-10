@@ -73,6 +73,9 @@ public interface IFeedbackCsvRepository
     Task<SurveyFeedbackExportRequest?> FindRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken);
 
+    Task<bool> IsLegacyRequestAsync(
+        Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken);
+
     Task<SurveyFeedbackExportGrant?> FindGrantAsync(
         Guid tenantId, Guid requesterId, Guid exportRequestId, Guid grantId, CancellationToken cancellationToken);
 
