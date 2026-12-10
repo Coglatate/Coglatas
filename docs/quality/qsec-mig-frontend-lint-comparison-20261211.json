@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_NATIVE_ARCHIVES_VERIFIED_REMEDIATION_PENDING",
+  "sourceSha": "0072cf1852fe15606be5bddc809bcaae3c2ec850",
+  "treeSha": "29fbdd7468901f6a44ffaf50d0e50fcc3496aab7",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedOn": "2026-12-11",
+  "parentIssue": 2633,
+  "candidate": {
+    "runId": "48580526153",
+    "jobId": 149272688191,
+    "artifactId": 16420984568,
+    "archiveBytes": 2245199,
+    "archiveSha256": "745bb5ea0051b483259c79837c16e72235a3ccc6c09e59d6d94d65ce75939257",
+    "summarySha256": "8a3d0f0aebeeaefd288780d9ecb556e34ba301357582c22807f8754b52a17797",
+    "ruleDebtSha256": "0b2fba0c0c851dc077731bbaeed062aff139aca62b063bd10f8eb4d00ee1cb0d",
+    "eslintNativeSha256": "56fd6757ad4a360d1363e221f309ea0f771eddf224e200e341bb59254a78b84e",
+    "stylelintNativeSha256": "b7d044da83760128f7724bceaa9dab29fc0232e8fdba3678af657a9de38f7dfc",
+    "eslintFindings": 82699,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 130,
+    "stylelintRegressions": 2
+  },
+  "prior": {
+    "sourceSha": "5977fd7051a83417db47fbc752292819a5fc384e",
+    "runId": "48560365311",
+    "artifactId": 16411208590,
+    "archiveBytes": 2245784,
+    "archiveSha256": "698a39c68fa1e52ff565ec7f00ab2a3fb44494a7b1409441f54568dbca5a0b88",
+    "eslintFindings": 82705,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 134,
+    "stylelintRegressions": 2,
+    "sharedRules": 188,
+    "ceilingMismatches": 0,
+    "newOrIncreasedRules": 4,
+    "resolvedOverCeilingRules": 4
+  },
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": "48580526311",
+    "jobId": 149272691481,
+    "artifactId": 16422870033,
+    "archiveBytes": 2258889,
+    "archiveSha256": "1044a297cf1b57847b5dc738d8f5ee4eeb8eea166f64221daae9c78a2f3fc4f4",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12,
+    "sharedRules": 188,
+    "referenceOnlyRules": 7,
+    "ceilingMismatches": 0,
+    "newOrIncreasedRules": 2,
+    "resolvedOverCeilingRules": 27
+  },
+  "increasedRules": [
+    {
+      "rule": "@angular-eslint/sort-keys-in-type-decorator",
+      "previous": 113,
+      "current": 114,
+      "main": 113,
+      "baseline": 92,
+      "source": "frontend/src/app/features/workspaces/member-role-badge/member-role-badge.component.ts"
+    },
+    {
+      "rule": "@typescript-eslint/naming-convention",
+      "previous": 4916,
+      "current": 4917,
+      "main": 4916,
+      "baseline": 1199,
+      "source": "frontend/src/app/features/messaging/conversation-settings-panel/conversation-settings-panel.component.ts"
+    },
+    {
+      "rule": "sort-imports",
+      "previous": 1498,
+      "current": 1499,
+      "main": 1503,
+      "baseline": 845,
+      "source": "frontend/src/app/features/workspaces/member-role-badge/member-role-badge.component.ts"
+    },
+    {
+      "rule": "sort-keys",
+      "previous": 14476,
+      "current": 14477,
+      "main": 14479,
+      "baseline": 8645,
+      "source": "frontend/src/app/features/workspaces/member-role-badge/member-role-badge.component.ts"
+    }
+  ],
+  "remediation": {
+    "status": "PENDING_HOSTED_QUALIFICATION",
+    "files": [
+      {
+        "path": "frontend/src/app/features/workspaces/member-role-badge/member-role-badge.component.ts",
+        "sourceBlobSha1": "010255297b1228014f0d716eeda5dc26ce830e57",
+        "changes": "Order imports and component metadata without changing the role pipe, CSS, or template."
+      },
+      {
+        "path": "frontend/src/app/features/messaging/conversation-settings-panel/conversation-settings-panel.component.ts",
+        "sourceBlobSha1": "7213acb4cb9c4e293c2365fcfb7d5d6d7bbbda11",
+        "restoredBlobSha1": "54fedcc973c833247a0240e088e06b7b2797d704",
+        "changes": "Restore exact prior HostListener implementation. The host metadata syntax introduces a naming-convention warning; prefer-host-metadata-property will temporarily return to one over-ceiling finding. No suppression or rule change."
+      }
+    ],
+    "scope": "Fix introduced cross-rule regressions first rather than merely chasing ceiling totals."
+  },
+  "comparator": {
+    "path": "scripts/ci/compare-frontend-lint-archives.py",
+    "localScriptBlobSha1": "75d2d3d79469e1f84c7b31dec29cbef3b44d03d4",
+    "localTestBlobSha1": "587474bf1ff43894c9f850bf9d744b113fcb0d4b",
+    "localTestsPassed": 9,
+    "localArchivesCompared": 3,
+    "dependencies": "Python standard library",
+    "status": "LOCAL_VERIFIED_HOSTED_PENDING",
+    "limitations": "Requires exact independently bound artifact digests; validates native counts, summary, debt rows and baseline union; does not establish source/scope equivalence or release admission.",
+    "localBlobIdentityMatched": true
+  },
+  "qualification": {
+    "angularTests": 2361,
+    "angularFiles": 176,
+    "nodeTests": 76,
+    "nodeFailed": 0,
+    "nodeSkipped": 0,
+    "toolingTests": 308,
+    "sdk": "PASS",
+    "publication": "PASS",
+    "newHead": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

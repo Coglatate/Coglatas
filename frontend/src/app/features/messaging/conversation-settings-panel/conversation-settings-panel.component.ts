@@ -4,6 +4,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  HostListener,
   Input,
   OnChanges,
   SimpleChanges,
@@ -21,10 +22,7 @@ type ConversationSettingsStatus = 'idle' | 'loading' | 'ready' | 'saving' | 'err
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-conversation-settings-panel',
-  host: {
-    '(document:keydown.escape)': 'onEscape($event)',
-    '[class.conversation-settings--container]': "panelAnchor === 'container'"
-  },
+  host: { '[class.conversation-settings--container]': "panelAnchor === 'container'" },
   standalone: true,
   imports: [RouterLink],
   template: `
@@ -215,6 +213,7 @@ export class ConversationSettingsPanelComponent implements OnChanges {
     });
   }
 
+  @HostListener('document:keydown.escape', ['$event'])
   onEscape(event: KeyboardEvent): void {
     if (!this.open()) {
       return;
