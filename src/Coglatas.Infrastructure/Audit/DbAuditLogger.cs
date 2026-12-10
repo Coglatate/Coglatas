@@ -78,8 +78,12 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
         {
             if (entry.Action.Contains("Security", StringComparison.OrdinalIgnoreCase) ||
                 entry.EntityType.Equals("SecurityEvent", StringComparison.OrdinalIgnoreCase) ||
-                entry.Action is "aq.form.version.publish-unlinked" or
+                entry.Action is "aq.form.create" or
+                    "aq.form.duplicate" or
+                    "aq.form.template.instantiate" or
+                    "aq.form.version.publish-unlinked" or
                     "aq.target.questions.publish-unlinked" or
+                    "aq.target.common-version.publish" or
                     "aq.target.common-version.publish-unlinked" or
                     "WorkspaceCreated" or
                     "ProjectCreated" or
@@ -103,7 +107,8 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "aq.form.draft.restore" or
                     "aq.target.draft.restore" or
                     "RealtimeOutboxReplay" or
-                    "aq.distribution.qr.generate")
+                    "aq.distribution.qr.generate" or
+                    "aq.distribution.link.copy")
             {
                 throw;
             }

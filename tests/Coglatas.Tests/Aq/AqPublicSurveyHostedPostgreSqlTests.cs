@@ -442,17 +442,20 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             schema.VersionRef, schema.SchemaDigest);
     }
 
-    private static async Task<string> StopAndRotateAsync(string database, AdmissionHost host, SeededSurvey survey)
+    private static async Task<string> StopAndRotateAsync(string database, AdmissionHost host, SeededSurvey survey, bool retainEntry = false)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == survey.SettingsId);
         settings.SetReception(settings.VersionNo, settings.StartsAtUtc, settings.EndsAtUtc, "UTC", stopped: true);
-        var old = await db.Set<SurveyPublicCode>().SingleAsync(row => row.SurveyTargetId == survey.TargetId);
-        old.Revoke(DateTimeOffset.UtcNow);
+        if (!retainEntry)
+        {
+            var old = await db.Set<SurveyPublicCode>().SingleAsync(row => row.SurveyTargetId == survey.TargetId);
+            old.Revoke(DateTimeOffset.UtcNow);
+        }
         await db.SaveChangesAsync();
 
-        var replacement = Guid.NewGuid().ToString("N");
+        var replacement = retainEntry ? survey.TargetCode : Guid.NewGuid().ToString("N");
         var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
         var original = await db.Set<PublishedSurveySchema>().SingleAsync(row => row.Id == survey.SchemaId);
         var common = await db.Set<FormVersion>().Include(row => row.Fields)
@@ -466,8 +469,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         db.Add(changed);
         await db.SaveChangesAsync();
         target.Publish(target.VersionNo, changed);
-        var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
-        db.Add(SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(replacement), codec.ProtectEntry(replacement)));
+        if (!retainEntry)
+        {
+            var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
+            db.Add(SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(replacement), codec.ProtectEntry(replacement)));
+        }
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return replacement;
@@ -604,8 +610,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         return await client.SendAsync(request);
     }
 
+    private static Task<string> CaptureReplayStateAsync(
+        string database, int acceptedCount, params Guid[] targetIds) =>
+        CaptureReplayStateAsync(database, acceptedCount, 1, targetIds);
+
     private static async Task<string> CaptureReplayStateAsync(
-        string database, int acceptedCount, params Guid[] targetIds)
+        string database, int acceptedCount, int valuesPerSubmission, params Guid[] targetIds)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var targets = await db.Set<SurveyTarget>()
@@ -624,17 +634,19 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             .Select(row => new
             {
                 row.Id, row.SurveyTargetId, row.PublishedSurveySchemaId, row.SubmittedAtUtc,
-                row.ResponseCapacityAccounted, row.Status, row.VersionNo,
+                row.ResponseCapacityAccounted, row.Status, row.VersionNo, row.FieldLockSnapshotJson,
             }).ToArrayAsync();
         Assert.Equal(acceptedCount, submissions.Length);
         Assert.All(submissions, row => Assert.True(row.ResponseCapacityAccounted));
         var submissionIds = submissions.Select(row => row.Id).ToArray();
         var values = await db.Set<FormSubmissionValue>()
             .Where(row => submissionIds.Contains(row.FormSubmissionId)).OrderBy(row => row.Id)
-            .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.ValueJson })
+            .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.FormFieldDefinitionId, row.ValueJson })
             .ToArrayAsync();
 
-        Assert.Equal(submissionIds.AsEnumerable(), values.Select(row => row.FormSubmissionId).Order());
+        Assert.Equal(
+            submissionIds.SelectMany(id => Enumerable.Repeat(id, valuesPerSubmission)),
+            values.Select(row => row.FormSubmissionId).Order());
 
         var receipts = await db.Set<SubmissionIdempotency>()
             .Where(row => targetIds.Contains(row.SurveyTargetId)).OrderBy(row => row.FormSubmissionId)

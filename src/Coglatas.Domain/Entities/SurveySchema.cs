@@ -35,7 +35,8 @@ public sealed record SurveyFieldConstraints(
     int? MinChoices = null,
     int? MaxChoices = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChoiceOrderVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyLabelTranslations? LabelTranslations = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveySection? Section = null)
 {
     public bool SupportsChoiceOrder(SurveyFieldType type) =>
         ChoiceOrderVersion is null ||
@@ -230,6 +231,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
         {
             throw new ArgumentException("Published field records must match the snapshot with unique composed keys.");
         }
+        SurveySections.ValidateDistinctComposition(snapshotFields.Take(common.Fields.Count), snapshotFields.Skip(common.Fields.Count));
 
         var schema = new PublishedSurveySchema
         {
@@ -313,6 +315,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
 
         var schema = Compose(target, common, revision.AdditionalVersion, revision.VersionRef,
             revision.AdditionalVersion.PublishedAtUtc);
+        revision.Appearance?.BindTo(schema);
         schema.BranchSnapshotJson = revision.Branches.Json;
         schema.SchemaDigest = revision.SchemaDigest;
         return schema;

@@ -64,12 +64,39 @@
       @if (description().trim()) {
         <app-aq-description [source]="description()" [interactiveLinks]="false" />
       }
-      @for (field of fields(); track field.fieldKey; let i = $index) {
-        <app-aq-survey-question [field]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true" />
-      } @empty {
-        <p>{{ copy.empty }}</p>
+      @if (interactive()) {
+        @if (submitted()) {
+          <p role="status">{{ copy.submitted }}</p>
+          <button type="button" (click)="restartPreview()">{{ copy.restart }}</button>
+        } @else if (responsePages()[responsePageIndex()]; as page) {
+          <form (submit)="submitPreview($event)">
+            @if (responsePages().length > 1) {
+              <p role="status">{{ navigation.page }} {{ responsePageIndex() + 1 }} / {{ responsePages().length }}</p>
+            }
+            @if (page.section; as section) { <h5>{{ sectionLabel(section) }}</h5> }
+            @for (field of page.fields; track field.fieldKey; let i = $index) {
+              <app-aq-survey-question [field]="field" [index]="page.start + i" identifierPrefix="aq-preview"
+                [answer]="previewAnswers().get(field.fieldKey)" [invalid]="invalidFields().has(field.fieldKey)"
+                (answerChanged)="answer(field.fieldKey, $event)" />
+            }
+            @if (responsePageIndex() > 0) {
+              <button type="button" (click)="responsePageIndex.set(responsePageIndex() - 1)">{{ navigation.previousSection }}</button>
+            }
+            <button class="preview-submit" type="submit">
+              {{ responsePageIndex() + 1 < responsePages().length ? navigation.nextSection : copy.submit }}
+            </button>
+          </form>
+        } @else {
+          <p>{{ copy.empty }}</p>
+        }
+      } @else {
+        @for (field of fields(); track field.fieldKey; let i = $index) {
+          <app-aq-survey-question [field]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true" />
+        } @empty {
+          <p>{{ copy.empty }}</p>
+        }
+        <button class="preview-submit" type="button" disabled>{{ copy.submit }}</button>
       }
-      <button class="preview-submit" type="button" disabled>{{ copy.submit }}</button>
     </div>
   </section>
 }

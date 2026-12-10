@@ -55,8 +55,12 @@ public sealed class DbAuditLoggerPrivacyTests
     }
 
     [Theory]
+    [InlineData("aq.form.create")]
+    [InlineData("aq.form.duplicate")]
+    [InlineData("aq.form.template.instantiate")]
     [InlineData("aq.form.version.publish-unlinked")]
     [InlineData("aq.target.questions.publish-unlinked")]
+    [InlineData("aq.target.common-version.publish")]
     [InlineData("aq.target.common-version.publish-unlinked")]
     [InlineData("TaskExecutionRunRequested")]
     [InlineData("RealtimeOutboxReplay")]

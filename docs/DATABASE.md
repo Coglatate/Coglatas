@@ -710,6 +710,14 @@ dotnet ef database update \
 
 The AQ draft archival migration keeps archived rows and enforces one active draft per owner. Archival is disabled by default. Keep `AQ__EnableQuestionDraftArchival` unset or false while any earlier application instance can read drafts. Apply the migration and complete the rollout to archive-aware readers before setting it to true. Disabling archival prevents new archives. Earlier application versions cannot safely read existing archives, and the down migration refuses to run while archived rows exist.
 
+The common branch review snapshot migration adds an append-only survey table with tenant and form ownership. Snapshots are separate from mutable drafts and active publications. Roll back the binary with the migration still applied to retain frozen reviews. The down migration refuses to run while any review snapshots exist.
+
+The common branch graph version migration adds an append-only binding between the tenant/form-scoped common version and frozen review. A binary rollback can retain the additive migration. The down migration refuses to remove recorded bindings.
+
+The Event reception notice subscription migration stores a protected self-service preference keyed by tenant, Event and member. Missing rows mean disabled. Keep the additive migration applied when rolling back the application binary to preserve preferences and their current revisions. The down migration refuses to remove stored preferences.
+
+The Event reception-stop notice intent migration adds one tenant- and target-bound ledger and an Event enrollment sequence. Existing preferences receive an ordinal in stable subscription ID order. A trigger assigns an ordinal on enrollment and re-enrollment, including writes from earlier binaries. Recording and worker polling require both the `Test` host environment and the explicit `AQ__EnableReceptionStopNotices` setting. Qualify this path only against a disposable synthetic database. The down migration refuses to discard recorded stops.
+
 Before merging a migration:
 
 1. Review generated SQL.

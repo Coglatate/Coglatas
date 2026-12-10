@@ -23,6 +23,28 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
 
+    public async Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
+        string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var versions = Rows<FormVersion>().Where(version => version.FormDefinitionId == formId);
+        var rows = Rows<AuditLog>().Where(entry => entry.EntityType == "AqSurveyManagement" &&
+            ((entry.EntityId == formId && formActions.Contains(entry.Action)) ||
+                (publicationActions.Contains(entry.Action) &&
+                    versions.Any(version => version.Id == entry.EntityId && version.TenantId == entry.TenantId))));
+        if (after is { } id)
+        {
+            var anchor = rows.Where(entry => entry.Id == id);
+            rows = from entry in rows
+                   from position in anchor
+                   where entry.CreatedAt < position.CreatedAt ||
+                       entry.CreatedAt == position.CreatedAt && entry.Id.CompareTo(position.Id) < 0
+                   select entry;
+        }
+
+        return await rows.OrderByDescending(entry => entry.CreatedAt).ThenByDescending(entry => entry.Id)
+            .Take(take).ToListAsync(cancellationToken);
+    }
+
     private static async Task<IReadOnlyList<T>> PageRowsAsync<T>(
         IQueryable<T> rows, Guid? after, int take, CancellationToken cancellationToken) where T : Entity
     {
@@ -62,6 +84,18 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         var schemas = Rows<PublishedSurveySchema>().Where(schema => schema.SurveyTargetId == targetId && schema.BranchSnapshotJson == null);
         return Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId &&
             schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId));
+    }
+
+    public async Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
+        Guid formId, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var rows = Rows<SurveyBranchReviewSnapshot>().Where(row =>
+            row.FormDefinitionId == formId && row.FormatVersion == SurveyBranchReviewSnapshot.CurrentFormatVersion);
+        if (after is { } id)
+            rows = rows.Where(row => row.Id.CompareTo(id) > 0);
+        return await rows.OrderBy(row => row.Id).Take(take)
+            .Select(row => new AqBranchReviewSnapshotSummary(row.Id, row.SourceDraftRevision, row.Digest, row.CreatedAtUtc))
+            .ToArrayAsync(cancellationToken);
     }
 
     public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
@@ -117,19 +151,24 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             return Result<T>.Failure(new ApplicationErrorDetail("RowVersionConflict", "Reload the current record before updating it."));
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation })
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                or PostgresErrorCodes.UniqueViolation })
         {
             return ConcurrentWrite<T>();
         }
-        catch (InvalidOperationException exception) when (exception.InnerException is DbUpdateException
+        catch (InvalidOperationException exception) when (exception.InnerException is
+            PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
+            or DbUpdateException
             {
-                InnerException: PostgresException { SqlState: PostgresErrorCodes.SerializationFailure }
+                InnerException: PostgresException
+                    { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
             })
         {
-            // The provider's default execution strategy wraps transient save errors.
+            // The provider's execution strategy wraps conflicts from queries and saves.
             return ConcurrentWrite<T>();
         }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        catch (PostgresException exception) when (exception.SqlState is
+            PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         {
             return ConcurrentWrite<T>();
         }
