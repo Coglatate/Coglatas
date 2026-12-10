@@ -1,0 +1,54 @@
+name: ProjectIDE D13 read-only qualification 2273 (NO MERGE)
+on:
+  push:
+    branches:
+      - 'verification/projectide-d13-2273-20261210'
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: read
+  statuses: read
+jobs:
+  qualify:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout the landed unmodified D13 evaluator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'a6488ebb0cd372ce255df3530052199548871bb4'
+          persist-credentials: false
+      - name: Verify exact evaluator source and existing refusal controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'a6488ebb0cd372ce255df3530052199548871bb4'
+          test "$(git hash-object scripts/ci/projectide_resharper_integration_gate.py)" = '4ba048d0688585d13f57c7b66ba0102fef0d5074'
+          python3 -B -m unittest discover -s tests/ci -p 'test_projectide_*resharper*.py' -v
+          git diff --exit-code HEAD --
+      - name: Run existing D13 against live PR, branch rules, reviews and original report
+        id: admission
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/d13-safe"
+          python3 -B scripts/ci/projectide_resharper_integration_gate.py \
+            --repository Coglatate/Coglatas \
+            --pr 2273 \
+            --expected-head 2c4dd38c0e3f74d4b459dd7c4d625bccbad69967 \
+            --expected-base a6488ebb0cd372ce255df3530052199548871bb4 \
+            --expected-tree a2a971810b9af1fd5467425ac5e436ab1ba0e8df \
+            --run-id 48496828964 \
+            --attempt 1 | tee "$RUNNER_TEMP/d13-safe/receipt.txt"
+      - name: Retain only the D13 evaluator disposition
+        if: ${{ !cancelled() && steps.admission.outcome != 'skipped' && steps.admission.outcome != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: projectide-d13-2273-receipt
+          path: ${{ runner.temp }}/d13-safe/receipt.txt
+          if-no-files-found: error
+          retention-days: 14
