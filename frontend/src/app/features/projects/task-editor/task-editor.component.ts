@@ -27,8 +27,8 @@ import {
 } from '../projects.types';
 import { TaskBriefFieldsComponent } from '../task-brief-fields/task-brief-fields.component';
 
-export const integerRangeValidator = (min: number, max: number): ValidatorFn => {
-  return (control: AbstractControl): ValidationErrors | null => {
+export const integerRangeValidator = (min: number, max: number): ValidatorFn =>
+  (control: AbstractControl): ValidationErrors | null => {
     const value = control.value;
     if (value === null || value === '') {
       return null;
@@ -45,7 +45,6 @@ export const integerRangeValidator = (min: number, max: number): ValidatorFn => 
 
     return null;
   };
-};
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

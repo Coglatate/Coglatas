@@ -185,7 +185,8 @@ void test('maximum diagnostic buffers fit the unchanged attachment budget withou
   data.documentStartedAtMs = 8640000000000000;
   data.events = Array.from({length:48},()=>({...data.events[0],atMs:8640000000000000,connection:'Reconnecting',kind:'structure'}));
   data.controls = Array.from({length:48},()=>({...data.controls[0],atMs:8640000000000000,openedAtMs:8640000000000000,kind:'AuthorizationStateChanged'}));
-  data.eventsTruncated = data.controlsTruncated = 1000000;
+  data.controlsTruncated = 1000000;
+  data.eventsTruncated = 1000000;
   observation.data.composerFill = { startedAtMs: 8640000000000000, finishedAtMs: 8640000000000000, outcome: 'resolved' };
   observation.data.messaging = data;
   validateBrowserObservation(observation.data);

@@ -104,17 +104,15 @@ export class AccountFacade {
       accountStatus: scenario.profile
         ? buildAccountStatus(scenario.profile.accountStatus)
         : undefined,
-      sessions: scenario.sessions.map((session): AccountSessionViewModel => {
-        return {
-          id: session.id,
-          deviceLabel: session.deviceLabel ?? 'Unknown device',
-          createdAtLabel: session.createdAtLabel,
-          lastUsedAtLabel: session.lastUsedAtLabel,
-          isCurrent: session.isCurrent,
-          canRevoke: session.canRevoke,
-          revokeUnavailableReason: session.revokeUnavailableReason,
-        };
-      }),
+      sessions: scenario.sessions.map((session): AccountSessionViewModel => ({
+        id: session.id,
+        deviceLabel: session.deviceLabel ?? 'Unknown device',
+        createdAtLabel: session.createdAtLabel,
+        lastUsedAtLabel: session.lastUsedAtLabel,
+        isCurrent: session.isCurrent,
+        canRevoke: session.canRevoke,
+        revokeUnavailableReason: session.revokeUnavailableReason,
+      })),
     };
   }
 

@@ -181,6 +181,10 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
 
   getRowId = (params: { data: TData }): string => String(params.data[this.rowIdField]);
 
+  ngOnChanges(_: SimpleChanges): void {
+    this.updateSyncfusionInputs();
+  }
+
   ngOnInit(): void {
     this.syncfusionRequested.set(
       this.migrationTarget !== undefined && this.flags.syncfusionGridEnabled()
@@ -193,10 +197,6 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
     if (this.syncfusionRequested()) {
       void this.loadSyncfusionAdapter();
     }
-  }
-
-  ngOnChanges(_: SimpleChanges): void {
-    this.updateSyncfusionInputs();
   }
 
   ngOnDestroy(): void {

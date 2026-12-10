@@ -333,7 +333,7 @@ export class ProjectDetailPageComponent implements OnDestroy {
       status;
   }
 
-  gantt(snapshot: ProjectGanttSnapshot, status: ProjectScheduleStatus): CoglatasGanttContract<CoglatasGanttItem> {
+  gantt(snapshot: ProjectGanttSnapshot, status: ProjectScheduleStatus): CoglatasGanttContract {
     const schedule = this.page().schedule;
     const compatibilityTasks = [...snapshot.scheduledItems, ...snapshot.unscheduledItems]
       .filter((item) => item.kind === 'task');

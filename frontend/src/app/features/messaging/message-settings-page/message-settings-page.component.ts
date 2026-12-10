@@ -175,9 +175,9 @@ export class MessageSettingsPageComponent {
       this.pendingShowUnreadBadges() !== this.settings.showUnreadBadges()
   );
 
-  readonly confirmationMessage = computed(() => {
-    return this.i18n.translate(this.pendingMessageNotificationsEnabled() ? 'messaging.settings.confirmEnabled' : 'messaging.settings.confirmDisabled');
-  });
+  readonly confirmationMessage = computed(() =>
+    this.i18n.translate(this.pendingMessageNotificationsEnabled() ? 'messaging.settings.confirmEnabled' : 'messaging.settings.confirmDisabled')
+  );
 
   constructor() {
     this.load();

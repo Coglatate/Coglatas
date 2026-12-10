@@ -132,7 +132,7 @@ const values = { failure: 1, loginIndex: 1, ownerIndex: 0, success: 0 };
       ['current Web directory binding drift', (source) => source.replace("conversationDirectory: 'dm'", "conversationDirectory: 'teams'")],
       ['undeclared current Web route', (source) => source.replace("path: 'drafts'", "path: 'unregistered-drafts'")],
       ['synchronized current Web route deletion',
-        (source) => source.replace(/      \{\r?\n        path: 'drafts',[\s\S]*?\r?\n      \},\r?\n/u, ''),
+        (source) => source.replace(/ {6}\{\r?\n {8}path: 'drafts',[\s\S]*?\r?\n {6}\},\r?\n/u, ''),
         (data) => { data[3].routes = data[3].routes.filter((route) => route.path !== '/drafts'); }],
       ['AQ Web lazy export selected from another object',
         (source) => source.replace('module => module.AqPublicSurvey', 'module => unrelated.AqPublicSurvey'),
@@ -150,7 +150,7 @@ const values = { failure: 1, loginIndex: 1, ownerIndex: 0, success: 0 };
         (source) => source.replace("path: 'aq/surveys/:code',", "path: 'aq/surveys/:code', canActivate: [authSessionGuard],"),
         undefined, /AQ Web guard binding drift/u],
       ['synchronized AQ Web route deletion',
-        (source) => source.replace(/      \{\r?\n        path: 'aq\/feedback\/inbox',[\s\S]*?\r?\n      \},\r?\n/u, ''),
+        (source) => source.replace(/ {6}\{\r?\n {8}path: 'aq\/feedback\/inbox',[\s\S]*?\r?\n {6}\},\r?\n/u, ''),
         (data) => { data[4].routes = data[4].routes.filter((route) => route.path !== '/aq/feedback/inbox'); },
         /AQ Web route addendum drift/u],
     ];

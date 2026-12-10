@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_LINT_VERIFIED_REMEDIATION_PENDING",
+  "sourceSha": "be7fb222cf67bc0c0ac25d684e48fa11b68276ca",
+  "treeSha": "dbb65edada2c4cd69a13ce27b21d0b3676adb91a",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedOn": "2026-12-10",
+  "parentIssue": 2633,
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": "48544548569",
+    "jobId": 149145091543,
+    "artifactId": 16405182539,
+    "archiveBytes": 2258917,
+    "archiveSha256": "9bf32880ea4f901d5504c14468dfe9086b98109c16cdbf1cad8109e9a2d98699",
+    "summarySha256": "965f4a12a0df79eec77569eb269804d2a35f15cfa5a3f6f152b6f97941bf6b31",
+    "ruleDebtSha256": "3cc8aa6cac6d348f7c61f36e6c327f7acdd679f021b97dc70695927c4a2f6c79",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "candidate": {
+    "sourceSha": "be7fb222cf67bc0c0ac25d684e48fa11b68276ca",
+    "runId": "48544548589",
+    "jobId": 149145091220,
+    "artifactId": 16404148435,
+    "archiveBytes": 2247257,
+    "archiveSha256": "4eaae04cd2d4e4d1ab6a70648a0d8f99ca3bf7df3a1ad4590a39cd018a970060",
+    "summarySha256": "1db280b96f55af2445337bc629be5b133b087de65ea6d9431429978c0932f975",
+    "ruleDebtSha256": "eed1b1ce838b2863298a0ebc2d9ee8eaead9458e06c418147f3434efbaa8593f",
+    "eslintNativeSha256": "5db0b4138faa282b800509f1ac0771e0e96002c39a2118ac22641381737337d9",
+    "stylelintNativeSha256": "c62fa0d68921162008e0c99e5e81b3a667441788f0e618918fe54d139b7d0a4a",
+    "eslintFindings": 82728,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 145,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "archiveDigestsIndependentlyVerified": true,
+    "sharedRuleRows": 191,
+    "sharedRuleIncreases": 0,
+    "sharedRuleBaselineMismatches": 0,
+    "mainOnlyZeroBaselineRules": [
+      "no-useless-return",
+      "declaration-empty-line-before",
+      "scss/double-slash-comment-empty-line-before",
+      "selector-attribute-quotes"
+    ],
+    "candidateOnlyRules": 0,
+    "mediaRangeFindings": {
+      "previousCandidate": 105,
+      "current": 63,
+      "baseline": 73
+    },
+    "remainingStylelint": [
+      {
+        "rule": "selector-class-pattern",
+        "current": 2548,
+        "baseline": 2133
+      },
+      {
+        "rule": "selector-pseudo-element-no-unknown",
+        "current": 58,
+        "baseline": 53
+      }
+    ]
+  },
+  "remediation": {
+    "status": "PENDING_HOSTED_QUALIFICATION",
+    "targets": [
+      {
+        "rule": "arrow-body-style",
+        "current": 3,
+        "baseline": 2,
+        "targetedNativeDiagnostics": 3,
+        "projectedCurrent": 0
+      },
+      {
+        "rule": "no-duplicate-imports",
+        "current": 5,
+        "baseline": 2,
+        "targetedNativeDiagnostics": 3,
+        "projectedCurrent": 2
+      },
+      {
+        "rule": "@typescript-eslint/no-unnecessary-type-arguments",
+        "current": 2,
+        "baseline": 1,
+        "targetedNativeDiagnostics": 1,
+        "projectedCurrent": 1
+      },
+      {
+        "rule": "@angular-eslint/sort-lifecycle-methods",
+        "current": 3,
+        "baseline": 2,
+        "targetedNativeDiagnostics": 1,
+        "projectedCurrent": 2
+      },
+      {
+        "rule": "no-regex-spaces",
+        "current": 2,
+        "baseline": 0,
+        "targetedNativeDiagnostics": 2,
+        "projectedCurrent": 0
+      },
+      {
+        "rule": "no-multi-assign",
+        "current": 1,
+        "baseline": 0,
+        "targetedNativeDiagnostics": 1,
+        "projectedCurrent": 0
+      }
+    ],
+    "files": [
+      {
+        "path": "frontend/src/app/features/account/account.facade.ts",
+        "sourceBlobSha1": "e33ab8557ed948c582a395f66ebcfb99cafd4f17",
+        "rule": "arrow-body-style",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/features/messaging/message-settings-page/message-settings-page.component.ts",
+        "sourceBlobSha1": "eb1a950ee4959b420f09b7c65adaa201660dbb09",
+        "rule": "arrow-body-style",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/features/projects/task-editor/task-editor.component.ts",
+        "sourceBlobSha1": "bb75669888596cb619f45801e3d533ef3eabcf14",
+        "rule": "arrow-body-style",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/features/projects/project-detail-page/project-detail-page.component.ts",
+        "sourceBlobSha1": "1b06b21da142176ba8921c70d73e0fe13b25dc86",
+        "rule": "@typescript-eslint/no-unnecessary-type-arguments",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/features/projects/project-create.facade.spec.ts",
+        "sourceBlobSha1": "db4494c4e4d279798d0df40fc851fb9881c253bf",
+        "rule": "no-duplicate-imports",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/features/projects/project-detail.facade.spec.ts",
+        "sourceBlobSha1": "4d5e171faa5aa3ce995b090004e43dae71efb113",
+        "rule": "no-duplicate-imports",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/features/projects/task-create.facade.spec.ts",
+        "sourceBlobSha1": "b7bf95c46c1ddad0e1eb3e7f176d0d5085eb4120",
+        "rule": "no-duplicate-imports",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/src/app/shared/grid/app-data-grid/app-data-grid.component.ts",
+        "sourceBlobSha1": "dd2f7fa4fa8cb96bd614276966a931856912a572",
+        "rule": "@angular-eslint/sort-lifecycle-methods",
+        "targetedNativeDiagnostics": 1
+      },
+      {
+        "path": "frontend/scripts/av-mig-source.node-test.mjs",
+        "sourceBlobSha1": "54f1a105abb30b7114f43fe3ea12a633466dc879",
+        "rule": "no-regex-spaces",
+        "targetedNativeDiagnostics": 2
+      },
+      {
+        "path": "tests/functional/messaging-observation.node-test.mjs",
+        "sourceBlobSha1": "89191148ce2eada1209b2c53ff7f8ecbb9d2e1d5",
+        "rule": "no-multi-assign",
+        "targetedNativeDiagnostics": 1
+      }
+    ],
+    "constraints": [
+      "Preserve production values, validation conditions and lifecycle method bodies. Consolidate duplicate imports without changing imported bindings.",
+      "Preserve the exact functional test assertions, fixture values, assignments, regex whitespace counts and command conditions; no acceptance criteria or security checks weakened.",
+      "Do not replace Angular deep selectors or globally rename BEM class names without reviewing rendering boundaries, templates, DOM producers and browser/test selectors.",
+      "Leave real-backend browser acceptance helper unchanged until it can be qualified against the actual environment."
+    ],
+    "predictedRuleReductionsOnly": true
+  },
+  "validation": {
+    "priorAngularTests": 2361,
+    "priorAngularTestFiles": 176,
+    "priorToolingRegressionTests": 308,
+    "updatedHead": "NOT_EVALUATED",
+    "requireActualLintAndAngularQualification": true,
+    "modifiedNodeAndBrowserTestSourcesRequireTargetedExecution": false,
+    "modifiedNodeTestSourcesRequireTargetedExecution": true,
+    "targetedNodeControls": [
+      "frontend/scripts/av-mig-source.node-test.mjs",
+      "tests/functional/messaging-observation.node-test.mjs"
+    ],
+    "targetedNodeControlsAddedToTemporaryQualification": true
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}
