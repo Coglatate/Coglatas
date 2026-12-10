@@ -1,4 +1,10 @@
 <article class="workbench" data-testid="projectide-workbench">
+  @if (runtimeProjectId() !== null) {
+    @let projectId = runtimeProjectId() ?? '';
+    <a [routerLink]="projectId ? ['/projects', projectId] : ['/projects']">{{ t('ide.runtimeBack') }}</a>
+    <h1>{{ t('ide.runtimeTitle') }}</h1>
+    <app-projectide-runtime-recordings [projectId]="projectId" />
+  } @else {
   <a routerLink="/projects">{{ t('ide.return') }}</a>
   <header>
     <p class="eyebrow">{{ t('ide.preview') }}</p>
@@ -1396,5 +1402,6 @@
         </section>
       }
     }
+  }
   }
 </article>
