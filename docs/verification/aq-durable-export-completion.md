@@ -2,10 +2,10 @@
 
 ## Scope
 
-This inactive slice adds the atomic `Building` to `Ready` persistence boundary
-for the existing export execution store. It does not register a production
-worker, schedule jobs, authorize source access, issue grants, or enable artifact
-delivery. The consolidated AQ change remains a Draft and `RELEASE_NO_GO`.
+This document covers the inactive `Building` to `Ready` persistence boundary
+and Ready-only grant issuance. Production worker scheduling and HTTP delivery
+require separate runtime composition and qualification. The consolidated AQ
+change remains a Draft and `RELEASE_NO_GO`.
 
 `FeedbackExportArtifactStorage.StageAsync` returns an immutable verification
 receipt only after reading every stored artifact and verifying its exact length
@@ -54,6 +54,29 @@ delivery authority.
 The Down migration takes table locks and refuses to discard any recorded
 completion, including terminal completions. A binary rollback should retain the
 additive schema. Production migration timing and lock impact remain unqualified.
+
+## Inactive Ready-only grant issuance
+
+The persisted grant has a separate table and operation from legacy export grants.
+Its requester-bound request foreign key, completed claim, source fingerprint and
+digest over all four manifests identify the immutable completion. The receipt's
+expiry is bounded by the request expiry and a five-minute grant lifetime.
+
+Issuance requires the real current session, tenant membership, presentation
+access, export capability and source fingerprint. The idempotency coordinator
+claims the key and stages the grant and required issuance audit in one PostgreSQL
+transaction. Admission takes the scoped request row lock before checking Ready
+and reading its immutable completion. The transaction holds that lock through
+the audit write and the authority and expiry check immediately before commit.
+An uncertain commit is reconciled against an independent context without retrying
+the insert. A replay revalidates current authority and the same Ready completion
+under the request lock and returns the originally recorded receipt while valid.
+
+Request transitions serialize with grant issuance through the request lock.
+Membership, permissions and source visibility are re-read before commit and
+before returning the receipt. Those checks observe committed state at each read.
+The grant receipt carries no authority to transmit bytes without a separately
+authorized delivery.
 
 ## Inactive local byte cleanup
 

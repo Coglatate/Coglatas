@@ -9,7 +9,10 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 /// do not carry a completed claim and cannot be used at this boundary.
 /// </summary>
 public sealed record FeedbackExportStoredGrant(Guid Id, FeedbackExportExecutionKey Key,
-    Guid CompletedClaimToken, string SourceDigest, DateTimeOffset ExpiresAtUtc);
+    Guid CompletedClaimToken, string SourceDigest, DateTimeOffset ExpiresAtUtc)
+{
+    public string? ManifestDigest { get; init; }
+}
 
 public interface IFeedbackExportStoredDeliveryBoundary
 {

@@ -216,7 +216,7 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
 
         if (row.State is not { } state || row.VersionNo is not { } version ||
             row.AttemptCount is not { } attempts || row.LastTransitionAtUtc is not { } transition)
-            throw new InvalidOperationException("The stored export checkpoint is invalid.");
+            throw new FeedbackExportCheckpointInvalidException();
 
         SurveyFeedbackExportExecution? restored;
         if (row.CompletedClaimToken is { } completedClaim && row.CompletedAtUtc is { } completedAt &&
@@ -230,7 +230,7 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
                 (SurveyFeedbackExportExecutionState)state, version, attempts, row.ClaimToken, row.ClaimExpiresAtUtc, transition);
         else
             restored = null;
-        return restored ?? throw new InvalidOperationException("The stored export checkpoint is invalid.");
+        return restored ?? throw new FeedbackExportCheckpointInvalidException();
     }
 
     // PostgreSQL timestamps have microsecond precision. Normalize both the clock
@@ -252,3 +252,6 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
         int? AttemptCount, Guid? ClaimToken, DateTimeOffset? ClaimExpiresAtUtc, DateTimeOffset? LastTransitionAtUtc,
         Guid? CompletedClaimToken, DateTimeOffset? CompletedAtUtc, SurveyFeedbackExportArtifactReservation[] Reservations);
 }
+
+internal sealed class FeedbackExportCheckpointInvalidException()
+    : InvalidOperationException("The stored export checkpoint is invalid.");

@@ -67,6 +67,9 @@ public sealed record FeedbackCsvSnapshot(
 
 public interface IFeedbackCsvRepository
 {
+    Task<T> ReadCurrentAuthorizationAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
+        read(cancellationToken);
+
     Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(
         PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken);
 

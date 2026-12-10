@@ -10,6 +10,21 @@ namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 
 public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackCsvRepository
 {
+    public async Task<T> ReadCurrentAuthorizationAsync<T>(Func<CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
+        var previousTracking = dbContext.ChangeTracker.QueryTrackingBehavior;
+        try
+        {
+            dbContext.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+            return await read(cancellationToken);
+        }
+        finally
+        {
+            dbContext.ChangeTracker.QueryTrackingBehavior = previousTracking;
+        }
+    }
+
     public Task<SurveyFeedbackExportRequest?> FindRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken) =>
         dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking().SingleOrDefaultAsync(

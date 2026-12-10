@@ -71,7 +71,10 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             "SELECT to_regclass('public.survey_question_drafts') IS NOT NULL");
         var hasArtifactReservations = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
             "SELECT to_regclass('public.survey_feedback_export_artifact_reservations') IS NOT NULL");
-        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts, hasArtifactReservations);
+        var hasStoredGrants = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.survey_feedback_export_stored_grants') IS NOT NULL");
+        var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts,
+            hasArtifactReservations, hasStoredGrants);
         if (survey is not null)
         {
             foreach (var row in survey.Rows)

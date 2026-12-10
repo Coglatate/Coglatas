@@ -255,7 +255,11 @@ public sealed class FeedbackCsvService(
     // Inactive execution adapter. It deliberately reuses the real current
     // session, existing access policy and canonical CSV fingerprint. No user
     // is synthesized from a queued request and no background identity is granted.
-    async Task<Result<FeedbackExportWorkInput>> IFeedbackExportWorkSource.ReadAsync(
+    Task<Result<FeedbackExportWorkInput>> IFeedbackExportWorkSource.ReadAsync(
+        FeedbackExportExecutionKey key, CancellationToken cancellationToken) =>
+        repository.ReadCurrentAuthorizationAsync(token => ReadStoredSourceAsync(key, token), cancellationToken);
+
+    private async Task<Result<FeedbackExportWorkInput>> ReadStoredSourceAsync(
         FeedbackExportExecutionKey key, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -386,7 +390,7 @@ public sealed class FeedbackCsvService(
         audit.LogAsync(new AuditLogEntry(actor.UserId, action, "SurveyFeedbackCsv", entityId,
             WorkspaceId: scope.WorkspaceId, ProjectId: scope.ProjectId, TenantId: actor.TenantId), cancellationToken);
 
-    private static ApplicationErrorDetail? ValidateKey(string? key) =>
+    internal static ApplicationErrorDetail? ValidateKey(string? key) =>
         string.IsNullOrWhiteSpace(key)
             ? new ApplicationErrorDetail("MissingIdempotencyKey", "An Idempotency-Key header is required.", Target: "header.Idempotency-Key")
             : key.Length is < 8 or > 128 || key.Any(character => character is < ' ' or > '~')

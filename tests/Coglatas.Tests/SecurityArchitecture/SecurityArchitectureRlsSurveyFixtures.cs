@@ -36,6 +36,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyEventAppearance),
         typeof(SurveyEventReceptionNoticeSequence),
         typeof(SurveyFeedbackExportArtifactReservation),
+        typeof(SurveyFeedbackExportStoredGrant),
         typeof(SurveyFeedbackExportGrant),
         typeof(SurveyFeedbackExportRequest),
         typeof(SurveyProgramEntry),
@@ -57,7 +58,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         IReadOnlyList<Entity> Rows, SurveyTarget PublishedTarget, User FeedbackRecipient);
 
     private static SurveySourceRows CreateSurveySourceRows(
-        Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts, bool hasArtifactReservations)
+        Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts, bool hasArtifactReservations,
+        bool hasStoredGrants)
     {
         var project = (Project)rows["projects"];
         var user = (User)rows["users"];
@@ -141,6 +143,17 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             var reserved = SurveyFeedbackExportArtifactReservation.TryReserve(claim, claimToken, now, manifests)
                 ?? throw new InvalidOperationException("The synthetic export reservations are invalid.");
             sourceRows.Add(reserved.Single(item => item.Format == SurveyFeedbackExportArtifactFormat.Csv));
+            if (hasStoredGrants)
+            {
+                // Bind the synthetic relation probe to the same request and
+                // claim. Grant admission itself is exercised by native AQ tests.
+                var ready = claim.TryComplete(claimToken, now, manifests)
+                    ?? throw new InvalidOperationException("The synthetic export completion is invalid.");
+                var storedGrant = SurveyFeedbackExportStoredGrant.TryIssue(Guid.NewGuid(), ready,
+                    SurveyDigest(tenant, "stored-grant-manifest"), "rls-fixture-receipt", now, now.AddSeconds(30))
+                    ?? throw new InvalidOperationException("The synthetic export stored grant is invalid.");
+                sourceRows.Add(storedGrant);
+            }
         }
         return new SurveySourceRows(sourceRows, publishedTarget, recipient);
     }
