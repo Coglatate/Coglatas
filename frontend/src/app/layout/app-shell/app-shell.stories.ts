@@ -6,9 +6,7 @@ import {
   DEFAULT_AUTH_SESSION
 } from '../../core/auth/auth-session.facade';
 import { PagePlaceholderComponent } from '../../core/routing/page-placeholder.component';
-import {
-  type WorkspaceSummary
-} from '../../core/workspace/active-workspace.facade';
+import type { WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
 import { COGLATAS_WORKSPACES_DASHBOARD_MOCK } from '../../features/workspaces/workspaces.facade';
 import {
   DEFAULT_WORKSPACE_DASHBOARD,

@@ -405,7 +405,7 @@ jobs:
         run: npm --prefix frontend test
 
       - name: Execute existing targeted migration and observation Node controls
-        run: node --test frontend/scripts/av-mig-source.node-test.mjs tests/functional/messaging-observation.node-test.mjs
+        run: node --test frontend/scripts/av-mig-source.node-test.mjs tests/functional/messaging-observation.node-test.mjs tests/functional/thread-initial-observation.node-test.mjs
 
   frontend-license-notice-review:
     name: Locked frontend license notice inventory (metadata only)

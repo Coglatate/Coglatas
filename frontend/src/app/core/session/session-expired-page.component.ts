@@ -9,8 +9,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
       <h1 id="session-expired-title">セッションの有効期限が切れました。もう一度ログインしてください。</h1>
     </main>
   `,
-  styles: [
-    `
+  styles: `
       :host {
         display: block;
         min-height: 100vh;
@@ -33,7 +32,6 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
         line-height: 1.5;
         text-align: center;
       }
-    `
-  ],
+    `,
 })
 export class SessionExpiredPageComponent {}

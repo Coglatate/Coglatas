@@ -52,7 +52,7 @@ describe('DraftStorageService', () => {
     service.writeDraft(otherScope, 'B');
     const originalRemove = Storage.prototype.removeItem;
     let calls = 0;
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (key: string) {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function removeDraftItem(key: string) {
       calls++;
       if (calls === 1) {
         throw new DOMException('denied once', 'SecurityError');

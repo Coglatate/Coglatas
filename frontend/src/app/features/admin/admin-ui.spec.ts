@@ -930,8 +930,8 @@ describe('Admin audit and export mock UI', () => {
     Object.defineProperty(scrollHost, 'scrollTo', {
       configurable: true,
       value: (options: ScrollToOptions) => {
-        scrollHost.scrollLeft = Number(options.left ?? 0);
-        scrollHost.scrollTop = Number(options.top ?? 0);
+        scrollHost.scrollLeft = options.left ?? 0;
+        scrollHost.scrollTop = options.top ?? 0;
       },
     });
 

@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { GroupMemberPanelComponent, GroupRosterBoundaryIntent, GroupRosterFocusIntent } from './group-member-panel.component';
-import { type MessagingConversationViewModel } from '../messaging.types';
+import type { MessagingConversationViewModel } from '../messaging.types';
 
 describe('Group roster boundary keyboard scope', () => {
   it('handles only direct boundary keys, preserving child controls, modifiers and IME', async () => {

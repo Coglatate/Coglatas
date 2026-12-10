@@ -28,8 +28,7 @@ interface PagePlaceholderViewModel {
       </section>
     }
   `,
-  styles: [
-    `
+  styles: `
       :host {
         display: block;
       }
@@ -66,8 +65,7 @@ interface PagePlaceholderViewModel {
         color: #52616f;
         line-height: 1.7;
       }
-    `
-  ],
+    `,
 })
 export class PagePlaceholderComponent {
   private readonly route = inject(ActivatedRoute);

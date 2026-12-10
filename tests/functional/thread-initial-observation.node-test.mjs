@@ -326,7 +326,7 @@ for (const condition of ['missing-root', 'shape-unavailable', 'dom-unavailable',
       loginViaApi: async () => { cleanup = true; ordering.push('restore'); if (condition === 'restore-failure') { throw new Error(privateValue); } },
       reportThreadSecondary: (stage) => secondary.push(stage),
     };
-    const run = new (Object.getPrototypeOf(async function () {}).constructor)(...Object.keys(bindings), ownerCallback());
+    const run = new (Object.getPrototypeOf(async () => {}).constructor)(...Object.keys(bindings), ownerCallback());
     await assert.rejects(run(...Object.values(bindings)), (error) => error === primary);
     assert.deepEqual(ordering, ['native-action', ...(condition === 'request-failure' ? [] : ['mandatory-root-assertion']),
       ...(condition === 'root-pass-body-never-resolves' ? ['next-functional-action'] : []), 'precleanup-dom', 'failure-capture', 'attachment', 'restore']);
