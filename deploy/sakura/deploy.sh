@@ -185,8 +185,12 @@ if oidc_file_config == "true":
     if env.get("Authentication__Google__Enabled") not in ("true", "false"):
         raise SystemExit("Google OIDC: enabled must be true or false")
     mounts = web.get("secrets", [])
-    if not any(m.get("source") == secret_name and m.get("target", secret_name) == secret_name for m in mounts):
-        raise SystemExit("Google OIDC: dedicated secret mount is missing")
+    secret_mounts = [m for m in mounts if m.get("source") == secret_name]
+    # Compose may render the same default destination as a basename or an
+    # absolute path. Accept only these two equivalent destinations.
+    if (len(secret_mounts) != 1 or
+            secret_mounts[0].get("target") not in (secret_name, "/run/secrets/" + secret_name)):
+        raise SystemExit("Google OIDC: expected exactly one dedicated secret mount at the configured destination")
     source = config.get("secrets", {}).get(secret_name, {}).get("file", "")
     try:
         file = Path(source)
