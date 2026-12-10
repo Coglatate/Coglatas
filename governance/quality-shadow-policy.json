@@ -3,7 +3,16 @@
   "mode": "SHADOW_ONLY",
   "coverage": {
     "proposedPercent": 80,
-    "scope": "Native mapped changed line and sequence-point start-line diagnostics; incomplete or zero denominators never pass"
+    "scope": "Product-only native mapped changed-line and sequence-point start-line shadow diagnostics; CI/operational coverage is descriptive only, not a threshold or admission.",
+    "productFamilies": [
+      "csharp",
+      "productWeb"
+    ],
+    "diagnosticFamilies": [
+      "python",
+      "web",
+      "nonProductWeb"
+    ]
   },
   "duplication": {
     "proposedPercent": 3,
@@ -16,6 +25,7 @@
     "Require exact base/head/tree/run/attempt identities and bound input digests.",
     "Unclassified, partially visited and unmapped lines must remain visible.",
     "No change to existing required status, lint ceiling, suppression or release rules.",
-    "A shadow comparison does not approve the proposed threshold or establish equivalence to the retired scanner."
+    "A shadow comparison does not approve the proposed threshold or establish equivalence to the retired scanner.",
+    "Preserve original language inventories for provenance; only product families receive the proposed coverage comparison. The aggregate web inventory overlaps its disjoint productWeb/nonProductWeb partitions and must never be summed with them."
   ]
 }

@@ -57,6 +57,21 @@ def language(name: str) -> str | None:
     return None
 
 
+def product_web_path(name: str) -> bool:
+    """The active Angular source/public tree; test, story and mock bodies are not product code."""
+    parts = relative_source(name).split("/")
+    return (language(name) == "web"
+            and (name.startswith("frontend/src/") or name.startswith("frontend/public/"))
+            and not {"test", "tests", "testing", "__tests__", "mocks", "fixtures", "stories"}.intersection(parts)
+            and not re.search(r"\.(?:spec|test|stories|story|mock|fixture|d)\.(?:[cm]?js|[cm]?ts|jsx|tsx|html)$", parts[-1]))
+
+
+def python_operational_path(name: str) -> bool:
+    """Only the audited Python roots are classified as operational."""
+    return name.startswith(("scripts/ci/", "scripts/performance/", "scripts/quality/",
+                            "scripts/security/", "tests/ci/", "deploy/gcp/", "deploy/sakura/"))
+
+
 def compile_pattern(pattern: str) -> re.Pattern:
     """Use repository-root Ant-style *, ** and **/; reject unknown syntax."""
     relative_source(pattern)
@@ -377,6 +392,8 @@ def reconcile_python_parser_gaps(root: Path, gap: dict, files: dict, analyze) ->
 def inventory(changes: dict, cohorts: dict, excluded: list[re.Pattern]) -> dict:
     included = {name: lines for name, lines in changes.items()
                 if not any(pattern.fullmatch(name) for pattern in excluded)}
+    if any(language(name) == "python" and not python_operational_path(name) for name in included):
+        raise ValueError("Python outside audited operational roots requires scope review")
     combined = {"python": {}, "web": {}}
     summaries = {}
     for identity, (_, _, family) in COHORTS.items():
@@ -394,8 +411,16 @@ def inventory(changes: dict, cohorts: dict, excluded: list[re.Pattern]) -> dict:
     families = {family: summarize({name: lines for name, lines in included.items()
                                     if language(name) == family}, files)
                 for family, files in combined.items()}
+    web_changes = {name: lines for name, lines in included.items() if language(name) == "web"}
+    scopes = {
+        "productWeb": summarize({name: lines for name, lines in web_changes.items()
+                                 if product_web_path(name)}, combined["web"]),
+        "nonProductWeb": summarize({name: lines for name, lines in web_changes.items()
+                                    if not product_web_path(name)}, combined["web"]),
+    }
     return {"status": "INVENTORY_COMPLETE", "qualityStatus": "NOT_EVALUATED",
             "releaseAdmission": "NOT_EVALUATED", "families": families,
+            "coverageScopes": scopes,
             "excludedChangedFiles": len(changes) - len(included),
             "excludedChangedLines": sum(len(lines) for name, lines in changes.items()
                                        if name not in included),

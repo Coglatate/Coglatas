@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "status": "qualification-only",
-  "scope": "Native coverage evidence completeness; no claim of coverage threshold or release approval",
+  "scope": "Native coverage evidence completeness for product and operational cohorts; operational metrics are diagnostic only; no threshold or release approval",
   "requiredReports": [
     {
       "id": "dotnet-windows",
@@ -121,7 +121,16 @@
   "qualityThresholds": {
     "changedCodeCoverage": {
       "state": "NOT_EVALUATED",
-      "proposedPercent": 80
+      "proposedPercent": 80,
+      "productFamilies": [
+        "csharp",
+        "productWeb"
+      ],
+      "diagnosticFamilies": [
+        "python",
+        "web",
+        "nonProductWeb"
+      ]
     },
     "changedCodeDuplication": {
       "state": "NOT_EVALUATED",

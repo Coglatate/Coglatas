@@ -9,7 +9,7 @@ import unittest
 from evaluate_quality_shadow import (
     coverage_comparison, duplication_comparison, require_identity, require_policy,
     evaluate_coverage, evaluate_duplication, POLICY, NATIVE_POLICY, SCOPE, CS, WEB, DUP,
-    MANIFEST, REPORT, COHORTS, FAMILIES,
+    MANIFEST, REPORT, COHORTS, FAMILIES, PRODUCT_COVERAGE_FAMILIES, DIAGNOSTIC_COVERAGE_FAMILIES,
 )
 from verify_native_coverage_evidence import digest
 
@@ -111,10 +111,13 @@ class ShadowReceiptTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.policy = {"schemaVersion": 1, "mode": "SHADOW_ONLY", "admission": "NOT_EVALUATED",
-                       "coverage": {"proposedPercent": 80},
+                       "coverage": {"proposedPercent": 80, "productFamilies": PRODUCT_COVERAGE_FAMILIES,
+                                    "diagnosticFamilies": DIAGNOSTIC_COVERAGE_FAMILIES},
                        "duplication": {"proposedPercent": 3, "windowLines": 10}}
         self.native = {"qualityThresholds": {
-            "changedCodeCoverage": {"state": "NOT_EVALUATED", "proposedPercent": 80},
+            "changedCodeCoverage": {"state": "NOT_EVALUATED", "proposedPercent": 80,
+                                    "productFamilies": PRODUCT_COVERAGE_FAMILIES,
+                                    "diagnosticFamilies": DIAGNOSTIC_COVERAGE_FAMILIES},
             "changedCodeDuplication": {"state": "NOT_EVALUATED", "proposedPercent": 3}}}
         self.write(POLICY, self.policy)
         self.write(NATIVE_POLICY, self.native)
@@ -154,7 +157,8 @@ class ShadowReceiptTests(unittest.TestCase):
         self.web = {**self.common, "metric": "NATIVE_CHANGED_LINE_INVENTORY",
                     "status": "INVENTORY_COMPLETE",
                     "scopeSha256": digest(self.root / SCOPE),
-                    "families": {"python": row(10, 8, 8), "web": row(10, 10, 7)},
+                    "families": {"python": row(10, 8, 8), "web": {**row(10, 10, 7), "changedFiles": 2}},
+                    "coverageScopes": {"productWeb": row(5, 5, 3), "nonProductWeb": row(5, 5, 4)},
                     "reportSha256": {r["id"]: r["sha256"] for r in reports[1:]}}
         self.duplication = {**self.common, "metric": "EXACT_REPEATED_NONBLANK_PHYSICAL_LINES",
                             "status": "INVENTORY_COMPLETE", "windowLines": 10,
@@ -208,11 +212,37 @@ class ShadowReceiptTests(unittest.TestCase):
     def test_bound_native_families_keep_independent_denominators(self):
         values, inputs = self.coverage()
         self.assertEqual(values["csharp"]["state"], "MEETS_PROPOSAL_FOR_NATIVE_METRIC")
-        self.assertEqual(values["python"]["state"], "INCOMPLETE")
-        self.assertEqual(values["web"]["state"], "BELOW_PROPOSAL_FOR_NATIVE_METRIC")
+        self.assertEqual(values["python"]["state"], "DIAGNOSTIC_ONLY")
+        self.assertEqual(values["web"]["state"], "DIAGNOSTIC_ONLY")
+        self.assertEqual(values["nonProductWeb"]["state"], "DIAGNOSTIC_ONLY")
+        self.assertEqual(values["productWeb"]["state"], "BELOW_PROPOSAL_FOR_NATIVE_METRIC")
+        self.assertIsNone(values["python"]["proposedPercent"])
+        self.assertIsNone(values["nonProductWeb"]["proposedPercent"])
+        self.assertEqual(values["productWeb"]["proposedPercent"], 80)
         self.assertEqual(values["python"]["unclassifiedLines"], 2)
         self.assertEqual(inputs, {key: digest(self.root / path) for key, path in
                                   (("manifest", MANIFEST), ("csharp", CS), ("web", WEB))})
+
+    def test_operational_native_hits_never_compare_to_product_threshold(self):
+        for value in (row(10, 10, 0), row(10, 10, 10), row(10, 0, 0), row(0, 0, 0)):
+            result = coverage_comparison(value, None)
+            self.assertEqual(result["state"], "DIAGNOSTIC_ONLY")
+            self.assertIsNone(result["proposedPercent"])
+        invalid = row(1, 1, 1)
+        invalid["visitedChangedLines"] = 2
+        with self.assertRaisesRegex(ValueError, "reconcile"):
+            coverage_comparison(invalid, None)
+
+    def test_web_partition_missing_or_inconsistent_refused(self):
+        scopes = self.web.pop("coverageScopes")
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "partition"):
+            self.coverage()
+        self.web["coverageScopes"] = scopes
+        scopes["nonProductWeb"] = row(6, 6, 5)
+        self.save_coverage()
+        with self.assertRaisesRegex(ValueError, "partition does not reconcile"):
+            self.coverage()
 
     def test_incomplete_native_manifest_refused(self):
         self.manifest["status"] = "INCOMPLETE"

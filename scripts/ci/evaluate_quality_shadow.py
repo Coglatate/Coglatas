@@ -23,6 +23,8 @@ SCOPE = "governance/quality-analysis-scope.properties"
 CS = "artifacts/native-coverage-evidence/changed-csharp.json"
 WEB = "artifacts/native-coverage-evidence/changed-native-lines.json"
 DUP = "artifacts/exact-line-duplication/receipt.json"
+PRODUCT_COVERAGE_FAMILIES = ["csharp", "productWeb"]
+DIAGNOSTIC_COVERAGE_FAMILIES = ["python", "web", "nonProductWeb"]
 
 
 def count(row: dict, key: str) -> int:
@@ -50,7 +52,7 @@ def equal_ratio(row: dict, field: str, numerator: int, denominator: int) -> None
         count(value, "denominator")
 
 
-def coverage_comparison(row: dict, threshold: int, *, csharp: bool = False) -> dict:
+def coverage_comparison(row: dict, threshold: int | None, *, csharp: bool = False) -> dict:
     total = count(row, "changedLines")
     mapped = count(row, "mappedStartLines" if csharp else "mappedChangedLines")
     hit = count(row, "visitedStartLines" if csharp else "visitedChangedLines")
@@ -66,7 +68,9 @@ def coverage_comparison(row: dict, threshold: int, *, csharp: bool = False) -> d
     if fully + partial != hit:
         raise ValueError("Partial native hits do not reconcile")
     equal_ratio(row, "visitedStartLineRatio" if csharp else "visitedLineRatio", hit, mapped)
-    if total == 0:
+    if threshold is None:
+        state = "DIAGNOSTIC_ONLY"
+    elif total == 0:
         state = "NO_CHANGED_SUBJECT"
     elif unknown or partial or files_missing:
         state = "INCOMPLETE"
@@ -74,7 +78,7 @@ def coverage_comparison(row: dict, threshold: int, *, csharp: bool = False) -> d
         state = "BELOW_PROPOSAL_FOR_NATIVE_METRIC"
     else:
         state = "MEETS_PROPOSAL_FOR_NATIVE_METRIC"
-    return {"state": state, "changedLines": total, "mappedLines": mapped,
+    return {"state": state, "proposedPercent": threshold, "changedLines": total, "mappedLines": mapped,
             "fullyVisitedLines": fully, "partiallyVisitedLines": partial,
             "unvisitedLines": missed, "unclassifiedLines": unknown,
             "filesWithoutNativePoints": files_missing,
@@ -124,7 +128,11 @@ def require_policy(root: Path, sha: str) -> tuple[dict, str]:
             or count(policy["coverage"], "proposedPercent") != 80
             or count(policy["duplication"], "proposedPercent") != 3
             or count(policy["duplication"], "windowLines") != 10
-            or native["changedCodeCoverage"] != {"state": "NOT_EVALUATED", "proposedPercent": 80}
+            or policy["coverage"].get("productFamilies") != PRODUCT_COVERAGE_FAMILIES
+            or policy["coverage"].get("diagnosticFamilies") != DIAGNOSTIC_COVERAGE_FAMILIES
+            or native["changedCodeCoverage"] != {"state": "NOT_EVALUATED", "proposedPercent": 80,
+                                                 "productFamilies": PRODUCT_COVERAGE_FAMILIES,
+                                                 "diagnosticFamilies": DIAGNOSTIC_COVERAGE_FAMILIES}
             or native["changedCodeDuplication"] != {"state": "NOT_EVALUATED", "proposedPercent": 3}):
         raise ValueError("Unapproved shadow policy")
     return policy, digest(path)
@@ -162,8 +170,17 @@ def evaluate_coverage(root: Path, identity: dict, threshold: int) -> tuple[dict,
         raise ValueError("Scope digest mismatch")
     if set(web["families"]) != {"python", "web"}:
         raise ValueError("Missing native language family")
-    values = {"csharp": coverage_comparison(cs, threshold, csharp=True)}
-    values.update({family: coverage_comparison(row, threshold) for family, row in web["families"].items()})
+    scopes = web.get("coverageScopes", {})
+    if set(scopes) != {"productWeb", "nonProductWeb"}:
+        raise ValueError("Missing product/operational web partition")
+    for field in ("changedFiles", "changedLines", "mappedChangedLines", "visitedChangedLines",
+                  "unvisitedChangedLines", "unclassifiedChangedLines", "filesWithoutNativePoints"):
+        if sum(count(row, field) for row in scopes.values()) != count(web["families"]["web"], field):
+            raise ValueError("Product/operational web partition does not reconcile")
+    values = {"csharp": coverage_comparison(cs, threshold, csharp=True),
+              "productWeb": coverage_comparison(scopes["productWeb"], threshold)}
+    values.update({family: coverage_comparison(row, None) for family, row in web["families"].items()})
+    values["nonProductWeb"] = coverage_comparison(scopes["nonProductWeb"], None)
     return values, {name: digest(path) for name, path in paths.items()}
 
 
@@ -206,6 +223,9 @@ def main() -> None:
               "kind": args.kind, "proposedPercent": threshold, "policySha256": policy_hash,
               "inputReceiptSha256": inputs, "families": families,
               "qualityStatus": "NOT_EVALUATED", "releaseAdmission": "NOT_EVALUATED"}
+    if args.kind == "coverage":
+        result["productFamilies"] = PRODUCT_COVERAGE_FAMILIES
+        result["diagnosticFamilies"] = DIAGNOSTIC_COVERAGE_FAMILIES
     with output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2, sort_keys=True)
         stream.write("\n")

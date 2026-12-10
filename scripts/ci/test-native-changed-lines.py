@@ -10,7 +10,7 @@ from inventory_changed_native_lines import (
     COHORTS, lcov, cobertura, compile_pattern, exclusion_patterns,
     inventory, relative_source, summarize, compare_operational,
     validate_runner_cohort, RUNNER_SUBJECT, proven_noncode_rows, python_gap_diagnostic,
-    bind_manifest, validate_sources, reconcile_python_parser_gaps,
+    bind_manifest, validate_sources, reconcile_python_parser_gaps, product_web_path,
 )
 from inventory_changed_csharp_coverage import MANIFEST
 from verify_native_coverage_evidence import digest
@@ -202,6 +202,37 @@ class NativeLinesTests(unittest.TestCase):
         self.assertEqual(result["operationalCrosscheck"]["differentVisitStates"], 1)
         self.assertFalse(result["operationalCrosscheck"]["countedAsAdditionalCohort"])
 
+    def test_product_web_partition_preserves_aggregate(self):
+        product = "frontend/src/app/example.ts"
+        public = "frontend/public/coglatas-ui-preferences.js"
+        tooling = "tools/frontend-inspections/run.mjs"
+        spec = "frontend/src/app/example.spec.ts"
+        cohorts = {name: ({}, 0) for name in COHORTS}
+        cohorts["angular"] = ({product: {1: 1, 2: 0}}, 0)
+        cohorts["frontend-lint-runner"] = ({tooling: {1: 1}}, 0)
+        result = inventory({product: {1, 2}, public: {1}, tooling: {1}, spec: {1}}, cohorts, [])
+        self.assertEqual(result["coverageScopes"]["productWeb"]["changedLines"], 3)
+        self.assertEqual(result["coverageScopes"]["productWeb"]["visitedChangedLines"], 1)
+        self.assertEqual(result["coverageScopes"]["nonProductWeb"]["changedLines"], 2)
+        self.assertEqual(result["coverageScopes"]["nonProductWeb"]["visitedChangedLines"], 1)
+        self.assertEqual(result["families"]["web"]["changedLines"], 5)
+
+    def test_product_web_path_excludes_test_story_and_mock_bodies(self):
+        self.assertTrue(product_web_path("frontend/src/main.ts"))
+        self.assertTrue(product_web_path("frontend/src/app/page.component.html"))
+        self.assertTrue(product_web_path("frontend/public/coglatas-ui-preferences.js"))
+        for name in ("frontend/src/app/page.spec.ts", "frontend/src/app/page.mock.ts",
+                     "frontend/src/app/page.stories.ts", "frontend/src/app/testing/helper.ts",
+                     "frontend/src/app/types.d.ts", "frontend/scripts/build.mjs",
+                     "scripts/ci/helper.mjs", "coglatas-frontend/src/main.ts"):
+            with self.subTest(name=name):
+                self.assertFalse(product_web_path(name))
+
+    def test_unclassified_python_root_requires_review(self):
+        cohorts = {name: ({}, 0) for name in COHORTS}
+        with self.assertRaisesRegex(ValueError, "requires scope review"):
+            inventory({"src/new_runtime.py": {1}}, cohorts, [])
+
     def test_overlap_refused(self):
         cohorts = {name: ({}, 0) for name in COHORTS}
         cohorts["node"] = cohorts["node-pilot"] = ({"a.mjs": {1: 1}}, 0)
@@ -236,7 +267,7 @@ class NativeLinesTests(unittest.TestCase):
 
     def test_scope_exclusion_count_is_explicit(self):
         cohorts = {name: ({}, 0) for name in COHORTS}
-        result = inventory({"artifacts/a.py": {1, 2}, "src/a.py": {1}}, cohorts,
+        result = inventory({"artifacts/a.py": {1, 2}, "scripts/ci/a.py": {1}}, cohorts,
                            [compile_pattern("artifacts/**")])
         self.assertEqual(result["excludedChangedLines"], 2)
         self.assertEqual(result["families"]["python"]["unclassifiedChangedLines"], 1)
