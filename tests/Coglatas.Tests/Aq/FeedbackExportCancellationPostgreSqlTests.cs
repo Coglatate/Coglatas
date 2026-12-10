@@ -33,15 +33,15 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             var first = CreateCancellationBoundary(firstDb, tenant, key.RequesterId, clock);
             var second = CreateCancellationBoundary(secondDb, secondTenant, key.RequesterId, clock);
 
-            Assert.Null(await first.CancelAsync(key with { RequesterId = Guid.NewGuid() }, scope, CancellationToken.None));
-            Assert.Null(await first.CancelAsync(key, scope with { Id = Guid.NewGuid() }, CancellationToken.None));
-            Assert.Null(await first.CancelAsync(key, scope with { TenantId = Guid.NewGuid() }, CancellationToken.None));
+            Assert.Null(await first.CancelAsync(key with { RequesterId = Guid.NewGuid() }, scope, AllowCurrent, CancellationToken.None));
+            Assert.Null(await first.CancelAsync(key, scope with { Id = Guid.NewGuid() }, AllowCurrent, CancellationToken.None));
+            Assert.Null(await first.CancelAsync(key, scope with { TenantId = Guid.NewGuid() }, AllowCurrent, CancellationToken.None));
 
-            var receipts = await Task.WhenAll(first.CancelAsync(key, scope, CancellationToken.None),
-                second.CancelAsync(key, scope, CancellationToken.None));
+            var receipts = await Task.WhenAll(first.CancelAsync(key, scope, AllowCurrent, CancellationToken.None),
+                second.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
             var expected = new FeedbackExportCancellationReceipt(key.ExportRequestId, queued.VersionNo + 1, 0);
             Assert.All(receipts, receipt => Assert.Equal(expected, receipt));
-            Assert.Equal(expected, await first.CancelAsync(key, scope, CancellationToken.None));
+            Assert.Equal(expected, await first.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
             var persisted = Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, CancellationToken.None));
             Assert.Equal(SurveyFeedbackExportExecutionState.Cancelled, persisted.State);
             Assert.Equal(expected.VersionNo, persisted.VersionNo);
@@ -77,7 +77,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             try
             {
                 var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                    boundary.CancelAsync(key, scope, CancellationToken.None));
+                    boundary.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
                 Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
                 var persisted = Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, CancellationToken.None));
                 Assert.Equal(queued.State, persisted.State);
@@ -91,9 +91,9 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             }
 
             var cancelled = Assert.IsType<FeedbackExportCancellationReceipt>(
-                await boundary.CancelAsync(key, scope, CancellationToken.None));
+                await boundary.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
             Assert.Equal(queued.VersionNo + 1, cancelled.VersionNo);
-            Assert.Equal(cancelled, await boundary.CancelAsync(key, scope, CancellationToken.None));
+            Assert.Equal(cancelled, await boundary.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
             Assert.Single(await CancellationAudits(db, key));
         });
 
@@ -110,11 +110,11 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             await using var faultedDb = CreateCancellationContext(database, key.TenantId, out var faultedTenant,
                 new LostCancellationCommitAcknowledgement());
             var faulted = CreateCancellationBoundary(faultedDb, faultedTenant, key.RequesterId, clock);
-            await Assert.ThrowsAsync<IOException>(() => faulted.CancelAsync(key, scope, CancellationToken.None));
+            await Assert.ThrowsAsync<IOException>(() => faulted.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
 
             var recovered = CreateCancellationBoundary(db, tenant, key.RequesterId, clock);
             var receipt = Assert.IsType<FeedbackExportCancellationReceipt>(
-                await recovered.CancelAsync(key, scope, CancellationToken.None));
+                await recovered.CancelAsync(key, scope, AllowCurrent, CancellationToken.None));
             Assert.Equal(queued.VersionNo + 1, receipt.VersionNo);
             Assert.Single(await CancellationAudits(db, key));
         });
@@ -133,7 +133,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             var scope = CancellationScope(building, project, activity);
             var boundary = CreateCancellationBoundary(db, tenant, key.RequesterId, clock);
 
-            var cancelling = boundary.CancelAsync(key, scope, CancellationToken.None);
+            var cancelling = boundary.CancelAsync(key, scope, AllowCurrent, CancellationToken.None);
             var completing = store.TryCompleteAsync(key, prepared.Reserved.ExecutionVersionNo,
                 prepared.Verified.ClaimToken, prepared.Verified, CancellationToken.None);
             await Task.WhenAll(cancelling, completing);
@@ -150,6 +150,8 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             Assert.Equal(prepared.Reserved.Artifacts.ToArray(), (await reservations.ReadAsync(
                 key, prepared.Verified.ClaimToken, CancellationToken.None)).ToArray());
         });
+
+    private static Task<bool> AllowCurrent(string _, CancellationToken __) => Task.FromResult(true);
 
     private static PresentationFeedbackScope CancellationScope(SurveyFeedbackExportExecution execution,
         Project project, ActivityEvent activity) =>

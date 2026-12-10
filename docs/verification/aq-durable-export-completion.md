@@ -98,6 +98,23 @@ coordination only. Shared and object
 storage require their own coordination protocol. No background worker,
 production cleanup schedule, or retention policy is activated by this slice.
 
+## Inactive requester cancellation
+
+The cancellation command resolves the current actor and session and checks
+presentation access and the export capability for the recorded mode. The
+durable checkpoint must belong to that tenant, requester, and request. A
+difference in the current feedback snapshot does not block cancellation.
+
+The persistence boundary locks the request before rechecking authority against
+fresh database reads, including the locked checkpoint's mode. A committed
+Cancelled state can replay its original version and attempt count after the
+same authority check. The Queued and Building transitions commit together with
+one required audit. A further current-authority check after staging the audit
+can roll back both writes. The request lock serializes cancellation with
+execution transitions. Session, capability, and project authority are read in
+the transaction and can change after the final check. No HTTP route or worker
+activation is part of this cancellation command.
+
 ## Verification
 
 The focused tests cover verified receipt immutability, exact persisted artifact

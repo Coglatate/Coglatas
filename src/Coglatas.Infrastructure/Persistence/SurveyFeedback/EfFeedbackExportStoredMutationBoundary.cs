@@ -11,7 +11,8 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
     : IFeedbackExportStoredMutationBoundary
 {
     public async Task<FeedbackExportCancellationReceipt?> CancelAsync(FeedbackExportExecutionKey key,
-        PresentationFeedbackScope scope, CancellationToken cancellationToken)
+        PresentationFeedbackScope scope, Func<string, CancellationToken, Task<bool>> authorizeCurrentAsync,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (key.TenantId != scope.TenantId || dbContext.ActiveTenantId != key.TenantId ||
@@ -23,8 +24,17 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var store = new EfFeedbackExportExecutionStore(dbContext, clock);
-        var current = await store.ReadAsync(key, cancellationToken);
+        var current = await store.ReadForUpdateAsync(key, cancellationToken);
         if (current is null || current.PresentationId != scope.Id)
+            return null;
+
+        // Current project and workspace reads must bypass tracked authority
+        // snapshots in the same context used for the cancellation transaction.
+        var projectReads = new ProjectRepository(dbContext);
+        Task<bool> ReauthorizeAsync(CancellationToken token) =>
+            projectReads.ReadCurrentAuthorizationAsync(inner => authorizeCurrentAsync(current.Mode, inner), token);
+
+        if (!await ReauthorizeAsync(cancellationToken))
             return null;
 
         if (current.State == SurveyFeedbackExportExecutionState.Cancelled)
@@ -32,12 +42,7 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
 
         var cancelled = await store.TryCancelAsync(key, current.VersionNo, cancellationToken);
         if (cancelled is null)
-        {
-            // Another cancellation may have committed while this caller waited
-            // for the request lock. Check the resulting state for safe replay.
-            var persisted = await store.ReadAsync(key, cancellationToken);
-            return persisted?.State == SurveyFeedbackExportExecutionState.Cancelled ? Receipt(persisted) : null;
-        }
+            return null;
 
         const string action = IFeedbackExportStoredMutationBoundary.CancellationAuditAction;
         try
@@ -51,6 +56,9 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
                 throw new InvalidOperationException("Expected one required stored export cancellation audit.");
 
             await dbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, cancellationToken);
+            if (!await ReauthorizeAsync(cancellationToken))
+                return null;
+
             await transaction.CommitAsync(cancellationToken);
             return Receipt(cancelled);
         }

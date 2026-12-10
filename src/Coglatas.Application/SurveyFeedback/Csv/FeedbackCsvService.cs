@@ -207,6 +207,57 @@ public sealed class FeedbackCsvService(
         return clock.UtcNow < grant.ExpiresAtUtc ? package : Expired<FeedbackCsvFile>();
     }
 
+    /// <summary>
+    /// Cancels a requester-owned durable export using current authority over
+    /// its presentation. A stale source snapshot can still be cancelled.
+    /// </summary>
+    public async Task<Result<FeedbackExportCancellationReceipt>> CancelStoredAsync(Guid id,
+        IFeedbackExportStoredMutationBoundary mutations, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var access = await FindAuthorizedRequestAsync(id, cancellationToken);
+        if (!access.IsSuccess)
+            return Forward<FeedbackExportCancellationReceipt, AuthorizedExport>(access);
+
+        var export = access.Value!;
+        var scope = export.Scope;
+        var key = new FeedbackExportExecutionKey(export.Actor.TenantId, export.Actor.UserId, id);
+        if (export.Request.Id != id || export.Request.TenantId != key.TenantId ||
+            export.Request.RequesterId != key.RequesterId || scope.TenantId != key.TenantId ||
+            scope.Id != export.Request.PresentationId)
+            return SurveyFeedbackService.NotFound<FeedbackExportCancellationReceipt>();
+
+        ApplicationErrorDetail? denial = null;
+        async Task<bool> ReauthorizeAsync(string persistedMode, CancellationToken token)
+        {
+            if (!string.Equals(export.Request.Mode, persistedMode, StringComparison.Ordinal))
+                return false;
+
+            var current = await AuthorizeAsync(export.Actor, scope.Id, persistedMode, token);
+            denial = current.ErrorDetail;
+            if (current.Value is not { } authorized || authorized.Id != scope.Id ||
+                authorized.TenantId != scope.TenantId || authorized.EventId != scope.EventId ||
+                authorized.ProjectId != scope.ProjectId || authorized.WorkspaceId != scope.WorkspaceId)
+                return false;
+
+            // Presentation and capability lookups can await database reads.
+            if (await CurrentSessionAsync(export.Actor, token) &&
+                await authorization.IsCurrentMemberAsync(export.Actor, token))
+                return true;
+
+            denial = SurveyFeedbackService.AuthenticationRequired<FeedbackExportCancellationReceipt>().ErrorDetail;
+            return false;
+        }
+
+        var receipt = await mutations.CancelAsync(key, scope, ReauthorizeAsync, cancellationToken);
+        if (receipt is not null)
+            return Result<FeedbackExportCancellationReceipt>.Success(receipt);
+
+        return denial is null
+            ? SurveyFeedbackService.NotFound<FeedbackExportCancellationReceipt>()
+            : Result<FeedbackExportCancellationReceipt>.Failure(denial);
+    }
+
     private Task<bool> IsLegacyRequestAsync(AuthorizedExport export, CancellationToken cancellationToken) =>
         repository.IsLegacyRequestAsync(export.Actor.TenantId, export.Actor.UserId, export.Request.Id, cancellationToken);
 
