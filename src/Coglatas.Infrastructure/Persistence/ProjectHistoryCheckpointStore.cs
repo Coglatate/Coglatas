@@ -79,7 +79,9 @@ public sealed class ProjectHistoryCheckpointStore(AppDbContext database, IProjec
             catch (FormatException) { return null; }
             catch (ArgumentException) { return null; }
         }
-        return results.ToImmutableList();
+        // A different row may have been tombstoned after its individual body read.
+        // Revalidate the complete captured roster before releasing any of the bodies.
+        return await IsCurrentAsync(window, null, cancellationToken) ? results.ToImmutableList() : null;
     }
 
     public async ValueTask<bool> IsCurrentAsync(ProjectHistoryWindow window, RevisionRef? requiredHead, CancellationToken cancellationToken)
@@ -169,30 +171,60 @@ public sealed class ProjectHistoryCheckpointStore(AppDbContext database, IProjec
     private async Task<bool> ResolveHistoryAsync(Dictionary<RevisionRef, Checkpoint> records, RevisionRef requiredHead,
         CancellationToken cancellationToken)
     {
-        var pending = records.Keys.ToHashSet();
-        var visited = new HashSet<RevisionRef>();
-        var current = requiredHead;
+        var requested = records.Keys.ToHashSet();
+        if (!requested.Contains(requiredHead) || requested.Any(revision => revision.Branch != requiredHead.Branch) ||
+            records.Count > ProjectSourceHistory.MaximumReconstructionDepth)
+            return false;
+
+        var oldestRequestedSequence = records.Values.Min(record => record.Sequence);
         var remainingBytes = ProjectSourceHistory.MaximumStoredBytes - records.Values.Sum(ContextBytes);
-        while (pending.Count > 0 && visited.Count < ProjectSourceHistory.MaximumReconstructionDepth && visited.Add(current))
+        if (remainingBytes < 0)
+            return false;
+
+        var visited = new HashSet<RevisionRef>();
+        var pending = new Stack<RevisionRef>();
+        pending.Push(requiredHead);
+        // Preserve the original total lineage-record budget, even for a merge DAG.
+        // The oldest requested checkpoint is the proof boundary, not a demand
+        // to reconstruct already compacted ancestry preceding the request.
+        while (pending.TryPop(out var current))
         {
-            if (!records.TryGetValue(current, out var checkpoint))
-            {
-                checkpoint = await FindAsync(current, cancellationToken);
-                if (checkpoint is null)
-                    return false;
-                remainingBytes -= ContextBytes(checkpoint);
-                if (remainingBytes < 0)
-                    return false;
-                records.Add(current, checkpoint);
-            }
-            pending.Remove(current);
-            if (pending.Count == 0)
-                return true;
-            if (checkpoint.Parents is not [var parent] || parent.Branch != requiredHead.Branch)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!visited.Add(current))
+                continue;
+            var checkpoint = records[current];
+            if (checkpoint.Parents.Contains(current) || checkpoint.Parents.Distinct().Count() != checkpoint.Parents.Count ||
+                checkpoint.Parents.Any(parent => parent.Branch != requiredHead.Branch))
                 return false;
-            current = parent;
+
+            foreach (var parent in checkpoint.Parents)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (records.TryGetValue(parent, out var known) && known.Sequence >= checkpoint.Sequence)
+                    return false;
+                if (checkpoint.Sequence <= oldestRequestedSequence)
+                    continue;
+
+                if (!records.TryGetValue(parent, out var parentRecord))
+                {
+                    if (records.Count >= ProjectSourceHistory.MaximumReconstructionDepth)
+                        return false;
+                    parentRecord = await FindAsync(parent, cancellationToken);
+                    if (parentRecord is null)
+                        return false;
+                    remainingBytes -= ContextBytes(parentRecord);
+                    if (remainingBytes < 0)
+                        return false;
+                    records.Add(parent, parentRecord);
+                }
+                // Strictly decreasing same-Branch sequence refuses cycles while
+                // allowing a shared ancestor to be visited just once.
+                if (parentRecord.Sequence >= checkpoint.Sequence)
+                    return false;
+                pending.Push(parent);
+            }
         }
-        return false;
+        return requested.IsSubsetOf(visited);
     }
 
     private async Task<Checkpoint?> FindAsync(RevisionRef revision, CancellationToken cancellationToken)

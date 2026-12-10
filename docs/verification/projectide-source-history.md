@@ -150,3 +150,20 @@ The original retained identity checks, artifact replay, architecture checks
 and other required CI remain unchanged. The ordinary backend PostgreSQL
 qualification is still independently required; no Windows database,
 operational, production, or Trust qualification is inferred.
+
+### Retained-window race and merge ancestry boundaries
+
+History identities admit only the exact algorithm/value SHA-256 envelope that
+the checkpoint schema can persist; opaque digest members remain a separate Core
+concern. Reads recheck the complete captured roster after loading and again
+after final operation authorization. These are bounded current-state observations,
+not a distributed atomic guarantee between the external head/authorization
+providers and HTTP response publication. A committed tombstone observed in
+either interval withdraws the result. Revert resolves same-Branch parent DAGs
+above the oldest requested checkpoint, retaining the original 32-record lineage
+and metadata/body bounds. Every retained dependency is separately authorized;
+missing required links, cross-Branch links, duplicate parents and nondecreasing
+sequence edges are refused. Compacted ancestry before the oldest requested
+checkpoint is not reconstructed. Core still decides the selected single-parent
+inverse and conflicts. No operational retention policy or protected Merge is
+adopted.

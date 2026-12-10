@@ -11,6 +11,8 @@ public sealed record ProjectHistorySource
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(sourceDigest);
         ArgumentNullException.ThrowIfNull(inputDigest);
+        RequireExactDigest(sourceDigest, nameof(sourceDigest));
+        RequireExactDigest(inputDigest, nameof(inputDigest));
         Revision = context.CommittedRevision ?? throw new ArgumentException("History requires a committed Source.", nameof(context));
         Context = context;
         SourceDigest = sourceDigest;
@@ -21,6 +23,14 @@ public sealed record ProjectHistorySource
     public SourceRevisionContext Context { get; }
     public ContentDigest SourceDigest { get; }
     public ContentDigest InputDigest { get; }
+
+    // History checkpoints store only the SHA-256 value. Do not admit an envelope
+    // whose opaque members would disappear when that exact identity is persisted.
+    private static void RequireExactDigest(ContentDigest digest, string parameterName)
+    {
+        if (!digest.Data.Equals(SourceJson.FromObject(new { algorithm = ContentDigest.Algorithm, value = digest.Value })))
+            throw new ArgumentException("History requires the exact SHA-256 digest envelope.", parameterName);
+    }
 }
 
 /// <summary>Preconfigured operations whose policies require current History capability and exact Source scope.</summary>
@@ -167,7 +177,8 @@ public sealed class ProjectHistoryService(ProjectIdeOperationAccess access, IPro
 
         var value = await read(window, cancellationToken);
         if (!await store.IsCurrentAsync(window, requiredHead, cancellationToken) ||
-            !await AllowedAsync(viewer, operation, identities, cancellationToken))
+            !await AllowedAsync(viewer, operation, identities, cancellationToken) ||
+            !await store.IsCurrentAsync(window, requiredHead, cancellationToken))
             return new(ProjectHistoryAccessState.NotFoundOrDenied, null);
 
         cancellationToken.ThrowIfCancellationRequested();

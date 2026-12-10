@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Coglatas.Application.Common.Interfaces;
@@ -9,6 +10,7 @@ using Coglatas.Domain.ProjectIde;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using static Coglatas.Tests.ProjectIde.CompilerContractFixtures;
 
@@ -20,6 +22,21 @@ public sealed class ProjectHistoryRuntimeTests
     private static readonly ProjectHistoryOperations Operations = new(new("fixture.history.query"), new("fixture.history.read"),
         new("fixture.history.compare"), new("fixture.history.navigate"), new("fixture.history.export"), new("fixture.history.revert"),
         new SecurityOperationRef("fixture.history.delete"));
+
+    [Fact]
+    public void HistoryIdentityRejectsDigestEnvelopeMembersThatCannotBeStored()
+    {
+        var history = new HistoryFixture();
+        ContentDigest Extended(ContentDigest original) => ContentDigest.Parse(Json(Obj(new
+        {
+            algorithm = ContentDigest.Algorithm, value = original.Value, extension = "opaque"
+        })));
+        Assert.Equal(history.After, new ProjectHistorySource(history.After.Context, history.After.SourceDigest, history.After.InputDigest));
+        Assert.Throws<ArgumentException>("sourceDigest", () =>
+            new ProjectHistorySource(history.After.Context, Extended(history.After.SourceDigest), history.After.InputDigest));
+        Assert.Throws<ArgumentException>("inputDigest", () =>
+            new ProjectHistorySource(history.After.Context, history.After.SourceDigest, Extended(history.After.InputDigest)));
+    }
 
     [Fact]
     public async Task QueryAndNavigationUseExactAuthorizedLineageWhileExportRequiresItsOwnOperation()
@@ -278,6 +295,149 @@ public sealed class ProjectHistoryRuntimeTests
             Assert.Equal(PostgresErrorCodes.UniqueViolation, reinsertion.SqlState);
         });
 
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task CommittedTombstoneDuringFinalAuthorizationWithholdsHistoryExport() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(PostgreSqlTestEnvironment.RequireConnectionString(), async connection =>
+        {
+            var history = new HistoryFixture();
+            var tenant = new TenantFixture(history.Before.Context.Branch.TenantId.Value);
+            await using var seed = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connection);
+            await ProjectHistoryCheckpointDevelopmentSchema.ProvisionAsync(seed);
+            await tenant.SeedAsync(seed);
+            await InsertCheckpointAsync(seed, history.BeforeSource, 0);
+            await InsertCheckpointAsync(seed, history.AfterSource, 1, history.Before.Revision);
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options;
+            await using var readDb = new AppDbContext(options, tenant.CurrentTenant);
+            await using var deleteDb = new AppDbContext(options, tenant.CurrentTenant);
+            var heads = new FixtureHeads(history.Head.Revision);
+            var store = new ProjectHistoryCheckpointStore(readDb, heads);
+            var reader = tenant.Service(readDb, history, store);
+            var deleter = tenant.Service(deleteDb, history, new ProjectHistoryCheckpointStore(deleteDb, heads));
+            Assert.Equal(history.AfterSource.Data, (await reader.ExportAsync(history.After)).Value);
+
+            var exportDecisions = 0;
+            history.BeforeDecision = async (operation, token) =>
+            {
+                if (operation == Operations.Export && ++exportDecisions == 3)
+                    Assert.True(await deleter.DeleteAsync(history.After, token));
+            };
+            var result = await reader.ExportAsync(history.After);
+            Assert.Equal(3, exportDecisions);
+            Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, result.State);
+            Assert.Null(result.Value);
+            history.BeforeDecision = null;
+            Assert.Null(await store.CaptureAsync([history.After], null, default));
+        });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task DirectLoadRefusesTombstoneCommittedBetweenBodyQueries() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(PostgreSqlTestEnvironment.RequireConnectionString(), async connection =>
+        {
+            var history = new HistoryFixture();
+            var tenant = new TenantFixture(history.Before.Context.Branch.TenantId.Value);
+            await using var seed = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connection);
+            await ProjectHistoryCheckpointDevelopmentSchema.ProvisionAsync(seed);
+            await tenant.SeedAsync(seed);
+            await InsertCheckpointAsync(seed, history.BeforeSource, 0);
+            await InsertCheckpointAsync(seed, history.AfterSource, 1, history.Before.Revision);
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options;
+            await using var deleteDb = new AppDbContext(options, tenant.CurrentTenant);
+            var heads = new FixtureHeads(history.Head.Revision);
+            var deleteStore = new ProjectHistoryCheckpointStore(deleteDb, heads);
+            var deleter = tenant.Service(deleteDb, history, deleteStore);
+            var window = Assert.IsType<ProjectHistoryWindow>(await deleteStore.CaptureAsync([history.Before, history.After], null, default));
+            var initial = await deleteStore.LoadAsync(window, default);
+            Assert.NotNull(initial);
+            Assert.Equal(2, initial.Count);
+
+            var interceptor = new BetweenHistoryBodyReads(async token =>
+            {
+                Assert.True(await deleter.DeleteAsync(history.Before, token));
+            });
+            var readOptions = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).AddInterceptors(interceptor).Options;
+            await using var readDb = new AppDbContext(readOptions, tenant.CurrentTenant);
+            var reader = new ProjectHistoryCheckpointStore(readDb, heads);
+            Assert.Null(await reader.LoadAsync(window, default));
+            Assert.Equal(2, interceptor.BodyReads);
+            Assert.False(await reader.IsCurrentAsync(window, null, default));
+            Assert.NotNull(await reader.CaptureAsync([history.After], null, default));
+        });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task SameBranchMergeAboveSelectionRequiresCompleteAuthorizedLineage() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(PostgreSqlTestEnvironment.RequireConnectionString(), async connection =>
+        {
+            var history = new HistoryFixture();
+            var tenant = new TenantFixture(history.Before.Context.Branch.TenantId.Value);
+            await using var seed = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connection);
+            await ProjectHistoryCheckpointDevelopmentSchema.ProvisionAsync(seed);
+            await tenant.SeedAsync(seed);
+            await InsertCheckpointAsync(seed, history.BeforeSource, 0);
+            await InsertCheckpointAsync(seed, history.AfterSource, 1, history.Before.Revision);
+            await InsertCheckpointAsync(seed, history.HiddenSource, 2, history.After.Revision);
+            await InsertCheckpointAsync(seed, history.HeadSource, 3, history.After.Revision, history.Hidden.Revision);
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options;
+            await using var db = new AppDbContext(options, tenant.CurrentTenant);
+            var store = new ProjectHistoryCheckpointStore(db, new FixtureHeads(history.Head.Revision));
+            var service = tenant.Service(db, history, store);
+            var proposal = DraftRenameTests.Proposal(Input(source: history.HeadSource), 91);
+            var captured = Assert.IsType<ProjectHistoryWindow>(await store.CaptureAsync([history.Before, history.After, history.Head], history.Head.Revision, default));
+            Assert.Equal(4, captured.Sources.Count);
+            Assert.Contains(history.Hidden, captured.Sources);
+            var inverse = await service.PreviewRevertAsync(history.Before, history.After, history.Head, proposal);
+            var plan = Assert.IsType<ProjectDraftRevertPlan>(inverse.Value?.Plan);
+            Assert.Equal(ProjectHistoryAccessState.Ready, inverse.State);
+            Assert.Equal(DraftRevertState.Ready, inverse.Value?.State);
+            Assert.Equal(history.BeforeSource.Documents[0].LogicalName, plan.After.Source.Documents[0].LogicalName);
+
+            history.Allowed = (_, source) => source.RevisionId != history.Hidden.Revision.RevisionId.Value;
+            var denied = await service.PreviewRevertAsync(history.Before, history.After, history.Head, proposal);
+            Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, denied.State);
+            Assert.Null(denied.Value);
+            history.Allowed = (_, _) => true;
+            Assert.True(await service.DeleteAsync(history.Hidden));
+            var missing = await service.PreviewRevertAsync(history.Before, history.After, history.Head, proposal);
+            Assert.Equal(denied.State, missing.State);
+            Assert.Null(missing.Value);
+
+            ProjectHistorySource Identity(ProjectSource source) => new(source.Context, source.Digest, Input(source: source).InputDigest);
+            var cycleHead = Identity(Source(65));
+            var cycleParent = Identity(Source(66));
+            await InsertCheckpointAsync(seed, Source(65), 5, history.After.Revision, cycleParent.Revision);
+            await InsertCheckpointAsync(seed, Source(66), 4, cycleHead.Revision);
+            var cycleStore = new ProjectHistoryCheckpointStore(db, new FixtureHeads(cycleHead.Revision));
+            Assert.Null(await cycleStore.CaptureAsync([history.Before, history.After, cycleHead], cycleHead.Revision, default));
+
+            var crossBranchHead = Identity(Source(67));
+            var branch = history.After.Revision.Branch;
+            var foreign = new RevisionRef(new BranchRef(branch.TenantId, branch.ProjectId, BranchId.New()), history.After.Revision.RevisionId);
+            await InsertCheckpointAsync(seed, Source(67), 6, history.After.Revision, foreign);
+            var foreignStore = new ProjectHistoryCheckpointStore(db, new FixtureHeads(crossBranchHead.Revision));
+            Assert.Null(await foreignStore.CaptureAsync([history.Before, history.After, crossBranchHead], crossBranchHead.Revision, default));
+
+            var missingHead = Identity(Source(68));
+            var absent = new RevisionRef(branch, RevisionId.Parse(Id(69)));
+            await InsertCheckpointAsync(seed, Source(68), 7, history.After.Revision, absent);
+            var missingStore = new ProjectHistoryCheckpointStore(db, new FixtureHeads(missingHead.Revision));
+            Assert.Null(await missingStore.CaptureAsync([history.Before, history.After, missingHead], missingHead.Revision, default));
+        });
+
+    private sealed class BetweenHistoryBodyReads(Func<CancellationToken, Task> onSecondBody) : DbCommandInterceptor
+    {
+        public int BodyReads { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("SELECT \"SourceBytes\", \"InputBytes\"", StringComparison.Ordinal) && ++BodyReads == 2)
+                await onSecondBody(cancellationToken);
+            return result;
+        }
+    }
+
     private static async Task ExecuteHistorySqlAsync(string connection, FormattableString statement)
     {
         await using var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connection);
@@ -335,6 +495,7 @@ public sealed class ProjectHistoryRuntimeTests
         public int CurrentChecks { get; private set; }
         public Func<Task>? AfterLoad { get; set; }
         public Func<int, Task>? DuringCurrentCheck { get; set; }
+        public Func<SecurityOperationRef, CancellationToken, Task>? BeforeDecision { get; set; }
         public Func<SecurityOperationRef, SecuritySourceIdentitySnapshot, bool> Allowed { get; set; } = (_, _) => true;
 
         public ValueTask<ProjectHistoryWindow?> CaptureAsync(IReadOnlyList<ProjectHistorySource> sources, RevisionRef? requiredHead,
@@ -367,8 +528,13 @@ public sealed class ProjectHistoryRuntimeTests
         public Task<bool> DeleteAsync(ProjectHistorySource source, Func<CancellationToken, Task<bool>> reauthorize,
             CancellationToken cancellationToken) => Task.FromResult(false);
 
-        public ValueTask<bool> IsAllowedAsync(ProjectIdeViewerContext viewer, SecurityOperationRef operation, SecuritySourceIdentitySnapshot source,
-            string sourceDigest, CancellationToken cancellationToken) => ValueTask.FromResult(Allowed(operation, source));
+        public async ValueTask<bool> IsAllowedAsync(ProjectIdeViewerContext viewer, SecurityOperationRef operation, SecuritySourceIdentitySnapshot source,
+            string sourceDigest, CancellationToken cancellationToken)
+        {
+            if (BeforeDecision is { } callback)
+                await callback(operation, cancellationToken);
+            return Allowed(operation, source);
+        }
 
         private static ProjectHistorySource HistorySource(ProjectSource source) => new(source.Context, source.Digest, Input(source: source).InputDigest);
 
