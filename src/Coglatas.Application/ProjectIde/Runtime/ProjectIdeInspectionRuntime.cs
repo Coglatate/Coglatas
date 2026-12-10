@@ -121,8 +121,9 @@ public sealed class ProjectIdeInspectionRuntime(ProjectIdeOperationAccess access
 
         var capture = await captures.FindAsync(key, cancellationToken);
         Task<bool> Allowed(CancellationToken token) => IsAllowedAsync(viewer, OutputDelete, key.Recording, token);
-        return capture is not null && capture.Key == key && await Allowed(cancellationToken) && await captures.DeleteAsync(capture, Allowed, cancellationToken) &&
-            await Allowed(cancellationToken);
+        // The store reauthorizes before committing; report its committed outcome.
+        return capture is not null && capture.Key == key && await Allowed(cancellationToken) &&
+            await captures.DeleteAsync(capture, Allowed, cancellationToken);
     }
 
     private async Task<ProjectIdeModelProfileView?> ReadProfileAsync(ProjectIdeInspectionReference reference, int maximumEvents,

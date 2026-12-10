@@ -47,6 +47,9 @@ public static class CompilerOutputCaptureDevelopmentSchema
         CREATE OR REPLACE FUNCTION projectide_development.guard_projectide_compiler_output_capture()
         RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
+            IF TG_OP <> 'UPDATE' THEN
+                RAISE EXCEPTION 'Compiler output capture identities cannot be physically removed';
+            END IF;
             IF OLD."DeletedAtUtc" IS NOT NULL OR NEW."DeletedAtUtc" IS NULL
                 OR OLD."TenantId" <> NEW."TenantId" OR OLD."ProjectId" <> NEW."ProjectId"
                 OR OLD."CaptureId" <> NEW."CaptureId" OR OLD."CapturedAtUtc" <> NEW."CapturedAtUtc" THEN
@@ -57,8 +60,12 @@ public static class CompilerOutputCaptureDevelopmentSchema
         $$;
 
         CREATE OR REPLACE TRIGGER projectide_compiler_output_capture_immutable
-            BEFORE UPDATE ON projectide_development.projectide_compiler_output_captures
+            BEFORE UPDATE OR DELETE ON projectide_development.projectide_compiler_output_captures
             FOR EACH ROW EXECUTE FUNCTION projectide_development.guard_projectide_compiler_output_capture();
+
+        CREATE OR REPLACE TRIGGER projectide_compiler_output_capture_no_truncate
+            BEFORE TRUNCATE ON projectide_development.projectide_compiler_output_captures
+            FOR EACH STATEMENT EXECUTE FUNCTION projectide_development.guard_projectide_compiler_output_capture();
         """;
 
     public static async Task ProvisionAsync(AppDbContext context, CancellationToken cancellationToken = default)

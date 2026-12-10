@@ -130,7 +130,30 @@ public sealed class ProjectIdeInspectionRuntimePostgreSqlTests
         Assert.False(await fixture.Runtime.DeleteOutputAsync(key));
         Assert.Equal(view, await fixture.Runtime.ExportOutputAsync(key));
         fixture.Authorization.Denied = null;
+        var rollbackDecisions = 0;
+        fixture.Retention.BeforeDecision = operation =>
+        {
+            if (operation == ProjectIdeInspectionRuntime.OutputDelete && ++rollbackDecisions == 3)
+                fixture.Retention.Allowed = false;
+            return Task.CompletedTask;
+        };
+        Assert.False(await fixture.Runtime.DeleteOutputAsync(key));
+        Assert.Equal(3, rollbackDecisions);
+        fixture.Retention.BeforeDecision = null;
+        fixture.Retention.Allowed = true;
+        Assert.Equal(view, await fixture.Runtime.QueryOutputAsync(key));
+
+        var commitDecisions = 0;
+        fixture.Retention.BeforeDecision = operation =>
+        {
+            if (operation == ProjectIdeInspectionRuntime.OutputDelete && ++commitDecisions > 3)
+                fixture.Retention.Allowed = false;
+            return Task.CompletedTask;
+        };
         Assert.True(await fixture.Runtime.DeleteOutputAsync(key));
+        Assert.Equal(3, commitDecisions);
+        fixture.Retention.BeforeDecision = null;
+        fixture.Retention.Allowed = true;
         Assert.Null(await fixture.Runtime.QueryOutputAsync(key));
         Assert.Null(await fixture.Runtime.ExportOutputAsync(key));
         Assert.Null(await fixture.Runtime.CaptureOutputAsync(key, snapshot.RetainedBodyBytes));
@@ -140,6 +163,15 @@ public sealed class ProjectIdeInspectionRuntimePostgreSqlTests
                 AND "MaximumBodyBytes" IS NULL AND "Projection" IS NULL
             FROM projectide_development.projectide_compiler_output_captures WHERE "CaptureId" = @id
             """, ("id", key.CaptureId)));
+        var physicalRemoval = await Assert.ThrowsAsync<PostgresException>(() =>
+            PostgreSqlMigrationTestDatabase.ExecuteAsync(fixture.Database,
+                "DELETE FROM projectide_development.projectide_compiler_output_captures WHERE \"CaptureId\" = @id", ("id", key.CaptureId)));
+        Assert.Equal(PostgresErrorCodes.RaiseException, physicalRemoval.SqlState);
+        var truncate = await Assert.ThrowsAsync<PostgresException>(() =>
+            PostgreSqlMigrationTestDatabase.ExecuteAsync(fixture.Database,
+                "TRUNCATE TABLE projectide_development.projectide_compiler_output_captures"));
+        Assert.Equal(PostgresErrorCodes.RaiseException, truncate.SqlState);
+        Assert.Null(await fixture.Runtime.CaptureOutputAsync(key, snapshot.RetainedBodyBytes));
 
         var raceKey = key with { CaptureId = Guid.NewGuid() };
         Assert.Equal(view, await fixture.Runtime.CaptureOutputAsync(raceKey, snapshot.RetainedBodyBytes));
