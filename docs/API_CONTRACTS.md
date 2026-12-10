@@ -401,7 +401,20 @@ No reminder field or endpoint exists. Adding a reminder requires a separate
 scheduler, delivery, timezone, retry, and cancellation contract; clients must
 not infer one from `savedAt`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4cb2503ac86b2b172ad964a982b1e23ad8390a539ab192fd7eedf3266991260c -->
+
+## User search
+
+`GET /api/search` matches User results by display name only, including when
+`type=All`. Email addresses are neither search terms for User results nor
+returned as User snippets. Workspace member management routes continue to
+require workspace visibility and member management authority to return email.
+
 ## Issue #367 advanced Message filters
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `GET /api/search` accepts additive Message-only fields when `type=Message`:
 `authorUserId`, `fromDate`, exclusive `toDateExclusive`, `messageRead` (`All`,
@@ -1385,6 +1398,130 @@ Storage and metadata are separate failure domains. Upload implementations must c
 
 Messaging must reference canonical, authorized file or attachment IDs. It must not accept client-supplied storage keys, stored filenames, or internal file paths as proof of an uploaded file.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:113c1191670e7af5279695083145717e4a03527231445fc563d5b4444b856e2c -->
+
+## Attachment details
+
+After authorizing access to the attachment, `GET /api/attachments/{attachmentId}` applies the canonical `FileMetadata` field policy. The standard policy returns `originalFileName` as `[redacted:file]` and `uploadedByUserId` as `null`. Attachment and file IDs remain available to authorized readers.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+## Workspace survey drafts
+
+The signed-in workspace catalogue reads `GET /api/v1/core/workspaces/{workspaceId}/survey-forms`.
+The route lists only survey forms owned directly by that workspace and supports the existing cursor and page-size conventions. It requires the same workspace form-creation authority and `survey.questions.edit` grant as the existing protected form command. The Angular page creates drafts with `POST /api/v1/core/forms` using a workspace owner and then reloads the catalogue.
+
+Each workspace catalogue row exposes `canPublishFirstVersion` for the current workspace publishing authority and initial form revision. `canReadHistory` controls whether the workspace catalogue offers the protected history view. The draft editor uses the existing question-draft route for revision-checked edits and restoration. The first publication sends both expected form and draft revisions to the existing versions POST. That endpoint reauthorizes the workspace capability, then publishes the reviewed saved questions as a new immutable version. Later publication choices remain on the existing AQ management surface.
+
+Authorized common survey draft replacements can include `branch: { rules: [...] }`. Each rule source names a distinct existing `fieldKey` and supplies `transitions` or a `fallback` in the existing version 1 branch-preview grammar. Supply an empty `transitions` array for a fallback-only source. The server derives question order and section membership from the same saved draft. Omit `branch` to preserve the saved rules or send `branch: { rules: null }` to clear them. An empty rule list is invalid. Question edits that would invalidate the rules require replacing them or clearing them in the same draft replacement.
+
+The protected common `question-draft` response returns the optional saved branch rules. A common branch preview with `expectedDraftRevision` and no `layout` uses those saved rules. Supplying `layout` still previews a hypothetical layout. Saved branch rules prevent common publication until explicitly cleared. A revision-checked archive retains the stored rules with the archived draft. The protected rules do not affect current public forms or the presentation-specific draft contract.
+
+Common branch review snapshots use `/api/v1/core/forms/{formId}/branch-review-snapshots`. A publisher with the current form editor and workspace survey management permissions can POST `{ "expectedDraftRevision": 7 }` to freeze that active revision's validated questions, sections and saved rules. The complete serialized snapshot is limited to 4 MiB. A retry against the same active revision returns the same snapshot and digest. Concurrent insertion may return `409 RowVersionConflict` and can be retried against that revision. A changed or archived active draft cannot be frozen using the old expected revision.
+
+Authorized form editors can list snapshot metadata using the standard cursor parameters. The list response includes `canFreeze` to indicate whether the editor currently has permission to freeze snapshots for the form. Editors can GET an individual snapshot's frozen fields and sections and POST synthetic answers to the snapshot's `/preview` route. Preview uses the frozen labels, answer contracts and graph, even after someone edits or archives the source draft. An unsupported or invalid snapshot fails closed. Freezing and preview do not publish a form, change the current draft, alter a survey target, or create submissions.
+
+An editor authorized for both the common form and target can GET `/api/v1/core/survey-targets/{targetId}/branch-review-composition` for the exact current linear target binding. POST the returned `binding` with the same form's frozen `snapshotId` and `snapshotDigest`, and optionally supply synthetic `answers`. The frozen fields must match the canonical pinned common version. The validator appends the pinned supplemental questions in order with their saved sections. Explicit completion ends the form. Fallthrough continues through the supplemental questions. The returned `candidateSchemaDigest` identifies the checked graph and is not a published reference. A stale binding or incompatible graph returns a conflict. The preview records no submission or new publication.
+
+Common branch graph versions are available at `/api/v1/core/forms/{formId}/versions/{versionId}/branch-graphs`. Form editors can list explicit graph versions for the immutable common version. To bind a graph, a publisher must send the current form and draft revisions, plus the frozen review ID and digest. The snapshot must match the active reviewed draft and the common version's canonical fields. Several different snapshots can bind to the same common version. Repeating the same valid binding returns the existing ID. Target composition preview accepts `graphVersionId` and its `snapshotDigest` in place of a direct `snapshotId` selection. A graph must belong to the target's pinned common version. Binding a graph creates no default and does not update any target or public publication.
+
+Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
+
+## Protected survey form history
+
+`GET /api/v1/core/forms/{formId}/history` returns a bounded page of canonical
+survey form audit events, newest first. Current authority over the owning scope and active
+`survey.questions.edit` and `survey.manage` grants are required. The optional
+`category` is `provenance`, `draft`, or `publication`. The optional cursor is
+bound to the caller, tenant, form, and category. The page size is 1 through 100.
+
+Entries report their recorded time, operation, actor reference when retained,
+and draft revision when recorded. Publication entries reference a persisted
+version of the requested form. Read that version's immutable question keys and
+labels at `GET /api/v1/core/forms/{formId}/history/publications/{publicationId}`,
+which applies the same current authorization. History reflects the audit events
+that were actually persisted. Audit payloads, template-source metadata, and
+submitted answers are excluded from the history response.
+
+## Protected AQ QR history after archival
+
+The Event program and survey campaign `qr-history` routes return existing distribution audit entries after Event archival. The caller needs current access to the Event's project and an active `survey.manage` grant for its workspace. Campaign history remains scoped to that campaign and, when supplied, its selected target. Responses contain audit timestamps, formats, outcomes, actor references and code generation references. Public entries and QR generation close when the Event is archived.
+
+## Protected AQ pinned appearance
+
+A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/pinned-appearance?expectedVersionNo={targetVersionNo}`. The no-store response returns the matching target version and its pinned rendering theme tokens. A missing theme means the publication uses its default appearance. A stale target version or unreadable pinned snapshot returns a conflict. The response contains no design-image references or public entry code.
+
+## Protected AQ Event appearance overrides
+
+A current AQ manager can GET or PUT `/api/v1/core/events/{eventId}/survey-appearance`. The initial revision is zero. PUT replaces the overrides at the exact `expectedRevision` and audits the change. An empty `overrides` object restores inheritance for all settings. Supported keys are `background`, `text`, `actionBackground`, `actionText` (opaque hex colors), `mode`, `font`, `radius`, and `spacing` (supported AQ tokens). Read and write responses identify the Event override revision. A conflict requires reloading before saving.
+
+A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/inherited-appearance?expectedVersionNo={targetVersionNo}` to check the inherited theme for the current target revision. This protected preview-only response contains resolved scalar tokens, their per-setting source, possible text-contrast issues and the Event override revision. The inherited preview resolves Workspace overrides over defaults, then Event overrides over Workspace values. It exposes no file references and does not affect new or existing publications.
+
+## Protected AQ Workspace appearance overrides
+
+A current Workspace manager with an active `survey.manage` grant for that exact Workspace can GET or PUT `/api/v1/core/workspaces/{workspaceId}/survey-appearance`. The no-store response supplies the independently versioned Workspace overrides, effective preview tokens, per-token sources and contrast feedback. Use the current `expectedRevision` to replace the allowed scalar overrides. An empty `overrides` object restores Workspace inheritance. Saves are audited and affect protected preview only.
+
+## Protected AQ design image candidates
+
+`GET /api/v1/core/survey-targets/{targetId}/design-image-candidates/{fileObjectId}/versions/{versionId}`
+reads a single immutable Files version for a transient authoring preview. The
+caller needs current survey management authority for the target and current
+Files download authority for a direct attachment in the target's Workspace.
+Unavailable files, versions and resources use the standard concealed response.
+
+The private, non-cacheable attachment accepts PNG or JPEG metadata and
+checks the signature, stored length and existing content hash against at
+most 2 MiB of bytes. Clients must decode, bound the dimensions and normalize
+the image before displaying it. This read creates no design, storage or
+publication state and applies no guest or print permissions.
+
+## Synthetic AQ attempt references
+
+Only the Test host with `AQ:EnableSyntheticAttemptReferences` enabled issues attempt references.
+An explicit `attemptProtocol=1` query on the existing public survey read returns an
+optional `attempt` for an open linear publication. The response includes an opaque reference,
+an independent order seed, the existing order algorithm version, and a two-hour expiry.
+The reference binds the exact target, published schema and current entry-code generation.
+The response retains the public survey endpoint's no-store policy.
+
+A synthetic submission can include `attemptReference` alongside the existing version and
+schema digest. New writes validate the reference against the current pin before admission.
+A previously committed identical intent continues to replay its original receipt under the
+existing current-entry and 24-hour receipt rules, independently of attempt expiry.
+Requests without the optional protocol fields retain their existing behavior. This contract
+does not issue references for dormant branch graphs or activate public branching.
+
+## Public AQ survey appearance
+
+The AQ target creation route `POST /api/v1/core/survey-campaigns/{id}/targets` accepts optional `publicDescriptionMarkdown` for the new target publication. The guest form shows the pinned value as `descriptionMarkdown` when present and renders it with the bounded safe Markdown subset. The protected form catalogue description is a separate field. Target question publication and common-version replacement retain the pinned description. The existing 4,000-character and 8,192-byte serialized snapshot limits apply.
+
+The same target creation route accepts optional `publicThemePreset` with `standard`, `school`, `event`, or `business`. The server validates and pins the resolved palette, font, radius, and spacing. The guest response includes the pinned values in optional `theme` and retains them on supported republication. An omitted preset keeps the existing appearance.
+
+An authorized target question draft replacement accepts an optional `appearance` object with `publicThemePreset` from the same allowlist. Omit `appearance` to preserve the saved selection or supply `publicThemePreset: null` inside it to keep the currently published theme at the next publication. A saved selection advances the draft revision and is returned as optional `publicThemePreset` on the draft. The existing target question publication command applies the saved selection only when the caller submits the reviewed draft revision and current target version. The new publication retains its description and existing answer-compatibility rules. Earlier publications keep their pinned appearance.
+
+A target manager can store an asset-free, contrast-validated custom review proposal with
+`appearance: { "publicThemePreset": "custom", "customTheme": { ... } }`. The proposal contains
+four opaque colors and the mode, font, radius and spacing tokens. It advances the draft revision,
+is returned as `customTheme` on protected draft reads, and is preserved when an editor omits
+`appearance`. Custom proposals block target question publication. Explicitly choose a built-in
+preset or carry the published theme to remove the proposal before publishing. The proposal uses
+a separate draft envelope that earlier writers cannot deserialize. Earlier servers also reject the custom preset marker. Clear or archive active
+custom proposals with the current server before rolling back those writers.
+
+## AQ reception notice self-subscription
+
+Current Event survey managers can read or replace their own reception notice
+preference at `/api/v1/core/events/{eventId}/reception-notice-subscription`.
+Without a stored preference, GET returns `enabled: false` and `versionNo: 0`.
+The response includes `available` from the synthetic producer policy. Event
+management displays the toggle only when this value is true.
+PUT accepts `expectedVersionNo` and `enabled` only. A changed state advances
+the preference version and records an audit entry. Revoked managers receive
+the concealed resource response. The preference does not grant access to
+the Event, affect reception, or authorize delivery on its own.
+
 ## CSRF And Browser Calls
 
 When cookie auth and `Security:EnableCsrfProtection` are enabled, unsafe browser requests must include the `X-CSRF-Token` header obtained from `GET /api/security/csrf-token`.
@@ -1403,8 +1540,19 @@ For API changes, update or add tests according to risk:
 
 ## Presentation feedback export attachments
 
-The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json` or `xlsx` for `presentation-feedback.xlsx`. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
+The protected download route `GET /api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content` accepts the optional query parameter `format`. Omit it or use `csv` for the UTF-8 CSV attachment. Use `json` for `presentation-feedback.json`, `xlsx` for `presentation-feedback.xlsx`, or `pdf` for `presentation-feedback.pdf`. The PDF lists the selected columns and authorized values in a paginated A4 attachment with UTC timestamps. All representations use the same export request, selected columns, snapshot fingerprint, requester-bound grant, expiry and current-access checks.
 
-The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and numeric means are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Labels come from the stored field definitions, with existing compatible-question grouping. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
+Aggregate question and choice labels come from the visible answers’ pinned definitions. When compatible publications used different labels, the export joins the distinct labels with ` / ` in the same order as the protected results screen. Detail rows retain each answer’s original question label. The snapshot digest covers the selected output, so changing its rendered labels invalidates an earlier grant for those bytes.
+
+Aggregate feedback export requests can select `numericMean`, `numericMedian`, `numericLowerQuartile`, `numericUpperQuartile`, `populationStdDev`, `numericModes`, and `numericFrequencies`. These values come from the same authorized projection as the summary. `numericModes` is an ordered array of numbers and `numericFrequencies` contains entries with numeric `value` and `responses` fields. JSON includes the arrays directly. CSV, XLSX, and PDF render them as compact JSON text. Undefined statistics use an unavailable cell.
+
+The JSON attachment contains `schemaVersion` with value `1`, `mode`, `timeZone` with value `UTC`, the ordered `columns` array and the `rows` array. Each row contains only the selected columns. Counts and scalar numeric statistics are JSON numbers. Detail answer values retain their scalar or array type. An unavailable cell is JSON null. Formula-like text remains literal JSON text. CSV keeps spreadsheet-safe text escaping.
 
 The XLSX attachment contains a Feedback worksheet with a header and the selected rows. The workbook preserves text as literal cells, including formula-like strings. Values beyond spreadsheet numeric precision use text to preserve their digits. A cell may contain at most 32,767 characters.
+
+
+## Presentation feedback follow-up Tasks
+
+An authenticated moderator who can create Tasks in the presentation's Project can call `POST /api/v1/core/feedback/reports/{id}/follow-up-task` with the open report's current `expectedVersionNo`. The operation creates one Task in the configured Project workflow and returns its `projectId` and `taskId` under `data.followUpTask`, alongside the report's new version. The Task starts with a generic title. Report text, reporter information and answers stay within moderation.
+
+The report remains open until a moderator uses the separate resolution operation. Repeating the Task command returns the same currently authorized Task reference. A concurrent modification can return a conflict and clients may refresh the report before retrying. Report detail includes optional `canCreateFollowUpTask` and `followUpTask` fields according to the caller's current permissions. The Task route evaluates access when opened.

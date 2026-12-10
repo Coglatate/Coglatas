@@ -60,7 +60,8 @@ public sealed partial class AqSurveyManagementService
         var definitions = await store.PageAsync<FormDefinition>(row => definitionIds.Contains(row.Id)
             && row.DeletedAt == null && row.Purpose == FormPurpose.Survey, null, definitionIds.Length, token);
         var schemaIds = targets.Select(target => target.PublishedSchemaId).OfType<Guid>().Distinct().ToArray();
-        var schemas = await store.PageAsync<PublishedSurveySchema>(row => schemaIds.Contains(row.Id), null, schemaIds.Length, token);
+        var schemas = await store.PageAsync<PublishedSurveySchema>(row => schemaIds.Contains(row.Id) && row.BranchSnapshotJson == null,
+            null, schemaIds.Length, token);
         var withQuestions = await store.ReadSchemasWithQuestionsAsync(schemaIds, token);
         var publicCodes = await store.PageAsync<SurveyPublicCode>(row => row.SurveyTargetId.HasValue
             && targetIds.Contains(row.SurveyTargetId.Value) && row.EventId == null && row.RevokedAtUtc == null,
@@ -107,15 +108,12 @@ public sealed partial class AqSurveyManagementService
     private static void AddProgramTargetAdvisories(Presentation presentation, SurveyTarget target, SurveyCampaign? campaign,
         IEnumerable<PresentationParticipant> participants, List<AqProgramReadinessIssue> issues)
     {
-        if (campaign is { IsEnabled: false } || !target.IsEnabled)
+        if (campaign is { IsEnabled: false } || !target.IsEnabled || target.ReceptionStopped)
             issues.Add(new("ProgramTargetReceptionDisabled", false, presentation.Id, presentation.Title));
         var hasPresenter = false;
         var hasReviewer = false;
-        foreach (var participant in participants)
+        foreach (var participant in participants.Where(participant => participant.UserId.HasValue))
         {
-            if (!participant.UserId.HasValue)
-                continue;
-
             hasPresenter |= participant.Role == PresentationParticipantRole.Presenter;
             hasReviewer |= participant.Role == PresentationParticipantRole.Reviewer;
             if (hasPresenter && hasReviewer)

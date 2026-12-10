@@ -40,10 +40,11 @@ describe('AqQuestionSummaryCard', () => {
     const table = root.querySelector('.aq-choice-distribution')!;
     expect(table.querySelector('caption')?.textContent).toBe('Choices / Earlier choices · 選択肢の分布');
     expect(Array.from(table.querySelectorAll('thead th[scope="col"]'), header => header.textContent))
-      .toEqual(['選択肢', '選択した回答数']);
+      .toEqual(['選択肢', '選択した回答数', '有効回答に占める割合']);
     expect(Array.from(table.querySelectorAll('tbody tr'), row =>
-      [row.querySelector('th[scope="row"]')?.textContent, row.querySelector('td')?.textContent?.trim()]))
-      .toEqual([['Blue / Sky blue', '4件'], ['Green', '3件']]);
+      Array.from(row.querySelectorAll('th, td'), cell => cell.textContent?.trim())))
+      .toEqual([['Blue / Sky blue', '4件', '80%'], ['Green', '3件', '60%']]);
+    expect(root.textContent).toContain('割合の合計が100%を超えることがあります。');
   });
 
   it('switches chart and table labels while preserving source labels and released numeric values', () => {
@@ -77,6 +78,9 @@ describe('AqQuestionSummaryCard', () => {
     expect(root.querySelector('.aq-frequency-axis span:last-child')?.textContent).toBe('2 responses');
     expect(root.querySelector('.aq-choice-distribution tbody th')?.textContent).toBe('選択肢 A');
     expect(root.querySelector('.aq-choice-distribution td')?.textContent?.trim()).toBe('1 response');
+    expect(root.querySelector('.aq-choice-distribution thead th:last-child')?.textContent).toBe('Share of valid responses');
+    expect(root.querySelector('.aq-choice-distribution td:last-child')?.textContent?.trim()).toBe('50%');
+    expect(root.textContent).toContain('When respondents can select multiple choices');
     expect(totals()).toEqual([[2, 2], [1, 2]]);
     expect(root.textContent).not.toContain('protected-');
   });
@@ -87,10 +91,24 @@ describe('AqQuestionSummaryCard', () => {
     expect(empty.textContent).toContain('0件');
     expect(empty.textContent).toContain('質問名を確認できません');
     expect(empty.textContent).toContain('選択肢名を確認できません');
+    expect(empty.textContent).toContain('有効回答がないため、割合は表示できません。');
+    expect(empty.querySelector('.aq-choice-distribution td:last-child')?.textContent?.trim()).toBe('表示できません');
     expect(empty.textContent).not.toContain('first');
     const inconsistent = render({ fieldKey: 'count', denominator: 2, distribution: [{ optionKey: 'first', responses: 3 }] });
     expect(inconsistent.querySelectorAll('meter')).toHaveLength(0);
     expect(inconsistent.textContent).toContain('3件');
+    expect(inconsistent.querySelector('.aq-choice-distribution td:last-child')?.textContent?.trim()).toBe('表示できません');
+  });
+
+  it('rounds a valid fraction and distinguishes a valid zero count from an unavailable share', () => {
+    const root = render({
+      fieldKey: 'choices', denominator: 3, distribution: [
+        { optionKey: 'first', responses: 1 },
+        { optionKey: 'second', responses: 0 },
+      ],
+    });
+    expect(Array.from(root.querySelectorAll('.aq-choice-distribution td:last-child'), cell => cell.textContent?.trim()))
+      .toEqual(['33.33%', '0%']);
   });
 
   it('shows projected numeric statistics and frequencies with their labels', () => {
@@ -184,6 +202,78 @@ describe('AqQuestionSummaryCard', () => {
     expect(inconsistent.querySelector('.aq-box-plot')).toBeNull();
     expect(inconsistent.querySelector('dl')?.textContent).toContain('第1四分位数-1.5E-27');
     expect(inconsistent.querySelector('dl')?.textContent).toContain('中央値0');
+  });
+
+  it('bins released numeric frequencies at exact edges and gives bars the same accessible counts', () => {
+    TestBed.inject(I18nService).setLocale('en');
+    const root = render({
+      fieldKey: 'number', labels: ['Score'], denominator: 7,
+      statistics: {
+        mean: '1', median: '1', lowerQuartile: '0', upperQuartile: '2',
+        populationStandardDeviation: 1, modes: ['0'],
+        frequencies: [
+          { value: '0', responses: 2 },
+          { value: '1E-28', responses: 1 },
+          { value: '2E-28', responses: 2 },
+          { value: '4E-28', responses: 2 },
+        ],
+      },
+    });
+    const histogram = root.querySelector('.aq-histogram')!;
+    expect(histogram.querySelector('caption')?.textContent).toBe('Score · Histogram');
+    expect(Array.from(histogram.querySelectorAll('tbody tr'), row => ({
+      range: row.querySelector('th[scope="row"]')?.textContent,
+      count: row.querySelector('td')?.textContent?.trim(),
+      bar: row.querySelector<HTMLMeterElement>('meter')?.value,
+    }))).toEqual([
+      { range: '0 or more, below 0.0000000000000000000000000001', count: '2', bar: 2 },
+      { range: '0.0000000000000000000000000001 or more, below 0.0000000000000000000000000002', count: '1', bar: 1 },
+      { range: '0.0000000000000000000000000002 or more, below 0.0000000000000000000000000003', count: '2', bar: 2 },
+      { range: '0.0000000000000000000000000003 or more, up to and including 0.0000000000000000000000000004', count: '2', bar: 2 },
+    ]);
+    expect(Array.from(histogram.querySelectorAll<HTMLMeterElement>('meter'),
+      meter => [meter.max, meter.getAttribute('aria-hidden')]))
+      .toEqual([[7, 'true'], [7, 'true'], [7, 'true'], [7, 'true']]);
+  });
+
+  it('keeps empty histogram bins and suppresses binning for a partial frequency release', () => {
+    const statistics = {
+      mean: '1', median: '1', lowerQuartile: '0', upperQuartile: '2',
+      populationStandardDeviation: 1, modes: ['0'],
+      frequencies: ['0', '1', '2', '4'].map(value => ({ value, responses: 1 })),
+    };
+    const complete = render({ fieldKey: 'number', denominator: 4, statistics });
+    expect(Array.from(complete.querySelectorAll<HTMLMeterElement>('.aq-histogram meter'), meter => meter.value))
+      .toEqual([1, 1, 1, 1]);
+
+    const gap = render({ fieldKey: 'number', denominator: 4,
+      statistics: { ...statistics, frequencies: ['0', '0.5', '2', '4'].map(value => ({ value, responses: 1 })) },
+    });
+    expect(Array.from(gap.querySelectorAll<HTMLMeterElement>('.aq-histogram meter'), meter => meter.value))
+      .toEqual([2, 0, 1, 1]);
+
+    const partial = render({ fieldKey: 'number', denominator: 5, statistics });
+    expect(partial.querySelector('.aq-histogram')).toBeNull();
+    expect(partial.querySelector('details')?.textContent).toContain('度数分布');
+  });
+
+  it('formats signed histogram edges without insignificant fractional zeros', () => {
+    TestBed.inject(I18nService).setLocale('en');
+    const root = render({
+      fieldKey: 'number', denominator: 4,
+      statistics: {
+        mean: '0', median: '0', lowerQuartile: '-1', upperQuartile: '1',
+        populationStandardDeviation: 1, modes: [],
+        frequencies: ['-1.500', '-0.500', '0.500', '2.500'].map(value => ({ value, responses: 1 })),
+      },
+    });
+    expect(Array.from(root.querySelectorAll('.aq-histogram th[scope="row"]'), edge => edge.textContent))
+      .toEqual([
+        '-1.5 or more, below -0.5',
+        '-0.5 or more, below 0.5',
+        '0.5 or more, below 1.5',
+        '1.5 or more, up to and including 2.5',
+      ]);
   });
 
   it('omits the frequency panel when no values are released and omits the axis when no bars can be drawn', () => {

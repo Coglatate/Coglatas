@@ -21,7 +21,7 @@ public sealed class EfAqPublicSurveyStore(
     IAqSyntheticSubmissionQueue? syntheticQueue = null) : IAqPublicSurveyStore
 {
     public Task<AqPublicProgram?> ReadProgramAsync(
-        string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken) =>
+        string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken, AqProgramFilters? filters = null) =>
         InPublicScopeAsync(codeDigest, isProgram: true, async (code, token) =>
         {
             var eventId = code.EventId!.Value;
@@ -60,10 +60,37 @@ public sealed class EfAqPublicSurveyStore(
                             EntryDigest = targetCode.CodeDigest
                         };
 
+            var fields = settings.ProgramFields;
+            var filterScope = AqPublicSurveyService.Hash(JsonSerializer.Serialize(new { fields, filters }));
+            var availableFilters = new List<string>(3);
+            if (fields.HasFlag(SurveyProgramFields.Title)) availableFilters.Add("search");
+            if (fields.HasFlag(SurveyProgramFields.Venue)) availableFilters.Add("venue");
+            if (fields.HasFlag(SurveyProgramFields.Time)) availableFilters.Add("time");
+
+            if (filters?.Search is { } search)
+            {
+                var pattern = ProgramFilterPattern(search);
+                query = fields.HasFlag(SurveyProgramFields.Title)
+                    ? query.Where(row => EF.Functions.ILike(row.Title, pattern, "\\"))
+                    : query.Where(_ => false);
+            }
+            if (filters?.Venue is { } venue)
+            {
+                var pattern = ProgramFilterPattern(venue);
+                query = fields.HasFlag(SurveyProgramFields.Venue)
+                    ? query.Where(row => row.Venue != null && EF.Functions.ILike(row.Venue, pattern, "\\"))
+                    : query.Where(_ => false);
+            }
+            if (filters?.FromUtc is { } from)
+                query = fields.HasFlag(SurveyProgramFields.Time) ? query.Where(row => row.StartsAtUtc >= from) : query.Where(_ => false);
+            if (filters?.UntilUtc is { } until)
+                query = fields.HasFlag(SurveyProgramFields.Time) ? query.Where(row => row.StartsAtUtc < until) : query.Where(_ => false);
+
             if (cursor is not null)
             {
                 var decoded = codec.UnprotectCursor(cursor);
-                if (decoded is null || decoded.EventId != eventId || decoded.CodeId != code.Id)
+                if (decoded is null || decoded.EventId != eventId || decoded.CodeId != code.Id ||
+                    (decoded.FilterScope is not null || filters is not null) && decoded.FilterScope != filterScope)
                 {
                     throw new AqInvalidProgramCursorException();
                 }
@@ -76,7 +103,6 @@ public sealed class EfAqPublicSurveyStore(
                 .Take(pageSize + 1).ToArrayAsync(token);
             var visible = rows.Take(pageSize).ToArray();
             var zone = TimeZoneInfo.FindSystemTimeZoneById(settings.TimeZoneId);
-            var fields = settings.ProgramFields;
             var presenterNames = fields.HasFlag(SurveyProgramFields.PresenterNames)
                 ? await ReadProgramPresenterNamesAsync(visible.Select(row => row.PresentationId).ToArray(),
                     parent.WorkspaceId, token)
@@ -103,13 +129,17 @@ public sealed class EfAqPublicSurveyStore(
 
             var last = visible.LastOrDefault();
             var next = rows.Length > pageSize && last is not null
-                ? codec.ProtectCursor(new AqProgramCursor(eventId, code.Id, last.StartsAtUtc, last.PresentationId))
+                ? codec.ProtectCursor(new AqProgramCursor(eventId, code.Id, last.StartsAtUtc, last.PresentationId, filterScope))
                 : null;
             return new AqPublicProgram(
                 fields.HasFlag(SurveyProgramFields.Title) ? parent.EventTitle : null,
                 fields.HasFlag(SurveyProgramFields.TimeZone) ? settings.TimeZoneId : null,
-                projected, next);
+                projected, next, availableFilters);
         }, cancellationToken);
+
+    private static string ProgramFilterPattern(string value) =>
+        "%" + value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
 
     private async Task<Dictionary<Guid, string[]>> ReadProgramPresenterNamesAsync(
         Guid[] presentationIds, Guid workspaceId, CancellationToken token)
@@ -333,7 +363,7 @@ public sealed class EfAqPublicSurveyStore(
         }
         var accountEligible = await IsAccountEligibleAsync(session, lockIdentity, token);
         return new AqPublicSurveyTarget(picked.Target, picked.Schema, picked.Settings, picked.Campaign,
-            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive);
+            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive, EntryGenerationId: code.Id);
     }
 
     private async Task<bool> IsAccountEligibleAsync(AqPublicSession? account, bool lockIdentity, CancellationToken token)
@@ -362,6 +392,7 @@ public sealed class EfAqPublicSurveyStore(
                       join member in context.TenantUsers on user.Id equals member.UserId
                       where session.Id == account.SessionId && user.Id == account.UserId &&
                             session.RevokedAt == null && session.ExpiresAt > now &&
+                            session.AccountGeneration == user.SessionGeneration &&
                             user.Status == UserStatus.Active && user.DeletedAt == null &&
                             member.Status == TenantUserStatus.Active
                       select user.Id).AnyAsync(token);
@@ -369,7 +400,7 @@ public sealed class EfAqPublicSurveyStore(
 
     private async Task LockResponseCapacityAsync(PublicCodeBinding code, CancellationToken token)
     {
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
+        await context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_campaigns AS campaign
             JOIN survey_targets AS target
                 ON target."CampaignId" = campaign."Id" AND target."TenantId" = campaign."TenantId"
@@ -377,7 +408,7 @@ public sealed class EfAqPublicSurveyStore(
             FOR NO KEY UPDATE OF campaign
             """, token);
 
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
+        await context.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM survey_targets AS target
             WHERE target."Id" = {code.SurveyTargetId} AND target."TenantId" = {code.TenantId}
             FOR NO KEY UPDATE OF target

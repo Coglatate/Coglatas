@@ -56,6 +56,31 @@ public sealed class AuthSecurityHttpTests
     }
 
     [Fact]
+    public async Task AnonymousInviteBodyValidationRequiresCsrfAndRejectsMalformedInput()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        var absentToken = new string('f', 64);
+        using (var noCsrf = await app.Client.PostAsJsonAsync("/api/invites/validate", new { token = absentToken }))
+            Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
+
+        var csrf = await app.GetCsrfTokenAsync();
+        foreach (var path in new[] { "/api/invites/validate", "/api/invites/validate?token=" + absentToken })
+        {
+            using var malformed = new HttpRequestMessage(HttpMethod.Post, path);
+            malformed.Content = JsonContent.Create(new { });
+            malformed.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, csrf);
+            using var response = await app.Client.SendAsync(malformed);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/invites/validate");
+        request.Content = JsonContent.Create(new { token = absentToken });
+        request.Headers.TryAddWithoutValidation(SecurityOptions.CsrfHeaderName, csrf);
+        using var unknown = await app.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
     public async Task GetRequestDoesNotRequireCsrfToken()
     {
         await using var app = await AuthSecurityTestApp.CreateAsync();
@@ -232,6 +257,74 @@ public sealed class AuthSecurityHttpTests
         await controls.SaveAsync();
     }
 
+    [Fact]
+    public async Task PasswordChangeKeepsOnlyTheSessionThatChangedIt()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.LoginAndReadAsync();
+        using var otherBrowser = app.CreateSecondaryBrowser();
+        using var csrf = await otherBrowser.GetAsync("/api/security/csrf-token");
+        var csrfPayload = await csrf.Content.ReadFromJsonAsync<CsrfTokenResponse>();
+        using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
+        login.Content = JsonContent.Create(new LoginRequest(app.Email, "Password123"));
+        login.Headers.Add(SecurityOptions.CsrfHeaderName, csrfPayload!.Token);
+        using var loggedIn = await otherBrowser.SendAsync(login);
+        loggedIn.EnsureSuccessStatusCode();
+
+        using var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password");
+        change.Content = JsonContent.Create(new ChangePasswordRequest("Password123", "NewPassword456"));
+        change.Headers.Add(SecurityOptions.CsrfHeaderName, await app.GetCsrfTokenAsync());
+        using var changed = await app.Client.SendAsync(change);
+        changed.EnsureSuccessStatusCode();
+
+        using var kept = await app.Client.GetAsync("/api/auth/me");
+        using var revoked = await otherBrowser.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    [Fact]
+    public async Task CookieAuthorizationUsesThePersistedRole()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.SystemAdmin);
+        await app.LoginAndReadAsync();
+        using var allowed = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+
+        // Exercise the live role check independently of bulk session revocation.
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.User);
+        using var stale = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+
+        await app.LoginAndReadAsync();
+        using var denied = await app.Client.GetAsync("/api/auth/test-system-admin");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task PlatformAuditRejectsCookieWithStaleRoleEvenWhenSessionIsUnrevoked()
+    {
+        await using var app = await AuthSecurityTestApp.CreateAsync();
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.PlatformAdmin);
+        await app.LoginAndReadAsync();
+
+        const string platformAuditPath = "/api/platform/audit-logs";
+        using var before = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        // Keep the session live to exercise role validation independently of revocation.
+        await app.UpdateUserAsync(user => user.SystemRole = SystemRole.User);
+        using var stale = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+
+        await app.LoginAndReadAsync();
+        using var current = await app.Client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+        using var denied = await app.Client.GetAsync(platformAuditPath);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
     private static async Task ObserveAuthorizedCurrentUserAsync(AuthSecurityTestApp app, SecurityArchitectureHttpControlRecorder controls)
     {
         using var response = await app.Client.GetAsync("/api/auth/me");
@@ -265,6 +358,13 @@ public sealed class AuthSecurityHttpTests
         public HttpClient Client { get; }
         private Guid UserId { get; }
         public string Email { get; }
+
+        public HttpClient CreateSecondaryBrowser()
+        {
+            var client = App.Services.GetRequiredService<IHttpClientFactory>().CreateClient("secondary-browser");
+            client.BaseAddress = Client.BaseAddress;
+            return client;
+        }
 
         public static async Task<AuthSecurityTestApp> CreateAsync(
             CookieSecurePolicy cookieSecurePolicy = CookieSecurePolicy.SameAsRequest,
@@ -305,6 +405,7 @@ public sealed class AuthSecurityHttpTests
                 "data-protection",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dataProtectionKeysPath);
+            builder.Services.AddHttpClient("secondary-browser");
             builder.Services.AddDataProtection()
                 .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
@@ -346,6 +447,8 @@ public sealed class AuthSecurityHttpTests
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             app.MapControllers();
+            app.MapGet("/api/auth/test-system-admin", () => Results.Ok())
+                .RequireAuthorization(policy => policy.RequireRole(SystemRole.SystemAdmin.ToString()));
 
             await app.StartAsync();
 

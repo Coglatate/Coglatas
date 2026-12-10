@@ -2,6 +2,12 @@
 @if (open()) {
   <section [attr.aria-label]="copy.preview">
     <p>{{ copy.only }}</p>
+    <label>
+      {{ copy.description }}
+      <textarea [maxLength]="descriptionLimit" rows="3" aria-describedby="aq-preview-description-hint"
+        [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
+    </label>
+    <p id="aq-preview-description-hint">{{ copy.descriptionHint }}</p>
     <div class="preview-controls">
       <label>{{ copy.theme }}
         <select [value]="preset()" (change)="setPreset($any($event.target).value)">
@@ -53,23 +59,44 @@
       }
     </div>
     <div class="preview-surface" [attr.data-preset]="preset()" [class.preview-phone]="viewport() === 'phone'"
-      [style.--coglatas-color-bg-surface]="palette().background"
-      [style.--coglatas-color-bg-control]="palette().background"
-      [style.--coglatas-color-action-primary]="palette().actionBackground"
-      [style.--coglatas-color-text-secondary]="palette().text"
-      [style.--coglatas-color-danger]="palette().text"
-      [style.--coglatas-color-border-default]="palette().text"
-      [style.--coglatas-color-border-strong]="palette().text"
-      [style.--preview-action-text]="palette().actionText"
-      [style.color]="palette().text" [style.font-family]="fontValue()"
-      [style.--aq-preview-radius]="radiusValue()" [style.gap]="gapValue()">
+      [aqSurveyTheme]="theme()">
       <h4>{{ title() || copy.title }}</h4>
-      @for (field of fields(); track field.fieldKey; let i = $index) {
-        <fieldset [aqSurveyQuestion]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true"></fieldset>
-      } @empty {
-        <p>{{ copy.empty }}</p>
+      @if (description().trim()) {
+        <app-aq-description [source]="description()" [interactiveLinks]="false" />
       }
-      <button class="preview-submit" type="button" disabled>{{ copy.submit }}</button>
+      @if (interactive()) {
+        @if (submitted()) {
+          <p role="status">{{ copy.submitted }}</p>
+          <button type="button" (click)="restartPreview()">{{ copy.restart }}</button>
+        } @else if (responsePages()[responsePageIndex()]; as page) {
+          <form (submit)="submitPreview($event)">
+            @if (responsePages().length > 1) {
+              <p role="status">{{ navigation.page }} {{ responsePageIndex() + 1 }} / {{ responsePages().length }}</p>
+            }
+            @if (page.section; as section) { <h5>{{ sectionLabel(section) }}</h5> }
+            @for (field of page.fields; track field.fieldKey; let i = $index) {
+              <app-aq-survey-question [field]="field" [index]="page.start + i" identifierPrefix="aq-preview"
+                [answer]="previewAnswers().get(field.fieldKey)" [invalid]="invalidFields().has(field.fieldKey)"
+                (answerChanged)="answer(field.fieldKey, $event)" />
+            }
+            @if (responsePageIndex() > 0) {
+              <button type="button" (click)="responsePageIndex.set(responsePageIndex() - 1)">{{ navigation.previousSection }}</button>
+            }
+            <button class="preview-submit" type="submit">
+              {{ responsePageIndex() + 1 < responsePages().length ? navigation.nextSection : copy.submit }}
+            </button>
+          </form>
+        } @else {
+          <p>{{ copy.empty }}</p>
+        }
+      } @else {
+        @for (field of fields(); track field.fieldKey; let i = $index) {
+          <app-aq-survey-question [field]="field" [index]="i" identifierPrefix="aq-preview" [disabled]="true" />
+        } @empty {
+          <p>{{ copy.empty }}</p>
+        }
+        <button class="preview-submit" type="button" disabled>{{ copy.submit }}</button>
+      }
     </div>
   </section>
 }

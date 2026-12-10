@@ -18,11 +18,36 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         Rows<T>().SingleOrDefaultAsync(predicate, cancellationToken);
 
-    public async Task<IReadOnlyList<T>> PageAsync<T>(
+    public Task<IReadOnlyList<T>> PageAsync<T>(
         Expression<Func<T, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
-        where T : Entity, ITenantEntity
+        where T : Entity, ITenantEntity =>
+        PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
+
+    public async Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
+        string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken)
     {
-        var rows = Rows<T>().Where(predicate);
+        var versions = Rows<FormVersion>().Where(version => version.FormDefinitionId == formId);
+        var rows = Rows<AuditLog>().Where(entry => entry.EntityType == "AqSurveyManagement" &&
+            ((entry.EntityId == formId && formActions.Contains(entry.Action)) ||
+                (publicationActions.Contains(entry.Action) &&
+                    versions.Any(version => version.Id == entry.EntityId && version.TenantId == entry.TenantId))));
+        if (after is { } id)
+        {
+            var anchor = rows.Where(entry => entry.Id == id);
+            rows = from entry in rows
+                   from position in anchor
+                   where entry.CreatedAt < position.CreatedAt ||
+                       entry.CreatedAt == position.CreatedAt && entry.Id.CompareTo(position.Id) < 0
+                   select entry;
+        }
+
+        return await rows.OrderByDescending(entry => entry.CreatedAt).ThenByDescending(entry => entry.Id)
+            .Take(take).ToListAsync(cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<T>> PageRowsAsync<T>(
+        IQueryable<T> rows, Guid? after, int take, CancellationToken cancellationToken) where T : Entity
+    {
         if (after is { } id)
             rows = rows.Where(item => item.Id.CompareTo(id) > 0);
         return await rows.OrderBy(item => item.Id).Take(take).ToListAsync(cancellationToken);
@@ -32,13 +57,56 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         Rows<T>().AnyAsync(predicate, cancellationToken);
 
+    public async Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken) =>
+        await Rows<SurveyQuestionDraft>().Where(draft => draft.ArchivedAtUtc != null &&
+                (forTarget ? draft.SurveyTargetId == ownerId : draft.FormDefinitionId == ownerId))
+            .MaxAsync(draft => (long?)draft.Revision, cancellationToken) ?? 0;
+
+    public Task<PublishedSurveySchema?> FindLinearPublicationWithFieldsAsync(
+        Guid targetId, Guid publicationId, CancellationToken cancellationToken) =>
+        Rows<PublishedSurveySchema>().Include(row => row.Fields).SingleOrDefaultAsync(row => row.Id == publicationId &&
+            row.SurveyTargetId == targetId && row.BranchSnapshotJson == null, cancellationToken);
+
+    public Task<SurveyTestPublicationBinding?> FindCurrentTestPublicationAsync(
+        Guid targetId, CancellationToken cancellationToken) =>
+        Rows<SurveyTestPublicationBinding>().Where(row => row.SurveyTargetId == targetId)
+            .OrderByDescending(row => row.Revision).FirstOrDefaultAsync(cancellationToken);
+
     public Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken) =>
         Rows<FormVersion>().Include(x => x.Fields)
             .SingleOrDefaultAsync(x => x.Id == versionId && x.FormDefinitionId == formId, cancellationToken);
 
-    public Task<TargetQuestionSetVersion?> FindAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken) =>
-        Rows<TargetQuestionSetVersion>().Include(x => x.Fields)
-            .SingleOrDefaultAsync(x => x.Id == versionId && x.SurveyTargetId == targetId, cancellationToken);
+    public Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(
+        Guid targetId, Guid versionId, CancellationToken cancellationToken) =>
+        LinearPublishedAdditionalVersions(targetId).Include(x => x.Fields)
+            .SingleOrDefaultAsync(x => x.Id == versionId, cancellationToken);
+
+    public Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
+        Guid targetId, Guid? after, int take, CancellationToken cancellationToken) =>
+        PageRowsAsync(LinearPublishedAdditionalVersions(targetId), after, take, cancellationToken);
+
+    public Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken) =>
+        Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId)
+            .MaxAsync(version => (int?)version.Number, cancellationToken);
+
+    private IQueryable<TargetQuestionSetVersion> LinearPublishedAdditionalVersions(Guid targetId)
+    {
+        var schemas = Rows<PublishedSurveySchema>().Where(schema => schema.SurveyTargetId == targetId && schema.BranchSnapshotJson == null);
+        return Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId &&
+            schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId));
+    }
+
+    public async Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
+        Guid formId, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var rows = Rows<SurveyBranchReviewSnapshot>().Where(row =>
+            row.FormDefinitionId == formId && row.FormatVersion == SurveyBranchReviewSnapshot.CurrentFormatVersion);
+        if (after is { } id)
+            rows = rows.Where(row => row.Id.CompareTo(id) > 0);
+        return await rows.OrderBy(row => row.Id).Take(take)
+            .Select(row => new AqBranchReviewSnapshotSummary(row.Id, row.SourceDraftRevision, row.Digest, row.CreatedAtUtc))
+            .ToArrayAsync(cancellationToken);
+    }
 
     public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
     {
@@ -93,19 +161,24 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             return Result<T>.Failure(new ApplicationErrorDetail("RowVersionConflict", "Reload the current record before updating it."));
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation })
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                or PostgresErrorCodes.UniqueViolation })
         {
             return ConcurrentWrite<T>();
         }
-        catch (InvalidOperationException exception) when (exception.InnerException is DbUpdateException
+        catch (InvalidOperationException exception) when (exception.InnerException is
+            PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
+            or DbUpdateException
             {
-                InnerException: PostgresException { SqlState: PostgresErrorCodes.SerializationFailure }
+                InnerException: PostgresException
+                    { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
             })
         {
-            // The provider's default execution strategy wraps transient save errors.
+            // The provider's execution strategy wraps conflicts from queries and saves.
             return ConcurrentWrite<T>();
         }
-        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        catch (PostgresException exception) when (exception.SqlState is
+            PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         {
             return ConcurrentWrite<T>();
         }

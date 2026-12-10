@@ -10,6 +10,7 @@ using Coglatas.Infrastructure;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Controllers;
+using Coglatas.Web.SurveyFeedback;
 using Coglatas.Web.Extensions;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
@@ -103,12 +104,16 @@ public sealed class ConversationAdmissionHostedHttpTests
             ILoggerProvider? logProvider = null,
             IReadOnlyDictionary<string, string?>? configurationOverrides = null,
             Action<RateLimiterOptions>? configureRateLimiting = null,
-            IClock? clock = null)
+            IClock? clock = null,
+            bool seedLegacyUsers = false,
+            string? environmentName = null,
+            bool enableDurableFeedbackExports = false,
+            Action<WebApplication>? configureFixture = null)
         {
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
             Directory.CreateDirectory(keyPath);
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environmentName ?? Environments.Development });
             builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             if (logProvider is not null) builder.Logging.AddProvider(logProvider);
@@ -137,6 +142,8 @@ public sealed class ConversationAdmissionHostedHttpTests
             builder.Services.AddApplication().AddInfrastructure(builder.Configuration).AddWebServices(builder.Configuration);
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
+            if (enableDurableFeedbackExports)
+                FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, temporaryRoot);
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
@@ -166,6 +173,7 @@ public sealed class ConversationAdmissionHostedHttpTests
             app.UseMiddleware<CsrfProtectionMiddleware>();
             app.UseAuthorization();
             app.UseMiddleware<FileUploadFormBoundaryMiddleware>();
+            configureFixture?.Invoke(app);
             app.MapControllers();
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -174,7 +182,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 BaseAddress = new Uri(address)
             };
             var host = new AdmissionHost(app, client, temporaryRoot);
-            await host.SeedAsync();
+            await host.SeedAsync(seedLegacyUsers);
             client.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
             return host;
         }
@@ -221,7 +229,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 .ExecuteUpdateAsync(update => update.SetProperty(member => member.Status, TenantUserStatus.Suspended));
         }
 
-        private async Task SeedAsync()
+        private async Task SeedAsync(bool seedLegacyUsers)
         {
             await using var scope = app.Services.CreateAsyncScope();
             var currentTenant = scope.ServiceProvider.GetRequiredService<CurrentTenantService>();
@@ -236,7 +244,16 @@ public sealed class ConversationAdmissionHostedHttpTests
             Tenant = new Tenant { Name = "Admission HTTP", DisplayName = "Admission HTTP", Slug = $"admission-http-{Guid.NewGuid():N}" };
             var foreignTenant = new Tenant { Name = "Foreign HTTP", DisplayName = "Foreign HTTP", Slug = $"foreign-http-{Guid.NewGuid():N}" };
             db.Tenants.AddRange(Tenant, foreignTenant);
-            db.Users.AddRange(Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            if (seedLegacyUsers)
+            {
+                await PostgreSqlMigrationTestDatabase.InsertPreSessionGenerationUsersAsync(
+                    db, Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            }
+            else
+            {
+                db.Users.AddRange(Actor, Recipient, ForeignRecipient, OtherWorkspaceRecipient);
+            }
+
             await db.SaveChangesAsync();
             currentTenant.SetTenant(Tenant.Id, Tenant.Slug);
             Workspace = new Workspace { Name = "Admission HTTP workspace", Slug = $"http-workspace-{Guid.NewGuid():N}", CreatedByUserId = Actor.Id };

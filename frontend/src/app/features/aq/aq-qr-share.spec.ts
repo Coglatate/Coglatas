@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { MessagingApi } from '../messaging/messaging.api';
 import { AqApi } from './aq-api';
@@ -16,24 +17,31 @@ const share = (code: string, title = '発表 A'): AqQrShareData => ({
 describe('AqQrShare', () => {
   let fixture: ComponentFixture<AqQrShare>;
   const read = vi.fn();
+  const command = vi.fn();
   const readLogo = vi.fn<(file: File) => Promise<string>>();
-  const createPoster = vi.fn<(title: string, qr: string, logo: string) => Promise<Blob>>();
+  const createPoster = vi.fn<(title: string, qr: string, logo: string, publicUrl: string) => Promise<Blob>>();
   let clipboardDescriptor: PropertyDescriptor | undefined;
+  let shareDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     read.mockReset();
+    command.mockReset().mockReturnValue(of(true));
     readLogo.mockReset();
     createPoster.mockReset();
     clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    shareDescriptor = Object.getOwnPropertyDescriptor(navigator, 'share');
     TestBed.configureTestingModule({ providers: [
-      { provide: AqApi, useValue: { read } },
+      { provide: AqApi, useValue: { read, command } },
       { provide: AQ_QR_ARTIFACTS, useValue: { readLogo, createPoster } },
     ] });
   });
 
   afterEach(() => {
+    localStorage.removeItem('coglatas.locale');
     if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
     else Reflect.deleteProperty(navigator, 'clipboard');
+    if (shareDescriptor) Object.defineProperty(navigator, 'share', shareDescriptor);
+    else Reflect.deleteProperty(navigator, 'share');
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -63,6 +71,91 @@ describe('AqQrShare', () => {
     expect(root.textContent).toContain(value.title);
     expect(root.querySelector('dialog')?.textContent).toContain(value.title);
     expect(button(root, 'A4ポスター PDFを保存')).toBeTruthy();
+  });
+
+  it('localizes a loaded survey link and manual sharing feedback without reloading the link', async () => {
+    const value = share('a');
+    read.mockReturnValue(of(value));
+    const i18n = TestBed.inject(I18nService);
+    i18n.setLocale('en');
+    const root = await mount();
+    const urlField = root.querySelector<HTMLInputElement>('input[type=url]')!;
+    expect(root.getAttribute('lang')).toBe('en');
+    expect(root.querySelector('h3')?.textContent).toBe('Survey link and QR code');
+    expect(root.querySelector('img.qr-preview')?.getAttribute('alt')).toBe('Survey response page QR code');
+    expect(button(root, 'Save A4 poster PDF')).toBeTruthy();
+
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    const select = vi.spyOn(urlField, 'select');
+    button(root, 'Share using this device').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Device sharing is unavailable.');
+    expect(select).toHaveBeenCalled();
+
+    i18n.setLocale('ja');
+    fixture.detectChanges();
+    expect(root.getAttribute('lang')).toBe('ja');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('端末の共有機能を利用できません');
+    expect(urlField.value).toBe(value.surveyUrl);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the English program controls and distinguishes an unavailable program from a survey', async () => {
+    const url = 'https://example.test/app/aq/events/' + 'a'.repeat(64);
+    read.mockReturnValueOnce(of({ title: 'Program', programUrl: url, pngBase64: png }))
+      .mockReturnValueOnce(throwError(() => new Error('unavailable')));
+    TestBed.inject(I18nService).setLocale('en');
+    fixture = TestBed.createComponent(AqQrShare);
+    fixture.componentRef.setInput('eventId', 'event-a');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('h3')?.textContent).toBe('Program link and QR code');
+    expect(root.querySelector('img.qr-preview')?.getAttribute('alt')).toBe('Program QR code');
+    expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(url);
+    expect(root.querySelector('fieldset.qr-poster')).toBeNull();
+
+    button(root, 'Refresh sharing details').click();
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Could not load the public program link.');
+    expect(root.querySelector('input[type=url]')).toBeNull();
+  });
+
+  it('loads Event program links and discards stale snapshots after a revision or Event change', async () => {
+    const first = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const second = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const nextEvent = new Subject<{ title: string; programUrl: string; pngBase64: string }>();
+    const program = (code: string) => ({ title: 'Event program', pngBase64: png,
+      programUrl: 'https://example.test/app/aq/events/' + code.repeat(64) });
+    read.mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(nextEvent);
+    fixture = TestBed.createComponent(AqQrShare);
+    fixture.componentRef.setInput('eventId', 'event-a');
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('events/event-a/program-code/qr-share');
+    const root = fixture.nativeElement as HTMLElement;
+    const url = () => root.querySelector<HTMLInputElement>('input[type=url]')?.value;
+    first.next(program('a'));
+    fixture.detectChanges();
+    expect(url()).toBe(program('a').programUrl);
+    expect(root.querySelector('fieldset.qr-poster')).toBeNull();
+
+    fixture.componentRef.setInput('programRevision', 2);
+    fixture.detectChanges();
+    first.next(program('a'));
+    expect(url()).toBeUndefined();
+    second.next(program('b'));
+    fixture.detectChanges();
+    expect(url()).toBe(program('b').programUrl);
+
+    fixture.componentRef.setInput('eventId', 'event-b');
+    fixture.detectChanges();
+    second.next(program('b'));
+    expect(url()).toBeUndefined();
+    expect(read).toHaveBeenLastCalledWith('events/event-b/program-code/qr-share');
+    nextEvent.next({ ...program('a'), programUrl: share('a').surveyUrl });
+    fixture.detectChanges();
+    expect(url()).toBeUndefined();
+    expect(root.querySelector('[role=alert]')).not.toBeNull();
   });
 
   it('rechecks the selected survey through its protected share route before posting to Coglatas', async () => {
@@ -100,6 +193,59 @@ describe('AqQrShare', () => {
     expect(root.querySelector('app-aq-project-link-share [role=alert]')).not.toBeNull();
   });
 
+  it.each(['unchanged', 'rotated', 'stale revision'])(
+    'posts only the same Event program URL from the current scope (%s)', outcome => {
+      const channel = { id: 'channel', workspaceId: 'workspace', projectId: 'project', type: 1,
+        title: 'Project channel', isArchived: false };
+      const program = (code: string) => ({
+        title: 'Event program',
+        pngBase64: png,
+        programUrl: 'https://example.test/app/aq/events/' + code.repeat(64),
+      });
+      const response = new Subject<ReturnType<typeof program>>();
+      const messaging = {
+        listConversations: vi.fn(() => of({ items: [channel] })),
+        getConversation: vi.fn(() => of({ ...channel, isLocked: false,
+          members: [{ userId: 'operator', canRead: true, canPost: true }] })),
+        sendMessage: vi.fn(() => of({ id: 'message', conversationId: channel.id,
+          workspaceId: channel.workspaceId, body: program('a').programUrl })),
+      };
+      TestBed.overrideProvider(MessagingApi, { useValue: messaging });
+      TestBed.overrideProvider(AuthSessionFacade, { useValue: {
+        currentTenant: () => ({ tenantId: 'tenant', isAvailable: true }), currentUser: () => ({ userId: 'operator' }),
+      } });
+      TestBed.overrideProvider(ActiveWorkspaceFacade, { useValue: { activeWorkspace: () => ({ id: 'workspace' }) } });
+      read.mockReturnValueOnce(of(program('a'))).mockReturnValueOnce(response);
+      fixture = TestBed.createComponent(AqQrShare);
+      fixture.componentRef.setInput('eventId', 'event-a');
+      fixture.componentRef.setInput('projectId', channel.projectId);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      button(root, 'Coglatasで共有').click();
+      fixture.detectChanges();
+      const destination = root.querySelector('select')!;
+      destination.value = channel.id;
+      destination.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(messaging.sendMessage).not.toHaveBeenCalled();
+      button(root, '公開リンクを送信').click();
+      expect(read.mock.calls).toEqual([
+        ['events/event-a/program-code/qr-share'],
+        ['events/event-a/program-code/qr-share'],
+      ]);
+
+      if (outcome === 'stale revision') fixture.componentRef.setInput('programRevision', 2);
+      response.next(outcome === 'rotated' ? program('b') : program('a'));
+
+      if (outcome === 'unchanged') {
+        expect(messaging.sendMessage).toHaveBeenCalledExactlyOnceWith(
+          channel.id, program('a').programUrl, expect.any(String));
+      } else {
+        expect(messaging.sendMessage).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('clears the previous URL and ignores a late response on target change', async () => {
     const first = new Subject<AqQrShareData>();
     const second = new Subject<AqQrShareData>();
@@ -133,7 +279,8 @@ describe('AqQrShare', () => {
   });
 
   it('copies the exact URL and reports clipboard denial without dropping the manual URL', async () => {
-    const value = share('a');
+    const codeGenerationRef = 'b9af6b2e-b14e-46b3-97f6-4c8a5cf095cd';
+    const value = { ...share('a'), codeGenerationRef };
     read.mockReturnValue(of(value));
     const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -142,12 +289,79 @@ describe('AqQrShare', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(writeText).toHaveBeenCalledWith(value.surveyUrl);
+    expect(command).toHaveBeenCalledWith('POST', 'survey-campaigns/campaign/targets/target-a/link-copy',
+      { codeGenerationRef });
     expect(root.textContent).toContain('回答URLをコピーしました');
     button(root, '回答URLをコピー').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root.textContent).toContain('手動でコピー');
+    expect(command).toHaveBeenCalledTimes(1);
     expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(value.surveyUrl);
+  });
+
+  it('hands off only the selected URL and treats an aborted share as incomplete', async () => {
+    const value = share('a');
+    read.mockReturnValue(of(value));
+    const nativeShare = vi.fn().mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
+      .mockRejectedValueOnce(new DOMException('No targets', 'AbortError'));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: nativeShare });
+    const root = await mount();
+    const action = button(root, '端末で共有');
+    action.click();
+    await settle();
+    expect(nativeShare).toHaveBeenCalledWith({ url: value.surveyUrl });
+    expect(root.querySelector('[role=status]')?.textContent).toContain('共有機能にリンクを渡しました');
+    const url = root.querySelector<HTMLInputElement>('input[type=url]')!;
+    const select = vi.spyOn(url, 'select');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      select.mockClear();
+      action.click();
+      await settle();
+      expect(select).toHaveBeenCalled();
+      expect(root.querySelector('[role=status]')?.textContent).toContain('共有は完了しませんでした');
+      expect(root.textContent).not.toContain('共有機能にリンクを渡しました');
+    }
+  });
+
+  it('selects the manual URL when native sharing is unsupported or denied', async () => {
+    read.mockReturnValue(of(share('a')));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    const root = await mount();
+    const url = root.querySelector<HTMLInputElement>('input[type=url]')!;
+    const select = vi.spyOn(url, 'select');
+    button(root, '端末で共有').click();
+    await settle();
+    expect(select).toHaveBeenCalled();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('手動でコピー');
+
+    const denied = vi.fn().mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: denied });
+    select.mockClear();
+    button(root, '端末で共有').click();
+    await settle();
+    expect(denied).toHaveBeenCalledOnce();
+    expect(select).toHaveBeenCalled();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('手動でコピー');
+  });
+
+  it('ignores a pending handoff outcome when the selected target changes', async () => {
+    read.mockReturnValueOnce(of(share('a'))).mockReturnValueOnce(of(share('b')));
+    let finish!: () => void;
+    const nativeShare = vi.fn().mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: nativeShare });
+    const root = await mount();
+    button(root, '端末で共有').click();
+    fixture.detectChanges();
+    expect(button(root, '端末で共有').disabled).toBe(true);
+    fixture.componentRef.setInput('targetId', 'target-b');
+    await settle();
+    finish();
+    await settle();
+    expect(root.querySelector<HTMLInputElement>('input[type=url]')?.value).toBe(share('b').surveyUrl);
+    expect(root.querySelector('[role=status]')).toBeNull();
+    expect(button(root, '端末で共有').disabled).toBe(false);
   });
 
   it('copies a PNG clipboard item and reports denied image clipboard access', async () => {
@@ -255,7 +469,7 @@ describe('AqQrShare', () => {
     expect(button(root, 'A4ポスター PDFを保存').disabled).toBe(false);
   });
 
-  it('saves the current title, QR and logo in a PDF download and revokes the temporary URL', async () => {
+  it('saves the current title, QR, logo and public URL in a PDF and revokes the temporary URL', async () => {
     read.mockReturnValue(of(share('a')));
     readLogo.mockResolvedValue(logoSrc);
     const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
@@ -273,7 +487,8 @@ describe('AqQrShare', () => {
     button(root, 'A4ポスター PDFを保存').click();
     await Promise.resolve();
     fixture.detectChanges();
-    expect(createPoster).toHaveBeenCalledWith(share('a').title, 'data:image/png;base64,' + png, logoSrc);
+    const current = share('a');
+    expect(createPoster).toHaveBeenCalledWith(current.title, 'data:image/png;base64,' + png, logoSrc, current.surveyUrl);
     expect(createUrl).toHaveBeenCalledWith(pdf);
     expect(downloads).toEqual([{ url: 'blob:aq-poster', name: 'presentation-qr-poster-a4.pdf' }]);
     expect(root.textContent).toContain('印刷用A4ポスターを保存しました');
@@ -310,18 +525,23 @@ describe('AqQrShare', () => {
     read.mockReturnValue(of(share('a')));
     const root = await mount();
     const dialog = root.querySelector('dialog')!;
+    const surface = dialog.querySelector<HTMLElement>('.qr-projection-surface')!;
     const showModal = vi.fn(() => { dialog.open = true; });
     const close = vi.fn(() => { dialog.open = false; });
     const requestFullscreen = vi.fn().mockRejectedValue(new Error('denied'));
+    const dialogFullscreen = vi.fn();
     Object.defineProperties(dialog, {
       showModal: { configurable: true, value: showModal },
       close: { configurable: true, value: close },
-      requestFullscreen: { configurable: true, value: requestFullscreen },
+      requestFullscreen: { configurable: true, value: dialogFullscreen },
     });
+    Object.defineProperty(surface, 'requestFullscreen', { configurable: true, value: requestFullscreen });
     button(root, '全画面QR表示').click();
     await settle();
     expect(showModal).toHaveBeenCalledOnce();
     expect(requestFullscreen).toHaveBeenCalledOnce();
+    expect(dialogFullscreen).not.toHaveBeenCalled();
+    expect(surface.contains(button(root, '全画面表示を終了'))).toBe(true);
     expect(dialog.open).toBe(true);
     button(root, '全画面QR表示').click();
     expect(showModal).toHaveBeenCalledOnce();
@@ -337,6 +557,7 @@ describe('AqQrShare', () => {
     read.mockReturnValue(of(share('a')));
     const root = await mount();
     const dialog = root.querySelector('dialog')!;
+    const surface = dialog.querySelector<HTMLElement>('.qr-projection-surface')!;
     const showModal = vi.fn().mockImplementationOnce(() => { throw new Error('unavailable'); })
       .mockImplementationOnce(() => { dialog.open = true; });
     const close = vi.fn(() => { dialog.open = false; });
@@ -344,8 +565,8 @@ describe('AqQrShare', () => {
     Object.defineProperties(dialog, {
       showModal: { configurable: true, value: showModal },
       close: { configurable: true, value: close },
-      requestFullscreen: { configurable: true, value: requestFullscreen },
     });
+    Object.defineProperty(surface, 'requestFullscreen', { configurable: true, value: requestFullscreen });
     button(root, '全画面QR表示').click();
     await settle();
     expect(root.textContent).toContain('投影表示を開始できませんでした');
@@ -358,6 +579,55 @@ describe('AqQrShare', () => {
     await settle();
     expect(close).toHaveBeenCalledOnce();
     expect(dialog.open).toBe(false);
+  });
+
+  it('exits only the projection surface, including native fullscreen that resolves after closing', async () => {
+    read.mockReturnValue(of(share('a')));
+    const root = await mount();
+    const dialog = root.querySelector('dialog')!;
+    const surface = dialog.querySelector<HTMLElement>('.qr-projection-surface')!;
+    let resolveFullscreen!: () => void;
+    const enter = new Promise<void>(resolve => { resolveFullscreen = resolve; });
+    const originalFullscreen = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    const originalExit = Object.getOwnPropertyDescriptor(document, 'exitFullscreen');
+    let fullscreen: Element | null = document.body;
+    const exitFullscreen = vi.fn(async () => { fullscreen = null; });
+    Object.defineProperties(document, {
+      fullscreenElement: { configurable: true, get: () => fullscreen },
+      exitFullscreen: { configurable: true, value: exitFullscreen },
+    });
+    Object.defineProperties(dialog, {
+      showModal: { configurable: true, value: () => { dialog.open = true; } },
+      close: { configurable: true, value: () => { dialog.open = false; } },
+    });
+    Object.defineProperty(surface, 'requestFullscreen', {
+      configurable: true,
+      value: vi.fn().mockReturnValueOnce(enter).mockResolvedValue(undefined),
+    });
+
+    try {
+      button(root, '全画面QR表示').click();
+      button(root, '全画面表示を終了').click();
+      expect(exitFullscreen).not.toHaveBeenCalled();
+      expect(fullscreen).toBe(document.body);
+
+      fullscreen = surface;
+      resolveFullscreen();
+      await settle();
+      expect(exitFullscreen).toHaveBeenCalledOnce();
+      expect(dialog.open).toBe(false);
+
+      button(root, '全画面QR表示').click();
+      fullscreen = surface;
+      button(root, '全画面表示を終了').click();
+      expect(exitFullscreen).toHaveBeenCalledTimes(2);
+      expect(dialog.open).toBe(false);
+    } finally {
+      if (originalFullscreen) Object.defineProperty(document, 'fullscreenElement', originalFullscreen);
+      else Reflect.deleteProperty(document, 'fullscreenElement');
+      if (originalExit) Object.defineProperty(document, 'exitFullscreen', originalExit);
+      else Reflect.deleteProperty(document, 'exitFullscreen');
+    }
   });
 
   it('rejects malformed share responses, unsafe origins and invalid image encodings', async () => {

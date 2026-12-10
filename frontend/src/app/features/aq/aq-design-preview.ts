@@ -1,35 +1,27 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
-import type { SurveyField } from './aq-api';
+import type { AnswerValue, SurveyField, SurveySection } from './aq-api';
+import { AqDescriptionView } from './aq-description-view';
+import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyQuestion } from './aq-survey-question';
+import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { surveyPages, validSurveyAnswer } from './aq-survey-pages';
+import { aqBuiltInThemes, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
+  AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
 
 type Viewport = 'desktop' | 'phone';
-type ColorRole = 'background' | 'text' | 'actionBackground' | 'actionText';
-type Palette = Readonly<Record<ColorRole, string>>;
-const light: Palette = { background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA' };
+type ColorRole = keyof AqThemePalette;
 const presets = {
-  standard: light,
-  school: { ...light, actionBackground: '#087B65' },
-  event: { ...light, actionBackground: '#6753BD' },
-  business: { ...light, actionBackground: '#29374C' },
-  dark: { background: '#0B141D', text: '#D6E1F0', actionBackground: '#0669DF', actionText: '#F2F5FB' },
+  ...aqBuiltInThemes,
+  dark: { ...aqBuiltInThemes.standard, background: '#0B141D', text: '#D6E1F0', actionBackground: '#0669DF', actionText: '#F2F5FB' },
 } as const;
 type Preset = keyof typeof presets;
-
 const colors: readonly ColorRole[] = ['background', 'text', 'actionBackground', 'actionText'];
-const fonts = {
-  coglatas: 'var(--coglatas-font-family)', systemSans: 'system-ui, sans-serif', systemSerif: 'serif',
-} as const;
-const radii = {
-  none: 'var(--coglatas-radius-none)', small: 'var(--coglatas-radius-sm)', medium: 'var(--coglatas-radius-md)',
-  large: 'var(--coglatas-radius-lg)', extraLarge: 'var(--coglatas-radius-xl)',
-} as const;
-const spacing = {
-  compact: 'var(--coglatas-space-2)', comfortable: 'var(--coglatas-space-4)', spacious: 'var(--coglatas-space-5)',
-} as const;
 const text = {
   ja: {
     preview: 'フォームの表示をプレビュー', only: '編集中の設問を表示します。プレビューの設定は保存されません。',
+    description: '説明文（プレビュー用）',
+    descriptionHint: '改行、リスト、強調、HTTPS リンクのラベルをプレビューできます。入力した説明文は保存されません。',
     theme: 'テーマ', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', dark: 'ダーク',
     width: '表示幅', desktop: 'デスクトップ', phone: 'スマートフォン',
     empty: 'プレビューする設問がありません。', title: 'フォーム', customize: '表示を調整',
@@ -39,9 +31,12 @@ const text = {
     spacing: '間隔', compact: '狭い', comfortable: '標準', spacious: '広い',
     contrast: '以下の色を調整してください。コントラストが不足しています。',
     contrastDetail: (ratio: string, minimum: string) => `現在 ${ratio}:1、必要 ${minimum}:1`, submit: '送信',
+    submitted: 'プレビューの回答を確認しました。', restart: 'プレビューをやり直す',
   },
   en: {
     preview: 'Preview form appearance', only: 'Preview the current draft questions. Preview settings are temporary.',
+    description: 'Sample description',
+    descriptionHint: 'Preview line breaks, lists, emphasis, and HTTPS link labels. The sample is temporary.',
     theme: 'Theme', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', dark: 'Dark',
     width: 'Width', desktop: 'Desktop', phone: 'Phone',
     empty: 'There are no questions to preview.', title: 'Form', customize: 'Customize appearance',
@@ -51,6 +46,7 @@ const text = {
     spacing: 'Spacing', compact: 'Compact', comfortable: 'Comfortable', spacious: 'Spacious',
     contrast: 'Adjust these colors to improve contrast.',
     contrastDetail: (ratio: string, minimum: string) => `Current ${ratio}:1, required ${minimum}:1`, submit: 'Submit',
+    submitted: 'Preview response complete.', restart: 'Restart preview',
   },
 } as const;
 
@@ -70,32 +66,46 @@ function luminance(rgb: string): number {
 
 @Component({
   selector: 'app-aq-design-preview',
-  imports: [AqSurveyQuestion],
+  imports: [AqDescriptionView, AqSurveyQuestion, AqSurveyThemeStyle],
   templateUrl: './aq-design-preview.html',
   styleUrl: './aq-design-preview.css',
   host: { '[attr.lang]': 'i18n.localeTag()' },
 })
 export class AqDesignPreview {
+  readonly formId = input.required<string>();
   readonly title = input.required<string>();
   readonly fields = input.required<readonly SurveyField[]>();
+  readonly interactive = input(false);
   protected readonly i18n = inject(I18nService);
   protected get copy() { return text[this.i18n.locale()]; }
+  protected get navigation() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly open = signal(false);
+  protected readonly responsePages = computed(() => surveyPages(this.fields()));
+  protected readonly responsePageIndex = linkedSignal({ source: this.fields, computation: () => 0 });
+  protected readonly previewAnswers = linkedSignal({
+    source: this.fields, computation: () => new Map<string, AnswerValue>(),
+  });
+  protected readonly invalidFields = linkedSignal({
+    source: this.fields, computation: () => new Set<string>(),
+  });
+  protected readonly submitted = linkedSignal({ source: this.fields, computation: () => false });
+  protected readonly description = linkedSignal({ source: this.formId, computation: () => '' });
+  protected readonly descriptionLimit = maximumAqDescriptionLength;
   protected readonly preset = signal<Preset>('standard');
   protected readonly viewport = signal<Viewport>('desktop');
   protected readonly font = signal<keyof typeof fonts>('coglatas');
   protected readonly radius = signal<keyof typeof radii>('medium');
   protected readonly gap = signal<keyof typeof spacing>('comfortable');
-  private readonly customColors = signal<Partial<Palette>>({});
+  private readonly customColors = signal<Partial<AqThemePalette>>({});
   protected readonly colorRoles = colors;
   protected readonly presetOptions = Object.keys(presets) as Preset[];
   protected readonly fontOptions = Object.keys(fonts) as (keyof typeof fonts)[];
   protected readonly radiusOptions = Object.keys(radii) as (keyof typeof radii)[];
   protected readonly spacingOptions = Object.keys(spacing) as (keyof typeof spacing)[];
-  protected readonly palette = computed<Palette>(() => ({ ...presets[this.preset()], ...this.customColors() }));
-  protected readonly fontValue = computed(() => fonts[this.font()]);
-  protected readonly radiusValue = computed(() => radii[this.radius()]);
-  protected readonly gapValue = computed(() => spacing[this.gap()]);
+  protected readonly palette = computed<AqThemePalette>(() => ({ ...presets[this.preset()], ...this.customColors() }));
+  protected readonly theme = computed(() => ({
+    ...this.palette(), font: this.font(), radius: this.radius(), spacing: this.gap(),
+  }));
   protected readonly contrastFailures = computed(() => {
     const palette = this.palette();
     return ([
@@ -116,12 +126,44 @@ export class AqDesignPreview {
     this.preset.set(value as Preset);
     this.customColors.set({});
     this.font.set('coglatas');
-    this.radius.set(value === 'event' ? 'extraLarge' : value === 'business' ? 'small' : 'medium');
-    this.gap.set(value === 'school' ? 'spacious' : 'comfortable');
+    this.radius.set(presets[value as Preset].radius);
+    this.gap.set(presets[value as Preset].spacing);
   }
 
   protected setViewport(value: string): void {
     if (value === 'desktop' || value === 'phone') this.viewport.set(value);
+  }
+
+  protected sectionLabel(section: SurveySection): string {
+    return section.labelTranslations?.[this.i18n.locale()] ?? section.label;
+  }
+
+  protected answer(fieldKey: string, value: AnswerValue): void {
+    this.previewAnswers.update(answers => new Map(answers).set(fieldKey, value));
+    this.invalidFields.update(fields => new Set([...fields].filter(field => field !== fieldKey)));
+  }
+
+  protected submitPreview(event: Event): void {
+    event.preventDefault();
+    const next = this.responsePageIndex() + 1;
+    const hasNextPage = next < this.responsePages().length;
+    const fields = hasNextPage ? this.responsePages()[next - 1].fields : this.fields();
+    const invalid = fields.filter(field => !validSurveyAnswer(field, this.previewAnswers().get(field.fieldKey)));
+    this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
+    if (invalid.length) {
+      this.responsePageIndex.set(this.responsePages().findIndex(page => page.fields.includes(invalid[0])));
+    } else if (hasNextPage) {
+      this.responsePageIndex.set(next);
+    } else {
+      this.submitted.set(true);
+    }
+  }
+
+  protected restartPreview(): void {
+    this.previewAnswers.set(new Map());
+    this.invalidFields.set(new Set());
+    this.responsePageIndex.set(0);
+    this.submitted.set(false);
   }
 
   protected setColor(role: ColorRole, value: string): void {

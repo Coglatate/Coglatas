@@ -120,7 +120,7 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         del value['containerImages']['app']
         with self.assertRaises(base.compare.ComparatorError):
             base.compare.environment_compatibility_key(value)
-        for dockerfile in (self.dockerfile + '\nRUN touch /runtime-change\n', self.dockerfile.replace('COPY --from=build /app/publish .', 'COPY elsewhere .')):
+        for dockerfile in (self.dockerfile + '\nRUN touch /runtime-change\n', self.dockerfile.replace('COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .', 'COPY elsewhere .')):
             with self.assertRaises(collector.PerformanceContractError):
                 collector.production_runtime_identity(self.image, dockerfile, self.packages)
 
@@ -144,6 +144,11 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     'install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys' in line
                     for line in stage[:copies[0]]))
                 self.assertFalse(any('chown -R' in line for line in stage))
+                self.assertTrue(all('--chown=0:app --chmod=u=rwX,g=rX,o=' in stage[index] for index in copies))
+                permission_check = 'RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys'
+                self.assertGreater(stage.index(permission_check), stage.index('USER $APP_UID'))
+                with self.assertRaises(collector.PerformanceContractError):
+                    collector.production_runtime_identity(self.image, dockerfile.replace(permission_check, ''), self.packages)
 
 
     def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):
@@ -166,6 +171,19 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertNotIn('Acquire::Retries=0', runtime)
                 self.assertNotIn('allow-unauthenticated', runtime)
                 self.assertNotIn('allow-insecure-repositories', runtime)
+
+    def test_pr_runtime_mirror_fallback_is_scoped_and_preserves_source_policy(self):
+        packaging = (ROOT / 'scripts/ci/package-pr-functional-runtime.sh').read_text()
+        self.assertIn('--build-arg PR_FUNCTIONAL_APT_FALLBACK=1', packaging)
+        for path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=path):
+                runtime = (ROOT / path).read_text().split(' AS runtime', 1)[1].split('COPY ', 1)[0]
+                self.assertIn('ARG PR_FUNCTIONAL_APT_FALLBACK=0', runtime)
+                self.assertIn('if [ "$PR_FUNCTIONAL_APT_FALLBACK" = 1 ]', runtime)
+                self.assertIn('for host in archive security', runtime)
+                self.assertIn(r'https://mirrors.mit.edu/ubuntu/\tpriority:1 type:deb\nhttps://%s.ubuntu.com/ubuntu/\tpriority:2\nhttps://mirrors.mit.edu/ubuntu/\tpriority:3', runtime)
+                self.assertIn('mirror+file:${list}', runtime)
+                self.assertIn('mv /tmp/ubuntu-canonical.sources /etc/apt/sources.list.d/ubuntu.sources', runtime)
 
     def test_baseline_preparation_remains_main_only_while_duration_assurance_is_suspended(self):
         capture = (ROOT / '.github/workflows/performance-db-baseline-capture.yml').read_text()

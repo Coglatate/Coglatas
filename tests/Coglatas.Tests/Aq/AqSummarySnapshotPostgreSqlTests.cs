@@ -57,14 +57,14 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).AddInterceptors(gate).Options;
             await using var reader = new AppDbContext(options, tenant);
             var repository = new EfSurveyFeedbackRepository(reader);
-            var first = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, CancellationToken.None);
+            var first = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
 
             Assert.True(gate.Inserted);
             Assert.Equal(IsolationLevel.RepeatableRead, gate.ObservedIsolation);
             Assert.Equal(1L, first.Count);
             Assert.Equal("1", Assert.Single(first.Values).ValueJson);
 
-            var next = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, CancellationToken.None);
+            var next = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
             Assert.Equal(2L, next.Count);
             Assert.Equal(["1", "4"], next.Values.Select(value => value.ValueJson).Order());
 

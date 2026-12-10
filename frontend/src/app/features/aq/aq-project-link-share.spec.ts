@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { AqProjectLinkShare } from './aq-project-link-share';
 
@@ -91,6 +92,35 @@ describe('AqProjectLinkShare', () => {
     button('公開リンクを送信').click();
     http.expectOne('/api/conversations/channel').flush(detail);
     http.expectNone(messages);
+  });
+
+  it('updates the selected destination and an existing error to English without contacting the channel again', () => {
+    const { fixture, root, http, button } = open(targetUrl);
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    try {
+      button('公開リンクを送信').click();
+      http.expectOne('/api/conversations/channel').flush({ ...detail, members: [{ ...member, canPost: false }] });
+      fixture.detectChanges();
+      expect(root.querySelector('[role=alert]')?.textContent).toContain('共有できませんでした');
+
+      i18n.setLocale('en');
+      fixture.detectChanges();
+
+      expect(root.lang).toBe('en');
+      expect(root.querySelector('legend')?.textContent).toBe('Share to a Coglatas project channel');
+      expect(root.querySelector('select')?.value).toBe(channel.id);
+      expect(root.textContent).toContain('Send this public link to Project channel.');
+      expect(root.textContent).toContain(targetUrl);
+      expect(root.querySelector('[role=alert]')?.textContent).toContain('Could not share the link.');
+      expect(button('Send public link').disabled).toBe(false);
+      http.expectNone('/api/conversations');
+      http.expectNone('/api/conversations/channel');
+      http.expectNone(messages);
+    } finally {
+      i18n.setLocale(originalLocale);
+      fixture.detectChanges();
+    }
   });
 
   it('never posts a late link check after the account changes', () => {
