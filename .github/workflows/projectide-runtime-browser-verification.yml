@@ -40,16 +40,16 @@ jobs:
       - name: Checkout exact isolated candidate without retained credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Bind original product, test spec and test-only fixture
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$COGLATAS_RUNTIME_BROWSER_SOURCE"
-          test "$(git rev-parse HEAD^\{tree\})" = "$COGLATAS_RUNTIME_BROWSER_TREE"
+          git merge-base --is-ancestor "$COGLATAS_RUNTIME_BROWSER_SOURCE" HEAD
+          test "$(git rev-parse "${COGLATAS_RUNTIME_BROWSER_SOURCE}^{tree}")" = "$COGLATAS_RUNTIME_BROWSER_TREE"
           printf '%s\n' '.github/workflows/projectide-runtime-browser-verification.yml' 'tests/Coglatas.Tests/Web/DevelopmentRuntimeBrowserQualification.cs' 'tests/Coglatas.Tests/Web/DevelopmentRuntimeHttpPostgreSqlTests.cs' | sort > "$RUNNER_TEMP/expected-runtime-fixture-paths"
-          git diff --name-only HEAD^ HEAD | sort > "$RUNNER_TEMP/actual-runtime-fixture-paths"
+          git diff --name-only "$COGLATAS_RUNTIME_BROWSER_SOURCE" HEAD | sort > "$RUNNER_TEMP/actual-runtime-fixture-paths"
           diff -u "$RUNNER_TEMP/expected-runtime-fixture-paths" "$RUNNER_TEMP/actual-runtime-fixture-paths"
       - name: Use repository SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
