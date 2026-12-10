@@ -44,6 +44,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
     private const string HostOrigin = "https://portal.example.test";
     private const string HostClientId = "synthetic-client";
     private const string HostClientSecret = "synthetic-confidential-client-fixture";
+    private const string RotatedHostClientSecret = "synthetic-rotated-confidential-client-fixture";
     private const string HostTokenEndpoint = "https://oauth2.googleapis.com/token";
     private const string HostAuthorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string HostSuccessPath = "/app/";
@@ -184,6 +185,96 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             }
         });
 
+    [PostgreSqlFact]
+    public Task HostedOidcSecretRotationRequiresHostRestartAndExplicitConnectionRevision() =>
+        WithDatabase(async database =>
+        {
+            var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
+            var directory = Directory.CreateTempSubdirectory("oidc-rotation-");
+            try
+            {
+                var file = Path.Combine(directory.FullName, "credential");
+                var replacement = Path.Combine(directory.FullName, "replacement");
+                await File.WriteAllTextAsync(file, HostClientSecret + "\n", new UTF8Encoding(false));
+                await using var original = await OidcTestHost.CreateAsync(database, graph, clientSecretFile: file);
+
+                // Replace the protected file, while the original process still
+                // holds its startup credential and the provider accepts it.
+                await File.WriteAllTextAsync(replacement, RotatedHostClientSecret + "\n", new UTF8Encoding(false));
+                File.Move(replacement, file, overwrite: true);
+                using var originalBrowser = original.CreateBrowser();
+                var initial = await StartChallengeAsync(originalBrowser, original.Provider, Token);
+                using (var callback = await originalBrowser.GetAsync(initial.Callback))
+                {
+                    Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+                    Assert.Equal(HostSuccessPath, callback.Headers.Location?.OriginalString);
+                    original.AssertBoundedCookie(callback);
+                }
+                var userId = await ReadCanonicalUserAsync(originalBrowser);
+                await AssertCommittedAsync(database, graph, userId);
+                Assert.Equal(1, original.Provider.ExchangeCount);
+
+                // The provider stops accepting the old credential. The stale
+                // host must not reload the file or provision a new session.
+                original.Provider.AcceptClientSecret(RotatedHostClientSecret);
+                using var staleBrowser = original.CreateBrowser();
+                var stale = await StartChallengeAsync(staleBrowser, original.Provider, invite: null);
+                using (var callback = await staleBrowser.GetAsync(stale.Callback))
+                {
+                    Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+                    Assert.Equal(HostFailurePath, callback.Headers.Location?.OriginalString);
+                    Assert.False(callback.Headers.TryGetValues("Set-Cookie", out var cookies) &&
+                        cookies.Any(value => value.StartsWith(".Coglatas.Auth=", StringComparison.Ordinal)));
+                }
+                using (var denied = await staleBrowser.GetAsync("/api/auth/host-test"))
+                    Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                Assert.Equal(2, original.Provider.ExchangeCount);
+                await AssertCommittedAsync(database, graph, userId);
+
+                // Provider credential rotation alone cannot revoke canonical
+                // sessions; explicit persisted authority rotation is required.
+                Assert.Equal(userId, await ReadCanonicalUserAsync(originalBrowser));
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id
+                    """, ("id", graph.ConnectionId));
+                using (var revoked = await originalBrowser.GetAsync("/api/auth/host-test"))
+                    Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id
+                    """, ("id", graph.ConnectionId));
+                var revision = await ReadRevisionAsync(database, graph.ConnectionId);
+                Assert.NotEqual(graph.Revision, revision);
+
+                // Independently constructed host reads the new file at startup.
+                // The replacement fixture accepts only the rotated credential.
+                await using var renewed = await OidcTestHost.CreateAsync(database, graph,
+                    clientSecretFile: file, providerClientSecret: RotatedHostClientSecret);
+                using var renewedBrowser = renewed.CreateBrowser();
+                var returning = await StartChallengeAsync(renewedBrowser, renewed.Provider, invite: null);
+                using (var callback = await renewedBrowser.GetAsync(returning.Callback))
+                {
+                    Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+                    Assert.Equal(HostSuccessPath, callback.Headers.Location?.OriginalString);
+                    renewed.AssertBoundedCookie(callback);
+                }
+                Assert.Equal(userId, await ReadCanonicalUserAsync(renewedBrowser));
+                Assert.Equal(1, renewed.Provider.ExchangeCount);
+                using (var stillRevoked = await originalBrowser.GetAsync("/api/auth/host-test"))
+                    Assert.Equal(HttpStatusCode.Unauthorized, stillRevoked.StatusCode);
+                await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var sessions = await verify.Sessions.Where(session => session.UserId == userId).ToListAsync();
+                Assert.Equal(2, sessions.Count);
+                Assert.Single(sessions, session => session.FederatedConnectionRevision == graph.Revision);
+                Assert.Single(sessions, session => session.FederatedConnectionRevision == revision);
+                Assert.Equal(1L, await CountLinksAsync(database));
+                Assert.Single(await verify.Users.Where(user => user.NormalizedEmail == InviteEmail.ToUpperInvariant()).ToListAsync());
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        });
+
     private static async Task<Guid> ReadCanonicalUserAsync(HttpClient browser)
     {
         using var response = await browser.GetAsync("/api/auth/host-test");
@@ -227,6 +318,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         Assert.False(string.IsNullOrWhiteSpace(parameters["code_challenge"]));
         Assert.DoesNotContain(Token, target.OriginalString, StringComparison.Ordinal);
         Assert.DoesNotContain(HostClientSecret, target.OriginalString, StringComparison.Ordinal);
+        Assert.DoesNotContain(RotatedHostClientSecret, target.OriginalString, StringComparison.Ordinal);
 
         var code = provider.IssueCode(parameters["nonce"].ToString(),
             parameters["code_challenge"].ToString(), mutation);
@@ -262,7 +354,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pkcs12, ""), "");
         }
 
-        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph, string? clientSecretFile = null)
+        public static async Task<OidcTestHost> CreateAsync(string database, Graph graph,
+            string? clientSecretFile = null, string providerClientSecret = HostClientSecret)
         {
             var certificate = CreateCertificate();
             SyntheticGoogleProvider? provider = null;
@@ -271,6 +364,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             try
             {
                 provider = new SyntheticGoogleProvider();
+                provider.AcceptClientSecret(providerClientSecret);
                 backchannel = new HttpClient(provider, disposeHandler: false);
                 app = BuildApplication(database, graph, certificate, provider, backchannel, clientSecretFile);
                 await app.StartAsync();
@@ -471,6 +565,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         private readonly RSA _wrongKey = RSA.Create(2048);
         private readonly ConcurrentDictionary<string, SyntheticGrant> _codes = new(StringComparer.Ordinal);
         private int _exchangeCount;
+        private string _acceptedClientSecret = HostClientSecret;
 
         public SyntheticGoogleProvider()
         {
@@ -485,6 +580,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
         public OpenIdConnectConfiguration Metadata { get; }
         public int ExchangeCount => Volatile.Read(ref _exchangeCount);
+
+        public void AcceptClientSecret(string secret) => Volatile.Write(ref _acceptedClientSecret, secret);
 
         public string IssueCode(string nonce, string challenge, string mutation)
         {
@@ -503,7 +600,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             var form = QueryHelpers.ParseQuery("?" + await request.Content.ReadAsStringAsync(cancellationToken));
             if (!_codes.TryRemove(form["code"].ToString(), out var grant) ||
                 form["client_id"].ToString() != HostClientId ||
-                form["client_secret"].ToString() != HostClientSecret ||
+                form["client_secret"].ToString() != Volatile.Read(ref _acceptedClientSecret) ||
                 form["redirect_uri"].ToString() != HostOrigin + GoogleOidcHost.CallbackPath ||
                 form["grant_type"].ToString() != "authorization_code" ||
                 string.IsNullOrWhiteSpace(form["code_verifier"]) ||
