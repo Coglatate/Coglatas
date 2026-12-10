@@ -69,6 +69,8 @@ def verify_lint_summary(row: dict, exit_code: int) -> None:
         raise ValueError("Invalid native lint summary")
     if row["eslintFatalErrors"] or row["stylelintFatalErrors"] or not row["eslintFiles"] or not row["stylelintFiles"]:
         raise ValueError("Fatal or empty lint execution")
+    if type(exit_code) is not int or exit_code not in (0, 1):
+        raise ValueError("Invalid absolute lint exit code")
     expected = 1 if row["baselineRegressionRules"] else 0
     if exit_code != expected:
         raise ValueError("Lint exit code does not match the absolute ratchet")
@@ -86,6 +88,11 @@ def validate_report(path: Path, length: int) -> dict[int, int]:
 
 def collect(root: Path, raw_dir: Path, base: str, identity: dict, exit_code: int) -> dict:
     sha = identity["sourceSha"]
+    tree = identity["treeSha"]
+    validate_identity(sha, tree, identity["runId"], identity["attempt"])
+    if (git(root, "rev-parse", "HEAD").decode().strip() != sha
+            or git(root, "rev-parse", "HEAD^{tree}").decode().strip() != tree):
+        raise ValueError("Runner coverage checkout identity differs")
     subject = owned_file(root, SUBJECT)
     raw = subject.read_bytes()
     if raw != git(root, "show", sha + ":" + SUBJECT):
