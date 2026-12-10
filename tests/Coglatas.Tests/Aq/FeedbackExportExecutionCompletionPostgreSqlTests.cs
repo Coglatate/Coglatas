@@ -7,7 +7,6 @@ using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Coglatas.Tests.Aq;
@@ -338,22 +337,22 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 
     private sealed class CompletionStorage : IFileStorageService
     {
-        private readonly Dictionary<string, byte[]> files = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
 
         public async Task<Result> SaveAsync(string storageKey, Stream stream, string contentType,
             CancellationToken cancellationToken = default)
         {
             using var output = new MemoryStream();
             await stream.CopyToAsync(output, cancellationToken);
-            files[storageKey] = output.ToArray();
+            _files[storageKey] = output.ToArray();
             return Result.Success();
         }
 
         public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream(files[storageKey], writable: false));
+            Task.FromResult<Stream>(new MemoryStream(_files[storageKey], writable: false));
 
         public Task<bool> ExistsAsync(string storageKey, CancellationToken cancellationToken = default) =>
-            Task.FromResult(files.ContainsKey(storageKey));
+            Task.FromResult(_files.ContainsKey(storageKey));
 
         public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Completion never deletes reserved artifacts.");
