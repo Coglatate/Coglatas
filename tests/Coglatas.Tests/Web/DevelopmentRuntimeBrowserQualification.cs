@@ -102,6 +102,10 @@ public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
                     await app.StopAsync();
 
                     var cases = ReadBrowserCases(reportPath);
+                    var browserPassed = outcome == 0 && cases.Count == 2 &&
+                        cases.All(item => item.Status == "passed" && item.Retry == 0) &&
+                        cases.Select(item => item.Project).Order(StringComparer.Ordinal)
+                            .SequenceEqual(new[] { "chromium-desktop", "chromium-mobile" });
                     var observed = new
                     {
                         schemaVersion = 1,
@@ -112,7 +116,7 @@ public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
                         host = "KESTREL_DEVELOPMENT_EXPLICIT_SYNTHETIC_COMPOSITION",
                         actualEntryPointExecuted = false,
                         originalSpec = "tests/ui/projectide-runtime-recordings.browser.ts",
-                        realCookieLogin = true,
+                        realCookieLogin = browserPassed,
                         database = "DISPOSABLE_POSTGRESQL",
                         operationalProviderActivation = false,
                         exitCode = outcome,
@@ -256,7 +260,46 @@ public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
         return process.ExitCode;
     }
 
-    private sealed record BrowserCase(string Project, string Title, string Status, int Retry);
+    private sealed record BrowserCase(string Project, string Title, string Status, int Retry, IReadOnlyList<int> FailureLines);
+
+    // Extract only numeric locations in the unchanged public spec, never error messages,
+    // stack traces, URLs, selectors, request bodies or fixture identifiers.
+    private static IReadOnlyList<int> ReadFailureLines(JsonElement result)
+    {
+        const string marker = "projectide-runtime-recordings.browser.ts:";
+        var lines = new SortedSet<int>();
+        void VisitError(JsonElement error)
+        {
+            if (error.ValueKind != JsonValueKind.Object)
+                return;
+            if (error.TryGetProperty("location", out var location) && location.ValueKind == JsonValueKind.Object &&
+                location.TryGetProperty("file", out var file) && file.ValueKind == JsonValueKind.String &&
+                file.GetString()!.EndsWith("projectide-runtime-recordings.browser.ts", StringComparison.Ordinal) &&
+                location.TryGetProperty("line", out var number) && number.ValueKind == JsonValueKind.Number &&
+                number.TryGetInt32(out var locationLine) && locationLine is > 0 and <= 100)
+                lines.Add(locationLine);
+            if (!error.TryGetProperty("stack", out var value) || value.ValueKind != JsonValueKind.String)
+                return;
+            var stack = value.GetString()!;
+            var offset = 0;
+            while ((offset = stack.IndexOf(marker, offset, StringComparison.Ordinal)) >= 0)
+            {
+                offset += marker.Length;
+                var end = offset;
+                while (end < stack.Length && char.IsAsciiDigit(stack[end]))
+                    end++;
+                if (end < stack.Length && stack[end] == ':' &&
+                    int.TryParse(stack.AsSpan(offset, end - offset), out var line) && line is > 0 and <= 100)
+                    lines.Add(line);
+            }
+        }
+        if (result.TryGetProperty("error", out var primary))
+            VisitError(primary);
+        if (result.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array)
+            foreach (var error in errors.EnumerateArray())
+                VisitError(error);
+        return lines.ToArray();
+    }
 
     private static IReadOnlyList<BrowserCase> ReadBrowserCases(string reportPath)
     {
@@ -269,7 +312,7 @@ public sealed partial class DevelopmentRuntimeHttpPostgreSqlTests
                     foreach (var test in spec.GetProperty("tests").EnumerateArray())
                         foreach (var result in test.GetProperty("results").EnumerateArray())
                             cases.Add(new BrowserCase(test.GetProperty("projectName").GetString()!, spec.GetProperty("title").GetString()!,
-                                result.GetProperty("status").GetString()!, result.GetProperty("retry").GetInt32()));
+                                result.GetProperty("status").GetString()!, result.GetProperty("retry").GetInt32(), ReadFailureLines(result)));
             if (suite.TryGetProperty("suites", out var suites))
                 foreach (var nested in suites.EnumerateArray()) Visit(nested);
         }

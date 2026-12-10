@@ -101,8 +101,8 @@ jobs:
           assert all(v["Status"] == "passed" and v["Retry"] == 0 for v in r["cases"])
           print("Exact unchanged Runtime browser journey: two Chromium projects, first-attempt PASS")
           PY
-      - name: Retain only the allowlisted receipt
-        if: success()
+      - name: Retain only the allowlisted receipt, including unsuccessful browser outcomes
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: projectide-runtime-real-browser-receipt
