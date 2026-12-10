@@ -135,3 +135,18 @@ after staging the tombstone and rolls back if authority has changed. The
 tombstone leaves the checkpoint identity reserved and invalidates captured
 read windows. Retention schedules and deletion eligibility come from the host's
 approved policy.
+
+## Artifact candidate execution ownership
+
+The original broad `FullyQualifiedName~ProjectIde` discovery remains the
+complete candidate inventory. The prototype artifact workflow discovers it
+and both complementary PostgreSQL category filters on each host and rejects
+any missing, duplicate, or overlapping identity. Every pure case runs on
+Windows and Ubuntu, and the actual TRX must equal compiled discovery.
+Ubuntu additionally runs the complete database subset with the same pinned
+PostgreSQL 18.7 service used by ordinary backend CI; its distinct TRX must
+equal that subset. Windows reports database delegation, not database success.
+The original retained identity checks, artifact replay, architecture checks
+and other required CI remain unchanged. The ordinary backend PostgreSQL
+qualification is still independently required; no Windows database,
+operational, production, or Trust qualification is inferred.
