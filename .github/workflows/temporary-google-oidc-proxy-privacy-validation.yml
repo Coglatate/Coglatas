@@ -1,0 +1,224 @@
+name: Google OIDC Caddy error-log privacy (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-proxy-privacy-20261210']
+
+permissions:
+  contents: read
+
+jobs:
+  proxy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DB_PASSWORD: synthetic_ci_password
+      LOCAL_ADMIN_PASSWORD: synthetic_ci_admin
+      SYNCFUSION_LICENSE: synthetic_ci_license
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind exact deployment candidate and temporary-only delta
+        run: |
+          set -euo pipefail
+          candidate='e9cffbd3eba31c38e334e47f4cc6f3e66b3ebbb5'
+          old='c56c16f40fc99b81d5a7b568348886dbec62093e'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-proxy-privacy-validation.yml'
+          test "$(git diff --name-only "$old" "$candidate")" = "$(printf '%s\n' deploy/sakura/Caddyfile docs/security/google-oidc-federation-foundation.md docs/security/google-oidc-pilot-runbook.md)"
+      - name: Exercise the existing rendered deployment topology contract
+        run: |
+          set -euo pipefail
+          license="$(mktemp)"
+          trap 'rm -f "$license"' EXIT
+          chmod 600 "$license"
+          printf '%s\n' synthetic_ci_license > "$license"
+          SYNCFUSION_LICENSE_FILE="$license" bash scripts/ci/verify-onprem-proxy-topology.sh
+      - name: Verify real Caddy proxy failure privacy with an exact-image differential control
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+          import time
+          import uuid
+
+          old = 'c56c16f40fc99b81d5a7b568348886dbec62093e'
+          candidate = 'e9cffbd3eba31c38e334e47f4cc6f3e66b3ebbb5'
+          public_host = 'portal.example.test'
+          source = pathlib.Path('deploy/sakura/Caddyfile')
+          def run(*args, check=True, timeout=90):
+              result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True, timeout=timeout)
+              if check and result.returncode:
+                  raise RuntimeError('Fixed fixture command failed: ' + args[0])
+              return result
+
+          # Use the actual deployment's Caddy image selection. Resolve once
+          # and use the same immutable image for both baseline and candidate.
+          rendered = json.loads(run('docker', 'compose', '-f',
+              'deploy/sakura/docker-compose.yml', 'config', '--format', 'json').stdout)
+          tag = rendered['services']['caddy']['image']
+          assert tag == 'caddy:2-alpine'
+          run('docker', 'pull', tag, timeout=180)
+          image_info = json.loads(run('docker', 'image', 'inspect', tag).stdout)[0]
+          image = next(value for value in image_info['RepoDigests']
+                       if re.fullmatch(r'(?:docker\.io/library/)?caddy@sha256:[a-f0-9]{64}', value))
+          version = run('docker', 'run', '--rm', '--network', 'none', '--entrypoint',
+                        'caddy', image, 'version').stdout.strip().split()[0]
+          assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', version)
+
+          cases = [
+              ('GET', '/api/auth/google/callback?code=fixture-code-001&state=fixture-state-001',
+               ('fixture-code-001', 'fixture-state-001', 'fixture-cookie-001'), 'oidc'),
+              ('POST', '/api/auth/google/start?fixture=fixture-start-002',
+               ('fixture-start-002', 'fixture-cookie-002'), 'oidc'),
+              ('GET', '/API/AUTH/GOOGLE/CALLBACK?code=fixture-case-003',
+               ('fixture-case-003', 'fixture-cookie-003'), 'oidc'),
+              ('GET', '/api/auth/go%6Fgle/callback?state=fixture-encoded-004',
+               ('fixture-encoded-004', 'fixture-cookie-004'), 'oidc'),
+              ('GET', '/api/v1/public/surveys/example?probe=fixture-aq-005',
+               ('fixture-aq-005', 'fixture-cookie-005'), 'aq'),
+              ('GET', '/health/ready?probe=fixture-public-006',
+               ('fixture-public-006', 'fixture-cookie-006'), 'public'),
+          ]
+          prefix = 'oidc-privacy-' + uuid.uuid4().hex[:12]
+          network = prefix + '-net'
+          upstream = prefix + '-closed'
+          containers = []
+          def cleanup():
+              for name in reversed(containers):
+                  run('docker', 'rm', '-f', name, check=False, timeout=30)
+              run('docker', 'network', 'rm', network, check=False, timeout=30)
+
+          def exercise(original, name, directory):
+              # Validate the exact shipped file; only fixture TLS/admin
+              # directives are subsequently inserted. Routing, matchers,
+              # log configuration and the upstream address remain exact.
+              exact = directory / (name + '.original')
+              exact.write_text(original, encoding='utf-8')
+              exact.chmod(0o644)
+              run('docker', 'run', '--rm', '--network', 'none',
+                  '-e', 'COGLATAS_PUBLIC_HOST=' + public_host,
+                  '--mount', 'type=bind,src=' + str(exact) + ',dst=/fixture/Caddyfile,readonly',
+                  '--entrypoint', 'caddy', image,
+                  'adapt', '--config', '/fixture/Caddyfile', '--adapter', 'caddyfile', '--validate')
+              site = 'https://{$COGLATAS_PUBLIC_HOST:localhost} {'
+              assert original.count(site) == 1 and original.startswith('{\n')
+              fixture = original.replace('{\n', '{\n\tadmin off\n\tauto_https disable_redirects\n', 1)
+              fixture = fixture.replace(site, site + '\n\ttls internal', 1)
+              file = directory / (name + '.Caddyfile')
+              file.write_text(fixture, encoding='utf-8')
+              file.chmod(0o644)
+              container = prefix + '-' + name
+              containers.append(container)
+              run('docker', 'run', '-d', '--name', container, '--network', network,
+                  '--publish', '127.0.0.1::443', '-e', 'COGLATAS_PUBLIC_HOST=' + public_host,
+                  '--mount', 'type=bind,src=' + str(file) + ',dst=/fixture/Caddyfile,readonly',
+                  '--entrypoint', 'caddy', image,
+                  'run', '--config', '/fixture/Caddyfile', '--adapter', 'caddyfile')
+              port = run('docker', 'port', container, '443/tcp').stdout.strip()
+              assert re.fullmatch(r'127\.0\.0\.1:[1-9][0-9]*', port)
+              cert = directory / (name + '-root.crt')
+              deadline = time.monotonic() + 45
+              while time.monotonic() < deadline:
+                  copied = run('docker', 'cp', container + ':/data/caddy/pki/authorities/local/root.crt',
+                               str(cert), check=False, timeout=10)
+                  if copied.returncode == 0 and cert.is_file():
+                      break
+                  time.sleep(0.2)
+              assert cert.is_file(), 'Synthetic Caddy CA unavailable'
+              common = ['curl', '--noproxy', '*', '--silent', '--show-error', '--max-time', '10',
+                        '--cacert', str(cert), '--connect-to', public_host + ':443:' + port,
+                        '--path-as-is', '--output', '/dev/null', '--write-out', '%{http_code}']
+              # Wait for the actual TLS listener without adding a proxy-error
+              # control request: use a separate Host mismatch for readiness.
+              for attempt in range(20):
+                  probe = run(*common, '-H', 'Host: readiness.example.test',
+                              'https://' + public_host + '/', check=False, timeout=12)
+                  if probe.returncode == 0:
+                      break
+                  time.sleep(0.2)
+              else:
+                  raise AssertionError('TLS proxy did not become ready')
+              for index, (method, path, markers, scope) in enumerate(cases, 1):
+                  args = [*common, '-X', method, '-H', 'Cookie: fixture=' + markers[-1],
+                          'https://' + public_host + path]
+                  if method == 'POST':
+                      args.extend(['--data', 'inviteToken=fixture-body-002'])
+                  result = run(*args, timeout=15)
+                  assert result.stdout == '502', 'Expected controlled upstream connection failure'
+              # Docker emits stdout and stderr separately; retain both
+              # privately in memory, never print or upload raw logs.
+              output = run('docker', 'logs', container)
+              logs = output.stdout + '\n' + output.stderr
+              entries = []
+              for line in logs.splitlines():
+                  try:
+                      value = json.loads(line)
+                  except ValueError:
+                      continue
+                  if isinstance(value, dict) and value.get('status') == 502:
+                      entries.append(value)
+              return logs, entries
+
+          try:
+              with tempfile.TemporaryDirectory(prefix='oidc-proxy-privacy-') as tmp:
+                  directory = pathlib.Path(tmp).resolve()
+                  run('docker', 'network', 'create', network)
+                  # A real DNS-resolvable upstream with no listener on 8080
+                  # causes a deterministic proxy-side failure, not an app 500.
+                  containers.append(upstream)
+                  run('docker', 'run', '-d', '--name', upstream, '--network', network,
+                      '--network-alias', 'web', '--entrypoint', 'sh', image, '-c', 'exec sleep 900')
+                  before, before_rows = exercise(run('git', 'show', old + ':deploy/sakura/Caddyfile').stdout,
+                                                 'before', directory)
+                  after, after_rows = exercise(source.read_text(encoding='utf-8'), 'after', directory)
+
+                  assert 'fixture-code-001' in before and 'fixture-state-001' in before, \
+                      'Baseline did not demonstrate the OIDC URI leak'
+                  assert any('fixture-code-001' in str(row.get('request', {})) for row in before_rows)
+                  # Ensure the ordinary error logger was not globally
+                  # disabled and the pre-existing AQ boundary still works.
+                  for logs, rows in [(before, before_rows), (after, after_rows)]:
+                      assert 'fixture-public-006' in logs
+                      assert any('fixture-public-006' in str(row.get('request', {})) for row in rows)
+                      assert all(marker not in logs for marker in cases[4][2])
+                      aq = [row for row in rows if row.get('logger') == 'http.log.error.aq_private']
+                      assert len(aq) == 1 and 'request' not in aq[0]
+                  for _, _, markers, scope in cases:
+                      if scope == 'oidc':
+                          assert all(marker not in after for marker in markers), 'Private OIDC marker leaked'
+                  assert 'fixture-body-002' not in after
+                  private = [row for row in after_rows if row.get('logger') == 'http.log.error.oidc_private']
+                  assert len(private) == 4
+                  assert all('request' not in row and row.get('status') == 502 for row in private)
+                  assert len(after_rows) == 6
+                  receipt = {
+                      'schemaVersion': 1, 'candidateSha': candidate, 'baselineSha': old,
+                      'caddyImage': image, 'caddyVersion': version,
+                      'baselineLeakReproduced': True, 'privateOidcFailuresSanitized': 4,
+                      'existingAqFailureSanitized': True, 'ordinaryFailureVisible': True,
+                      'rawLogsPublished': False, 'scope': 'SYNTHETIC_PROXY_FAILURES_ONLY',
+                      'release': 'RELEASE_NO_GO'
+                  }
+                  artifact = pathlib.Path('artifacts/oidc-proxy-privacy/receipt.json')
+                  artifact.parent.mkdir(parents=True, exist_ok=True)
+                  artifact.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+                  print('Baseline leak reproduced; four OIDC proxy failures sanitized, AQ and ordinary controls passed.')
+          finally:
+              cleanup()
+          PY
+      - name: Upload only finite synthetic verification evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-proxy-privacy-qualification
+          path: artifacts/oidc-proxy-privacy/receipt.json
+          if-no-files-found: error
+          retention-days: 7
