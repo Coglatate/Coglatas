@@ -1,9 +1,10 @@
 # Google OIDC federation: school pilot
 
-Status: **Synthetic-provider host and SPA integration qualified on isolated
-verification candidates. Integrated product PR remains draft; production
-activation is not approved.** The ordinary product CI must be green at the
-final integrated head. See the evidence in PR #2727.
+Status: **Synthetic-provider host, real browser and bounded local session
+termination qualified on isolated verification candidates. Integrated product
+PR remains draft; production activation is not approved.** Product Head
+`9c882904` passed ordinary PR CI. See the evidence in PR #2727 and requalify
+any later integrated head before release.
 
 ## Identity and authorization boundaries
 
@@ -98,9 +99,38 @@ These are **local** authority controls, not Google Workspace directory
 notifications. Production realtime subscription and ordinary dispatch
 authorizers were exercised against actual migrated PostgreSQL federated
 sessions: active, expired, newly authorized, and revision-invalidated.
-They recheck persisted session authority; this does not establish physical
-socket termination, browser delivery, or immediate provider-side suspension
-propagation. Those operational and live transport gates remain open.
+They recheck persisted session authority on every protected invocation and
+ordinary dispatch. Native and Chromium/WebKit TLS WebSocket qualification
+demonstrated positive delivery and denial after persisted expiry or connection
+revision change. The Angular terminal-close path rechecks canonical HTTP
+session status and clears protected state after an authoritative denial,
+without treating a transient HTTP failure as logout.
+
+An optional instance-local monitor uses fresh tenant-bound, read-only
+authority observations and can terminate idle federated sockets without
+client invocation or dispatch. It is disabled by default via
+`Realtime:EnableFederatedSessionMonitor`. The provisional limits are 128
+tracked connections per instance (including failed closing entries), at most
+16 observations per sweep, four concurrent authority reads, one-second loop
+delay, ten-second refresh eligibility, two-second cooperative read deadline,
+sixty-second maximum observation age and five-second abort retry eligibility.
+These are not strict wall-clock guarantees or production capacity claims.
+Valid local password sessions are not periodically tracked; enabling the
+monitor adds admission classification reads. Observations do not extend
+expiry, update LastSeenAt or repeatedly write denial audits. Failed abort
+requests retain a non-renewable closing entry until a non-throwing abort
+request or disconnect; acceptance of an abort request alone is not proof
+of physical closure.
+
+Native and real Angular Chromium/WebKit synthetic-provider cases proved
+autonomous local expiry/revision termination on the earlier qualified
+monitor candidate. The subsequent abort-retry revision passed the full
+product regression and independent two-Kestrel-host tests against shared
+PostgreSQL. The two-host tests use independent cookies, key rings and
+registries within one test process, not a scale-out event backplane or
+production load balancer. Real provider-side suspension propagation,
+production capacity, failover and shared key-ring/cookie behavior remain
+unqualified. No Google directory synchronization is implemented.
 
 ## Evidence
 
@@ -118,20 +148,26 @@ propagation. Those operational and live transport gates remain open.
 | 8cf7695a, independent ReSharper run 48200281095 | Release build and existing changed-file gate passed; 0 changed-file warning-or-higher results (99 in the analyzed scope overall) |
 | c4473004, verification 22232a02, run 48200400677 | 83/83 selected backend and 12/12 architecture cases, zero skips; transaction ownership and caller-state preservation controls passed |
 | 88a5ab41 | Promoted five exact transaction-ownership product blobs; no temporary workflow |
+| e50123a7, ordinary PR CI 48279380802 | 17/17 jobs, 4,768/4,768 backend, 12/12 architecture, 2,378/2,378 Angular |
+| Autonomous browser R2, run 48312762117 | 149/149 backend, 12/12 architecture, four independent autonomous Chromium/WebKit expiry/revision journeys |
+| f7f1607c, ordinary PR CI 48339882727 | 17/17 jobs, 4,779/4,779 backend, 12/12 architecture, 2,378/2,378 Angular |
+| 9c882904, ordinary PR CI 48430827334 | 17/17 jobs, 4,782/4,782 backend, 12/12 architecture, 2,378/2,378 Angular, zero changed-file ReSharper findings |
+| 1fe179cd, run 48438656783 | 143/143 selected backend, 12/12 architecture; two-host persisted-authority and synthetic full-capacity/concurrent-read controls; zero skips |
 
 The ten inspection findings concern fixture resource lifetime, naming and
 redundant initialization/imports; corrective code is present after
 82810db2. The required namespace was restored and the isolated build
 requalified. The independent ReSharper gate passed at 8cf7695a with no
-changed-file findings. The latest integrated head and its ordinary product
-CI still require requalification. The synthetic
+changed-file findings. The later integrated Head 9c882904 passed ordinary PR CI. The synthetic
 provider tests exercise actual Kestrel HTTPS, signed tokens, PostgreSQL,
 canonical cookie issuance and returning login, plus invalid state, nonce,
 correlation, signature, audience, issuer, domain, email verification,
-connection revision and replay denial. The Angular tests exercise the
-presentation and same-origin transport in a mocked frontend. This is not
-evidence of a complete real-browser or Google Workspace sign-in. Existing
-build-size warnings remain. No temporary verification workflow is part of
+connection revision and replay denial. Separate real Chromium and WebKit
+journeys use production-built Angular and the synthetic provider, not a
+real Google Workspace tenant or school credential. Existing build-size
+warnings and ReSharper's source-generator compatibility warning remain;
+99 warning-or-higher findings outside changed files are not erased by a
+passing changed-file gate. No temporary verification workflow is part of
 the product changes.
 
 ## Operator readiness and rollback
