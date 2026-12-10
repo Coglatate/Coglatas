@@ -1,5 +1,10 @@
 # AI Context
 
+[Development model profiles and Compiler output capture](verification/projectide-inspection-runtime.md)
+reuse current persisted viewer and operation checks. The response projects
+aggregate model metrics and original Compiler output availability without
+exposing Source, trace events or generated bodies.
+
 [Development Project Test original-result durability](verification/projectide-project-test-result-durability.md)
 retains the actual local run bytes with the winning job completion, preserving
 legacy original-body unavailability and separate mismatch refusal. Runtime
