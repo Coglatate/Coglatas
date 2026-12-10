@@ -155,6 +155,102 @@ public sealed class FeedbackCsvLifecycleTests
         Assert.DoesNotContain(fixture.Audits, item => item.Action == "SurveyFeedbackPdfDeliveryAuthorized");
     }
 
+    [Fact]
+    public async Task InactiveWorkerSourceReusesSessionCapabilityAndCanonicalFingerprint()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var admitted = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "worker-source-key", "request-1", CancellationToken.None);
+        Assert.True(admitted.IsSuccess);
+        var request = Assert.Single(fixture.Requests);
+        var key = new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, request.Id);
+        var source = (IFeedbackExportWorkSource)service;
+        var authorized = await source.ReadAsync(key, CancellationToken.None);
+        Assert.True(authorized.IsSuccess);
+        Assert.Equal(request.Id, authorized.Value!.Request.Id);
+        Assert.Equal(request.SourceDigest, authorized.Value.Request.SourceDigest);
+        Assert.Equal(fixture.Scope, authorized.Value.Scope);
+        Assert.Equal(key.RequesterId, authorized.Value.Context.ActorId);
+        Assert.Equal(key.TenantId, authorized.Value.Context.TenantId);
+        Assert.Empty(fixture.Grants);
+        var reads = fixture.SourceReads;
+        Assert.False((await source.ReadAsync(key with { RequesterId = Guid.NewGuid() }, CancellationToken.None)).IsSuccess);
+        Assert.False((await source.ReadAsync(key with { TenantId = Guid.NewGuid() }, CancellationToken.None)).IsSuccess);
+        Assert.False((await source.ReadAsync(key with { ExportRequestId = Guid.NewGuid() }, CancellationToken.None)).IsSuccess);
+        Assert.Equal(reads, fixture.SourceReads);
+
+        fixture.DetailCapability = false;
+        var denied = await source.ReadAsync(key, CancellationToken.None);
+        Assert.Equal("CapabilityDenied", denied.ErrorDetail!.Code);
+        Assert.Null(denied.Value);
+        Assert.Equal(reads, fixture.SourceReads);
+        fixture.DetailCapability = true;
+        fixture.Session.RevokedAt = fixture.UtcNow;
+        var revokedSession = await source.ReadAsync(key, CancellationToken.None);
+        Assert.False(revokedSession.IsSuccess);
+        Assert.Null(revokedSession.Value);
+        Assert.Equal(reads, fixture.SourceReads);
+        Assert.Empty(fixture.Grants);
+    }
+
+    [Fact]
+    public async Task InactiveWorkerSourceRejectsChangedSnapshotAndCapabilityLossDuringRead()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var admitted = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "worker-stale-key", "request-1", CancellationToken.None);
+        Assert.True(admitted.IsSuccess);
+        var request = Assert.Single(fixture.Requests);
+        var key = new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, request.Id);
+        var source = (IFeedbackExportWorkSource)service;
+        var original = fixture.Snapshot;
+        fixture.Snapshot = original with { PresentationVersion = original.PresentationVersion + 1 };
+        var changed = await source.ReadAsync(key, CancellationToken.None);
+        Assert.Equal("ExportExpired", changed.ErrorDetail!.Code);
+        Assert.Null(changed.Value);
+        fixture.Snapshot = original;
+        fixture.OnRead = () => fixture.DetailCapability = false;
+        var revoked = await source.ReadAsync(key, CancellationToken.None);
+        Assert.Equal("CapabilityDenied", revoked.ErrorDetail!.Code);
+        Assert.Null(revoked.Value);
+        Assert.Empty(fixture.Grants);
+        Assert.DoesNotContain(fixture.Audits, item => item.Action.EndsWith("DeliveryAuthorized", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task InactiveWorkerSourceDetachesCollectionsAndRejectsExactExpiry()
+    {
+        var fixture = new Fixture();
+        var service = fixture.CreateService();
+        var answers = fixture.Snapshot.Answers.ToArray();
+        fixture.Snapshot = fixture.Snapshot with { Answers = answers };
+        var admitted = await service.RequestAsync(fixture.Scope.Id, new("detail", ["answerValue"]),
+            "worker-detach-key", "request-1", CancellationToken.None);
+        Assert.True(admitted.IsSuccess);
+        var request = Assert.Single(fixture.Requests);
+        var key = new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, request.Id);
+        var source = (IFeedbackExportWorkSource)service;
+        var authorized = await source.ReadAsync(key, CancellationToken.None);
+        Assert.True(authorized.IsSuccess);
+        var original = Assert.Single(authorized.Value!.Snapshot.Answers);
+        answers[0] = original with { ValueJson = "\"changed\"" };
+        Assert.Equal(original, Assert.Single(authorized.Value.Snapshot.Answers));
+        Assert.Equal("ExportExpired", (await source.ReadAsync(key, CancellationToken.None)).ErrorDetail!.Code);
+
+        fixture.Snapshot = fixture.Snapshot with { Answers = [original] };
+        fixture.UtcNow = request.ExpiresAtUtc;
+        var reads = fixture.SourceReads;
+        Assert.Equal("ExportExpired", (await source.ReadAsync(key, CancellationToken.None)).ErrorDetail!.Code);
+        Assert.Equal(reads, fixture.SourceReads);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ReadAsync(key, cancelled.Token));
+        Assert.Equal(reads, fixture.SourceReads);
+        Assert.Empty(fixture.Grants);
+    }
+
     private sealed class Fixture : ICurrentTenant, ICurrentUser, IClock, IProjectAuthorizationService,
         ITenantRepository, IWorkspaceRepository, ICapabilityGrantEvaluator, ISurveyFeedbackRepository, IFeedbackCsvRepository,
         ISessionRepository, ICreateIdempotencyCoordinator, IUnitOfWork, IAuditLogger

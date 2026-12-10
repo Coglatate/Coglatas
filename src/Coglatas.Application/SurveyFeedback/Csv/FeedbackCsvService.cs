@@ -17,7 +17,7 @@ public sealed class FeedbackCsvService(
     IUnitOfWork unitOfWork,
     IAuditLogger audit,
     IRedactionService redaction,
-    IClock clock)
+    IClock clock) : IFeedbackExportWorkSource
 {
     private static readonly TimeSpan PackageLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromMinutes(5);
@@ -226,13 +226,87 @@ public sealed class FeedbackCsvService(
         if (!source.IsSuccess)
             return Forward<FeedbackCsvFile, FeedbackCsvSnapshot>(source);
 
-        var context = new AuthorizationContext(actor.UserId, actor.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
-            presentationId.ToString("N"), RedactionAuthorizationState.Allowed,
-            request.Mode == "detail" ? FieldAccessPolicySnapshot.ThroughConfidential : FieldAccessPolicySnapshot.StandardAuthorized);
+        var context = ExportContext(actor, presentationId, request.Mode);
         var result = FeedbackCsvFormatter.Format(request, source.Value!, redaction, context, format);
         var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         return current.IsSuccess ? result : Forward<FeedbackCsvFile, PresentationFeedbackScope>(current);
     }
+
+    // Inactive execution adapter. It deliberately reuses the real current
+    // session, existing access policy and canonical CSV fingerprint. No user
+    // is synthesized from a queued request and no background identity is granted.
+    async Task<Result<FeedbackExportWorkInput>> IFeedbackExportWorkSource.ReadAsync(
+        FeedbackExportExecutionKey key, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var actor = await CurrentActorAsync(cancellationToken);
+        if (actor is null || actor.TenantId != key.TenantId || actor.UserId != key.RequesterId)
+            return SurveyFeedbackService.AuthenticationRequired<FeedbackExportWorkInput>();
+
+        var request = await repository.FindRequestAsync(actor.TenantId, actor.UserId,
+            key.ExportRequestId, cancellationToken);
+        if (request is null || request.Id != key.ExportRequestId ||
+            request.TenantId != key.TenantId || request.RequesterId != key.RequesterId)
+            return SurveyFeedbackService.NotFound<FeedbackExportWorkInput>();
+        if (clock.UtcNow >= request.ExpiresAtUtc)
+            return Expired<FeedbackExportWorkInput>();
+
+        var access = await AuthorizeAsync(actor, request.PresentationId, request.Mode, cancellationToken);
+        if (!access.IsSuccess)
+            return Forward<FeedbackExportWorkInput, PresentationFeedbackScope>(access);
+
+        string[]? columns;
+        try
+        {
+            columns = JsonSerializer.Deserialize<string[]>(request.ColumnsJson);
+        }
+        catch (JsonException)
+        {
+            return SurveyFeedbackService.Invalid<FeedbackExportWorkInput>();
+        }
+
+        var selection = new FeedbackCsvRequest(request.Mode, columns);
+        if (columns is null || columns.Any(string.IsNullOrWhiteSpace) ||
+            !FeedbackCsvFormatter.IsValidRequest(selection))
+            return SurveyFeedbackService.Invalid<FeedbackExportWorkInput>();
+        if (columns.Contains("respondentName", StringComparer.Ordinal))
+            return Failure<FeedbackExportWorkInput>("RestrictedFieldDenied", "This export field is unavailable.");
+
+        var scope = access.Value!;
+        if (scope.TenantId != key.TenantId || scope.Id != request.PresentationId || scope.ResultsStopped)
+            return SurveyFeedbackService.NotFound<FeedbackExportWorkInput>();
+        var source = await repository.ReadVisibleAsync(scope, FeedbackCsvFormatter.MaxRows, cancellationToken);
+        if (!source.IsSuccess)
+            return Forward<FeedbackExportWorkInput, FeedbackCsvSnapshot>(source);
+
+        var projection = source.Value!;
+        var snapshot = projection with
+        {
+            Targets = Array.AsReadOnly(projection.Targets.ToArray()),
+            Submissions = Array.AsReadOnly(projection.Submissions.ToArray()),
+            Answers = Array.AsReadOnly(projection.Answers.ToArray())
+        };
+        var context = ExportContext(actor, request.PresentationId, request.Mode);
+        var prepared = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context);
+        if (!prepared.IsSuccess)
+            return Forward<FeedbackExportWorkInput, FeedbackCsvFile>(prepared);
+        if (!string.Equals(prepared.Value!.SourceDigest, request.SourceDigest, StringComparison.Ordinal))
+            return Expired<FeedbackExportWorkInput>();
+
+        // Recheck actual session and authority after the potentially long read.
+        var current = await AuthorizeAsync(actor, request.PresentationId, request.Mode, cancellationToken);
+        if (!current.IsSuccess)
+            return Forward<FeedbackExportWorkInput, PresentationFeedbackScope>(current);
+        if (clock.UtcNow >= request.ExpiresAtUtc || current.Value != scope)
+            return Expired<FeedbackExportWorkInput>();
+        cancellationToken.ThrowIfCancellationRequested();
+        return Result<FeedbackExportWorkInput>.Success(new FeedbackExportWorkInput(request, scope, snapshot, context));
+    }
+
+    private static AuthorizationContext ExportContext(FeedbackActor actor, Guid presentationId, string? mode) =>
+        new(actor.UserId, actor.TenantId, "SurveyFeedback", RedactionPurpose.ExportBuild,
+            presentationId.ToString("N"), RedactionAuthorizationState.Allowed,
+            mode == "detail" ? FieldAccessPolicySnapshot.ThroughConfidential : FieldAccessPolicySnapshot.StandardAuthorized);
 
     private async Task<Result<AuthorizedExport>> FindAuthorizedRequestAsync(
         Guid id, CancellationToken cancellationToken)
