@@ -573,6 +573,7 @@ export class AqFeedbackDetail {
     return status !== null && isExportPending(status.state);
   });
   private exportPoll?: Subscription;
+  private pendingDurableGrantKey?: string;
   protected readonly exportId = computed(() => {
     const prepared = this.preparedExport();
     return prepared && this.canExport(prepared.mode) ? prepared.id : '';
@@ -871,9 +872,12 @@ export class AqFeedbackDetail {
         this.actionResult.set({ exportStatus: preparing ? 'preparing' : 'unavailable' });
         return;
       }
+      const durable = this.durableStatus() !== null;
+      const grantKey = durable ? this.pendingDurableGrantKey ??= createCryptographicUuid() : createCryptographicUuid();
       this.perform(this.api.command<{ grantId: string; expiresAt?: string }>(
-        'POST', path + '/download-grants', {}, createCryptographicUuid()),
+        'POST', path + '/download-grants', {}, grantKey),
         { exportStatus: 'saveReady' }, grant => {
+          this.pendingDurableGrantKey = undefined;
           if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) {
             this.actionResult.set({ exportStatus: 'grantExpired' });
             return;
@@ -901,6 +905,7 @@ export class AqFeedbackDetail {
     this.exportPoll = undefined;
     this.durableStatus.set(null);
     this.confirmExportCancel.set(false);
+    this.pendingDurableGrantKey = undefined;
     this.preparedExport.set(null);
     const result = this.actionResult();
     if (result && 'exportStatus' in result) this.actionResult.set(null);
