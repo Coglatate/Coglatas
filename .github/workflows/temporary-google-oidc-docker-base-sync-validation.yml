@@ -1,0 +1,40 @@
+name: Google OIDC Docker base synchronization (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-docker-base-sync-20261210']
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact current-base tree and Docker-only change
+        run: |
+          set -euo pipefail
+          candidate='04651c6a1f8db9cb203f22b4325caba389fe359d'
+          old_head='69ea352ec84fdcb8067e7108da4ae4b88737ec01'
+          new_base='393669485fa9c90855882c250579aecb3c927219'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-docker-base-sync-validation.yml'
+          test "$(git diff --name-only "$old_head" "$candidate")" = 'Dockerfile'
+          test "$(git rev-parse "$candidate:Dockerfile")" = 'dd06fe8d91735311db7f2c54ac6e255b2a10c2ca'
+          merged_tree=$(git merge-tree --write-tree "$old_head" "$new_base")
+          candidate_tree=$(git rev-parse "$candidate^{tree}")
+          test "$merged_tree" = "$candidate_tree"
+          echo "OIDC_DOCKER_BASE_SYNC_TREE $candidate_tree"
+      - name: Build existing unlicensed PR smoke target on the pinned frontend image
+        run: |
+          set -euo pipefail
+          DOCKER_BUILDKIT=1 docker build --progress=plain --target frontend-unlicensed-smoke --tag coglatas-oidc-frontend-smoke:ci .
+      - name: Confirm frontend smoke artifacts and actual Node runtime
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh coglatas-oidc-frontend-smoke:ci -c 'node --version && npm --version && test -s /src/frontend/dist/coglatas-web/index.html && test -s /src/frontend/dist/coglatas-web/angular-app.marker'
