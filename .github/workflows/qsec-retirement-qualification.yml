@@ -403,3 +403,30 @@ jobs:
         env:
           CI: "true"
         run: npm --prefix frontend test
+
+  frontend-license-notice-review:
+    name: Locked frontend license notice inventory (metadata only)
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Select existing qualification Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: "3.13"
+
+      - name: Inventory exact locked public npm archives without installing them
+        run: python3 -B scripts/ci/review-frontend-license-notices.py
+
+      - name: Retain notice identity evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: frontend-license-notices
+          path: artifacts/frontend-license-notices/receipt.json
+          if-no-files-found: error
+          retention-days: 7
