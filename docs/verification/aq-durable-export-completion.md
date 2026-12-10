@@ -112,8 +112,8 @@ same authority check. The Queued and Building transitions commit together with
 one required audit. A further current-authority check after staging the audit
 can roll back both writes. The request lock serializes cancellation with
 execution transitions. Session, capability, and project authority are read in
-the transaction and can change after the final check. No HTTP route or worker
-activation is part of this cancellation command.
+the transaction and can change after the final check. The isolated Test composition delegates cancel requests to this
+command.
 
 ## Inactive checkpoint reconciliation
 
@@ -132,6 +132,37 @@ fresh context. The result contains selected, expired, and exhausted counts.
 Production scheduling, cross-tenant fairness, and operational authority
 require separate composition.
 
+## Stored delivery consistency
+
+The durable boundary checks the requester-scoped grant against the persisted
+Ready completion and the accumulated manifest digest before storage access.
+It acquires the request lock for the format-specific audit, then checks the
+Ready version, grant expiry, and current source and session authority. It reads
+authority and time again after saving the audit and returns success after the
+transaction commits. The application independently checks authorization,
+execution, grant, and manifest after reading bytes and again before returning
+the file. These checks observe committed changes and the request lock orders
+execution transitions against audit admission. Session and source changes can
+still occur after the last read. Storage access, the authorization commit and
+HTTP transmission have separate consistency boundaries.
+
+## Isolated HTTP composition and version compatibility
+
+The synthetic Linux Kestrel harness explicitly registers the workflow against
+its own migrated PostgreSQL database and private local storage root. Enrollment
+creates a new request with its Queued discriminator and mandatory audit in the
+idempotent create transaction. The harness runs worker attempts with the same
+current-session authorization used by the protected export. Production
+composition and scheduling remain inactive.
+
+Current legacy routes deny enrolled durable requests, and their grant lookup is
+separate. A binary built before the durable discriminator can still read the
+shared request table under its existing authority. Keep the fixture database
+exclusive to compatible Test hosts until disposal. A production rollout or
+rollback requires an adopted isolation barrier that fences incompatible
+binaries before enrollment. The additive schema alone cannot establish that
+barrier.
+
 ## Verification
 
 The focused tests cover verified receipt immutability, exact persisted artifact
@@ -142,7 +173,7 @@ revocation and expiry. Existing domain tests cover complete-state restoration
 and malformed manifests. The PostgreSQL suite also checks fresh migration,
 legacy request/grant preservation, model parity, and conservative Down behavior.
 
-Local verification used .NET SDK 11.0.100 and PostgreSQL 18.7 in UTC:
+The earlier completion candidate used .NET SDK 11.0.100 and PostgreSQL 18.7 in UTC:
 
 - Release test-project build: 0 warnings, 0 errors.
 - Focused export suite: 55 passed, 0 failed, 0 skipped. This includes 15 native

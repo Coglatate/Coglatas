@@ -8,6 +8,8 @@ function fixtureSetting(key: string): string {
   return value;
 }
 
+test.use({ extraHTTPHeaders: { 'X-Tenant-Slug': fixtureSetting('COGLATAS_AQ_SYNTHETIC_TENANT_SLUG') } });
+
 async function prepare(page: Page): Promise<string> {
   const presentation = encodeURIComponent(fixtureSetting('COGLATAS_AQ_PRESENTATION_ID'));
   await page.addInitScript(() => localStorage.setItem('coglatas.locale', 'en'));
