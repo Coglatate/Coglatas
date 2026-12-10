@@ -402,7 +402,7 @@ public sealed partial class FederatedIdentityPostgreSqlTests
         }
 
         public HttpClient CreateBrowser(CookieContainer? fixtureCookies = null) =>
-            CreatePinnedBrowser(port, certificate.RawData, fixtureCookies);
+            CreatePinnedBrowser(Port, certificate.RawData, fixtureCookies);
 
         public static HttpClient CreatePinnedBrowser(int port, byte[] certificateBytes, CookieContainer? fixtureCookies = null)
         {

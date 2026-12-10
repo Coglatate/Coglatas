@@ -139,6 +139,117 @@ public sealed partial class FederatedIdentityPostgreSqlTests
             }
         });
 
+    [PostgreSqlFact]
+    public Task SeparateProcessLossPreservesLiveSiblingAndReplacementUntilConnectionRevisionChanges() =>
+        WithDatabase(async database =>
+        {
+            Assert.Null(Environment.GetEnvironmentVariable(WorkerPrefix + "CONTROL"));
+            var graph = await SeedAsync(database, now: DateTimeOffset.UtcNow);
+            var root = Directory.CreateTempSubdirectory("coglatas-oidc-process-failover-");
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+                var ring = root.CreateSubdirectory("shared-keys");
+                var jar = new CookieContainer();
+                HostIdentity identity;
+                Cookie issued;
+                await using (var issuer = await OidcTestHost.CreateAsync(database, graph,
+                    new LiveRealtimeClock { MonitorEnabled = true, DispatchEnabled = false }, ring))
+                {
+                    using var browser = issuer.CreateBrowser(jar);
+                    identity = await SignInForMonitorAsync(issuer, browser, Token);
+                    await AssertCommittedAsync(database, graph, identity.UserId);
+                    Assert.Equal(1, issuer.Provider.ExchangeCount);
+                    issued = Assert.Single(jar.GetCookies(new Uri(HostOrigin)).Cast<Cookie>(),
+                        cookie => cookie.Name == ".Coglatas.Auth");
+                    Assert.NotEmpty(ring.EnumerateFiles("key-*.xml"));
+                }
+
+                await using var lost = await ProcessWorker.StartAsync(root, ring, database, graph, deadline.Token);
+                await using var survivor = await ProcessWorker.StartAsync(root, ring, database, graph, deadline.Token);
+                Assert.NotEqual(lost.Pid, survivor.Pid);
+                Assert.NotEqual(lost.Port, survivor.Port);
+                using var lostBrowser = lost.CreateBrowser(issued);
+                using var survivingBrowser = survivor.CreateBrowser(issued);
+                await AssertSharedCookieIdentityAsync(lostBrowser, identity, deadline.Token);
+                await AssertSharedCookieIdentityAsync(survivingBrowser, identity, deadline.Token);
+                using var lostSocket = new ClientWebSocket();
+                using var survivingSocket = new ClientWebSocket();
+                var lostWire = await ConnectMonitorSocketAsync(lostSocket, lostBrowser, deadline.Token);
+                var survivingWire = await ConnectMonitorSocketAsync(survivingSocket, survivingBrowser, deadline.Token);
+
+                var lostClosure = lostWire.AssertServerClosedWithoutDeliveryAsync();
+                await Task.WhenAny(lostClosure, Task.Delay(TimeSpan.FromSeconds(2), deadline.Token));
+                Assert.False(lostClosure.IsCompleted);
+                Assert.Equal(WebSocketState.Open, lostSocket.State);
+                Assert.Equal(WebSocketState.Open, survivingSocket.State);
+                lost.AssertLive();
+                survivor.AssertLive();
+                var before = await CaptureAuthorityObservationStateAsync(database);
+                Assert.Equal(identity.SessionId, Assert.Single(before.Sessions).Id);
+                Assert.Null(Assert.Single(before.Sessions).RevokedAt);
+
+                // Deliberately terminate only the owned, isolated worker
+                // process tree. This is transport loss, not identity revocation.
+                await lost.TerminateForFixtureAsync(deadline.Token);
+                await lostClosure.WaitAsync(TimeSpan.FromSeconds(15), deadline.Token);
+                survivor.AssertLive();
+                await AssertSharedCookieIdentityAsync(survivingBrowser, identity, deadline.Token);
+                await survivingWire.SendAsync("""{"type":1,"invocationId":"after-peer-loss","target":"SubscribeUser","arguments":[]}""");
+                await survivingWire.AssertSubscribedAsync("after-peer-loss");
+
+                await using var replacement = await ProcessWorker.StartAsync(root, ring, database, graph, deadline.Token);
+                Assert.NotEqual(survivor.Pid, replacement.Pid);
+                Assert.NotEqual(survivor.Port, replacement.Port);
+                using var replacementBrowser = replacement.CreateBrowser(issued);
+                await AssertSharedCookieIdentityAsync(replacementBrowser, identity, deadline.Token);
+                using var replacementSocket = new ClientWebSocket();
+                var replacementWire = await ConnectMonitorSocketAsync(replacementSocket, replacementBrowser, deadline.Token);
+
+                var afterFailover = Assert.Single((await CaptureAuthorityObservationStateAsync(database)).Sessions);
+                Assert.Equal(identity.SessionId, afterFailover.Id);
+                Assert.Equal(Assert.Single(before.Sessions).ExpiresAt, afterFailover.ExpiresAt);
+                Assert.Null(afterFailover.RevokedAt);
+                Assert.Equal(1L, await CountLinksAsync(database));
+
+                var survivingClosure = survivingWire.AssertServerClosedWithoutDeliveryAsync();
+                var replacementClosure = replacementWire.AssertServerClosedWithoutDeliveryAsync();
+                await Task.WhenAny(survivingClosure, replacementClosure,
+                    Task.Delay(TimeSpan.FromSeconds(2), deadline.Token));
+                Assert.False(survivingClosure.IsCompleted);
+                Assert.False(replacementClosure.IsCompleted);
+                Assert.Equal(WebSocketState.Open, survivingSocket.State);
+                Assert.Equal(WebSocketState.Open, replacementSocket.State);
+
+                // Rotate persisted authority without stopping either live
+                // process, calling a Hub method or cancelling its pending receive.
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id;
+                    UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id;
+                    """, ("id", graph.ConnectionId));
+                Assert.NotEqual(graph.Revision, await ReadRevisionAsync(database, graph.ConnectionId));
+                await Task.WhenAll(survivingClosure, replacementClosure)
+                    .WaitAsync(TimeSpan.FromSeconds(25), deadline.Token);
+                survivor.AssertLive();
+                replacement.AssertLive();
+                using (var denied = await survivingBrowser.GetAsync("/api/auth/host-test", deadline.Token))
+                    Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                using (var denied = await replacementBrowser.GetAsync("/api/auth/host-test", deadline.Token))
+                    Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                var final = Assert.Single((await CaptureAuthorityObservationStateAsync(database)).Sessions);
+                Assert.Equal(identity.SessionId, final.Id);
+                Assert.Equal(afterFailover.ExpiresAt, final.ExpiresAt);
+                Assert.Equal(1L, await CountLinksAsync(database));
+                await survivor.StopAsync(deadline.Token);
+                await replacement.StopAsync(deadline.Token);
+                Console.WriteLine("OIDC_SEPARATE_PROCESS_FAILOVER peer_loss surviving_subscription replacement_cookie revision_close cleanup");
+            }
+            finally
+            {
+                root.Delete(recursive: true);
+            }
+        });
+
     // This case is excluded from the outer suite. It is run only by the
     // explicit child VSTest filter, never with an ambient production database.
     [Fact]
@@ -258,6 +369,21 @@ public sealed partial class FederatedIdentityPostgreSqlTests
 
         public HttpClient CreateBrowser(Cookie issued) => OidcTestHost.CreatePinnedBrowser(
             Port, Convert.FromBase64String(_ready!.CertificateBase64), CopyCanonicalCookie(issued));
+
+        public async Task TerminateForFixtureAsync(CancellationToken cancellationToken)
+        {
+            AssertLive();
+            using var actualHost = Process.GetProcessById(Pid);
+            // Only the process started by this fixture, never an external PID
+            // or an application host supplied through configuration.
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            await actualHost.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            Assert.True(process.HasExited);
+            Assert.True(actualHost.HasExited);
+            Assert.False(File.Exists(Path.Combine(control.FullName, "done")));
+            await Task.WhenAll(_stdout, _stderr).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
 
         public async Task StopAsync(CancellationToken cancellationToken)
         {
