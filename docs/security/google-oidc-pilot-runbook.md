@@ -59,10 +59,14 @@ the real container without printing file contents. The file contains exactly
 the credential in UTF-8, optionally followed by one LF or CRLF, without a
 BOM or additional whitespace; the loader bounds reads to 4096 bytes and
 fails closed on invalid, missing, unreadable or ambiguous sources.
-It resolves at startup, not on each request; a maintainer-controlled secret
-rotation requires replacement/restart of the hosts and the approved
-connection revision/rollback procedure. Disabling initiation does not read
-the secret or revoke existing sessions.
+It resolves at startup, not on each request. A maintainer-controlled rotation
+requires newly constructed hosts and the approved connection revision/rollback
+procedure below. For local Compose file-backed secrets, atomically replacing
+the source file does not update its bind mount inside already-running
+containers: recreate the affected app/web runtime containers. A file change,
+an ordinary Compose up, or a restart alone is not an accepted rotation
+procedure. Disabling initiation does not read the secret or revoke existing
+sessions.
 
 Never provide both sources, put the OAuth secret in a tracked file,
 command-line argument, raw rendered configuration output, database connection
@@ -191,7 +195,61 @@ The populated-schema down migration is deliberately blocked; destructive
 migration reversal, account-link correction or recovery from a backup
 requires a separately authorized recovery plan.
 
-## 5. Release record
+## 5. Client secret rotation (separate operator authorization)
+
+Secret rotation is not a connection migration. Preserve the approved issuer,
+client ID, connection UUID, external account ownership and public origin. Any
+change to those bindings requires separate review. Do not perform a live
+rotation until the authorized maintainer approves the maintenance window,
+provider change, recovery owner and rollback procedure.
+
+1. Disable the affected persisted connection through the approved operator
+   procedure and verify revision invalidation, denied new sign-ins, and
+   revoked previous federated sessions. Keep the governed recovery administrator
+   and ordinary local login available. A provider secret change by itself is
+   not a local session revocation mechanism.
+2. Have the school-authorized maintainer provision the replacement credential.
+   Stage a new owner-only regular file outside the source tree, with the
+   verified runtime UID and exact UTF-8 credential format, in the same
+   protected directory as the configured source. Replace the source atomically.
+   Never put the credential in an argument, terminal output, deployment
+   receipt, or tracked file. Do not relax file permissions.
+3. Verify the same deployment project, protected environment file, approved
+   edge mode, runtime image, and explicit OIDC overlay. Recreate each affected
+   runtime container (`app` on-prem, `web` on Sakura) using the reviewed Compose
+   project and files. For an existing reviewed image and unchanged dependencies,
+   the scoped Compose operation is `up -d --no-deps --no-build --force-recreate
+   <runtime-service>` after the existing project/file/environment prefix.
+   This is not a command to execute against an unverified project. The ordinary
+   Sakura deploy script does not explicitly force recreation; do not assume a
+   credential-file replacement changes its build or Compose service definition.
+   Do not recreate the database, remove volumes or change the edge topology
+   merely to rotate the secret.
+4. Confirm all affected runtime instances are newly constructed, have the
+   expected protected read-only mount, and pass ordinary local readiness and
+   recovery-account checks. The disabled initiation path intentionally does
+   not load the credential; it cannot prove token redemption. With separate
+   authorization, stage enabled host configuration while the persisted
+   connection remains disabled, and verify all replacement hosts before
+   approving connection activation in the designated test tenant.
+5. Qualify a fresh returning-account authorization in that approved test
+   environment, confirm the same canonical account and a new revision-bound
+   session, verify old sessions remain rejected, and review sanitized failure
+   diagnostics and ordinary login. Keep the connection disabled if any gate
+   fails. Do not restore an invalidated provider secret or old session revision
+   as a rollback shortcut.
+
+Synthetic exact-image Compose verification on the three supported layouts
+(On-prem, Sakura/Caddy and Sakura/TryCloudflare) observed that live mounts
+retained the old bytes after atomic replacement and independently created
+runtime mounts read the new bytes, with the same non-root and read-only
+constraints. This proves the file-mount boundary only; it does not qualify
+the actual product image, a production service recreation, Google's
+credential rotation/overlap policy, or a school rollout. Retain the
+synthetic HTTPS/PostgreSQL rotation regression and actual maintainer-approved
+operational qualification as separate release evidence.
+
+## 6. Release record
 
 Record the exact qualified candidate, approved test environment, maintainer
 authorization, lifecycle/reauthentication policy, backup/recovery evidence,
