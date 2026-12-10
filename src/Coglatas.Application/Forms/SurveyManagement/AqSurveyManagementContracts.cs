@@ -19,6 +19,8 @@ public interface IAqSurveyManagementStore
     Task<bool> AnyAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken)
         where T : Entity, ITenantEntity;
 
+    Task<PublishedSurveySchema?> FindLinearPublicationWithFieldsAsync(Guid targetId, Guid publicationId, CancellationToken cancellationToken);
+    Task<SurveyTestPublicationBinding?> FindCurrentTestPublicationAsync(Guid targetId, CancellationToken cancellationToken);
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
     Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
     Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken);
