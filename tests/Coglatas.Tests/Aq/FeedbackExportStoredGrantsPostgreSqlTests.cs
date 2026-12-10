@@ -5,7 +5,6 @@ using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
-using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;

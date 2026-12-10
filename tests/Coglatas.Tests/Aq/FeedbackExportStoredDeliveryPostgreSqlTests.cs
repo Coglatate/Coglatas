@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using Coglatas.Application.Common;
-using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Security.Redaction;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
