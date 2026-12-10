@@ -89,8 +89,8 @@ public sealed class ProjectHistoryService(ProjectIdeOperationAccess access, IPro
         var identity = SecuritySourceIdentitySnapshot.Capture(source.Context, source.InputDigest);
         Task<bool> Allowed(CancellationToken token) =>
             access.IsAllowedAsync(viewer, operation, identity, source.SourceDigest.Value, token);
-        return await Allowed(cancellationToken) && await store.DeleteAsync(source, Allowed, cancellationToken) &&
-            await Allowed(cancellationToken);
+        // The store reauthorizes before committing. A later refusal cannot change the committed outcome.
+        return await Allowed(cancellationToken) && await store.DeleteAsync(source, Allowed, cancellationToken);
     }
 
     public Task<ProjectHistoryAccessResult<ProjectSemanticDiff>> CompareAsync(ProjectHistorySource before, ProjectHistorySource after,
@@ -147,9 +147,15 @@ public sealed class ProjectHistoryService(ProjectIdeOperationAccess access, IPro
 
         var window = await store.CaptureAsync(requested.ToImmutableList(), requiredHead, cancellationToken);
         if (window is null)
+        {
+            // A Revert window may contain undisclosed intermediate identities. If the complete
+            // lineage cannot be established, its absence must not reveal their retention state.
+            if (requiredHead is not null)
+                return new(ProjectHistoryAccessState.NotFoundOrDenied, null);
             return await AllowedAsync(viewer, operation, requested, cancellationToken)
                 ? new(ProjectHistoryAccessState.Unavailable, null)
                 : new(ProjectHistoryAccessState.NotFoundOrDenied, null);
+        }
 
         var identities = window.Sources;
         if (window.Version == Guid.Empty || identities.Count is 0 or > ProjectSourceHistory.MaximumRecords ||

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.ProjectIde.Runtime;
@@ -34,13 +35,18 @@ public sealed class ProjectHistoryRuntimeTests
         var foreign = new ProjectHistorySource(SourceRevisionContext.Committed(new(foreignBranch, history.After.Revision.RevisionId)),
             history.After.SourceDigest, history.After.InputDigest);
         Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, (await service.QueryAsync(foreign)).State);
-        Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, (await service.QueryAsync(history.After)).State);
+        var metadataOnly = await service.QueryAsync(history.After);
+        Assert.Equal(ProjectHistoryAccessState.Ready, metadataOnly.State);
+        Assert.Equal(new[] { history.After.Revision }, metadataOnly.Value);
+        history.UseDeltaAnchor = true;
+        Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, (await service.MaterializeAsync(history.After)).State);
         Assert.Equal(0, history.Loads);
+        history.UseDeltaAnchor = false;
 
         history.Allowed = (operation, _) => operation != Operations.Export;
         var query = await service.QueryAsync(history.After);
         Assert.Equal(ProjectHistoryAccessState.Ready, query.State);
-        Assert.Equal(new[] { history.Before.Revision, history.After.Revision }, query.Value);
+        Assert.Equal(new[] { history.After.Revision }, query.Value);
         Assert.Equal(0, history.Loads);
         var document = await service.NavigateAsync(history.After, history.AfterSource.Documents[0].DocumentId);
         Assert.Equal(history.AfterSource.Documents[0].Data, document.Value?.Data);
@@ -68,6 +74,25 @@ public sealed class ProjectHistoryRuntimeTests
         Assert.Equal(ProjectHistoryAccessState.Unavailable, corrupt.State);
         Assert.Null(corrupt.Value);
         history.ReplaceInputs = false;
+
+        var settings = Settings();
+        var snapshot = Obj(new
+        {
+            snapshotId = Id(70), version = "1", digest = history.After.SourceDigest.Data.Value,
+            context = history.After.Context.Data.Value, coverage = "coglatas.complete", asOf = (string?)null
+        });
+        settings["authorizedExternalSnapshots"] = new JsonArray(snapshot);
+        var valid = Input(settings, history.AfterSource);
+        Assert.Equal(JsonValueKind.Null, valid.Settings.Value.GetProperty("authorizedExternalSnapshots")[0].GetProperty("asOf").ValueKind);
+        var malformed = JsonNode.Parse(valid.ToEnvelope().CanonicalText)!.AsObject();
+        Assert.True(malformed["manifest"]!["settings"]!["authorizedExternalSnapshots"]![0]!.AsObject().Remove("asOf"));
+        var malformedEnvelope = Json(malformed);
+        Assert.Throws<FormatException>(() => CompilerInputManifest.ReadEnvelope(history.AfterSource, malformedEnvelope));
+        history.AfterInputOverride = malformedEnvelope;
+        var malformedComparison = await service.CompareAsync(history.Before, history.After);
+        Assert.Equal(ProjectHistoryAccessState.Unavailable, malformedComparison.State);
+        Assert.Null(malformedComparison.Value);
+        history.AfterInputOverride = null;
 
         history.AfterLoad = () => { history.Retained = false; return Task.CompletedTask; };
         var tombstoned = await service.MaterializeAsync(history.After);
@@ -148,7 +173,16 @@ public sealed class ProjectHistoryRuntimeTests
             await tenant.SeedAsync(seed);
             await InsertCheckpointAsync(seed, history.BeforeSource, 0);
             await InsertCheckpointAsync(seed, history.AfterSource, 1, history.Before.Revision);
-            await InsertCheckpointAsync(seed, history.HeadSource, 2, history.After.Revision);
+            await InsertCheckpointAsync(seed, history.HiddenSource, 2, history.After.Revision);
+            await InsertCheckpointAsync(seed, history.HeadSource, 3, history.Hidden.Revision);
+            var oversizedParents = JsonSerializer.Serialize(new[]
+            {
+                new { BranchId = history.Before.Revision.Branch.BranchId.Value, RevisionId = history.Before.Revision.RevisionId.Value,
+                    Extra = new string('x', 2048) }
+            });
+            var oversized = await Assert.ThrowsAsync<PostgresException>(() =>
+                InsertCheckpointWithParentsAsync(seed, Source(64), 4, oversizedParents));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, oversized.SqlState);
 
             var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options;
             var heads = new FixtureHeads(history.Head.Revision);
@@ -165,9 +199,26 @@ public sealed class ProjectHistoryRuntimeTests
             Assert.Equal(ProjectHistoryAccessState.Ready, compare.State);
             Assert.Equal(SemanticDiffState.Complete, compare.Value?.State);
 
+            history.Allowed = (_, source) => source.RevisionId != history.Before.Revision.RevisionId.Value;
+            var metadata = await reader.QueryAsync(history.After);
+            Assert.Equal(ProjectHistoryAccessState.Ready, metadata.State);
+            Assert.Equal(new[] { history.After.Revision }, metadata.Value);
+            Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, (await reader.CompareAsync(history.Before, history.After)).State);
+            history.Allowed = (_, _) => true;
+
             var proposal = DraftRenameTests.Proposal(Input(source: history.HeadSource), 90);
             var inverse = await reader.PreviewRevertAsync(history.Before, history.After, history.Head, proposal);
             Assert.Equal(DraftRevertState.Ready, inverse.Value?.State);
+            history.Allowed = (_, source) => source.RevisionId != history.Hidden.Revision.RevisionId.Value;
+            var deniedLineage = await reader.PreviewRevertAsync(history.Before, history.After, history.Head, proposal);
+            Assert.Equal(ProjectHistoryAccessState.NotFoundOrDenied, deniedLineage.State);
+            Assert.Null(deniedLineage.Value);
+            history.Allowed = (_, _) => true;
+            Assert.True(await reader.DeleteAsync(history.Hidden));
+            var missingLineage = await reader.PreviewRevertAsync(history.Before, history.After, history.Head, proposal);
+            Assert.Equal(deniedLineage.State, missingLineage.State);
+            Assert.Null(missingLineage.Value);
+
             var captured = Assert.IsType<ProjectHistoryWindow>(await store.CaptureAsync([history.Before, history.After], null, default));
             Assert.True(await store.IsCurrentAsync(captured, null, default));
 
@@ -191,7 +242,11 @@ public sealed class ProjectHistoryRuntimeTests
             history.Allowed = (_, _) => true;
             var changedInput = new ProjectHistorySource(history.After.Context, history.After.SourceDigest, history.Before.InputDigest);
             Assert.False(await reader.DeleteAsync(changedInput));
+            deleteDecisions = 0;
+            history.Allowed = (operation, _) => operation != Operations.Delete || ++deleteDecisions <= 2;
             Assert.True(await reader.DeleteAsync(history.After));
+            Assert.Equal(2, deleteDecisions);
+            history.Allowed = (_, _) => true;
             Assert.False(await reader.DeleteAsync(history.After));
             Assert.Equal(history.BeforeSource.Data, (await reader.ExportAsync(history.Before)).Value);
             Assert.Null(await store.LoadAsync(captured, default));
@@ -210,6 +265,17 @@ public sealed class ProjectHistoryRuntimeTests
                 WHERE "RevisionId" = {revisionId}
                 """));
             Assert.Equal(PostgresErrorCodes.CheckViolation, restoration.SqlState);
+            var physicalRemoval = await Assert.ThrowsAsync<PostgresException>(() => ExecuteHistorySqlAsync(connection, $"""
+                DELETE FROM projectide_development.projectide_history_checkpoints WHERE "RevisionId" = {revisionId}
+                """));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, physicalRemoval.SqlState);
+            var truncate = await Assert.ThrowsAsync<PostgresException>(() => ExecuteHistorySqlAsync(connection, $"""
+                TRUNCATE TABLE projectide_development.projectide_history_checkpoints
+                """));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, truncate.SqlState);
+            var reinsertion = await Assert.ThrowsAsync<PostgresException>(() =>
+                InsertCheckpointAsync(seed, history.AfterSource, 1, history.Before.Revision));
+            Assert.Equal(PostgresErrorCodes.UniqueViolation, reinsertion.SqlState);
         });
 
     private static async Task ExecuteHistorySqlAsync(string connection, FormattableString statement)
@@ -220,13 +286,18 @@ public sealed class ProjectHistoryRuntimeTests
 
     private static Task<int> InsertCheckpointAsync(AppDbContext db, ProjectSource source, long sequence, params RevisionRef[] parents)
     {
-        var revision = source.Context.CommittedRevision!;
-        var input = Input(source: source);
         var parentJson = JsonSerializer.Serialize(parents.Select(parent => new
         {
             BranchId = parent.Branch.BranchId.Value,
             RevisionId = parent.RevisionId.Value
         }));
+        return InsertCheckpointWithParentsAsync(db, source, sequence, parentJson);
+    }
+
+    private static Task<int> InsertCheckpointWithParentsAsync(AppDbContext db, ProjectSource source, long sequence, string parentJson)
+    {
+        var revision = source.Context.CommittedRevision!;
+        var input = Input(source: source);
         return db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO projectide_development.projectide_history_checkpoints
                 ("TenantId", "ProjectId", "BranchId", "RevisionId", "VersionId", "BranchSequence",
@@ -250,11 +321,15 @@ public sealed class ProjectHistoryRuntimeTests
         public ProjectSource BeforeSource { get; } = Revision(60, "Original");
         public ProjectSource AfterSource { get; } = Revision(61, "Renamed");
         public ProjectSource HeadSource { get; } = Revision(62, "Renamed");
+        public ProjectSource HiddenSource { get; } = Revision(63, "Renamed");
         public ProjectHistorySource Before => HistorySource(BeforeSource);
         public ProjectHistorySource After => HistorySource(AfterSource);
         public ProjectHistorySource Head => HistorySource(HeadSource);
+        public ProjectHistorySource Hidden => HistorySource(HiddenSource);
         public RevisionRef Latest { get; set; } = Revision(62, "Renamed").Context.CommittedRevision!;
         public bool ReplaceInputs { get; set; }
+        public bool UseDeltaAnchor { get; set; }
+        public SourceJson? AfterInputOverride { get; set; }
         public bool Retained { get; set; } = true;
         public int Loads { get; private set; }
         public int CurrentChecks { get; private set; }
@@ -264,7 +339,7 @@ public sealed class ProjectHistoryRuntimeTests
 
         public ValueTask<ProjectHistoryWindow?> CaptureAsync(IReadOnlyList<ProjectHistorySource> sources, RevisionRef? requiredHead,
             CancellationToken cancellationToken) => ValueTask.FromResult<ProjectHistoryWindow?>(Retained && (requiredHead is null || requiredHead == Latest)
-                ? new(_version, requiredHead is null ? [Before, After] : [Before, After, Head]) : null);
+                ? new(_version, requiredHead is not null ? [Before, After, Head] : UseDeltaAnchor ? [Before, After] : sources) : null);
 
         public async ValueTask<IReadOnlyList<ProjectHistoryStoredSource>?> LoadAsync(ProjectHistoryWindow window, CancellationToken cancellationToken)
         {
@@ -272,10 +347,13 @@ public sealed class ProjectHistoryRuntimeTests
             if (AfterLoad is { } callback)
                 await callback();
             var prior = new ProjectHistoryStoredSource(ProjectHistoryRevision.Checkpoint(BeforeSource, 0), Input(source: BeforeSource).ToEnvelope());
-            var after = new ProjectHistoryStoredSource(ProjectHistoryRevision.ForwardDelta(ProjectSourceDelta.Create(BeforeSource, AfterSource), 1),
-                Input(source: ReplaceInputs ? BeforeSource : AfterSource).ToEnvelope());
-            return window.Sources.Count == 2 ? [prior, after] : [prior, after,
-                new(ProjectHistoryRevision.Checkpoint(HeadSource, 2, [After.Revision]), Input(source: HeadSource).ToEnvelope())];
+            var afterRecord = window.Sources.Contains(Before)
+                ? ProjectHistoryRevision.ForwardDelta(ProjectSourceDelta.Create(BeforeSource, AfterSource), 1)
+                : ProjectHistoryRevision.Checkpoint(AfterSource, 1, [Before.Revision]);
+            var after = new ProjectHistoryStoredSource(afterRecord,
+                AfterInputOverride ?? Input(source: ReplaceInputs ? BeforeSource : AfterSource).ToEnvelope());
+            var head = new ProjectHistoryStoredSource(ProjectHistoryRevision.Checkpoint(HeadSource, 2, [After.Revision]), Input(source: HeadSource).ToEnvelope());
+            return window.Sources.Select(source => source == Before ? prior : source == After ? after : head).ToArray();
         }
 
         public async ValueTask<bool> IsCurrentAsync(ProjectHistoryWindow window, RevisionRef? requiredHead, CancellationToken cancellationToken)

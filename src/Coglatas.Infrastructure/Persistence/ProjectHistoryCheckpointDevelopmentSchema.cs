@@ -21,7 +21,8 @@ public static class ProjectHistoryCheckpointDevelopmentSchema
                 "Context" text NOT NULL CHECK (octet_length("Context") <= 4194304),
                 "SourceDigest" text NOT NULL CHECK ("SourceDigest" ~ '^[a-f0-9]{{64}}$'),
                 "InputDigest" text NOT NULL CHECK ("InputDigest" ~ '^[a-f0-9]{{64}}$'),
-                "Parents" jsonb NOT NULL CHECK (jsonb_typeof("Parents") = 'array' AND jsonb_array_length("Parents") <= 8),
+                "Parents" jsonb NOT NULL CHECK (jsonb_typeof("Parents") = 'array' AND jsonb_array_length("Parents") <= 8
+                    AND octet_length(CAST("Parents" AS text)) <= 2048),
                 "SourceBytes" bytea CHECK (octet_length("SourceBytes") <= 4194304),
                 "InputBytes" bytea CHECK (octet_length("InputBytes") <= 4194304),
                 "DeletedAtUtc" timestamp with time zone,
@@ -33,6 +34,9 @@ public static class ProjectHistoryCheckpointDevelopmentSchema
 
             CREATE FUNCTION projectide_development.protect_projectide_history_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $function$
             BEGIN
+                IF TG_OP <> 'UPDATE' THEN
+                    RAISE EXCEPTION 'History checkpoint identities cannot be physically removed' USING ERRCODE = '23514';
+                END IF;
                 IF OLD."DeletedAtUtc" IS NOT NULL OR NEW."DeletedAtUtc" IS NULL OR
                     ROW(NEW."TenantId", NEW."ProjectId", NEW."BranchId", NEW."RevisionId", NEW."VersionId",
                         NEW."BranchSequence", NEW."Context", NEW."SourceDigest", NEW."InputDigest", NEW."Parents")
@@ -45,8 +49,10 @@ public static class ProjectHistoryCheckpointDevelopmentSchema
             END;
             $function$;
 
-            CREATE TRIGGER projectide_history_checkpoints_immutable BEFORE UPDATE ON projectide_development.projectide_history_checkpoints
+            CREATE TRIGGER projectide_history_checkpoints_immutable BEFORE UPDATE OR DELETE ON projectide_development.projectide_history_checkpoints
                 FOR EACH ROW EXECUTE FUNCTION projectide_development.protect_projectide_history_checkpoint();
+            CREATE TRIGGER projectide_history_checkpoints_no_truncate BEFORE TRUNCATE ON projectide_development.projectide_history_checkpoints
+                FOR EACH STATEMENT EXECUTE FUNCTION projectide_development.protect_projectide_history_checkpoint();
             """, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

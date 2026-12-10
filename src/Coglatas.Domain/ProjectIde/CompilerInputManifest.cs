@@ -135,7 +135,8 @@ public sealed class CompilerInputManifest
                 var context = SourceRevisionContext.Parse(RelationFields.Child(snapshot, "context")); PlanEntityReference.RequireKnownContext(context);
                 if (context.Branch.TenantId != source.TenantId) throw new FormatException("Cross-Tenant snapshot is outside the supported authorized scope.");
                 _ = Coverage(SourceFields.Token(snapshot.Value, "coverage"));
-                var asOf = snapshot.Value.GetProperty("asOf");
+                if (!snapshot.Value.TryGetProperty("asOf", out var asOf))
+                    throw new FormatException("Snapshot asOf must be present; use null when not applicable.");
                 if (asOf.ValueKind != JsonValueKind.Null) _ = ProjectInstant.Parse(ValueFields.String(asOf));
             }
             fields[field] = OrderUnique(values, "snapshotId");

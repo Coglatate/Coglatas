@@ -206,7 +206,7 @@ public sealed class ProjectHistoryCheckpointStore(AppDbContext database, IProjec
             FROM projectide_development.projectide_history_checkpoints
             WHERE "TenantId" = {tenant} AND "ProjectId" = {revision.Branch.ProjectId.Value}
               AND "BranchId" = {revision.Branch.BranchId.Value} AND "RevisionId" = {revision.RevisionId.Value}
-              AND "DeletedAtUtc" IS NULL
+              AND "DeletedAtUtc" IS NULL AND octet_length(CAST("Parents" AS text)) <= 2048
             """).SingleOrDefaultAsync(cancellationToken);
         if (row is null || row.VersionId == Guid.Empty)
             return null;
