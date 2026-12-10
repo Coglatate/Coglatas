@@ -8,11 +8,16 @@ public sealed class LocalFileStorageService(IOptions<FileStorageOptions> options
 {
     private readonly FileStorageOptions _options = options.Value;
 
-    public async Task<Result> SaveAsync(
-        string storageKey,
-        Stream stream,
-        string contentType,
-        CancellationToken cancellationToken = default)
+    public Task<Result> SaveAsync(string storageKey, Stream stream, string contentType,
+        CancellationToken cancellationToken = default) =>
+        SaveAsync(storageKey, stream, coordinatedClaimWrite: false, cancellationToken);
+
+    internal Task<Result> SaveExportArtifactAsync(string storageKey, Stream stream,
+        CancellationToken cancellationToken) =>
+        SaveAsync(storageKey, stream, coordinatedClaimWrite: true, cancellationToken);
+
+    private async Task<Result> SaveAsync(string storageKey, Stream stream,
+        bool coordinatedClaimWrite, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_options.RootPath))
         {
@@ -26,6 +31,11 @@ public sealed class LocalFileStorageService(IOptions<FileStorageOptions> options
 
         var root = GetRootPath();
         var fullPath = EnsureSafePath(root, storageKey);
+        if (!coordinatedClaimWrite && IsClaimPath(root, fullPath))
+        {
+            return Result.Failure("Export artifacts require coordinated claim storage.");
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
         // Keep incomplete bytes away from the canonical key, including replacements.
@@ -67,7 +77,19 @@ public sealed class LocalFileStorageService(IOptions<FileStorageOptions> options
 
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default)
     {
-        var fullPath = EnsureSafePath(GetRootPath(), storageKey);
+        var root = GetRootPath();
+        var fullPath = EnsureSafePath(root, storageKey);
+        if (IsClaimPath(root, fullPath))
+            throw new InvalidOperationException("Export artifacts require coordinated claim storage.");
+
+        return DeleteFileAsync(fullPath);
+    }
+
+    internal void DeleteExportArtifact(string storageKey) =>
+        File.Delete(EnsureSafePath(GetRootPath(), storageKey));
+
+    private static Task DeleteFileAsync(string fullPath)
+    {
         if (File.Exists(fullPath))
         {
             File.Delete(fullPath);
@@ -85,6 +107,13 @@ public sealed class LocalFileStorageService(IOptions<FileStorageOptions> options
     public Task<string?> CreateSignedReadUrlAsync(string storageKey, TimeSpan expiresIn, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<string?>(null);
+    }
+
+    private static bool IsClaimPath(string root, string fullPath)
+    {
+        var claimRoot = Path.Combine(root, LocalFeedbackExportClaimStorage.DirectoryName);
+        return fullPath.Equals(claimRoot, StringComparison.OrdinalIgnoreCase) ||
+            fullPath.StartsWith(claimRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private string GetRootPath()

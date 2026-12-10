@@ -16,7 +16,7 @@ namespace Coglatas.Tests.Aq;
 
 [Trait("Feature", "AQ")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class FeedbackCsvHostedPostgreSqlTests
+public sealed partial class FeedbackCsvHostedPostgreSqlTests
 {
     private const string XlsxMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
