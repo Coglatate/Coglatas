@@ -308,7 +308,7 @@ public sealed class FeedbackExportArtifactStorageTests
         public DateTimeOffset UtcNow { get; set; } = Now;
     }
 
-    private sealed class TestStorage : IFileStorageService
+    internal sealed class TestStorage : IFileStorageService
     {
         public Dictionary<string, byte[]> Files { get; } = new(StringComparer.Ordinal);
         public List<string> ContentTypes { get; } = [];
