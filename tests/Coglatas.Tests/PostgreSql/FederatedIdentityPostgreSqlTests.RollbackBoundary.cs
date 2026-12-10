@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.WebSockets;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Realtime;
 using Coglatas.Web.Configuration;
