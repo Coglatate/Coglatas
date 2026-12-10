@@ -16,7 +16,7 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 {
     [PostgreSqlFact]
-    public Task StoredDeliveryCommitsAnAuditForEachFormatAndDeniesExpiredGrants() =>
+    public Task StoredDeliveryCommitsAnAuditForEachFormatAndRechecksExpiryAfterRequestLock() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(5));
@@ -80,9 +80,22 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
                 delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None));
             Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
 
+            await using var blocker = new NpgsqlConnection(database);
+            await blocker.OpenAsync();
+            await using var blocked = await blocker.BeginTransactionAsync();
+            await using var lockRequest = new NpgsqlCommand("""
+                SELECT "Id" FROM survey_feedback_export_requests WHERE "Id" = @id FOR UPDATE
+                """, blocker, blocked);
+            lockRequest.Parameters.AddWithValue("id", key.ExportRequestId);
+            await lockRequest.ExecuteScalarAsync();
+
+            var pending = delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None);
+            var observed = await AqPublicSurveyHostedPostgreSqlTests.ObservePostgreSqlWaitersAsync(
+                database, blocker.ProcessID, pending, minimumWaiters: 1);
             clock.UtcNow = grant.ExpiresAtUtc;
-            var expired = await delivery.DownloadAsync(key, grant.Id, SurveyFeedbackExportArtifactFormat.Csv, CancellationToken.None);
-            Assert.Equal("NotFound", expired.ErrorDetail?.Code);
+            await blocked.CommitAsync();
+            Assert.True(observed);
+            Assert.Equal("NotFound", (await pending).ErrorDetail?.Code);
 
             await using var fresh = CreateTenantContext(database, key.TenantId);
             var logs = await fresh.AuditLogs.AsNoTracking().Where(log => log.EntityId == grant.Id).OrderBy(log => log.Action).ToArrayAsync();
