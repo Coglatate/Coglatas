@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
@@ -105,7 +106,8 @@ public sealed class DbAuditLogger(AppDbContext dbContext, IClock clock, ICurrent
                     "aq.target.draft.restore" or
                     "RealtimeOutboxReplay" or
                     "aq.distribution.qr.generate" or
-                    "aq.distribution.link.copy")
+                    "aq.distribution.link.copy" or
+                    IFeedbackExportStoredMutationBoundary.CancellationAuditAction)
             {
                 throw;
             }
