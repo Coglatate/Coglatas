@@ -33,6 +33,7 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
         Guid formId, Guid? after, int take, CancellationToken cancellationToken);
     Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AqEventCapacityCounters>> ReadEventCapacityAsync(Guid eventId, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);

@@ -111,6 +111,14 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> ProgramReadiness(Guid eventId, CancellationToken ct) =>
         Respond(await service.GetProgramReadinessAsync(eventId, ct));
 
+    [HttpGet("events/{eventId:guid}/survey-capacity-health")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventCapacityHealth>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> SurveyCapacityHealth(Guid eventId, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store, private";
+        return Respond(await service.ReadEventCapacityHealthAsync(eventId, ct));
+    }
+
     [HttpPatch("events/{eventId:guid}/feedback-settings")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedEventSettings>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

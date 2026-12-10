@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(76, operations.Length);
+        Assert.Equal(77, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -190,6 +190,12 @@ public sealed class AqManagementOpenApiTests
         Assert.True(readinessData.TryGetProperty("ready", out _));
         Assert.True(readinessData.TryGetProperty("issues", out _));
         Assert.True(JsonSchema(root, readiness.GetProperty("404")).TryGetProperty("requestId", out _));
+
+        var health = paths.GetProperty("/api/v1/core/events/{eventId}/survey-capacity-health")
+            .GetProperty("get").GetProperty("responses");
+        Assert.Equal(new[] { "archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets" },
+            EnvelopeData(root, health, "200").EnumerateObject().Select(property => property.Name).Order());
+        Assert.True(JsonSchema(root, health.GetProperty("404")).TryGetProperty("requestId", out _));
 
         const string presentations = "/api/v1/core/events/{eventId}/presentations";
         var preview = paths.GetProperty(presentations + "/import-preview").GetProperty("post");
