@@ -1,0 +1,269 @@
+name: Google OIDC verified prebuilt application host startup qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-prebuilt-host-startup-20261211']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  actual-program-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: synthetic_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      ASPNETCORE_ENVIRONMENT: Test
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=synthetic_ci_password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind exact candidate and migrate isolated database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          candidate='c05bee87415b0eeba534fb459fe652ce7a997cc5'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-prebuilt-host-startup.yml'
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+          dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --locked-mode --disable-parallel --verbosity minimal
+          dotnet build src/Coglatas.Web/Coglatas.Web.csproj --configuration Release --no-restore --disable-build-servers -m:1 -warnaserror
+          dotnet tool restore
+          dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Verify and load the successful ordinary PR runtime artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate='c05bee87415b0eeba534fb459fe652ce7a997cc5'
+          source='9c16269cc8307981abf4b0536e5df8666fb5ec52'
+          run_id=48579644913
+          artifact_id=16421318799
+          expected_digest='24298aec85c8dbb5b9ecc867b66ca1c0d27176d096719306b8bc5da23b425d5c'
+          directory="$(mktemp -d)"
+          trap 'rm -rf "$directory"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$directory/run.json"
+          jq -e --arg source "$source" --arg candidate "$candidate" '
+            .status == "completed" and .conclusion == "success" and
+            .event == "pull_request" and
+            (.head_sha == $source or .head_sha == $candidate)
+          ' "$directory/run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" > "$directory/artifacts.json"
+          jq -e --argjson id "$artifact_id" --arg digest "sha256:$expected_digest" '
+            [.artifacts[] | select(.id == $id and .name == "pr-functional-runtime" and
+              .expired == false and .digest == $digest)] | length == 1
+          ' "$directory/artifacts.json" >/dev/null
+          source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$source" --jq '.tree.sha')"
+          test "$source_tree" = "$(git rev-parse "$candidate^{tree}")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$directory/runtime.zip"
+          printf '%s  %s\n' "$expected_digest" "$directory/runtime.zip" | sha256sum --check --status
+          unzip -q "$directory/runtime.zip" -d "$directory/runtime"
+          test "$(cat "$directory/runtime/source-sha")" = "$source"
+          test "$(cat "$directory/runtime/pr-head-sha")" = "$candidate"
+          image="coglatas-pr-functional:$source"
+          test "$(cat "$directory/runtime/runtime-image-name")" = "$image"
+          expected_image_id="$(cat "$directory/runtime/runtime-image-id")"
+          [[ "$expected_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker load --input "$directory/runtime/runtime-image.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$expected_image_id"
+          docker tag "$image" "coglatas-oidc-startup:$GITHUB_RUN_ID"
+          test "$(docker image inspect --format '{{.Id}}' "coglatas-oidc-startup:$GITHUB_RUN_ID")" = "$expected_image_id"
+          printf 'Verified exact PR runtime archive SHA-256, producer tree and loaded image identity.\n'
+      - name: Exercise actual Program startup with protected runtime mount and no provider network
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+          import time
+          import uuid
+
+          candidate = 'c05bee87415b0eeba534fb459fe652ce7a997cc5'
+          image = 'coglatas-oidc-startup:' + os.environ['GITHUB_RUN_ID']
+          pg = os.environ['POSTGRES_CONTAINER']
+          network = 'oidc-startup-' + uuid.uuid4().hex[:12]
+          marker = 'synthetic-oidc-' + uuid.uuid4().hex
+          second = 'synthetic-direct-' + uuid.uuid4().hex
+          target = '/run/secrets/coglatas_google_oidc_client_secret'
+          error = 'Google OIDC client secret configuration is invalid.'
+
+          def run(args, label, success=True, timeout=120):
+              result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+              assert all(value not in result.stdout and value not in result.stderr for value in (marker, second)), 'Synthetic secret in command output'
+              if success and result.returncode:
+                  raise AssertionError(f'{label}: exit={result.returncode}')
+              return result
+
+          def logs(name):
+              result = run(['docker', 'logs', name], 'sanitized application logs')
+              return result.stdout + result.stderr
+
+          uid = run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u'], 'runtime UID').stdout.strip()
+          assert re.fullmatch(r'[1-9][0-9]*', uid)
+          image_id = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image], 'runtime image ID').stdout.strip()
+          assert re.fullmatch(r'sha256:[a-f0-9]{64}', image_id)
+          run(['docker', 'network', 'create', '--internal', network], 'isolated network')
+          names = []
+          outcomes = {}
+          try:
+              run(['docker', 'network', 'connect', '--alias', 'oidc-postgres', network, pg], 'attach isolated PostgreSQL')
+              assert run(['docker', 'network', 'inspect', '--format', '{{.Internal}}', network], 'verify internal network').stdout.strip() == 'true'
+              with tempfile.TemporaryDirectory(prefix='oidc-host-startup-') as directory:
+                  root = pathlib.Path(directory)
+                  valid = root / 'valid'
+                  invalid = root / 'invalid'
+                  valid.write_text(marker + '\n', encoding='utf-8')
+                  invalid.write_text(marker + '\nsecond-line\n', encoding='utf-8')
+                  for file in (valid, invalid):
+                      file.chmod(0o400)
+                      run(['sudo', 'chown', uid, str(file)], 'protect synthetic runtime file')
+                  cases = [
+                      ('disabled-missing', False, None, None, True),
+                      ('enabled-valid', True, valid, None, True),
+                      ('enabled-missing', True, None, None, False),
+                      ('enabled-invalid', True, invalid, None, False),
+                      ('enabled-ambiguous', True, valid, second, False),
+                  ]
+                  for case, enabled, file, direct, should_start in cases:
+                      name = network + '-' + case
+                      names.append(name)
+                      env = {
+                          'ASPNETCORE_ENVIRONMENT': 'Production',
+                          'DOTNET_ENVIRONMENT': 'Production',
+                          'ConnectionStrings__DefaultConnection': 'Host=oidc-postgres;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=synthetic_ci_password',
+                          'AllowedHosts': 'localhost;portal.example.test',
+                          'DataProtection__KeysPath': '/app/data/protection-keys',
+                          'FileStorage__Provider': 'LocalFileSystem',
+                          'FileStorage__RootPath': '/app/storage/uploads',
+                          'Tenancy__AppMode': 'OnPremSingleTenant',
+                          'Tenancy__TenantResolutionStrategy': 'ConfigDefault',
+                          'Tenancy__DefaultTenantSlug': 'default',
+                          'Tenancy__AllowTenantSwitching': 'false',
+                          'Tenancy__SeedOnStartup': 'true',
+                          'Security__RequireHttps': 'true',
+                          'Security__EnableHsts': 'true',
+                          'Security__CookieSecurePolicy': 'Always',
+                          'ReverseProxy__TrustForwardedHeaders': 'true',
+                          'ReverseProxy__RequireHeaderSymmetry': 'true',
+                          'ReverseProxy__TrustedProxies__0': '127.0.0.1',
+                          'Authentication__Google__Enabled': str(enabled).lower(),
+                          'Authentication__Google__ConnectionId': '11111111-2222-4333-8444-555555555555',
+                          'Authentication__Google__ClientId': 'synthetic-client',
+                          'Authentication__Google__PublicOrigin': 'https://portal.example.test',
+                          'Authentication__Google__ClientSecretFile': target,
+                      }
+                      if direct is not None:
+                          env['Authentication__Google__ClientSecret'] = direct
+                      args = ['docker', 'run', '-d', '--pull', 'never', '--name', name,
+                              '--network', network, '--ulimit', 'core=0']
+                      for key, value in env.items():
+                          args.extend(['--env', key + '=' + value])
+                      if file is not None:
+                          args.extend(['--mount', f'type=bind,source={file},target={target},readonly'])
+                      args.append(image)
+                      run(args, case + '-start')
+                      deadline = time.monotonic() + 120
+                      ready = False
+                      while time.monotonic() < deadline:
+                          state = json.loads(run(['docker', 'inspect', '--format', '{{json .State}}', name], case + '-state').stdout)
+                          if not state['Running']:
+                              break
+                          if should_start:
+                              result = run(['docker', 'exec', name, 'curl', '--ipv4', '--fail', '--silent', '--max-time', '5',
+                                            'http://localhost:8080/health/ready'], case + '-ready', success=False)
+                              if result.returncode == 0 and json.loads(result.stdout).get('status') == 'OK':
+                                  ready = True
+                                  break
+                          time.sleep(1)
+                      diagnostic = logs(name)
+                      assert run(['docker', 'inspect', '--format', '{{.Image}}', name], case + '-image').stdout.strip() == image_id
+                      if should_start:
+                          assert ready and state['Running'], case + ' did not become ready'
+                          assert run(['docker', 'exec', name, 'id', '-u'], case + '-uid').stdout.strip() == uid
+                          if file is not None:
+                              mounts = json.loads(run(['docker', 'inspect', '--format', '{{json .Mounts}}', name], case + '-mount').stdout)
+                              matching = [m for m in mounts if m['Destination'] == target]
+                              assert len(matching) == 1 and matching[0]['Type'] == 'bind' and matching[0]['RW'] is False
+                              assert pathlib.Path(matching[0]['Source']).resolve() == file
+                          flag = run(['docker', 'exec', name, 'curl', '--ipv4', '--fail', '--silent', '--max-time', '10',
+                                      '-H', 'X-Forwarded-For: 192.0.2.10', '-H', 'X-Forwarded-Proto: https',
+                                      '-H', 'X-Forwarded-Host: portal.example.test',
+                                      'http://localhost:8080/api/ui/runtime-config.js'], case + '-availability').stdout
+                          match = re.fullmatch(r'window\.__COGLATAS_FEATURE_FLAGS__ = (\{.*\});\s*', flag)
+                          assert match and json.loads(match.group(1))['authentication.google'] is False, 'No persisted connection should be admitted'
+                          assert error not in diagnostic
+                      else:
+                          assert not state['Running'] and state['ExitCode'] != 0, case + ' did not fail closed'
+                          assert error in diagnostic, case + ' did not report the expected generic rejection'
+                          assert target not in diagnostic, case + ' included the configured secret path'
+                      outcomes[case] = 'PASS'
+                      print('Actual application startup control passed: ' + case, flush=True)
+                      run(['docker', 'rm', '-f', name], case + '-remove')
+                      names.remove(name)
+              assert len(outcomes) == 5
+              counts = run(['docker', 'exec', pg, 'psql', '-X', '-U', 'coglatas_ci', '-d', 'coglatas_ci',
+                            '-Atc', 'SELECT (SELECT count(*) FROM federated_identity_connections), (SELECT count(*) FROM federated_identity_links)'],
+                           'persisted admission boundary').stdout.strip()
+              assert counts == '0|0'
+          finally:
+              for name in names:
+                  run(['docker', 'rm', '-f', name], 'remove controlled container', success=False)
+              run(['docker', 'network', 'disconnect', network, pg], 'detach PostgreSQL', success=False)
+              run(['docker', 'network', 'rm', network], 'remove isolated network')
+          receipt = {
+              'schemaVersion': 1, 'candidateSha': candidate,
+              'scope': 'ACTUAL_PROGRAM_VERIFIED_PR_PREBUILT_CONTAINER_STARTUP_ONLY',
+              'producerRunId': 48579644913, 'producerArtifactId': 16421318799,
+              'producerSourceSha': '9c16269cc8307981abf4b0536e5df8666fb5ec52',
+              'producerArchiveSha256': '24298aec85c8dbb5b9ecc867b66ca1c0d27176d096719306b8bc5da23b425d5c',
+              'runtimeImageId': image_id, 'runtimeUid': int(uid),
+              'cases': outcomes, 'externalProviderNetwork': False,
+              'persistedConnectionCount': 0, 'persistedLinkCount': 0,
+              'release': 'RELEASE_NO_GO'
+          }
+          output = pathlib.Path('artifacts/oidc-prebuilt-host-startup/receipt.json')
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+          PY
+      - name: Upload sanitized finite startup receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-prebuilt-host-startup-receipt
+          path: artifacts/oidc-prebuilt-host-startup/receipt.json
+          if-no-files-found: error
+          retention-days: 7
