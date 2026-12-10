@@ -15,6 +15,7 @@ describe('AQ historical answer labels', () => {
   let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
   let exportState: 'ready' | 'queued' | 'expired';
+  let durableExport: boolean;
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -52,7 +53,7 @@ describe('AQ historical answer labels', () => {
   };
 
   const command = vi.fn((_method: string, path: string) => of(path.endsWith('/download-grants')
-    ? { grantId: 'grant' } : { exportRequestId: 'export' }));
+    ? { grantId: 'grant' } : { exportRequestId: 'export', ...(durableExport ? { execution: 'durable' } : {}) }));
   const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
   const queriedFeedback = vi.fn();
 
@@ -64,6 +65,7 @@ describe('AQ historical answer labels', () => {
     feedbackCatchUp = undefined;
     exportCapabilities = { exportAggregate: true, exportDetail: false };
     workspaceDenied = false;
+    durableExport = false;
     summaryMode = 'empty';
     exportState = 'ready';
     TestBed.configureTestingModule({
@@ -127,7 +129,7 @@ describe('AQ historical answer labels', () => {
                   if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
-                  return of({ state: exportState });
+                  return of({ state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -320,6 +322,27 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it('presents durable status and confirms cancellation without issuing a grant', async () => {
+    durableExport = true;
+    exportState = 'queued';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    expect(root.textContent).toContain('試行回数 2');
+    expect(button('CSVを確認・保存')).toBeUndefined();
+
+    button('出力を取り消す')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(1);
+    button('取り消す')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/cancel', {});
+    expect(root.textContent).toContain('取り消し済み');
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it('retains an authorized prepared export through routine catch-up but clears it on a protected boundary', async () => {
     summaryMode = 'available';
     const harness = await RouterTestingHarness.create('/feedback/presentation');
@@ -380,6 +403,7 @@ describe('AQ historical answer labels', () => {
     expect(button('JSONを確認・保存')).toBeUndefined();
 
     workspaceDenied = false;
+    durableExport = false;
     feedbackCatchUp!();
     harness.detectChanges();
     expect(button('集計を準備')).toBeDefined();
