@@ -1,0 +1,315 @@
+name: QSEC independent product coverage qualification (temporary)
+
+# Branch-isolated qualification; not a required gate. Remove the push entry before permanent adoption.
+on:
+  push:
+    branches: ["migration/qsec-product-coverage-qualification-20261210"]
+
+concurrency:
+  group: qsec-product-coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  windows-dotnet:
+    name: Native Windows .NET coverage without analysis credentials
+    permissions:
+      contents: read
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      CI: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Preserve original Git source bytes on the ephemeral runner
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout exact trusted repository revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up repository-pinned .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Set up Python for original report verification
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node for the existing portable cohort contract
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+
+      - name: Use repository npm without lifecycle scripts
+        run: npm install --global npm@11.17.0 --no-audit --no-fund --ignore-scripts
+
+      - name: Install locked portable verifier dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Restore and freshly build revision-stamped Windows binaries
+        shell: pwsh
+        run: |
+          dotnet restore Coglatas.slnx --disable-parallel --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build Coglatas.slnx --configuration Release --no-restore --no-incremental --disable-build-servers -m:1 -p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true
+          exit $LASTEXITCODE
+
+      - name: Collect actual native Windows portable coverage
+        shell: pwsh
+        run: |
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj --configuration Release --no-build --no-restore --disable-build-servers -m:1 --filter "Portability=CrossPlatform" --collect "XPlat Code Coverage;Format=cobertura;DeterministicReport=true" --logger "trx;LogFileName=windows-tests.trx" --results-directory artifacts/sonar-windows
+          exit $LASTEXITCODE
+
+      - name: Verify original Windows execution and source identity
+        shell: pwsh
+        run: |
+          node scripts/ci/verify-os-portability-results.mjs --contract scripts/ci/os-portability.contract.json --trx artifacts/sonar-windows/windows-tests.trx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostGit = (Get-Command git.exe -CommandType Application -All | Select-Object -First 1).Source
+          python -B scripts/ci/verify-sonar-windows-coverage.py capture --folder artifacts/sonar-windows --git "$hostGit" --sha $env:GITHUB_SHA --run $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT
+          exit $LASTEXITCODE
+
+      - name: Retain original native Windows report and binary provenance
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sonar-windows-dotnet-coverage
+          path: artifacts/sonar-windows/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-product-coverage:
+    name: Native Linux .NET product coverage
+    permissions:
+      contents: read
+    needs: windows-dotnet
+    if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 # PostgreSQL 18.7
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - name: Checkout exact trusted repository revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up repository-pinned .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Download native Windows coverage from this exact workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sonar-windows-dotnet-coverage
+          path: artifacts/sonar-windows
+
+      - name: Independently verify Windows bytes before analysis credentials
+        run: >-
+          python3 -B scripts/ci/verify-sonar-windows-coverage.py consume
+          --folder artifacts/sonar-windows --git /usr/bin/git
+          --sha "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+
+      - name: Restore the solution without analysis credentials
+        run: dotnet restore Coglatas.slnx --verbosity minimal
+
+      - name: Restore repository-pinned EF tooling without analysis credentials
+        run: dotnet tool restore
+
+      - name: Verify PostgreSQL diagnostic privacy
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+
+      - name: Set up repository frontend Node version
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+
+      - name: Install pinned frontend package manager
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+
+      - name: Install frontend dependencies without analysis credentials
+        run: bash scripts/ci/npm-ci-retry.sh frontend
+
+      - name: Collect actual Angular product coverage
+        run: |
+          set -euo pipefail
+          CI=true npm --prefix frontend run test:coverage | tee "$RUNNER_TEMP/qsec-product-angular.log"
+          test -s frontend/coverage/frontend/lcov.info
+          sha256sum -- frontend/coverage/frontend/lcov.info
+
+      - name: Build deterministic production binaries without an external scanner
+        run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m -p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true
+
+      - name: Retain original deterministic production source mapping
+        run: |
+          set -euo pipefail
+          mapping=tests/Coglatas.Tests/bin/Release/net11.0/CoverletSourceRootsMapping_Coglatas.Tests
+          test -s "$mapping"
+          mkdir -p artifacts/sonar-dotnet
+          cp "$mapping" artifacts/sonar-dotnet/deterministic-source-roots.original
+          sha256sum artifacts/sonar-dotnet/deterministic-source-roots.original
+          python3 - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
+          spec = importlib.util.spec_from_file_location('native_binaries', 'scripts/ci/verify-sonar-windows-coverage.py')
+          verifier = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(verifier)
+          folder = Path('artifacts/sonar-dotnet/pre-test-rebuild')
+          folder.mkdir()
+          record = {'sourceSha': os.environ['GITHUB_SHA'],
+                    'artifacts': verifier.assemblies(verifier.ROOT, folder, os.environ['GITHUB_SHA'], True)}
+          (folder / 'outputs.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+          PY
+
+      - name: Preserve physical caller source paths in the test assembly
+        # Recorders hash the actual caller source; production binaries retain
+        # their deterministic paths and are not rebuilt by this project build.
+        run: >-
+          dotnet build tests/Coglatas.Tests/Coglatas.Tests.csproj
+          --configuration Release --no-restore --no-incremental --no-dependencies
+          --disable-build-servers -m:1
+          -p:ContinuousIntegrationBuild=false -p:DeterministicSourcePaths=false
+
+      - name: Restore original production mapping for native instrumentation
+        # The test-only build regenerates reference maps with physical paths.
+        # Production PDBs still use the original deterministic paths. Restore
+        # their unmodified build metadata, never edit collected report paths.
+        run: |
+          set -euo pipefail
+          mapping=tests/Coglatas.Tests/bin/Release/net11.0/CoverletSourceRootsMapping_Coglatas.Tests
+          cp "$mapping" artifacts/sonar-dotnet/physical-test-source-roots.original
+          cp artifacts/sonar-dotnet/deterministic-source-roots.original "$mapping"
+          cmp artifacts/sonar-dotnet/deterministic-source-roots.original "$mapping"
+
+      - name: Apply migrations to the isolated coverage database
+        run: dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+
+      - name: Generate .NET coverage without analysis credentials
+        run: >-
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --collect "XPlat Code Coverage;Format=opencover"
+          --logger "trx;LogFileName=backend-tests.trx"
+          --results-directory artifacts/sonar-dotnet
+
+      - name: Record actual collector report layout
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d artifacts/sonar-dotnet ]]; then
+            find artifacts/sonar-dotnet -maxdepth 3 -name coverage.opencover.xml -printf '%P %s bytes\n'
+          fi
+
+      - name: Verify executed tests and production coverage before publication
+        run: |
+          set -euo pipefail
+          cmp artifacts/sonar-dotnet/deterministic-source-roots.original \
+            tests/Coglatas.Tests/bin/Release/net11.0/CoverletSourceRootsMapping_Coglatas.Tests
+          bash scripts/ci/verify-trx-results.sh artifacts/sonar-dotnet/backend-tests.trx \
+            --minimum-total 1 --label "Native .NET coverage suite"
+          python3 scripts/ci/verify-sonar-dotnet-coverage.py
+          python3 - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('scripts/ci').resolve()))
+          spec = importlib.util.spec_from_file_location('native_binaries', 'scripts/ci/verify-sonar-windows-coverage.py')
+          verifier = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(verifier)
+          folder = Path('artifacts/sonar-dotnet')
+          before = json.loads((folder / 'pre-test-rebuild/outputs.json').read_bytes())
+          if before['sourceSha'] != os.environ['GITHUB_SHA']:
+              raise ValueError('Pre-rebuild source revision differs')
+          executed = folder / 'executed-binaries'
+          executed.mkdir()
+          after = verifier.assemblies(verifier.ROOT, executed, os.environ['GITHUB_SHA'], True)
+          for name, digest in before['artifacts'].items():
+              if name not in ('assemblies/Coglatas.Tests.dll', 'assemblies/Coglatas.Tests.pdb') and after[name] != digest:
+                  raise ValueError('Test-only rebuild or collection changed a production binary')
+          record = {'sourceSha': os.environ['GITHUB_SHA'], 'runId': os.environ['GITHUB_RUN_ID'],
+                    'attempt': os.environ['GITHUB_RUN_ATTEMPT'], 'executedArtifacts': after,
+                    'trxSha256': verifier.digest((folder / 'backend-tests.trx').read_bytes()),
+                    'sourceMappingSha256': verifier.digest((folder / 'deterministic-source-roots.original').read_bytes()),
+                    'productionBinariesUnchanged': True}
+          (folder / 'binary-provenance.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+          PY
+
+      - name: Test product scope and evidence refusal controls
+        run: python3 -B scripts/ci/test-product-coverage-evidence.py
+
+      - name: Bind product coverage cohorts to this exact execution
+        env:
+          QSEC_BASE_SHA: 393669485fa9c90855882c250579aecb3c927219
+        run: >-
+          python3 -B scripts/ci/verify_product_coverage_evidence.py
+          --base "$QSEC_BASE_SHA" --angular-log "$RUNNER_TEMP/qsec-product-angular.log"
+          --output artifacts/product-coverage-evidence/receipt.json
+
+      - name: Retain original Angular report and product evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: qsec-product-coverage-evidence
+          path: |
+            frontend/coverage/frontend/lcov.info
+            artifacts/product-coverage-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Retain .NET coverage and source receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sonar-dotnet-coverage
+          path: |
+            artifacts/sonar-dotnet/**/coverage.opencover.xml
+            artifacts/sonar-dotnet/verified.opencover.xml
+            artifacts/sonar-dotnet/receipt.json
+            artifacts/sonar-dotnet/*-source-roots.original
+            artifacts/sonar-dotnet/backend-tests.trx
+            artifacts/sonar-dotnet/binary-provenance.json
+            artifacts/sonar-dotnet/pre-test-rebuild/
+            artifacts/sonar-dotnet/executed-binaries/
+          if-no-files-found: error
+          retention-days: 7
