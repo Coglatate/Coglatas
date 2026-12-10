@@ -203,7 +203,7 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
         now >= execution.LastTransitionAtUtc && now < execution.ExpiresAtUtc;
 
     // Only generated IDs and an allowlisted enum influence the storage key.
-    private static string StorageKey(SurveyFeedbackExportArtifactManifest manifest) =>
+    public static string StorageKey(SurveyFeedbackExportArtifactManifest manifest) =>
         $"aq-exports/{manifest.TenantId:N}/{manifest.ExportRequestId:N}/{manifest.ClaimToken:N}/{manifest.ArtifactId:N}." +
         (manifest.Format switch
         {

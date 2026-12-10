@@ -79,8 +79,21 @@ public sealed class EfFeedbackExportReservationStore(AppDbContext dbContext, ICl
         }
     }
 
-    public async Task<IReadOnlyList<SurveyFeedbackExportArtifactManifest>> ReadAsync(
+    public Task<IReadOnlyList<SurveyFeedbackExportArtifactManifest>> ReadAsync(
+        FeedbackExportExecutionKey key, Guid claimToken, CancellationToken token) =>
+        ReadAsync(key, claimToken, lockForShare: false, token);
+
+    internal Task<IReadOnlyList<SurveyFeedbackExportArtifactManifest>> ReadForShareAsync(
         FeedbackExportExecutionKey key, Guid claimToken, CancellationToken token)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("An export reservation lock requires a transaction.");
+
+        return ReadAsync(key, claimToken, lockForShare: true, token);
+    }
+
+    private async Task<IReadOnlyList<SurveyFeedbackExportArtifactManifest>> ReadAsync(
+        FeedbackExportExecutionKey key, Guid claimToken, bool lockForShare, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!IsCurrentScope(key) || claimToken == Guid.Empty)
@@ -90,7 +103,8 @@ public sealed class EfFeedbackExportReservationStore(AppDbContext dbContext, ICl
         if (sourceDigest is null)
             return [];
 
-        var rows = await ScopedRows(key, claimToken).AsNoTracking().OrderBy(row => row.Format).Take(5).ToArrayAsync(token);
+        var rows = await ScopedRows(key, claimToken, lockForShare).AsNoTracking()
+            .OrderBy(row => row.Format).Take(5).ToArrayAsync(token);
         if (rows.Length == 0)
             return [];
 
@@ -109,11 +123,23 @@ public sealed class EfFeedbackExportReservationStore(AppDbContext dbContext, ICl
             dbContext.Tenants.Any(tenant => tenant.Id == row.TenantId &&
                 tenant.Status == TenantStatus.Active && tenant.DeletedAt == null));
 
-    private IQueryable<SurveyFeedbackExportArtifactReservation> ScopedRows(FeedbackExportExecutionKey key, Guid claimToken) =>
-        dbContext.Set<SurveyFeedbackExportArtifactReservation>().Where(row =>
+    private IQueryable<SurveyFeedbackExportArtifactReservation> ScopedRows(
+        FeedbackExportExecutionKey key, Guid claimToken, bool lockForShare = false)
+    {
+        var reservations = dbContext.Set<SurveyFeedbackExportArtifactReservation>();
+        var source = lockForShare
+            ? reservations.FromSql($"""
+                SELECT * FROM survey_feedback_export_artifact_reservations
+                WHERE "TenantId" = {key.TenantId} AND "RequesterId" = {key.RequesterId}
+                    AND "ExportRequestId" = {key.ExportRequestId} AND "ClaimToken" = {claimToken}
+                FOR SHARE
+                """)
+            : reservations;
+        return source.Where(row =>
             row.TenantId == key.TenantId && row.RequesterId == key.RequesterId &&
             row.ExportRequestId == key.ExportRequestId && row.ClaimToken == claimToken &&
             ScopedRequest(key).Any());
+    }
 
     private bool IsCurrentScope(FeedbackExportExecutionKey key) =>
         key.TenantId != Guid.Empty && key.RequesterId != Guid.Empty && key.ExportRequestId != Guid.Empty &&

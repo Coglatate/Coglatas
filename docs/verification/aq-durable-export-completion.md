@@ -42,9 +42,8 @@ identity. The bound reservation rows cannot be changed or removed, including
 after revocation or expiry, so cleanup retains the exact completed identities.
 The guard applies only to the completed claim; abandoned or uncompleted claim
 reservations remain removable. Writers that remove these older rows must take
-the request lock before reservation locks, as completion does. The schema does
-not implement byte cleanup or a retention/deletion policy for completed metadata;
-those remain separate work.
+the request lock before reservation locks, as completion does. The schema does not implement a retention or deletion policy for completed
+metadata.
 
 Reads project the checkpoint and its completion-bound reservation set in one
 SQL statement. Restoring `Ready`, revoked, or expired completion requires the
@@ -55,6 +54,26 @@ delivery authority.
 The Down migration takes table locks and refuses to discard any recorded
 completion, including terminal completions. A binary rollback should retain the
 additive schema. Production migration timing and lock impact remain unqualified.
+
+## Inactive local byte cleanup
+
+The cleanup inventory locks the scoped request before inspecting the claim's
+reservation rows. It preserves the current claim even if its lease has elapsed,
+and preserves the completed claim while the checkpoint is Ready. A persisted
+replacement, cancellation, failure, revocation or expiry can make the relevant
+claim eligible. All reservation and completion metadata are retained.
+
+Explicit callers must use the same dedicated local storage adapter for staging
+and cleanup, and retry an unsuccessful reclamation using the same claim
+identity. The Linux adapter takes an exclusive lock before writing or cleanup.
+Cleanup flushes a permanent marker and syncs its directory chain through the
+configured root before deleting bytes and matching interrupted upload files.
+A crash can leave work for replay. The marker prevents later writes under the
+retired claim. The root must be a trusted, dedicated filesystem on one host
+and must preserve the marker. A volatile test mount qualifies process
+coordination only. Shared and object
+storage require their own coordination protocol. No background worker,
+production cleanup schedule, or retention policy is activated by this slice.
 
 ## Verification
 

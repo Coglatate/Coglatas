@@ -23,6 +23,16 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
         return row is null ? null : Restore(row);
     }
 
+    internal async Task<SurveyFeedbackExportExecution?> ReadForUpdateAsync(
+        FeedbackExportExecutionKey key, CancellationToken token)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("An export checkpoint lock requires a transaction.");
+
+        var row = await LoadAsync(key, token, lockForUpdate: true);
+        return row is null ? null : Restore(row);
+    }
+
     public Task<SurveyFeedbackExportExecution?> TryQueueAsync(
         FeedbackExportExecutionKey key, CancellationToken token) =>
         MutateAsync(key, null, (row, now) => row.Request.ExpiresAtUtc > now
