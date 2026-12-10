@@ -52,12 +52,16 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                 }
                 await AssertInflightUncommittedAsync(database, graph);
 
+                var expectedRevision = graph.Revision;
                 if (rotateRevision)
                 {
                     await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                         UPDATE federated_identity_connections SET "Enabled"=false WHERE "Id"=@id;
                         UPDATE federated_identity_connections SET "Enabled"=true WHERE "Id"=@id;
                         """, ("id", graph.ConnectionId));
+                    expectedRevision = await ReadRevisionAsync(database, graph.ConnectionId);
+                    Assert.NotEqual(Guid.Empty, expectedRevision);
+                    Assert.NotEqual(graph.Revision, expectedRevision);
                 }
 
                 await using var replacement = await OidcTestHost.CreateAsync(database, graph,
@@ -93,7 +97,8 @@ public sealed partial class FederatedIdentityPostgreSqlTests
                     Assert.Equal(HostFailurePath, replay.Headers.Location?.OriginalString);
                     Assert.Equal(1, provider.ExchangeCount);
                 }
-                await AssertCommittedAsync(database, graph, userId);
+                Assert.Equal(expectedRevision, await ReadRevisionAsync(database, graph.ConnectionId));
+                await AssertCommittedAsync(database, graph with { Revision = expectedRevision }, userId);
             }
             finally
             {
