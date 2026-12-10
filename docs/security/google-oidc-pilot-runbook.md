@@ -25,6 +25,7 @@ connections; this does not establish dynamic multi-provider host registration.
 | Authentication:Google:ClientId | Exact approved OAuth client ID matching the persisted connection |
 | Authentication:Google:ClientSecret | Protected maintainer-owned secret configuration; never repository, logs or browser |
 | Authentication:Google:PublicOrigin | Exact canonical HTTPS origin, with no path, userinfo, query or fragment |
+| Realtime:EnableFederatedSessionMonitor | False (default); separate authorization and capacity qualification required before enabling |
 
 The maintainer may use the existing protected deployment configuration provider
 (including environment-variable mapping with double underscores), not a
@@ -59,9 +60,25 @@ does not replace administrator policy, age-based access rules or consent.
   local membership/session revocation procedure. Approve or revise the candidate
   one-hour absolute federated session deadline and non-sliding cookie policy
   before activation; ordinary password sessions remain eight hours.
-  The persisted realtime authority tests passed; physical socket termination,
-  live event delivery and provider-side suspension propagation still need
-  independent qualification.
+  Native and Chromium/WebKit synthetic-provider tests have qualified local
+  authority, live delivery and autonomous termination with the optional
+  monitor. Provider-side suspension propagation remains unqualified.
+- [ ] Review the optional monitor independently of Google sign-in. Its
+  default-disabled, instance-local pilot capacity is 128 tracked connections
+  per instance, including failed closing entries; a connection is not the
+  same as a user. Validate expected simultaneous tabs/devices and replica
+  distribution. The admission cap rejects excess federated connections;
+  ordinary request and dispatch authorization remain authoritative. Approve
+  realistic measured DB load and failure behavior, including the additional
+  admission read for local sessions when monitoring is enabled. The
+  ten-second refresh eligibility, two-second cooperative read deadline,
+  sixty-second observation age and five-second abort retry interval are
+  provisional parameters, not guaranteed termination SLAs.
+- [ ] In the actual deployment topology, qualify shared Data Protection
+  keys and cookies, canonical host/tenant routing, cross-replica operation,
+  restart/failover and Realtime delivery. Separate listeners in one test
+  process with independently issued sessions qualified shared persisted
+  authority only, not cross-instance cookie or event delivery.
 - [ ] Review application, reverse-proxy, CDN and observability logging. Redact
   authorization codes, state, invite tokens, cookies, credentials and identity
   payloads. The application redaction tests do not qualify external log sinks.
@@ -93,6 +110,12 @@ state/code, or token/identity values.
   resurrect an invalidated session.
 - [ ] Verify the credential-free local account is never accepted by the
   password login/change/invite paths.
+- [ ] If monitor activation is separately approved for the test tenant,
+  verify autonomous idle-socket expiry, individual session revocation and
+  shared connection revision invalidation, preserving valid sibling sessions.
+  Check physical termination, registry cleanup, authenticated HTTP status
+  and stale event denial. Measure behavior under the approved pilot load;
+  synthetic capacity tests do not establish a production throughput SLA.
 - [ ] Verify real Google Workspace suspension/deprovisioning behavior and
   document the measured provider-side propagation and local emergency action.
   Synthetic-provider qualification is not evidence for this behavior.
@@ -111,6 +134,13 @@ identity ownership records, reassign provider subjects or use email matches
 as a recovery mechanism. Keep password-bearing accounts and the governed
 recovery administrator available. Verify old sessions are denied and check
 ordinary login, tenant boundaries and audit events after the stop.
+
+Disabling the optional monitor does not restore revoked sessions or bypass
+request, subscription or delivery authorization. A non-throwing transport
+abort request is not by itself evidence of physical closure. If termination
+cannot be confirmed, keep the connection disabled and follow the approved
+operator incident/recovery procedure; do not re-enable the connection to
+recover capacity. Confirm the monitoring state and health on all replicas.
 
 Leave additive database migrations in place during a safe feature rollback.
 The populated-schema down migration is deliberately blocked; destructive
