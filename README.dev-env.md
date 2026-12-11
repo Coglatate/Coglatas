@@ -53,6 +53,8 @@ Notes:
 - This mode can be slower on Windows Docker Desktop because backend and frontend file watching use bind mounts plus polling.
 - Use it when you want a more containerized local stack, not because the repository requires it.
 - Stop it with `docker compose -f infra/compose/dev/full.yml down`.
+- Backend and frontend use a non-root numeric identity (default UID/GID 1000/1000). For a POSIX checkout owned by a different non-root identity, set `COGLATAS_DEV_UID` and `COGLATAS_DEV_GID` to the checkout owner's numeric IDs in the Compose environment before building. The identity must have write access to the bind-mounted checkout, including existing build outputs.
+- Dependency caches use new identity-specific volume names; old cache volumes are not deleted or reused. The PostgreSQL and backend data volume names are unchanged. Existing backend data must remain accessible to the chosen identity; if the volume was initialized under another identity, stop the stack and arrange a backed-up, explicitly authorized ownership migration before restarting. Do not delete the volume or change checkout ownership automatically.
 
 ## Mode C: CI parity for Playwright screenshots
 
