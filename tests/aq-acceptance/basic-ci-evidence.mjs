@@ -56,3 +56,12 @@ export function verifyBrowserReceipt(receipt) {
   assert.deepEqual(receipt.cases, Object.keys(suites).flatMap(requiredCases));
   return receipt.cases.length;
 }
+
+export function selectSyntheticProject(projects, workspaceId) {
+  assert.ok(Array.isArray(projects), 'Unexpected project list contract');
+  const matching = projects.filter(project => project.title === 'Browser Smoke Project'
+    && project.workspaceId === workspaceId);
+  assert.equal(matching.length, 1, 'Expected exactly one scoped synthetic project');
+  assert.match(matching[0].id, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+  return matching[0].id;
+}

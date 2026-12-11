@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { request } from '@playwright/test';
-import { suites, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
+import { suites, selectSyntheticProject, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
 const origin = 'http://127.0.0.1:8080';
 const control = '/control';
@@ -42,7 +42,10 @@ async function api(client, method, path, expected, data, idempotencyKey) {
   }
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   const response = await client.fetch(path, { method, data, headers });
-  assert.equal(response.status(), expected, 'Unexpected fixture HTTP status');
+  if (response.status() !== expected) {
+    receipt.httpStatus = { expected, observed: response.status() };
+    throw new Error('Unexpected fixture HTTP status');
+  }
   const body = await response.json();
   return body?.data ?? body;
 }
@@ -120,18 +123,19 @@ async function seed() {
   const owner = await login(required('COGLATAS_SEED_ADMIN_EMAIL'), required('COGLATAS_SEED_ADMIN_PASSWORD'));
   const actor = await login(actorEmail, actorPassword);
   assert.notEqual(owner.id, actor.id);
-  phase = 'FIXTURE_SCOPE';
+  phase = 'FIXTURE_TENANT';
   const tenant = await api(actor.client, 'GET', '/api/tenants/current', 200);
   assert.equal(tenant.isAvailable, true);
+  assert.equal(tenant.isPlatformScope, false);
   assert.equal(tenant.tenantSlug, 'default');
+  phase = 'FIXTURE_WORKSPACE';
   const workspaces = rows(await api(actor.client, 'GET', '/api/workspaces', 200));
-  const workspace = workspaces.filter(row => row.slug === 'browser-smoke-workspace' || row.name === 'Browser Smoke Workspace');
+  const workspace = workspaces.filter(row => row.name === 'Browser Smoke Workspace');
   assert.equal(workspace.length, 1);
   const workspaceId = guid(workspace[0].id);
+  phase = 'FIXTURE_PROJECT';
   const projects = rows(await api(actor.client, 'GET', '/api/projects?workspaceId=' + workspaceId, 200));
-  const project = projects.filter(row => row.slug === 'browser-smoke-project' || row.name === 'Browser Smoke Project');
-  assert.equal(project.length, 1);
-  const projectId = guid(project[0].id);
+  const projectId = selectSyntheticProject(projects, workspaceId);
 
   phase = 'FIXTURE_GRANTS';
   for (const capabilityKey of ['survey.manage', 'survey.questions.edit', 'presentation.assign',

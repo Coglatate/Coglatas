@@ -83,8 +83,11 @@ try {
     const stat = lstatSync(browserPath);
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
     browser = JSON.parse(read(browserPath));
-    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|GRANTS|EVENTS|PUBLIC|FEEDBACK)|BROWSER_(AUTHORING|PUBLIC|PROTECTED))$/;
+    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK)|BROWSER_(AUTHORING|PUBLIC|PROTECTED))$/;
     if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
+    const status = browser.httpStatus;
+    if (status && [status.expected, status.observed].every(value => Number.isInteger(value) && value >= 100 && value <= 599))
+      receipt.httpStatus = { expected: status.expected, observed: status.observed };
   } catch { /* A missing private result never supplies acceptance evidence. */ }
   phase = 'RECEIPT';
   assert.equal(outcome.signal, null);
@@ -112,5 +115,6 @@ try {
 } finally {
   if (fd !== undefined) closeSync(fd);
   writeFileSync(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  console.log('AQ basic browser: ' + receipt.qualification + (receipt.browserPhase ? '; browser phase: ' + receipt.browserPhase : ''));
+  console.log('AQ basic browser: ' + receipt.qualification + (receipt.browserPhase ? '; browser phase: ' + receipt.browserPhase : '')
+    + (receipt.httpStatus ? '; fixture HTTP expected/observed: ' + receipt.httpStatus.expected + '/' + receipt.httpStatus.observed : ''));
 }

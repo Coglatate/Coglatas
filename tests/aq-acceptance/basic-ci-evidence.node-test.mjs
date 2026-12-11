@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projects, suites, requiredCases, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
+import { projects, suites, requiredCases, selectSyntheticProject, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
 
 function report(suite) {
   return {
@@ -45,4 +45,15 @@ test('rejects receipt lacking a complete suite even if labeled pass', () => {
     schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases: requiredCases('public'),
   }));
+});
+
+test('uses the actual project title and workspace identity from ProjectResponse', () => {
+  const workspace = '00000000-0000-4000-8000-000000000001';
+  const project = { id: '00000000-0000-4000-8000-000000000002', workspaceId: workspace, title: 'Browser Smoke Project' };
+  const other = { ...project, id: '00000000-0000-4000-8000-000000000003', workspaceId: '00000000-0000-4000-8000-000000000004' };
+  assert.equal(selectSyntheticProject([other, project], workspace), project.id);
+  assert.throws(() => selectSyntheticProject([other], workspace));
+  assert.throws(() => selectSyntheticProject([project, project], workspace));
+  assert.throws(() => selectSyntheticProject([{ ...project, title: undefined, name: project.title }], workspace));
+  assert.throws(() => selectSyntheticProject([{ ...project, id: 'invalid' }], workspace));
 });
