@@ -23,9 +23,9 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0' }),
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.0',
-    '@storybook/angular': '11.0.2',
+    '@storybook/angular': '11.0.4',
     jsdom: '30.1.3',
-    storybook: '11.0.2',
+    storybook: '11.0.4',
     vitest: '5.1.2',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -75,8 +75,8 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 });
 
 
-test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both workspaces', () => {
-  const version = '11.0.2';
+test('keeps the coordinated Storybook 11.0.4 dependency graph pinned in both workspaces', () => {
+  const version = '11.0.4';
   const core = ['storybook', '@storybook/angular'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
