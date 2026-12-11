@@ -1,4 +1,6 @@
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0@sha256:bc0d6653979efba491ab3d6f589d691f96c309c3c3ef81325efa6978e7b7f242 AS runtime
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
 WORKDIR /app
 ARG PR_FUNCTIONAL_APT_FALLBACK=0
 
@@ -46,11 +48,13 @@ RUN set -eu; \
     && test ! -e /usr/bin/pebble \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 
-COPY artifacts/main-runtime/publish/ ./
+# Match the full production image permission contract, even for owner-only artifacts.
+COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./
 RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot
-COPY artifacts/main-runtime/frontend/ /app/wwwroot/
+COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/
 
 USER $APP_UID
+RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]
