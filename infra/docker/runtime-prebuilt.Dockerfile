@@ -35,6 +35,11 @@ RUN set -eu; \
         apt libapt-pkg7.0 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.2.1ubuntu0.1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.2.1ubuntu0.1 \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
+        libc6 libc-bin libc-gconv-modules-extra \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-gconv-modules-extra)" ge 2.43-2ubuntu2.8 \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         curl \
         openssl \
