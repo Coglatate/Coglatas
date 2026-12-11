@@ -117,6 +117,9 @@ RUN set -eu; \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 # Normalize publish metadata from restrictive host umasks without granting app write access.
 COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
+# BuildKit symbolic COPY chmod can omit directory search bits. Normalize
+# only the static payload directories; never grant the app user write access.
+RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 # Qualify all six real theme files as the final non-root runtime user.
