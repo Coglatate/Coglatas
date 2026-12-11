@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Synthetic build-tool metadata controls."""
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import inspect_pyyaml_build_tools as review
@@ -19,7 +21,13 @@ class BuildToolTests(unittest.TestCase):
                 "activationAllowed": False, "activeRequirements": self.requirements,
                 "wheels": [{"name": name, "version": version,
                             "filename": name + "-" + version + "-py3-none-any.whl",
-                            "sha256": "b" * 64}
+                            "sha256": "b" * 64, "bytes": 42,
+                            "url": "https://files.pythonhosted.org/packages/ab/" + name + "-" + version + "-py3-none-any.whl",
+                            "metadataSha256": "c" * 64, "componentInventorySha256": "d" * 64,
+                            "sourceNotice": {"repository": review.SOURCE_NOTICE_PATHS[name][0],
+                                             "path": review.SOURCE_NOTICE_PATHS[name][1],
+                                             "commit": "a" * 40, "gitBlobSha1": "b" * 40, "bytes": 42},
+                            "launcherGitBlobs": {}}
                            for name, version in (("setuptools", "84.2.1"), ("cython", "3.3.2"))]}
 
     def test_exact_pure_tag_candidate_set(self):
@@ -102,6 +110,104 @@ class BuildToolTests(unittest.TestCase):
                        {"heldCandidateReceiptSha256": "0" * 64}):
             with self.assertRaisesRegex(ValueError, "source receipt"):
                 review.bind_source_receipt({**receipt, **change}, identity, policy, "c" * 64, "d" * 64)
+
+
+    def test_frozen_replay_checks_metadata_and_order_independent_components(self):
+        pin = self.policy()["wheels"][0]
+        record = {**pin, "nativeMembers": [],
+                  "noticeLikeMembers": [{"path": "b"}, {"path": "a"}],
+                  "nestedDistributionMetadata": [], "vendorPathMemberCount": 0,
+                  "vendorPathInventorySha256": "e" * 64, "archiveFileCount": 2,
+                  "pythonSourceFileCount": 0}
+        pin["componentInventorySha256"] = review.component_inventory_digest(record)
+        review.require_replay(pin, record)
+        review.require_replay(pin, {**record, "noticeLikeMembers": list(reversed(record["noticeLikeMembers"]))})
+        for change in ({"metadataSha256": "f" * 64}, {"noticeLikeMembers": []},
+                       {"archiveFileCount": 3}, {"url": "other"}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "inventory differs"):
+                review.require_replay(pin, {**record, **change})
+
+    def test_source_notice_complete_embedded_and_crlf_distinguished(self):
+        notice = b"Synthetic notice\n"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("LICENSE", notice)
+                archive.writestr("other.txt", b"prefix " + notice)
+                archive.writestr("crlf.txt", notice.replace(b"\n", b"\r\n"))
+                archive.writestr("partial.txt", notice[:-1])
+            pin = {"sha256": review.digest(path),
+                   "sourceNotice": {"gitBlobSha1": review.git_blob_sha1(notice), "bytes": len(notice)}}
+            result = review.compare_source_notice(path, pin, notice)
+            self.assertEqual(result["exactMatchCount"], 2)
+            self.assertEqual(result["lineEndingVariationCount"], 1)
+            self.assertEqual(result["licenseApproval"], "NOT_EVALUATED")
+            with self.assertRaisesRegex(ValueError, "notice bytes"):
+                review.compare_source_notice(path, pin, b"changed")
+
+    def test_missing_source_notice_remains_pending(self):
+        notice = b"Synthetic notice\n"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("package.py", b"pass\n")
+            pin = {"sha256": review.digest(path),
+                   "sourceNotice": {"gitBlobSha1": review.git_blob_sha1(notice), "bytes": len(notice)}}
+            result = review.compare_source_notice(path, pin, notice)
+            self.assertEqual(result["matches"], [])
+            self.assertEqual(result["noticeTermsReview"], "PENDING")
+            self.assertEqual(result["licenseApproval"], "NOT_EVALUATED")
+
+    def test_launcher_comparison_does_not_execute_or_prove_build(self):
+        name, raw = "setuptools/cli.exe", b"MZ synthetic fixture"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr(name, raw)
+            member = {"path": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+            record = {"nativeMembers": [member]}
+            pin = {"sha256": review.digest(path), "launcherGitBlobs": {
+                name: {"gitBlobSha1": review.git_blob_sha1(raw), "bytes": len(raw)}}}
+            result = review.compare_launcher_blobs(path, pin, record)
+            self.assertTrue(result[0]["matchesTaggedBlob"])
+            self.assertEqual(result[0]["binaryBuildProvenance"], "NOT_EVALUATED")
+            changed = {**pin, "launcherGitBlobs": {
+                name: {"gitBlobSha1": "0" * 40, "bytes": len(raw)}}}
+            self.assertFalse(review.compare_launcher_blobs(path, changed, record)[0]["matchesTaggedBlob"])
+            with self.assertRaisesRegex(ValueError, "member set"):
+                review.compare_launcher_blobs(path, pin, {"nativeMembers": []})
+
+    def test_vendored_coordinates_and_notice_associations_are_closed(self):
+        row = {"name": "inner", "version": "1.2", "path": "setuptools/_vendor/inner-1.2.dist-info/METADATA",
+               "sha256": "a" * 64}
+        notice_path = row["path"].rsplit("/", 1)[0] + "/LICENSE"
+        wheel = {"name": "setuptools", "nestedDistributionMetadata": [row],
+                 "noticeLikeMembers": [{"path": notice_path}, {"path": "outer/LICENSE"}]}
+        coordinates, associations = review.vendored_coordinates([wheel])
+        self.assertEqual(coordinates, {"inner": {"version": "1.2"}})
+        self.assertEqual(associations[0]["associatedNoticePaths"], [notice_path])
+        self.assertEqual(associations[0]["sourceCodeEquivalence"], "NOT_EVALUATED")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            review.vendored_coordinates([wheel, wheel])
+
+    def test_vendored_public_query_preserves_advisory_ids(self):
+        coordinates = {"inner": {"version": "1.2"}}
+        payload = {"results": [{"vulns": [{"id": "TEST-1", "modified": "2026-01-01T00:00:00Z",
+                                          "details": "not retained"}]}]}
+        with patch.object(review, "fetch_advisory_response", return_value=(payload, {})) as request:
+            result = review.observe_vendored_advisories(coordinates)
+        request.assert_called_once_with([{"package": {"ecosystem": "PyPI", "name": "inner"}, "version": "1.2"}])
+        self.assertEqual(result["packages"][0]["matchedAdvisories"],
+                         [{"id": "TEST-1", "modified": "2026-01-01T00:00:00Z"}])
+        self.assertEqual(result["distinctMatchedAdvisoryCount"], 1)
+        self.assertEqual(result["vendoredCodeAdvisoryDisposition"], "PENDING")
+        self.assertNotIn("not retained", json.dumps(result))
+
+    def test_vendored_paginated_response_refused(self):
+        with patch.object(review, "fetch_advisory_response",
+                          return_value=({"results": [{"next_page_token": "more"}]}, {})):
+            with self.assertRaisesRegex(ValueError, "paginated"):
+                review.observe_vendored_advisories({"inner": {"version": "1.2"}})
 
 
 if __name__ == "__main__":

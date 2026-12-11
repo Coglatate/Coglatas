@@ -20,7 +20,52 @@
       "filename": "setuptools-84.2.1-py3-none-any.whl",
       "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
       "publisherMetadata": "https://pypi.org/project/setuptools/84.2.1/#files",
-      "declaredLicense": "MIT"
+      "declaredLicense": "MIT",
+      "bytes": 876263,
+      "url": "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl",
+      "metadataSha256": "24939b84ead30ff4581918c8d5a95aafd377f6a8afc61f30ea18358a8786bfa4",
+      "componentInventorySha256": "8c9d8e917730f7f80dff0190bbe036f1a2dff7ad5f642caba34a0547702805e8",
+      "sourceNotice": {
+        "repository": "pypa/setuptools",
+        "commit": "3895f9829fc0e51882981773a823a658eb1d1636",
+        "path": "LICENSE",
+        "gitBlobSha1": "1bb5a44356f00884a71ceeefd24ded6caaba2418",
+        "bytes": 1023
+      },
+      "launcherGitBlobs": {
+        "setuptools/cli-32.exe": {
+          "gitBlobSha1": "65c3cd99cc7433f271a5b9387abdd1ddb949d1a6",
+          "bytes": 11776
+        },
+        "setuptools/cli-64.exe": {
+          "gitBlobSha1": "3ea50eebfe3f0113b231a318cc1ad6e238afd60d",
+          "bytes": 14336
+        },
+        "setuptools/cli-arm64.exe": {
+          "gitBlobSha1": "da96455a07a0bad4cde5dc5626544325f82c722b",
+          "bytes": 13824
+        },
+        "setuptools/cli.exe": {
+          "gitBlobSha1": "65c3cd99cc7433f271a5b9387abdd1ddb949d1a6",
+          "bytes": 11776
+        },
+        "setuptools/gui-32.exe": {
+          "gitBlobSha1": "1eb430c6d614a5daea4139badc09c222a4b0e72a",
+          "bytes": 11776
+        },
+        "setuptools/gui-64.exe": {
+          "gitBlobSha1": "031cb77c17ba8d8a983448268851d612e05e80d1",
+          "bytes": 14336
+        },
+        "setuptools/gui-arm64.exe": {
+          "gitBlobSha1": "1e00ffacb182c2af206e5dd9d9fbc41d236da0d1",
+          "bytes": 13824
+        },
+        "setuptools/gui.exe": {
+          "gitBlobSha1": "1eb430c6d614a5daea4139badc09c222a4b0e72a",
+          "bytes": 11776
+        }
+      }
     },
     {
       "name": "cython",
@@ -28,9 +73,29 @@
       "filename": "cython-3.3.2-py3-none-any.whl",
       "sha256": "93ebae3f7d1cd0ce5e49cdc8df2e83c54596fe2f1971767738efb78f43e4032b",
       "publisherMetadata": "https://pypi.org/project/Cython/3.3.2/#files",
-      "declaredLicense": "Apache-2.0"
+      "declaredLicense": "Apache-2.0",
+      "bytes": 1350368,
+      "url": "https://files.pythonhosted.org/packages/27/c1/b51acd1bb1f807c6a8b7ac3b2f1cd9b65bdea8a54daa4423e4bd4060c66d/cython-3.3.2-py3-none-any.whl",
+      "metadataSha256": "eadb8c127f40b8c368c29209fd01f0f08db0316f9b0bdd0a6bc5bd19f0b381f0",
+      "componentInventorySha256": "e3ae8f638b5ebda31fde9696555ec48519786dffbab5e33e37c5b3f5ca89b971",
+      "sourceNotice": {
+        "repository": "cython/cython",
+        "commit": "af49ae1018f9389d5b8d7ab2f1554edc8005b10b",
+        "path": "LICENSE.txt",
+        "gitBlobSha1": "4f6f63985556c1de7fd12b3a9a5790d31615d67b",
+        "bytes": 10174
+      },
+      "launcherGitBlobs": {}
     }
   ],
   "selectionRationale": "Observed recent exact releases; prefer universal wheel tags to platform-specific artifacts, subject to actual native-member inventory. No compatibility or security approval implied.",
-  "activationAllowed": false
+  "activationAllowed": false,
+  "replayEvidence": {
+    "sourceSha": "83de835d4b2efe173b0fe9bcf5ea397b993ff4b0",
+    "runId": 48882669045,
+    "artifactId": 16570474884,
+    "archiveSha256": "2e4c4ba3882b01bab3fe2406c07e94a7c2d335583a405f9336b193aa95f1202b",
+    "buildToolsReceiptSha256": "00b06e103fd26c2e66051a84ea4cb2c677be1561542c8102cd1d7ae3a3dee753",
+    "identityStatus": "FROZEN_METADATA_OBSERVATION_NOT_APPROVED"
+  }
 }

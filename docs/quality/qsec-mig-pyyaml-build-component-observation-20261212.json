@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "status": "BUILD_TOOL_METADATA_VERIFIED_COMPONENT_REVIEW_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-12",
+  "sourceSha": "83de835d4b2efe173b0fe9bcf5ea397b993ff4b0",
+  "treeSha": "27523a6a437fc698d89207d04f5f66f5345fd8fd",
+  "historicalControlBaseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedMainSha": "1af1fc9153842e2f7d2d0bddbcbb5ab62928f3b2",
+  "mainDrift": {
+    "commits": 5,
+    "changedFiles": 31,
+    "overlappingFiles": [
+      {
+        "path": "frontend/scripts/angular22-third-party-compatibility.node-test.mjs",
+        "oldBlob": "08864b42d120e1dd73c9f6b72ca0ad4d4c24752c",
+        "retirementBlob": "6f86414bb72c885b01f4ac69145583748457a2be",
+        "mainBlob": "3ca76bd676dc15fc04dd7027ae6b81bb92443938",
+        "reconcile": "Preserve Main's dependency acceptance assertions; reapply equivalent docs.dependencies.react access if still present."
+      },
+      {
+        "path": "scripts/ci/run-synthetic-logical-recovery.mjs",
+        "oldBlob": "71e1fe7f5e0bc70beb27fabcd7938e4883d4faa4",
+        "retirementBlob": "e4850f9ecdccd2ac4313fa315b5e3752e1611122",
+        "mainBlob": "4599e52781f95d9453abcb647c366ba6c18535c3",
+        "reconcile": "Preserve Main changes; remove existsSync only if still unused after integration."
+      }
+    ],
+    "overlapObservationSha": "1af1fc9153842e2f7d2d0bddbcbb5ab62928f3b2",
+    "mainSdk": "11.0.101",
+    "historicalSdk": "11.0.100",
+    "mainTypescriptEslint": "8.75.0",
+    "historicalTypescriptEslint": "8.74.0",
+    "status": "RECONCILIATION_PENDING_NOT_MERGED"
+  },
+  "hostedEvidence": {
+    "runId": 48882669045,
+    "jobId": 150328062539,
+    "artifactId": 16570474884,
+    "attempt": "1",
+    "archiveBytes": 20166,
+    "archiveSha256": "2e4c4ba3882b01bab3fe2406c07e94a7c2d335583a405f9336b193aa95f1202b",
+    "archiveDigestIndependentlyVerified": true,
+    "receiptCount": 11,
+    "presentInterReceiptHashLinksVerified": true,
+    "receiptSha256": {
+      "receipt.json": "d67ae64b711044367f20061fe06ebe77fddf9a43554b09a6844ddbccb14ece9e",
+      "closure.json": "ba9079c1e934c99366c21a0ac9ff3c6945545bf390af3816040e93437f0982f3",
+      "component-review.json": "9d4fb6c1093f2259b2e967b73987a91311e491ca02d77be99ae23faf46438850",
+      "dependency-advisories.json": "872011f2197af5b2c3321cd0cb8e4be0640fff730d3d99e96bc9a44eb7e3afbc",
+      "libyaml-native-review.json": "a003aa15e23bda000ac1481a57247e4e938cc3dfed997e054bf1651212480350",
+      "stevedore-source-notices.json": "fdefbe8a55dc2ffcdb7b79e35489ae399189ec56435b7968d7ae11e573e42f93",
+      "libyaml-source-advisories.json": "40fcdc25065c9ec8d964c64efb00325aff3984d5f98f4cca6aeacbdd9acb8a07",
+      "libyaml-notice-review.json": "49d447b9557b1680acd91b552aa96346d7433c655440d53586ed23a302ed1569",
+      "native-candidate-hold.json": "7c8f690960b05ac022cbe0409de1b98e1a805ed4c2b4bbb767aa8fd2d9faacfe",
+      "pyyaml-source-candidate.json": "1b9b464a60b55b6df9285a0685d926d0f4cc43773e6b39df2fe3a98bc0a5c1f1",
+      "pyyaml-build-tools-candidate.json": "00b06e103fd26c2e66051a84ea4cb2c677be1561542c8102cd1d7ae3a3dee753"
+    },
+    "activationAllowed": false
+  },
+  "buildToolObservations": {
+    "staticGraphStatus": "STATIC_DECLARED_REQUIREMENTS_RECONCILED_REVIEW_PENDING",
+    "topLevelPackageAdvisoryCount": 0,
+    "advisoryObservedAtUtc": "2026-12-11T21:47:29.626432+00:00",
+    "wheels": [
+      {
+        "name": "setuptools",
+        "version": "84.2.1",
+        "regularMembers": 348,
+        "nativeMemberCandidates": 8,
+        "nestedDistributionRecords": 12,
+        "noticeLikeMembers": 17,
+        "outerLicenseExpression": "MIT",
+        "vendorPathMemberCount": 185
+      },
+      {
+        "name": "cython",
+        "version": "3.3.2",
+        "regularMembers": 321,
+        "nativeMemberCandidates": 0,
+        "nestedDistributionRecords": 0,
+        "noticeLikeMembers": 0,
+        "legacyLicenseDeclaration": "Apache-2.0",
+        "vendorPathMemberCount": 0
+      }
+    ],
+    "vendoredCoordinates": [
+      [
+        "autocommand",
+        "2.2.2"
+      ],
+      [
+        "backports-tarfile",
+        "1.2.0"
+      ],
+      [
+        "importlib-metadata",
+        "8.7.1"
+      ],
+      [
+        "jaraco-text",
+        "4.0.0"
+      ],
+      [
+        "jaraco-context",
+        "6.1.0"
+      ],
+      [
+        "jaraco-functools",
+        "4.4.0"
+      ],
+      [
+        "more-itertools",
+        "10.8.0"
+      ],
+      [
+        "packaging",
+        "26.3"
+      ],
+      [
+        "platformdirs",
+        "4.4.0"
+      ],
+      [
+        "tomli",
+        "2.4.0"
+      ],
+      [
+        "wheel",
+        "0.46.3"
+      ],
+      [
+        "zipp",
+        "3.23.0"
+      ]
+    ],
+    "sourceNoticePins": {
+      "setuptools": {
+        "repository": "pypa/setuptools",
+        "commit": "3895f9829fc0e51882981773a823a658eb1d1636",
+        "path": "LICENSE",
+        "gitBlobSha1": "1bb5a44356f00884a71ceeefd24ded6caaba2418",
+        "bytes": 1023
+      },
+      "cython": {
+        "repository": "cython/cython",
+        "commit": "af49ae1018f9389d5b8d7ab2f1554edc8005b10b",
+        "path": "LICENSE.txt",
+        "gitBlobSha1": "4f6f63985556c1de7fd12b3a9a5790d31615d67b",
+        "bytes": 10174
+      }
+    },
+    "setuptoolsLauncherTagBlobs": {
+      "setuptools/cli-32.exe": {
+        "gitBlobSha1": "65c3cd99cc7433f271a5b9387abdd1ddb949d1a6",
+        "bytes": 11776
+      },
+      "setuptools/cli-64.exe": {
+        "gitBlobSha1": "3ea50eebfe3f0113b231a318cc1ad6e238afd60d",
+        "bytes": 14336
+      },
+      "setuptools/cli-arm64.exe": {
+        "gitBlobSha1": "da96455a07a0bad4cde5dc5626544325f82c722b",
+        "bytes": 13824
+      },
+      "setuptools/cli.exe": {
+        "gitBlobSha1": "65c3cd99cc7433f271a5b9387abdd1ddb949d1a6",
+        "bytes": 11776
+      },
+      "setuptools/gui-32.exe": {
+        "gitBlobSha1": "1eb430c6d614a5daea4139badc09c222a4b0e72a",
+        "bytes": 11776
+      },
+      "setuptools/gui-64.exe": {
+        "gitBlobSha1": "031cb77c17ba8d8a983448268851d612e05e80d1",
+        "bytes": 14336
+      },
+      "setuptools/gui-arm64.exe": {
+        "gitBlobSha1": "1e00ffacb182c2af206e5dd9d9fbc41d236da0d1",
+        "bytes": 13824
+      },
+      "setuptools/gui.exe": {
+        "gitBlobSha1": "1eb430c6d614a5daea4139badc09c222a4b0e72a",
+        "bytes": 11776
+      }
+    },
+    "sourceTrees": {
+      "setuptools": "8ddd8dd8ae53ab06f94813db95c4c07c92bbd9cd",
+      "cython": "4de128bec89275686be67336611274ce7c3f94c3"
+    },
+    "replayPolicy": "governance/python-sast-native-free-build-tools-candidate.json",
+    "limitations": [
+      "Top-level package-coordinate matches do not cover vendored code. Metadata coordinates do not prove source equivalence.",
+      "No recognized Cython notice does not establish a licensing violation; source byte comparison is pending.",
+      "Tagged launcher blob identity can establish exact repository byte identity, not reproducible binary build provenance.",
+      "Source notice matches and vendored notice associations cannot grant license clearance."
+    ]
+  },
+  "validation": {
+    "angularTests": 2363,
+    "nodeTests": 172,
+    "toolingTests": 364,
+    "newBuildToolComponentControls": 7,
+    "newHead": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidateRunId": 48882668912,
+    "controlRunId": 48882669045,
+    "controlSha": "393669485fa9c90855882c250579aecb3c927219",
+    "eslintFindings": 82665,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 125,
+    "stylelintRegressions": 2,
+    "increasesAgainstHistoricalMain": [],
+    "increasesAgainstPrevious": [],
+    "method": "Complete hosted RULE-DEBT log union, not fresh lint ZIP replay"
+  },
+  "built": false,
+  "installed": false,
+  "executed": false,
+  "activationAllowed": false,
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

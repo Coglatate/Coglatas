@@ -340,6 +340,7 @@ jobs:
             artifacts/python-sast-wheel/native-candidate-hold.json
             artifacts/python-sast-wheel/pyyaml-source-candidate.json
             artifacts/python-sast-wheel/pyyaml-build-tools-candidate.json
+            artifacts/python-sast-wheel/pyyaml-build-tool-components.json
           if-no-files-found: error
           retention-days: 7
 
