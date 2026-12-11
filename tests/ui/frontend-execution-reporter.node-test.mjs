@@ -21,7 +21,8 @@ function inspectActualConfig(env) {
 }
 
 function fixture(body, reporterOverride = '', extra = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'frontend-native-evidence-'));
+  const root = mkdtempSync(join(tmpdir(), 'frontend-native-evidence-')),
+    fixtureOptions = { ...extra };
   writeFileSync(join(root, '.gitignore'), 'artifacts/\nrunner-output/\n');
   writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
   writeFileSync(join(root, 'fixture.spec.mjs'), `import {test,expect} from ${JSON.stringify(playwrightUrl)};
@@ -31,14 +32,14 @@ function fixture(body, reporterOverride = '', extra = {}) {
     import {mkdirSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs'; import {join} from 'node:path';
     export default class extends Reporter { ${reporterOverride} }
   `);
-  if (extra.globalTeardown === true) {
+  if (fixtureOptions.globalTeardown === true) {
     writeFileSync(join(root, 'teardown.mjs'), `export default ()=>{throw new Error('private-teardown-error')};\n`);
-    extra = { ...extra, globalTeardown: join(root, 'teardown.mjs') };
+    fixtureOptions.globalTeardown = join(root, 'teardown.mjs');
   }
   writeFileSync(join(root, 'config.mjs'), `export default ${JSON.stringify({
     build: { external: ['**/*.mjs'] }, testDir: root, testMatch: 'fixture.spec.mjs', outputDir: join(root, 'runner-output'),
     fullyParallel: true, workers: 1, retries: 2, reporter: [[join(root, 'reporter.mjs')]],
-    projects: [{ name: 'chromium-desktop' }, { name: 'chromium-mobile' }], ...extra,
+    projects: [{ name: 'chromium-desktop' }, { name: 'chromium-mobile' }], ...fixtureOptions,
   })};\n`);
   const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '--quiet'); git('add', '.');

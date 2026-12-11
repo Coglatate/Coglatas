@@ -50,7 +50,10 @@ void test('Messaging structural validation rejects arbitrary fields, text, ident
   browser.messaging = data;
   assert.equal(validateBrowserObservation(browser), browser);
   const oldV2 = { ...browser, schemaVersion: 2, messaging: { ...data,
-    events: data.events.map(({ composerGeneration: _ignored, ...event }) => event) } };
+    events: data.events.map(({ composerGeneration, ...event }) => {
+      assert.equal(composerGeneration, 1);
+      return event;
+    }) } };
   delete oldV2.composerFill;
   assert.equal(validateMessagingObservation(oldV2.messaging, 2), oldV2.messaging);
   assert.equal(validateBrowserObservation(oldV2), oldV2, 'historical v2 keeps its original exact event shape');

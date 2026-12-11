@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_LINT_ARCHIVES_VERIFIED_REMEDIATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-11",
+  "sourceSha": "55ebb825809311fc5cc3321bfcb40b481486d6d4",
+  "treeSha": "86264dcc9ed8476361694b25059c6da9d2ed7cc2",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": 48701818238,
+    "jobId": 149703031762,
+    "artifactId": 16482167915,
+    "archiveBytes": 2258843,
+    "archiveSha256": "226e68895bb1e30bc2f76227fbedc48a5b8ea982fe42adf89fd06199286ef977",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "previousCandidate": {
+    "sourceSha": "9859d5fd42e9782e7da817e62059748ebac8d6a3",
+    "runId": 48700036380,
+    "jobId": 149697017788,
+    "artifactId": 16480981636,
+    "archiveBytes": 2244688,
+    "archiveSha256": "a38fa4c0962f74cd3474f87d01493e65ea53ceb5920ea16f756862be384558f7",
+    "eslintFindings": 82688,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 128,
+    "stylelintRegressions": 2
+  },
+  "candidate": {
+    "sourceSha": "55ebb825809311fc5cc3321bfcb40b481486d6d4",
+    "runId": 48701818336,
+    "jobId": 149703030954,
+    "artifactId": 16481769555,
+    "archiveBytes": 2243841,
+    "archiveSha256": "f2f7f7525f5c292313e58fd017fdeeac33f26d144e10f4523f4a2bb840704618",
+    "eslintFindings": 82669,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 127,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "allThreeArchiveSizesAndSha256IndependentlyVerified": true,
+    "nativePerRuleCountsRecomputed": true,
+    "summaryAndDebtTotalsReconciled": true,
+    "unionRowsAgainstMain": 195,
+    "sharedRowsAgainstMain": 188,
+    "unionRowsAgainstPreviousCandidate": 188,
+    "sharedRowsAgainstPreviousCandidate": 188,
+    "increasesAgainstMain": [],
+    "increasesAgainstPreviousCandidate": [],
+    "ceilingMismatchesAgainstMain": 0,
+    "ceilingMismatchesAgainstPreviousCandidate": 0,
+    "previousCandidateChanges": [
+      {
+        "rule": "@typescript-eslint/no-magic-numbers",
+        "before": 5909,
+        "after": 5906
+      },
+      {
+        "rule": "@typescript-eslint/no-unused-vars",
+        "before": 24,
+        "after": 13
+      },
+      {
+        "rule": "func-style",
+        "before": 1716,
+        "after": 1714
+      },
+      {
+        "rule": "no-ternary",
+        "before": 2272,
+        "after": 2271
+      },
+      {
+        "rule": "no-undefined",
+        "before": 766,
+        "after": 765
+      },
+      {
+        "rule": "one-var",
+        "before": 9208,
+        "after": 9207
+      }
+    ]
+  },
+  "validation": {
+    "priorAngularTests": 2363,
+    "priorAngularTestFiles": 176,
+    "priorNodeTests": 140,
+    "priorToolingTests": 317,
+    "priorNodeTestsFailed": 0,
+    "priorNodeTestsSkipped": 0,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "remediation": {
+    "status": "PENDING_HOSTED_QUALIFICATION",
+    "targets": [
+      {
+        "rule": "dot-notation",
+        "current": 2,
+        "ceiling": 0,
+        "targetedReduction": 2,
+        "projectedCurrent": 0
+      },
+      {
+        "rule": "no-param-reassign",
+        "current": 1,
+        "ceiling": 0,
+        "targetedReduction": 1,
+        "projectedCurrent": 0
+      },
+      {
+        "rule": "no-unused-vars",
+        "current": 2,
+        "ceiling": 0,
+        "targetedReduction": 1,
+        "projectedCurrent": 1
+      }
+    ],
+    "files": [
+      {
+        "path": "tests/ui/helpers/group-keyboard-observation.mjs",
+        "sourceBlobSha1": "729f887dfd63d389594f1572aff7f19ad587b73e"
+      },
+      {
+        "path": "tests/ui/helpers/search-drawer-observation.mjs",
+        "sourceBlobSha1": "a4e6bab62273c7472522a1acabeb14bbc1c908b4"
+      },
+      {
+        "path": "tests/ui/frontend-execution-reporter.node-test.mjs",
+        "sourceBlobSha1": "d4f3b4fc5b7bc268f1847c1e9b41709400c92ebe"
+      },
+      {
+        "path": "tests/functional/messaging-observation.node-test.mjs",
+        "sourceBlobSha1": "81d4fa09ec97bca2c787cbc6455092bcdff32ab0"
+      },
+      {
+        "path": ".github/workflows/qsec-retirement-qualification.yml",
+        "sourceBlobSha1": "7f1420eaa8e86e9fa0d9891b70872a27ae630cff"
+      }
+    ],
+    "constraints": [
+      "Use exactly the same fixed window property names and optional invocation semantics. Do not change capture logic, allowed fields, evidence validation, retry policy or privacy boundary.",
+      "Copy the synthetic reporter fixture options into a fresh local object; preserve configured options, teardown file contents and the actual failing teardown test. No production reporter or test acceptance modification.",
+      "Assert the existing source fixture's composer generation before dropping it from the historical v2 event shape; preserve every original assertion.",
+      "Use the existing strict lockfile installation wrapper with --ignore-scripts for root dev test dependencies and execute the three existing Node files. Preserve both prior Node commands and all other qualification commands. Native Playwright runner fixtures are not product browser acceptance, and no real browser execution is claimed.",
+      "No dependency version or lock change, no suppression, no gate or baseline change, no scanner activation. Target counts are projections, not executed results."
+    ]
+  },
+  "retirementSettingsObservation": {
+    "advancedCodeQL": {
+      "workflowId": 349015429,
+      "state": "disabled_manually"
+    },
+    "sonarCI": {
+      "workflowId": 398232671,
+      "state": "disabled_manually"
+    },
+    "legacyAcquisition": {
+      "workflowId": 411043727,
+      "state": "disabled_manually"
+    },
+    "dynamicCodeQuality": {
+      "workflowId": 434699170,
+      "state": "active"
+    },
+    "defaultSetup": "NOT_EVALUATED_CONNECTOR_ENDPOINT_NOT_ALLOWED",
+    "repoSecurityAndAnalysis": "NOT_EVALUATED_NOT_RETURNED",
+    "externalSonarAutomaticAnalysisCredentialsAndEntitlements": "NOT_EVALUATED",
+    "settingsChanged": false
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

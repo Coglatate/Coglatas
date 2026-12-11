@@ -413,6 +413,12 @@ jobs:
       - name: Qualify affected existing dependency and synthetic recovery controls
         run: node --test frontend/scripts/angular22-third-party-compatibility.node-test.mjs tests/ci/synthetic-logical-recovery.node-test.mjs
 
+      - name: Install existing locked root test dependencies without lifecycle scripts
+        run: bash scripts/ci/npm-ci-retry.sh . --ignore-scripts
+
+      - name: Qualify existing browser diagnostic and native reporter controls
+        run: node --test tests/ui/group-keyboard-observation.node-test.mjs tests/ui/search-drawer-observation.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs
+
   frontend-license-notice-review:
     name: Locked frontend license notice inventory (metadata only)
     if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'

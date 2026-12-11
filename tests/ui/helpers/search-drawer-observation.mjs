@@ -125,7 +125,7 @@ export async function observeSearchDrawerCase(page, testInfo, body) {
   await install(page);
   return withSearchDrawerObservation(body, async (bodyOutcome) => {
     let snapshot = null;
-    try { snapshot = await page.evaluate(() => window['__searchDrawerObservation']?.() ?? null); }
+    try { snapshot = await page.evaluate(() => window.__searchDrawerObservation?.() ?? null); }
     catch { /* Publish explicit unavailability without browser exception details. */ }
     const value = validateSearchDrawerObservation({ schemaVersion: 1, scope: 'MOCKED_UI_SEARCH_LIFECYCLE_ONLY',
       profile: testInfo.project.name, attempt: testInfo.retry, bodyOutcome,
