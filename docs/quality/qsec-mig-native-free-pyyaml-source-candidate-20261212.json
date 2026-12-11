@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "status": "NATIVE_HOLD_VERIFIED_SEPARATE_SOURCE_INSPECTION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-12",
+  "sourceSha": "43d37fac546557ed36ce61beb8abf7c98e214dfd",
+  "treeSha": "9475f2869614788641dab847775bdcf5b07e3e28",
+  "historicalControlBaseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedMainSha": "bef4876998f5edf1eb9b51e2fe84f1be2eb50742",
+  "mainDrift": {
+    "commits": 3,
+    "changedFiles": 30,
+    "overlappingChangedFiles": [],
+    "baseReconciliation": "PENDING_NOT_MERGED",
+    "qualificationScope": "Historical branch/old Main control only; do not treat historical tests as current Main qualification"
+  },
+  "hostedHoldEvidence": {
+    "runId": 48760909108,
+    "jobId": 149900284153,
+    "attempt": "1",
+    "artifactId": 16509812116,
+    "archiveBytes": 13181,
+    "archiveSha256": "7c93e2f90cdb713860d14424d5f0e1df2626f5caae79180321c0db47bc5f3759",
+    "archiveDigestIndependentlyVerified": true,
+    "receiptSha256": {
+      "receipt.json": "539a929ec8fbe0203bdeba3c87e16c77073126a91de0ebd1c52854c783aa0a94",
+      "closure.json": "bbb3b4b28d2155ed99b9c9ae95b563f84f40f86d3c20fb0e35adc1e058506d90",
+      "component-review.json": "a2f2eaf86f6dcd28cbcfbb45b0a9a70e332cc17030f0b466e66a3d17766674a1",
+      "dependency-advisories.json": "8ff6b74b71db7a1ae9fd10329da7c3065a470e306b2f3d61f56b0d91802f98e1",
+      "stevedore-source-notices.json": "3a44181580021f759873897e80cff34bbd19e62fa8d875ed6721c8d67761027d",
+      "libyaml-native-review.json": "1a9ac07f6d4307b68491df29c8eabca36871130461ead8393dfd6083d8562523",
+      "libyaml-source-advisories.json": "373b52154ec24a9d6b2a9259eb66300cd4ddf1fb93ce1333f4fe4e9fb242d13d",
+      "libyaml-notice-review.json": "e68e0c7464c6d7959e876e30c156428c818264fe13ec7c0deb3a5bf3e27c4d03",
+      "native-candidate-hold.json": "faa70a40d702728c218c94145337ffd821ed3813238994b87860a42bfe8a620f"
+    },
+    "identityCount": 9,
+    "holdStatus": "CANDIDATE_ADOPTION_HOLD",
+    "activationAllowed": false,
+    "currentAndHistoricalUnresolvedSourceAdvisoryIds": [
+      "OSV-2020-1611"
+    ],
+    "exactNativeNoticeMatches": 0,
+    "crlfNativeNoticeMatches": 0,
+    "blockers": [
+      "EXACT_NATIVE_NOTICE_NOT_FOUND",
+      "NATIVE_BINARY_PROVENANCE_UNRESOLVED",
+      "NATIVE_NOTICE_TERMS_REVIEW_REQUIRED",
+      "NATIVE_SOURCE_ADVISORY_DISPOSITION_REQUIRED",
+      "OWNER_ACTIVATION_APPROVAL_PENDING",
+      "PLUGIN_LICENSE_AND_ATTESTATION_REVIEW_PENDING"
+    ]
+  },
+  "separateSourceCandidate": {
+    "policy": "governance/python-sast-native-free-source-candidate.json",
+    "sourceDistribution": {
+      "schemaVersion": 1,
+      "status": "SOURCE_INSPECTION_ONLY_NOT_APPROVED",
+      "name": "pyyaml",
+      "version": "6.0.4",
+      "filename": "pyyaml-6.0.4.tar.gz",
+      "url": "https://files.pythonhosted.org/packages/76/b8/c0b780928e2fb1c87e9e375818c6f121da2398b071012d1747be300b83f4/pyyaml-6.0.4.tar.gz",
+      "sha256": "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",
+      "publisherMetadata": "https://pypi.org/project/PyYAML/6.0.4/#files",
+      "exactBytes": "OBSERVE_FROM_VERSION_SPECIFIC_METADATA",
+      "publisherSourceCommit": "575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc",
+      "sourceFiles": {
+        "LICENSE": "2f1b8e15e5627d92f0521605c9870bc8e5505cb4",
+        "setup.py": "faa27fb726435a96c900d4e01fd3a90cebe9472b",
+        "pyproject.toml": "00ce069c6f896d8a7d42af6c9ec24b364c7f9d47",
+        "packaging/_pyyaml_pep517.py": "5f390266320a5eb6c3c8314b218dc7a1652645cc",
+        "lib/yaml/__init__.py": "7e211a83f4d1356d326bc7e3192322848a70b9f6"
+      },
+      "license": {
+        "expression": "MIT",
+        "bytes": 1101,
+        "sha256": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+      },
+      "buildSystem": {
+        "requires": [
+          "setuptools",
+          "Cython; python_version < '3.13'",
+          "Cython>=3.0; python_version >= '3.13'"
+        ],
+        "backend-path": [
+          "packaging"
+        ],
+        "build-backend": "_pyyaml_pep517"
+      },
+      "environment": {
+        "platform_python_implementation": "CPython",
+        "python_version": "3.13",
+        "sys_platform": "linux",
+        "platform_machine": "x86_64"
+      },
+      "heldNativeWheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+      "unresolvedHistoricalSourceAdvisory": "OSV-2020-1611",
+      "activationAllowed": false
+    },
+    "publisherMetadataObservation": {
+      "releaseDate": "2026-11-20",
+      "publisherDisplayedSize": "136.3 kB",
+      "exactByteSize": "NOT_YET_OBSERVED",
+      "provenance": "PyPI release page displays no provenance; no attestation verification performed",
+      "sha256ConfirmedFromPublishedMetadata": true,
+      "localArchiveDownload": "FAILED",
+      "archiveBytesIndependentlyVerified": false
+    },
+    "sourceEvidence": {
+      "tagCommit": "575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc",
+      "reviewedGitBlobs": {
+        "LICENSE": "2f1b8e15e5627d92f0521605c9870bc8e5505cb4",
+        "setup.py": "faa27fb726435a96c900d4e01fd3a90cebe9472b",
+        "pyproject.toml": "00ce069c6f896d8a7d42af6c9ec24b364c7f9d47",
+        "packaging/_pyyaml_pep517.py": "5f390266320a5eb6c3c8314b218dc7a1652645cc",
+        "lib/yaml/__init__.py": "7e211a83f4d1356d326bc7e3192322848a70b9f6"
+      },
+      "buildDeclaration": {
+        "requires": [
+          "setuptools",
+          "Cython; python_version < '3.13'",
+          "Cython>=3.0; python_version >= '3.13'"
+        ],
+        "backend-path": [
+          "packaging"
+        ],
+        "build-backend": "_pyyaml_pep517"
+      },
+      "expectedActiveRequirementsOnCPython313": [
+        "setuptools",
+        "Cython>=3.0; python_version >= '3.13'"
+      ],
+      "buildDependencyClosure": "NOT_RESOLVED_NOT_APPROVED",
+      "backendDynamicRequirements": "NOT_EVALUATED"
+    },
+    "method": "Bind held native wheel and exact pinned source URL/hash to version-specific publisher metadata; verify observed exact archive size and hash; inspect bounded in-memory tar, compare five source files to reviewed Git blobs and license hash, parse declarative requirements using existing vendored packaging, inventory pure wheel tags and native binary candidates. No extraction, backend invocation or build.",
+    "limits": [
+      "Source distribution is not a native-free wheel. Pure-tagged publisher wheels, if any, require independent byte inspection.",
+      "Exact source hash and partial source-file comparison do not prove full source-to-release provenance.",
+      "Do not execute setuptools/Cython/backend or replace current frozen wheel. Build-time closure, licenses, advisories, attestations, isolation and functional qualification remain pending."
+    ]
+  },
+  "validation": {
+    "angularTests": 2363,
+    "nodeTests": 172,
+    "toolingTests": 347,
+    "holdControls": 6,
+    "componentReviewTests": 50,
+    "newSourceInspectionControls": 10,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidateRunId": 48760908984,
+    "mainRunId": 48760909108,
+    "controlSha": "393669485fa9c90855882c250579aecb3c927219",
+    "eslintFindings": 82665,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 125,
+    "stylelintRegressions": 2,
+    "completeHostedLogUnionAgainstHistoricalMain": 195,
+    "completeHostedLogUnionAgainstPrevious": 186,
+    "increasesAgainstHistoricalMain": [],
+    "increasesAgainstPrevious": [],
+    "method": "Hosted RULE-DEBT rows, not fresh independent lint archive replay"
+  },
+  "built": false,
+  "installed": false,
+  "executed": false,
+  "activationAllowed": false,
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

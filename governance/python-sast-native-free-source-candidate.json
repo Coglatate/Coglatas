@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "status": "SOURCE_INSPECTION_ONLY_NOT_APPROVED",
+  "name": "pyyaml",
+  "version": "6.0.4",
+  "filename": "pyyaml-6.0.4.tar.gz",
+  "url": "https://files.pythonhosted.org/packages/76/b8/c0b780928e2fb1c87e9e375818c6f121da2398b071012d1747be300b83f4/pyyaml-6.0.4.tar.gz",
+  "sha256": "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",
+  "publisherMetadata": "https://pypi.org/project/PyYAML/6.0.4/#files",
+  "exactBytes": "OBSERVE_FROM_VERSION_SPECIFIC_METADATA",
+  "publisherSourceCommit": "575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc",
+  "sourceFiles": {
+    "LICENSE": "2f1b8e15e5627d92f0521605c9870bc8e5505cb4",
+    "setup.py": "faa27fb726435a96c900d4e01fd3a90cebe9472b",
+    "pyproject.toml": "00ce069c6f896d8a7d42af6c9ec24b364c7f9d47",
+    "packaging/_pyyaml_pep517.py": "5f390266320a5eb6c3c8314b218dc7a1652645cc",
+    "lib/yaml/__init__.py": "7e211a83f4d1356d326bc7e3192322848a70b9f6"
+  },
+  "license": {
+    "expression": "MIT",
+    "bytes": 1101,
+    "sha256": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+  },
+  "buildSystem": {
+    "requires": [
+      "setuptools",
+      "Cython; python_version < '3.13'",
+      "Cython>=3.0; python_version >= '3.13'"
+    ],
+    "backend-path": [
+      "packaging"
+    ],
+    "build-backend": "_pyyaml_pep517"
+  },
+  "environment": {
+    "platform_python_implementation": "CPython",
+    "python_version": "3.13",
+    "sys_platform": "linux",
+    "platform_machine": "x86_64"
+  },
+  "heldNativeWheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+  "unresolvedHistoricalSourceAdvisory": "OSV-2020-1611",
+  "activationAllowed": false
+}

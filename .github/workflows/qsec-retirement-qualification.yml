@@ -275,6 +275,9 @@ jobs:
       - name: Test component and advisory inventory controls
         run: python3 -B scripts/ci/test-python-sast-review.py
 
+      - name: Test separate PyYAML source candidate controls
+        run: python3 -B scripts/ci/test-pyyaml-source-candidate.py
+
       - name: Test dependency closure and origin controls
         run: python3 -B scripts/ci/test-python-sast-closure.py
 
@@ -311,6 +314,9 @@ jobs:
           --review-stevedore-source
           --review-libyaml-source
 
+      - name: Inspect separate pinned PyYAML source without building
+        run: python3 -B scripts/ci/inspect_pyyaml_source_candidate.py
+
       - name: Retain public upstream metadata receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -326,6 +332,7 @@ jobs:
             artifacts/python-sast-wheel/libyaml-source-advisories.json
             artifacts/python-sast-wheel/libyaml-notice-review.json
             artifacts/python-sast-wheel/native-candidate-hold.json
+            artifacts/python-sast-wheel/pyyaml-source-candidate.json
           if-no-files-found: error
           retention-days: 7
 
@@ -363,7 +370,8 @@ jobs:
             scripts/ci/test-frontend-runner-coverage.py \
             scripts/ci/test-python-sast-wheel.py \
             scripts/ci/test-python-sast-closure.py \
-            scripts/ci/test-python-sast-review.py; do
+            scripts/ci/test-python-sast-review.py \
+            scripts/ci/test-pyyaml-source-candidate.py; do
             python3 -B "$control" 2>&1 | tee "$RUNNER_TEMP/qsec-regression-test.log"
             grep -Eq '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/qsec-regression-test.log"
             printf '%s\n' "$control" >> artifacts/qsec-python-regression/completed-cohort.txt
