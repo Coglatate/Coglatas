@@ -119,6 +119,12 @@ RUN set -eu; \
 COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
+# Qualify all six real theme files as the final non-root runtime user.
+RUN set -eu; \
+    for theme in base grids treegrid layouts popups gantt; do \
+      asset="/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css"; \
+      test -f "$asset" && test -s "$asset" && test -r "$asset" || { echo "Missing or unreadable theme asset: $theme" >&2; exit 1; }; \
+    done
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]
