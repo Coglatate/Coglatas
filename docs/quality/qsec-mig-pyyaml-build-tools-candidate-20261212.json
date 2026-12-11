@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "status": "SOURCE_REPLAY_VERIFIED_BUILD_TOOL_METADATA_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-12",
+  "sourceSha": "12877732fb00b25175f6733c36089a44124a93cc",
+  "treeSha": "30dfb79425f9d3f282fce9524f0d5e6183a35c52",
+  "historicalControlBaseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedMainSha": "bef4876998f5edf1eb9b51e2fe84f1be2eb50742",
+  "baseReconciliation": "PENDING_BEHIND_3",
+  "hostedSourceEvidence": {
+    "runId": 48819131437,
+    "jobId": 150102858736,
+    "artifactId": 16539312968,
+    "attempt": "1",
+    "archiveBytes": 15099,
+    "archiveSha256": "90429d2c26a70d89f08309ee31323ab7378f740cbccf4d8e6285f0e68628ab64",
+    "archiveDigestIndependentlyVerified": true,
+    "receiptCount": 10,
+    "allPresentReceiptHashLinksVerified": true,
+    "sourceReceiptSha256": "1d70d87155832ddf6973f755072e3fe2091b0275361b5af49861ea7545bacd1e",
+    "holdReceiptSha256": "02fc83d812069418b9966d7155f427bec5b0d48d93e797b4aa4e81cd452debc0",
+    "sourceDistribution": {
+      "bytes": 136336,
+      "sha256": "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",
+      "archiveMemberCount": 658,
+      "regularMemberCount": 643,
+      "expandedArchiveBytes": 1904640,
+      "verifiedSourceFiles": 5,
+      "nativeBinaryCandidates": 0,
+      "publisherReleaseFileCount": 75,
+      "publishedPureTagWheelNames": [],
+      "license": "MIT",
+      "noticeSha256": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+    },
+    "activeBuildRequirements": [
+      "setuptools",
+      "Cython>=3.0; python_version >= '3.13'"
+    ],
+    "activationAllowed": false,
+    "unresolvedSourceAdvisoryIds": [
+      "OSV-2020-1611"
+    ]
+  },
+  "buildToolCandidatePolicy": "governance/python-sast-native-free-build-tools-candidate.json",
+  "buildToolCandidates": [
+    {
+      "name": "setuptools",
+      "version": "84.2.1",
+      "filename": "setuptools-84.2.1-py3-none-any.whl",
+      "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+      "publisherMetadata": "https://pypi.org/project/setuptools/84.2.1/#files",
+      "declaredLicense": "MIT"
+    },
+    {
+      "name": "cython",
+      "version": "3.3.2",
+      "filename": "cython-3.3.2-py3-none-any.whl",
+      "sha256": "93ebae3f7d1cd0ce5e49cdc8df2e83c54596fe2f1971767738efb78f43e4032b",
+      "publisherMetadata": "https://pypi.org/project/Cython/3.3.2/#files",
+      "declaredLicense": "Apache-2.0"
+    }
+  ],
+  "selectionLimits": [
+    "Recent exact releases selected for metadata observation, not automatic latest-version adoption. Published universal tags are not proof of absence of native binaries, vendored dependencies or executable hooks.",
+    "Exact artifact size and URL to be observed from version-specific PyPI metadata and verified against the known SHA-256; no new resolver, install or import.",
+    "Static graph is only declared dependency metadata; dynamic build requirements, bundled and vendored component licenses/advisories, attestation and offline build qualification remain unresolved.",
+    "Package-coordinate OSV observations do not cover all vendored components or establish security clearance."
+  ],
+  "validation": {
+    "angularTests": 2363,
+    "nodeTests": 172,
+    "toolingTests": 357,
+    "sourceInspectionTests": 10,
+    "newBuildToolControls": 7,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidateRunId": 48819131409,
+    "controlRunId": 48819131437,
+    "controlSha": "393669485fa9c90855882c250579aecb3c927219",
+    "eslintFindings": 82665,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 125,
+    "stylelintRegressions": 2,
+    "increasesAgainstHistoricalMain": [],
+    "increasesAgainstPrevious": [],
+    "method": "Complete hosted RULE-DEBT log union; no fresh lint archive replay"
+  },
+  "built": false,
+  "installed": false,
+  "executed": false,
+  "activationAllowed": false,
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

@@ -7,7 +7,7 @@
   "url": "https://files.pythonhosted.org/packages/76/b8/c0b780928e2fb1c87e9e375818c6f121da2398b071012d1747be300b83f4/pyyaml-6.0.4.tar.gz",
   "sha256": "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",
   "publisherMetadata": "https://pypi.org/project/PyYAML/6.0.4/#files",
-  "exactBytes": "OBSERVE_FROM_VERSION_SPECIFIC_METADATA",
+  "exactBytes": 136336,
   "publisherSourceCommit": "575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc",
   "sourceFiles": {
     "LICENSE": "2f1b8e15e5627d92f0521605c9870bc8e5505cb4",

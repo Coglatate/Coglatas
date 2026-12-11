@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "status": "BUILD_TOOL_METADATA_ONLY_NOT_APPROVED",
+  "sourceDistributionSha256": "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a",
+  "sourceDistributionBytes": 136336,
+  "activeRequirements": [
+    "setuptools",
+    "Cython>=3.0; python_version >= '3.13'"
+  ],
+  "environment": {
+    "platform_python_implementation": "CPython",
+    "python_version": "3.13",
+    "sys_platform": "linux",
+    "platform_machine": "x86_64"
+  },
+  "wheels": [
+    {
+      "name": "setuptools",
+      "version": "84.2.1",
+      "filename": "setuptools-84.2.1-py3-none-any.whl",
+      "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+      "publisherMetadata": "https://pypi.org/project/setuptools/84.2.1/#files",
+      "declaredLicense": "MIT"
+    },
+    {
+      "name": "cython",
+      "version": "3.3.2",
+      "filename": "cython-3.3.2-py3-none-any.whl",
+      "sha256": "93ebae3f7d1cd0ce5e49cdc8df2e83c54596fe2f1971767738efb78f43e4032b",
+      "publisherMetadata": "https://pypi.org/project/Cython/3.3.2/#files",
+      "declaredLicense": "Apache-2.0"
+    }
+  ],
+  "selectionRationale": "Observed recent exact releases; prefer universal wheel tags to platform-specific artifacts, subject to actual native-member inventory. No compatibility or security approval implied.",
+  "activationAllowed": false
+}

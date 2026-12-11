@@ -58,7 +58,7 @@ build-backend = "_pyyaml_pep517"
             if extra is not None:
                 archive.addfile(extra)
         raw = gzip.compress(stream.getvalue())
-        policy = {**self.policy, "sha256": hashlib.sha256(raw).hexdigest()}
+        policy = {**self.policy, "sha256": hashlib.sha256(raw).hexdigest(), "exactBytes": len(raw)}
         distribution = {key: policy[key] for key in ("filename", "url", "sha256")}
         distribution["bytes"] = len(raw)
         return raw, distribution, policy

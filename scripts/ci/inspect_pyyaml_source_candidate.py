@@ -53,6 +53,8 @@ def validate_policy(policy: dict) -> None:
             or any(not re.fullmatch(r"[0-9a-f]{40}", value)
                    for value in policy["sourceFiles"].values())
             or not re.fullmatch(r"[0-9a-f]{40}", policy.get("publisherSourceCommit", ""))
+            or type(policy.get("exactBytes")) is not int
+            or not 0 < policy["exactBytes"] <= SOURCE_LIMIT
             or not re.fullmatch(r"[0-9a-f]{64}", policy.get("sha256", ""))
             or not re.fullmatch(r"[0-9a-f]{64}", policy.get("heldNativeWheelSha256", ""))
             or not re.fullmatch(r"https://files\.pythonhosted\.org/packages/(?:[a-f0-9]+/)+"
@@ -77,7 +79,7 @@ def select_distribution(policy: dict, held_wheel: dict, release: dict) -> dict:
     if (item.get("filename") != policy["filename"] or item.get("url") != policy["url"]
             or item.get("digests", {}).get("sha256") != policy["sha256"]
             or item.get("yanked") is not False
-            or type(size) is not int or not 0 < size <= SOURCE_LIMIT):
+            or type(size) is not int or size != policy["exactBytes"]):
         raise ValueError("PyYAML source publisher identity differs from pin")
     pure_tag_names = []
     for file in files:
@@ -126,7 +128,7 @@ def inspect_source(raw: bytes, distribution: dict, policy: dict, environment: di
     if (distribution.get("filename") != policy["filename"]
             or distribution.get("url") != policy["url"]
             or distribution.get("sha256") != policy["sha256"]
-            or not 0 < len(raw) <= SOURCE_LIMIT or len(raw) != distribution["bytes"]
+            or len(raw) != policy["exactBytes"] or len(raw) != distribution["bytes"]
             or hashlib.sha256(raw).hexdigest() != policy["sha256"]):
         raise ValueError("Pinned source archive bytes differ")
     with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
