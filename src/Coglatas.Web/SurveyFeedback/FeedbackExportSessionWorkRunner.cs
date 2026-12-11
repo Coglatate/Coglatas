@@ -4,8 +4,6 @@ using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Coglatas.Web.SurveyFeedback;
 
