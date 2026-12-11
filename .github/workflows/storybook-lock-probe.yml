@@ -1,0 +1,85 @@
+name: Storybook exact-version lockfile probe
+
+on:
+  pull_request:
+    branches: ['renovate/storybook-coordinated']
+    paths: ['.github/workflows/storybook-lock-probe.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+      - name: Install reviewed npm
+        run: npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+      - name: Select a fully published Storybook patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          for candidate in 11.0.5 11.0.4; do
+            ok=1
+            for pkg in storybook @storybook/angular @storybook/addon-a11y @storybook/addon-docs @storybook/addon-onboarding @storybook/builder-webpack5 @storybook/core-webpack; do
+              actual="$(npm view "$pkg@$candidate" version --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{try{const v=JSON.parse(s);if(typeof v==="string")process.stdout.write(v);}catch{process.exitCode=1;}})' || true)"
+              if [[ "$actual" != "$candidate" ]]; then ok=0; break; fi
+            done
+            if [[ "$ok" == 1 ]]; then
+              printf 'STORYBOOK_PROBE_VERSION=%s\n' "$candidate"
+              printf '%s\n' "$candidate" > "$RUNNER_TEMP/storybook-probe-version"
+              exit 0
+            fi
+          done
+          echo 'No complete Storybook patch release is available; leave the production candidate unchanged.'
+          exit 1
+      - name: Generate matching locks without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(cat "$RUNNER_TEMP/storybook-probe-version")"
+          for dir in frontend coglatas-frontend; do
+            (
+              cd "$dir"
+              node - "$candidate" <<'NODE'
+              const fs = require('node:fs');
+              const candidate = process.argv[2];
+              const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+              for (const section of ['dependencies','devDependencies']) {
+                for (const name of Object.keys(p[section] || {})) {
+                  if (name === 'storybook' || name.startsWith('@storybook/')) {
+                    p[section][name] = candidate;
+                  }
+                }
+              }
+              fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
+              NODE
+              npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+              npm ci --ignore-scripts --no-audit --no-fund
+              npm ls --all --json > "$RUNNER_TEMP/$(basename "$dir")-dependency-tree.json"
+            )
+          done
+      - name: Emit bounded candidate patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo STORYBOOK_PROBE_PATCH_BEGIN
+          git -c color.ui=false diff --no-ext-diff --no-color -- frontend/package.json frontend/package-lock.json coglatas-frontend/package.json coglatas-frontend/package-lock.json
+          echo STORYBOOK_PROBE_PATCH_END
+      - name: Preserve candidate manifests and locks
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: storybook-coordinated-candidate
+          path: |
+            frontend/package.json
+            frontend/package-lock.json
+            coglatas-frontend/package.json
+            coglatas-frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 3
