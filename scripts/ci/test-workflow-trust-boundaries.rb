@@ -49,9 +49,10 @@ class WorkflowTrustBoundaryTests < Minitest::Test
     }
   end
 
-  def validate(*fixtures, allowlist: [])
+  def validate(*fixtures, allowlist: [], relative_root: false, literal_root: false)
     Dir.mktmpdir('gov-04-fixture') do |dir|
       root = Pathname.new(dir)
+      root = root.join('checkout..[fixture]') if literal_root
       FileUtils.mkdir_p(root.join('.github/workflows'))
       FileUtils.mkdir_p(root.join('governance'))
       root.join('governance/policy.json').write(JSON.pretty_generate(policy(allowlist)) + "\n")
@@ -65,12 +66,70 @@ class WorkflowTrustBoundaryTests < Minitest::Test
       fixtures.each do |fixture|
         FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
       end
+      yield root if block_given?
+      if relative_root
+        return Dir.chdir(root.parent) { WorkflowTrustValidator.new(root.basename).validate }
+      end
       return WorkflowTrustValidator.new(root).validate
     end
   end
 
   def messages(findings)
     findings.map(&:to_s).join("\n")
+  end
+
+  def test_relative_checkout_with_literal_glob_characters_passes
+    assert_empty validate('valid-untrusted.yml', relative_root: true, literal_root: true)
+  end
+
+  def test_absolute_checkout_with_literal_glob_characters_passes
+    assert_empty validate('valid-untrusted.yml', literal_root: true)
+  end
+
+  def test_external_registry_symlink_is_refused
+    Dir.mktmpdir('gov-04-outside') do |outside|
+      findings = validate('valid-untrusted.yml') do |root|
+        registry = root.join(TRUST_REGISTRY_PATH)
+        target = Pathname.new(outside).join('registry.json')
+        FileUtils.mv(registry, target)
+        File.symlink(target, registry)
+      end
+      assert_includes messages(findings), 'repository input path refused'
+    end
+  end
+
+  def test_external_workflow_symlink_is_refused
+    Dir.mktmpdir('gov-04-outside') do |outside|
+      findings = validate('valid-untrusted.yml') do |root|
+        workflow = root.join('.github/workflows/valid-untrusted.yml')
+        target = Pathname.new(outside).join('workflow.yml')
+        FileUtils.mv(workflow, target)
+        File.symlink(target, workflow)
+      end
+      assert_includes messages(findings), 'repository input path refused'
+    end
+  end
+
+  def test_external_workflow_directory_symlink_is_refused
+    Dir.mktmpdir('gov-04-outside') do |outside|
+      findings = validate('valid-untrusted.yml') do |root|
+        workflows = root.join('.github/workflows')
+        target = Pathname.new(outside).join('workflows')
+        FileUtils.mv(workflows, target)
+        File.symlink(target, workflows)
+      end
+      assert_includes messages(findings), 'repository input path refused'
+    end
+  end
+
+  def test_nested_workflow_directory_symlink_is_not_silently_ignored
+    Dir.mktmpdir('gov-04-outside') do |outside|
+      findings = validate('valid-untrusted.yml') do |root|
+        FileUtils.cp(FIXTURE_DIR.join('valid-untrusted.yml'), Pathname.new(outside).join('nested.yml'))
+        File.symlink(outside, root.join('.github/workflows/nested'))
+      end
+      assert_includes messages(findings), 'repository input path refused'
+    end
   end
 
   def test_valid_untrusted_fixture_passes
