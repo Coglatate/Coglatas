@@ -74,17 +74,15 @@ public sealed class FeedbackExportWorkPageTests
         var second = Position(first.Key.TenantId, first.Key.RequesterId, 2);
         var source = new FixedPage { Page = [first, second] };
         using var cancelled = new CancellationTokenSource();
+        var token = cancelled.Token;
         var factory = new RecordingFactory
         {
-            Outcome = _ =>
-            {
-                cancelled.Cancel();
-                return FeedbackExportAttemptOutcome.Ready;
-            }
+            CancelOnAttempt = cancelled,
+            Outcome = _ => FeedbackExportAttemptOutcome.Ready
         };
         var worker = new FeedbackExportWorkPage(source, factory);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            worker.RunPageAsync(first.Key.TenantId, first.Key.RequesterId, Lease, 2, null, 2, cancelled.Token));
+            worker.RunPageAsync(first.Key.TenantId, first.Key.RequesterId, Lease, 2, null, 2, token));
         Assert.Equal(first.Key, Assert.Single(factory.Opened));
         Assert.Equal(first.Key, Assert.Single(factory.Disposed));
         Assert.Equal(0, factory.Active);
@@ -123,6 +121,7 @@ public sealed class FeedbackExportWorkPageTests
         public List<FeedbackExportExecutionKey> Opened { get; } = [];
         public List<FeedbackExportExecutionKey> Disposed { get; } = [];
         public int Active { get; private set; }
+        public CancellationTokenSource? CancelOnAttempt { get; init; }
         public Func<FeedbackExportExecutionKey, FeedbackExportAttemptOutcome> Outcome { get; init; } =
             _ => FeedbackExportAttemptOutcome.NoEligibleWork;
 
@@ -142,6 +141,7 @@ public sealed class FeedbackExportWorkPageTests
                 Assert.Equal(Lease, lease);
                 Assert.Equal(2, maximumAttempts);
                 Assert.Equal(1, owner.Active);
+                owner.CancelOnAttempt?.Cancel();
                 return Task.FromResult(owner.Outcome(key));
             }
 
