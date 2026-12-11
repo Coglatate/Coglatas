@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_LINT_RECONCILED_CORRECTION_PENDING",
+  "sourceSha": "184db5151e3d2103a39ceb47c7fed3aa0399dc39",
+  "treeSha": "1adbb1040f77de03f45db7b620d9e3ca27ac367a",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedOn": "2026-12-11",
+  "parentIssue": 2633,
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": "48680737338",
+    "jobId": 149630589064,
+    "artifactId": 16471542824,
+    "archiveBytes": 2258831,
+    "archiveSha256": "88f5b7b275d976bc22638464af8604a3aca286237fca760ba2951877df28711a",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "previousCandidate": {
+    "sourceSha": "23ab85cc2c5d3d41b3c1ba504198bf5392994ebe",
+    "runId": "48663995346",
+    "artifactId": 16464975476,
+    "archiveBytes": 2245165,
+    "archiveSha256": "126ab4b3baf051621524368949ed24208f37e4398156697bf960ef915cd1e831",
+    "eslintFindings": 82697,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 131,
+    "stylelintRegressions": 2
+  },
+  "candidate": {
+    "sourceSha": "184db5151e3d2103a39ceb47c7fed3aa0399dc39",
+    "runId": "48680737303",
+    "jobId": 149630589143,
+    "artifactId": 16470769637,
+    "archiveBytes": 2244937,
+    "archiveSha256": "71193fdef202d7e6bfaf333a2e2ead71673040fbea50ce98787752bf1afeb7b6",
+    "eslintFindings": 82696,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 128,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "allThreeArchiveDigestsIndependentlyVerified": true,
+    "nativeRuleCountsRecomputed": true,
+    "unionRowsAgainstMain": 195,
+    "sharedRowsAgainstMain": 188,
+    "ceilingMismatchesAgainstMain": 0,
+    "increasesAgainstMain": [
+      {
+        "rule": "no-void",
+        "before": 358,
+        "after": 359
+      },
+      {
+        "rule": "one-var",
+        "before": 9208,
+        "after": 9210
+      }
+    ],
+    "unionRowsAgainstPreviousCandidate": 188,
+    "sharedRowsAgainstPreviousCandidate": 188,
+    "ceilingMismatchesAgainstPreviousCandidate": 0,
+    "increasesAgainstPreviousCandidate": [
+      {
+        "rule": "no-void",
+        "before": 358,
+        "after": 359
+      },
+      {
+        "rule": "one-var",
+        "before": 9208,
+        "after": 9210
+      },
+      {
+        "rule": "sort-imports",
+        "before": 1497,
+        "after": 1499
+      }
+    ],
+    "priorBatchTargetResults": [
+      {
+        "rule": "@typescript-eslint/switch-exhaustiveness-check",
+        "before": 28,
+        "after": 25,
+        "ceiling": 26
+      },
+      {
+        "rule": "@typescript-eslint/no-floating-promises",
+        "before": 8,
+        "after": 6,
+        "ceiling": 7
+      },
+      {
+        "rule": "preserve-caught-error",
+        "before": 2,
+        "after": 1,
+        "ceiling": 1
+      }
+    ]
+  },
+  "remediation": {
+    "status": "PENDING_HOSTED_QUALIFICATION",
+    "targets": [
+      {
+        "rule": "no-void",
+        "current": 359,
+        "baseline": 95,
+        "targetedReduction": 1
+      },
+      {
+        "rule": "one-var",
+        "current": 9210,
+        "baseline": 5151,
+        "targetedReduction": 2
+      },
+      {
+        "rule": "sort-imports",
+        "current": 1499,
+        "baseline": 845,
+        "targetedReduction": 3
+      },
+      {
+        "rule": "dot-notation",
+        "current": 3,
+        "baseline": 0,
+        "targetedReduction": 1
+      },
+      {
+        "rule": "no-unused-vars",
+        "current": 3,
+        "baseline": 0,
+        "targetedReduction": 1
+      }
+    ],
+    "files": [
+      {
+        "path": "frontend/scripts/sanitize-syncfusion-theme-css.node-test.mjs",
+        "previousBlobSha1": "f5e92f99f2e961d1b4387fb3522e4b6001a2deb5"
+      },
+      {
+        "path": "frontend/src/app/features/files/file-activity-panel/file-activity-panel.component.spec.ts",
+        "previousBlobSha1": "4a54b0ed04902cbb54fdfaa8034af8b712173d19"
+      },
+      {
+        "path": "frontend/src/app/features/workspaces/members.facade.spec.ts",
+        "previousBlobSha1": "189fa02de5ed79420f86c1986132cec21d9abdbe"
+      },
+      {
+        "path": "frontend/scripts/angular22-third-party-compatibility.node-test.mjs",
+        "previousBlobSha1": "08864b42d120e1dd73c9f6b72ca0ad4d4c24752c"
+      },
+      {
+        "path": "scripts/ci/run-synthetic-logical-recovery.mjs",
+        "previousBlobSha1": "71e1fe7f5e0bc70beb27fabcd7938e4883d4faa4"
+      },
+      {
+        "path": ".github/workflows/qsec-retirement-qualification.yml",
+        "previousBlobSha1": "cbfb3133ad6dd240a4a901b95035ef36aff9401d"
+      }
+    ],
+    "constraints": [
+      "Keep all existing assertions and newly added regression tests. Sort sanitizer imports by syntax group and imported names; use the same direct Node test registration as the two existing tests.",
+      "Group the two sharing-label test constants without changing the fixture or expected labels; the existing service is obtained after rendering and before the mocked response is flushed.",
+      "Group two existing uninitialized member test declarations in their existing order to offset the added one-var warning without moving catch-up invocation, HTTP flush or assertions.",
+      "Use equivalent literal property access in the dependency compatibility test; remove the single unused existsSync named import from the synthetic recovery module.",
+      "Run the two existing affected Node test files after the unchanged previously targeted suite; do not dispatch a real recovery or modify existing required-check topology, baselines or dependencies.",
+      "The predicted count reductions are not measured; verify the complete rule union and all test outcomes after publication."
+    ]
+  },
+  "validation": {
+    "priorAngularTests": 2363,
+    "priorAngularTestFiles": 176,
+    "priorTargetedNodeTests": 79,
+    "priorToolingRegressionTests": 317,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

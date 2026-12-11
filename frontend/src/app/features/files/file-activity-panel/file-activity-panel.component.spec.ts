@@ -122,12 +122,12 @@ describe('FileActivityPanelComponent issue #363', () => {
   });
 
   it('keeps generic sharing activity and unavailable access labels explicit', async () => {
-    const fixture = await render();
+    const fixture = await render(),
+      i18n = TestBed.inject(I18nService);
     TestBed.inject(HttpTestingController).expectOne(`/api/files/${FILE_ID}/activity`).flush({
       fileObjectId: FILE_ID,
       items: [],
     });
-    const i18n = TestBed.inject(I18nService);
     expect(fixture.componentInstance.sharingLabel({ accessState: 'unavailable', change: 'changed' })).toBe(
       `${i18n.translate('files.activity.sharingChanged')} · ${i18n.translate('files.sharing.unavailable')}`,
     );

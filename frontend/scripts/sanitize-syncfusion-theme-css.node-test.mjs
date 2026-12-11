@@ -1,10 +1,9 @@
-import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { sanitizeSyncfusionThemeCss, stripExternalGoogleFontImports } from './sanitize-syncfusion-theme-css.mjs';
+import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
-
-import { sanitizeSyncfusionThemeCss, stripExternalGoogleFontImports } from './sanitize-syncfusion-theme-css.mjs';
+import { tmpdir } from 'node:os';
 
 test('removes unquoted Google Fonts imports without changing local theme rules', () => {
   const source = [
@@ -29,7 +28,7 @@ test('removes every quoted Google Fonts import in a minified theme', () => {
   assert.equal(sanitized, '.e-grid{display:block}');
 });
 
-void test('preserves the original filesystem failure when the theme directory cannot be inspected', async () => {
+test('preserves the original filesystem failure when the theme directory cannot be inspected', async () => {
   const root = await mkdtemp(join(tmpdir(), 'theme-sanitizer-'));
   try {
     await assert.rejects(sanitizeSyncfusionThemeCss(join(root, 'missing')), error => {

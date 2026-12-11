@@ -9,8 +9,8 @@ import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/r
 import { WorkspaceMembersFacade } from './members.facade';
 
 describe('WorkspaceMembersFacade', () => {
-  let facade: WorkspaceMembersFacade;
-  let http: HttpTestingController;
+  let facade: WorkspaceMembersFacade,
+    http: HttpTestingController;
   let clearProtectedState: ((reason: ProtectedStateClearReason) => void) | null;
   let catchUp: (() => Promise<void> | void) | null;
 

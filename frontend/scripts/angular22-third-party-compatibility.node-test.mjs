@@ -101,7 +101,7 @@ test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both wor
   }
   // Storybook 11 Docs uses React and React DOM directly instead of the v10 shim.
   const docs = coglatasPackageLock.packages['node_modules/@storybook/addon-docs'];
-  assert.equal(docs.dependencies['react'], '^18.0.0 || ^19.0.0');
+  assert.equal(docs.dependencies.react, '^18.0.0 || ^19.0.0');
   assert.equal(docs.dependencies['react-dom'], '^18.0.0 || ^19.0.0');
   assert.equal(Object.hasOwn(docs.dependencies, '@storybook/react-dom-shim'), false);
   assert.equal(Object.keys(coglatasPackageLock.packages).some(
