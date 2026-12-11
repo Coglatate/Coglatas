@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -498,6 +499,65 @@ class ReleaseSupplyChainTests(unittest.TestCase):
             release.scan_forbidden_evidence(
                 {"material": "-----BEGIN PRIVATE KEY-----\nredacted"}
             )
+
+    def test_release_context_requires_commit_reachable_from_main(self) -> None:
+        workflow = ROOT / ".github/workflows/release-supply-chain.yml"
+        parsed = subprocess.run(
+            ["ruby", "-rpsych", "-rjson", "-e",
+             "puts JSON.generate(Psych.safe_load_file(ARGV[0], aliases: false))",
+             str(workflow)], text=True, capture_output=True, check=True,
+        )
+        steps = json.loads(parsed.stdout)["jobs"]["publish-release-image"]["steps"]
+        index, step = next((i, item) for i, item in enumerate(steps)
+                           if item.get("id") == "release")
+        self.assertEqual(1, index)
+        self.assertEqual(0, steps[0]["with"]["fetch-depth"])
+        self.assertFalse(steps[0]["with"]["persist-credentials"])
+        self.assertEqual("bash", step["shell"])
+
+        repo = self.root / "release-context"
+        repo.mkdir()
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", *args], cwd=repo, text=True,
+                                  capture_output=True, check=True).stdout.strip()
+
+        git("init", "--object-format=sha1", "--initial-branch=main")
+        git("config", "user.name", "Release fixture")
+        git("config", "user.email", "release-fixture@example.test")
+        git("commit", "--allow-empty", "-m", "historical main")
+        ancestor = git("rev-parse", "HEAD")
+        git("commit", "--allow-empty", "-m", "current main")
+        main = git("rev-parse", "HEAD")
+        git("update-ref", "refs/remotes/origin/main", main)
+        git("checkout", "--detach", ancestor)
+        git("commit", "--allow-empty", "-m", "unmerged candidate")
+        unmerged = git("rev-parse", "HEAD")
+        output = self.root / "github-output"
+
+        def verify(commit: str, expected: bool) -> None:
+            git("checkout", "--detach", commit)
+            output.write_text("", encoding="utf-8")
+            result = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step["run"]],
+                cwd=repo, capture_output=True, text=True,
+                env={**os.environ, "BASH_ENV": "/dev/null",
+                     "GITHUB_REF": "refs/tags/v1.2.3", "GITHUB_SHA": commit,
+                     "RELEASE_TAG": "v1.2.3", "GITHUB_OUTPUT": str(output)},
+                check=False,
+            )
+            if expected:
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(f"release_sha={commit}\n", output.read_text(encoding="utf-8"))
+            else:
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("", output.read_text(encoding="utf-8"))
+
+        verify(ancestor, True)
+        verify(main, True)
+        verify(unmerged, False)
+        git("update-ref", "-d", "refs/remotes/origin/main")
+        verify(main, False)
 
     def test_release_workflow_only_signing_job_has_oidc_write(self) -> None:
         workflow_path = ROOT / ".github" / "workflows" / "release-supply-chain.yml"
