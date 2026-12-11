@@ -9,6 +9,58 @@ namespace Coglatas.Tests.Groups;
 public sealed partial class GroupServiceUpdateValidationTests
 {
     [Fact]
+    public async Task GroupListingDeniesDeletedWorkspaceWithActiveMembership()
+        => await AssertGroupListingWorkspaceDeletionAsync(null);
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public async Task PostgreSqlGroupListingDeniesDeletedWorkspaceWithActiveMembership()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), AssertGroupListingWorkspaceDeletionAsync);
+    }
+
+    private static async Task AssertGroupListingWorkspaceDeletionAsync(string? connection)
+    {
+        await using var fixture = await Fixture.CreateAsync(connection);
+        fixture.Workspace.Status = WorkspaceStatus.Active;
+        fixture.Context.WorkspaceMembers.Add(new WorkspaceMember
+        {
+            WorkspaceId = fixture.Workspace.Id, UserId = fixture.User.Id,
+            Role = WorkspaceRole.Member, Status = MembershipStatus.Active
+        });
+        await fixture.Context.SaveChangesAsync();
+
+        var active = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(active.IsSuccess);
+        Assert.NotNull(active.Value);
+        Assert.Contains(active.Value, group => group.Id == fixture.Subject.Id);
+        Assert.DoesNotContain(active.Value, group => group.Id == fixture.ForeignParent.Id);
+
+        fixture.Workspace.Status = WorkspaceStatus.Archived;
+        await fixture.Context.SaveChangesAsync();
+        var archived = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(archived.IsSuccess);
+        Assert.NotNull(archived.Value);
+        Assert.Contains(archived.Value, group => group.Id == fixture.Subject.Id);
+
+        fixture.Workspace.Status = WorkspaceStatus.Deleted;
+        await fixture.Context.SaveChangesAsync();
+        var membership = await fixture.Context.WorkspaceMembers.AsNoTracking().SingleAsync(member =>
+            member.WorkspaceId == fixture.Workspace.Id && member.UserId == fixture.User.Id);
+        Assert.Equal(MembershipStatus.Active, membership.Status);
+        Assert.Equal(GroupStatus.Active, (await fixture.Context.Groups.AsNoTracking()
+            .SingleAsync(group => group.Id == fixture.Subject.Id)).Status);
+
+        var deleted = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.False(deleted.IsSuccess);
+        Assert.Null(deleted.Value);
+        Assert.Equal("Workspace not found.", deleted.Error);
+        Assert.Equal(0, fixture.Unit.SaveCalls);
+        Assert.Empty(fixture.Audit.Entries);
+    }
+
+    [Fact]
     public async Task CreatedGroupLifecyclePreservesMembershipHistoryAndCallerTransaction()
         => await AssertCreatedGroupLifecycleAsync(null);
 
