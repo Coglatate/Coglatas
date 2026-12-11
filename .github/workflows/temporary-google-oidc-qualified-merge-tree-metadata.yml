@@ -1,0 +1,41 @@
+name: Qualified OIDC merge tree metadata (temporary)
+on:
+  push:
+    branches: ['verification/google-oidc-qualified-merge-tree-materialization-20261212']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Export only verified tree metadata and overlapping recipe blob identities
+        run: |
+          set -euo pipefail
+          candidate='047ec898a2b8376cade5904dd8048be8273dcaa7'
+          upstream='bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
+          expected='971ec27c166ccad1b76358e3d0aaa2ab4e62b402'
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-qualified-merge-tree-metadata.yml'
+          test "$(git merge-tree --write-tree "$candidate" "$upstream")" = "$expected"
+          python3 - "$candidate" "$upstream" "$expected" <<'PY'
+          import json, re, subprocess, sys
+          candidate, upstream, expected = sys.argv[1:]
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True)
+          paths = git('diff', '--name-only', candidate, expected).splitlines()
+          assert len(paths) == 30 and len(set(paths)) == 30
+          entries = []
+          for path in paths:
+              match = re.fullmatch(r'([0-7]{6}) blob ([a-f0-9]{40})\t(.+)\n', git('ls-tree', expected, '--', path))
+              assert match and match.group(3) == path
+              mode, sha = match.group(1, 2)
+              assert mode in ('100644', '100755')
+              entries.append({'path': path, 'mode': mode, 'type': 'blob', 'sha': sha})
+          data = {'baseTree': git('rev-parse', candidate + '^{tree}').strip(), 'expectedTree': expected,
+                  'productHead': candidate, 'upstream': upstream, 'entries': entries}
+          print('QUALIFIED_TREE_METADATA ' + json.dumps(data, sort_keys=True))
+          PY
