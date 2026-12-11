@@ -33,7 +33,6 @@ jobs:
       staging_ref: ${{ steps.publish.outputs.staging_ref }}
 
     env:
-      SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
       DOCKER_BUILDKIT: "1"
       BUILDKIT_PROGRESS: plain
 
@@ -70,9 +69,9 @@ jobs:
             echo "GitHub release event SHA does not match the checked out tag commit." >&2
             exit 1
           }
-          # Trusted-source boundary: only commits already merged into main may
-          # reach the licensed build and the signing path. Fail before any
-          # repository-controlled script runs with the license or token.
+          # Defense in depth for this reviewed workflow: validate the source
+          # before build and SBOM steps receive the license. External release
+          # ref and environment protections remain independently required.
           git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null || {
             echo "origin/main is not available to verify the release commit." >&2
             exit 1
@@ -103,6 +102,8 @@ jobs:
       - name: Build licensed release image
         id: build
         shell: bash
+        env:
+          SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
         run: |
           set -euo pipefail
           test -n "${SYNCFUSION_LICENSE:-}" || {
@@ -176,6 +177,7 @@ jobs:
       - name: Generate registry-digest SBOMs
         shell: bash
         env:
+          SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
           SUBJECT: ${{ steps.publish.outputs.subject }}
           SUBJECT_DIGEST: ${{ steps.publish.outputs.subject_digest }}
           RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
