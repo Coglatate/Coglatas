@@ -1,0 +1,410 @@
+name: Google OIDC actual image persistent key-ring continuity qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-actual-keyring-continuity-20261211']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  actual-keyring-continuity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: fixture-only-2bd8e67c49a14f3a
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      ASPNETCORE_ENVIRONMENT: Test
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=fixture-only-2bd8e67c49a14f3a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind exact candidate and migrate isolated database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          candidate='d3b753f430e5eb3f57543f42f262e7915adcd241'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-actual-keyring-continuity.yml'
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+          dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --locked-mode --disable-parallel --verbosity minimal
+          dotnet build src/Coglatas.Web/Coglatas.Web.csproj --configuration Release --no-restore --disable-build-servers -m:1 -warnaserror
+          dotnet tool restore
+          dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Verify and load the successful ordinary PR runtime artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate='d3b753f430e5eb3f57543f42f262e7915adcd241'
+          source='1ffa362e0633399453f541c5db5acea026ad629b'
+          run_id=48701175730
+          artifact_id=16481278109
+          expected_digest='e1869a0c409a10d9e0d0fa991e715f00f1e6f5dc14c1d98442c493f0e0d5135a'
+          directory="$(mktemp -d)"
+          trap 'rm -rf "$directory"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$directory/run.json"
+          jq -e --arg source "$source" --arg candidate "$candidate" '
+            .status == "completed" and .conclusion == "success" and
+            .event == "pull_request" and
+            (.head_sha == $source or .head_sha == $candidate)
+          ' "$directory/run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" > "$directory/artifacts.json"
+          jq -e --argjson id "$artifact_id" --arg digest "sha256:$expected_digest" '
+            [.artifacts[] | select(.id == $id and .name == "pr-functional-runtime" and
+              .expired == false and .digest == $digest)] | length == 1
+          ' "$directory/artifacts.json" >/dev/null
+          source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$source" --jq '.tree.sha')"
+          test "$source_tree" = "$(git rev-parse "$candidate^{tree}")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$directory/runtime.zip"
+          printf '%s  %s\n' "$expected_digest" "$directory/runtime.zip" | sha256sum --check --status
+          unzip -q "$directory/runtime.zip" -d "$directory/runtime"
+          test "$(cat "$directory/runtime/source-sha")" = "$source"
+          test "$(cat "$directory/runtime/pr-head-sha")" = "$candidate"
+          image="coglatas-pr-functional:$source"
+          test "$(cat "$directory/runtime/runtime-image-name")" = "$image"
+          expected_image_id="$(cat "$directory/runtime/runtime-image-id")"
+          [[ "$expected_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker load --input "$directory/runtime/runtime-image.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$expected_image_id"
+          docker tag "$image" "coglatas-oidc-startup:$GITHUB_RUN_ID"
+          test "$(docker image inspect --format '{{.Id}}' "coglatas-oidc-startup:$GITHUB_RUN_ID")" = "$expected_image_id"
+          printf 'Verified exact PR runtime archive SHA-256, producer tree and loaded image identity.\n'
+      - name: Exercise actual Program cookie and CSRF continuity with shared and isolated key volumes
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+          import time
+          import uuid
+          import xml.etree.ElementTree as ET
+
+          candidate = 'd3b753f430e5eb3f57543f42f262e7915adcd241'
+          image = 'coglatas-oidc-startup:' + os.environ['GITHUB_RUN_ID']
+          pg = os.environ['POSTGRES_CONTAINER']
+          project = 'oidc-keyring-' + uuid.uuid4().hex[:12]
+          network = project + '-network'
+          shared = project + '-shared'
+          isolated = project + '-isolated'
+          marker = 'synthetic-oidc-' + uuid.uuid4().hex
+          local_secret = 'Fixture!' + uuid.uuid4().hex + 'Aa9'
+          db_secret = 'fixture-only-2bd8e67c49a14f3a'
+          email = 'keyring-fixture@example.test'
+          protected = [marker, local_secret, db_secret]
+          target = '/run/secrets/coglatas_google_oidc_client_secret'
+          names = []
+          volumes = []
+          outcomes = {}
+
+          def run(args, label, *, stdin=None, required=True, timeout=120):
+              try:
+                  result = subprocess.run(args, input=stdin, text=True, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, timeout=timeout)
+              except (OSError, subprocess.SubprocessError):
+                  raise AssertionError(label + ': controlled process could not execute') from None
+              if any(value in result.stderr for value in protected):
+                  raise AssertionError(label + ': protected material in diagnostics')
+              if required and result.returncode:
+                  raise AssertionError(label + ': exit=' + str(result.returncode))
+              return result
+
+          def safe_logs(name):
+              value = run(['docker', 'logs', name], 'application diagnostics').stdout
+              assert not any(secret in value for secret in protected), 'Protected material in application logs'
+
+          def record(name):
+              outcomes[name] = True
+              print('PASS ' + name, flush=True)
+
+          def curl(name, method, path, cookies=None, token=None, body=None, form=False):
+              # Credentials, cookies and CSRF tokens stay in an in-memory config
+              # supplied on stdin; no curl traces, command-line values or artifacts.
+              args = ['docker', 'exec', '-i', name, 'curl', '--ipv4', '--silent', '--show-error',
+                      '--max-time', '15', '--include', '--request', method, '--config', '-']
+              cfg = ['url = ' + json.dumps('http://localhost:8080' + path)]
+              headers = ['X-Forwarded-For: 192.0.2.10', 'X-Forwarded-Proto: https',
+                         'X-Forwarded-Host: portal.example.test']
+              if cookies:
+                  headers.append('Cookie: ' + '; '.join(k + '=' + v for k, v in cookies.items()))
+              if token is not None:
+                  headers.append('X-CSRF-Token: ' + token)
+              if body is not None or form:
+                  headers.append('Content-Type: ' + ('application/x-www-form-urlencoded' if form else 'application/json'))
+                  cfg.append('data = ' + json.dumps('' if form else json.dumps(body, separators=(',', ':'))))
+              cfg.extend('header = ' + json.dumps(value) for value in headers)
+              result = run(args, method + ' ' + path, stdin='\n'.join(cfg) + '\n')
+              head, separator, payload = result.stdout.partition('\n\n')
+              assert separator, 'Missing controlled HTTP header boundary'
+              lines = head.splitlines()
+              match = re.fullmatch(r'HTTP/\S+ (\d{3})(?: .*)?', lines[0])
+              assert match, 'Invalid controlled HTTP status'
+              received = {}
+              for line in lines[1:]:
+                  key, _, value = line.partition(':')
+                  if key.lower() == 'set-cookie':
+                      pair = value.strip().split(';', 1)[0]
+                      cookie, _, content = pair.partition('=')
+                      if content:
+                          assert '\r' not in content and '\n' not in content
+                          received[cookie] = content
+                          if cookie in ('.Coglatas.Auth', '.Coglatas.Csrf'):
+                              assert 'secure' in value.lower() and 'httponly' in value.lower()
+                              protected.append(content)
+              return int(match.group(1)), payload, received
+
+          def expect(name, method, path, status, **kwargs):
+              actual, body, cookies = curl(name, method, path, **kwargs)
+              assert actual == status, method + ' ' + path + ': expected ' + str(status) + ', observed ' + str(actual)
+              return body, cookies
+
+          def csrf(name, cookies=None):
+              payload, received = expect(name, 'GET', '/api/security/csrf-token', 200, cookies=cookies)
+              document = json.loads(payload)
+              assert document['headerName'] == 'X-CSRF-Token' and document['token']
+              token = document['token']
+              protected.append(token)
+              updated = dict(cookies or {})
+              updated.update(received)
+              assert '.Coglatas.Csrf' in updated
+              return token, updated
+
+          def me(name, cookies, expected_user):
+              payload, _ = expect(name, 'GET', '/api/auth/me', 200, cookies=cookies)
+              assert json.loads(payload)['userId'] == expected_user, 'Canonical user changed'
+
+          def denied(name, cookies):
+              expect(name, 'GET', '/api/auth/me', 401, cookies=cookies)
+
+          def oidc(name, cookies, token, status):
+              expect(name, 'POST', '/api/auth/google/start', status, cookies=cookies, token=token, form=True)
+
+          def sql(statement):
+              return run(['docker', 'exec', pg, 'psql', '-X', '-U', 'coglatas_ci', '-d', 'coglatas_ci',
+                          '-v', 'ON_ERROR_STOP=1', '-Atc', statement], 'database authority').stdout.strip()
+
+          def ring_metadata(name, uid):
+              result = run(['docker', 'exec', name, 'find', '/app/data/protection-keys', '-maxdepth', '1',
+                            '-type', 'f', '-name', 'key-*.xml', '-printf', '%f %m %U\n'], 'key file metadata')
+              counts = {'keyFiles': 0, 'plaintextMasterKeys': 0, 'encryptedSecrets': 0, 'ownerOnlyFiles': 0}
+              for line in result.stdout.splitlines():
+                  file, mode, owner = line.split()
+                  assert re.fullmatch(r'key-[a-fA-F0-9-]{36}\.xml', file)
+                  assert owner == uid and int(mode, 8) & 0o077 == 0, 'Key file not owner-only'
+                  counts['ownerOnlyFiles'] += 1
+                  # Never publish XML, key IDs, key material or hashes of key material.
+                  xml = run(['docker', 'exec', name, 'cat', '/app/data/protection-keys/' + file],
+                            'private synthetic XML inspection').stdout
+                  try:
+                      document = ET.fromstring(xml)
+                  except ET.ParseError:
+                      raise AssertionError('Invalid persisted key XML') from None
+                  elements = list(document.iter())
+                  local = lambda item: item.tag.rsplit('}', 1)[-1]
+                  counts['keyFiles'] += 1
+                  counts['encryptedSecrets'] += sum(local(e) == 'encryptedSecret' for e in elements)
+                  counts['plaintextMasterKeys'] += sum(
+                      local(e) == 'masterKey' and any(local(c) == 'value' and bool(c.text) for c in e)
+                      for e in elements)
+              assert counts['keyFiles'] > 0, 'Missing persisted key positive control'
+              assert counts['plaintextMasterKeys'] + counts['encryptedSecrets'] > 0, 'Unclassified key descriptor'
+              return counts
+
+          image_id = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image], 'exact image').stdout.strip()
+          assert re.fullmatch(r'sha256:[a-f0-9]{64}', image_id)
+          uid = run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u'],
+                    'runtime UID').stdout.strip()
+          assert re.fullmatch(r'[1-9][0-9]*', uid)
+          run(['docker', 'network', 'create', '--internal', network], 'isolated network')
+          try:
+              run(['docker', 'network', 'connect', '--alias', 'oidc-postgres', network, pg], 'attach PostgreSQL')
+              assert run(['docker', 'network', 'inspect', '--format', '{{.Internal}}', network],
+                         'internal network').stdout.strip() == 'true'
+              for volume in (shared, isolated):
+                  run(['docker', 'volume', 'create', '--label', 'coglatas.qualification=' + project, volume], 'isolated key volume')
+                  volumes.append(volume)
+              with tempfile.TemporaryDirectory(prefix='oidc-keyring-') as tmp:
+                  credential = pathlib.Path(tmp) / 'credential'
+                  credential.write_text(marker + '\n', encoding='utf-8')
+                  credential.chmod(0o400)
+                  run(['sudo', 'chown', uid, str(credential)], 'protect synthetic secret')
+
+                  def start(suffix, volume, seed=False):
+                      name = project + '-' + suffix
+                      names.append(name)
+                      env = {
+                          'ASPNETCORE_ENVIRONMENT': 'Production',
+                          'DOTNET_ENVIRONMENT': 'Production',
+                          'ConnectionStrings__DefaultConnection': 'Host=oidc-postgres;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=' + db_secret,
+                          'AllowedHosts': 'localhost;portal.example.test',
+                          'DataProtection__KeysPath': '/app/data/protection-keys',
+                          'FileStorage__Provider': 'LocalFileSystem',
+                          'FileStorage__RootPath': '/app/storage/uploads',
+                          'Tenancy__AppMode': 'OnPremSingleTenant',
+                          'Tenancy__TenantResolutionStrategy': 'ConfigDefault',
+                          'Tenancy__DefaultTenantSlug': 'default',
+                          'Tenancy__AllowTenantSwitching': 'false',
+                          'Tenancy__SeedOnStartup': 'true',
+                          'Security__RequireHttps': 'true',
+                          'Security__EnableHsts': 'true',
+                          'Security__CookieSecurePolicy': 'Always',
+                          'ReverseProxy__TrustForwardedHeaders': 'true',
+                          'ReverseProxy__RequireHeaderSymmetry': 'true',
+                          'ReverseProxy__TrustedProxies__0': '127.0.0.1',
+                          'Authentication__Google__Enabled': 'true',
+                          'Authentication__Google__ConnectionId': '11111111-2222-4333-8444-555555555555',
+                          'Authentication__Google__ClientId': 'synthetic-client',
+                          'Authentication__Google__PublicOrigin': 'https://portal.example.test',
+                          'Authentication__Google__ClientSecretFile': target,
+                          'COGLATAS_SEED_ADMIN_ENABLED': str(seed).lower(),
+                      }
+                      if seed:
+                          env.update(COGLATAS_SEED_ADMIN_EMAIL=email,
+                                     COGLATAS_SEED_ADMIN_USERNAME='Synthetic key-ring operator',
+                                     COGLATAS_SEED_ADMIN_PASSWORD=local_secret)
+                      args = ['docker', 'run', '-d', '--pull', 'never', '--name', name,
+                              '--network', network, '--ulimit', 'core=0',
+                              '--mount', 'type=volume,source=' + volume + ',target=/app/data/protection-keys',
+                              '--mount', 'type=bind,source=' + str(credential) + ',target=' + target + ',readonly']
+                      for key, value in env.items():
+                          args.extend(['--env', key + '=' + value])
+                      run(args + [image], suffix + '-start')
+                      deadline = time.monotonic() + 120
+                      while time.monotonic() < deadline:
+                          state = json.loads(run(['docker', 'inspect', '--format', '{{json .State}}', name], suffix + '-state').stdout)
+                          assert state['Running'], suffix + ' exited before readiness'
+                          probe = run(['docker', 'exec', name, 'curl', '--ipv4', '--fail', '--silent', '--max-time', '5',
+                                       'http://localhost:8080/health/ready'], suffix + '-ready', required=False)
+                          if probe.returncode == 0 and json.loads(probe.stdout).get('status') == 'OK':
+                              break
+                          time.sleep(1)
+                      else:
+                          raise AssertionError(suffix + ' readiness timed out')
+                      assert run(['docker', 'inspect', '--format', '{{.Image}}', name], suffix + '-image').stdout.strip() == image_id
+                      assert run(['docker', 'exec', name, 'id', '-u'], suffix + '-uid').stdout.strip() == uid
+                      mounts = json.loads(run(['docker', 'inspect', '--format', '{{json .Mounts}}', name], suffix + '-mounts').stdout)
+                      key_mount = [m for m in mounts if m['Destination'] == '/app/data/protection-keys']
+                      secret_mount = [m for m in mounts if m['Destination'] == target]
+                      assert len(key_mount) == 1 and key_mount[0]['Type'] == 'volume' and key_mount[0]['Name'] == volume
+                      assert len(secret_mount) == 1 and secret_mount[0]['RW'] is False
+                      assert not json.loads(run(['docker', 'inspect', '--format', '{{json .HostConfig.PortBindings}}', name],
+                                                suffix + '-no-ports').stdout)
+                      return name
+
+                  def remove(name):
+                      safe_logs(name)
+                      run(['docker', 'rm', '-f', name], 'remove fixture')
+                      names.remove(name)
+
+                  a = start('a', shared, seed=True)
+                  anon_token, anon = csrf(a)
+                  oidc(a, anon, None, 403)
+                  oidc(a, anon, anon_token, 404)
+                  record('anonymous_oidc_csrf_positive_and_negative')
+                  login_body, login_cookies = expect(a, 'POST', '/api/auth/login', 200, cookies=anon, token=anon_token,
+                                                     body={'email': email, 'password': local_secret})
+                  user = json.loads(login_body)['userId']
+                  assert uuid.UUID(user).int != 0 and '.Coglatas.Auth' in login_cookies
+                  auth = dict(anon)
+                  auth.update(login_cookies)
+                  me(a, auth, user)
+                  auth_token, auth = csrf(a, auth)
+                  assert sql('SELECT count(*) FROM sessions') == '1'
+                  metadata = ring_metadata(a, uid)
+                  record('persisted_key_file_metadata_and_local_cookie')
+
+                  b = start('b', shared)
+                  me(b, auth, user)
+                  oidc(b, anon, anon_token, 404)
+                  record('shared_ring_cross_container_cookie_and_csrf')
+
+                  negative = start('negative', isolated)
+                  denied(negative, auth)
+                  oidc(negative, anon, anon_token, 403)
+                  new_token, new_anon = csrf(negative)
+                  oidc(negative, new_anon, new_token, 404)
+                  negative_metadata = ring_metadata(negative, uid)
+                  record('isolated_ring_rejects_foreign_cookie_and_csrf_with_live_positive_control')
+                  remove(negative)
+
+                  old_id = run(['docker', 'inspect', '--format', '{{.Id}}', a], 'original identity').stdout.strip()
+                  remove(a)
+                  replacement = start('replacement', shared)
+                  assert run(['docker', 'inspect', '--format', '{{.Id}}', replacement], 'replacement identity').stdout.strip() != old_id
+                  me(replacement, auth, user)
+                  oidc(replacement, anon, anon_token, 404)
+                  record('recreated_container_preserves_cookie_and_csrf')
+                  assert sql('SELECT count(*) FROM sessions') == '1'
+                  expect(b, 'POST', '/api/auth/logout', 200, cookies=auth, token=auth_token)
+                  denied(b, auth)
+                  denied(replacement, auth)
+                  assert sql('SELECT count(*) FROM sessions WHERE "RevokedAt" IS NOT NULL') == '1'
+                  assert sql('SELECT count(*) FROM federated_identity_connections') == '0'
+                  assert sql('SELECT count(*) FROM federated_identity_links') == '0'
+                  record('cross_container_logout_revokes_persisted_session_without_provider_admission')
+                  remove(replacement)
+                  remove(b)
+              assert len(outcomes) == 5
+          finally:
+              for name in names:
+                  run(['docker', 'rm', '-f', name], 'remove controlled fixture', required=False)
+              run(['docker', 'network', 'disconnect', network, pg], 'detach PostgreSQL', required=False)
+              run(['docker', 'network', 'rm', network], 'remove isolated network')
+              for volume in volumes:
+                  run(['docker', 'volume', 'rm', volume], 'remove isolated key volume')
+          receipt = {
+              'schemaVersion': 1, 'candidateSha': candidate,
+              'scope': 'ACTUAL_PR_IMAGE_SYNTHETIC_KEYRING_CONTINUITY_ONLY',
+              'producerRunId': 48701175730, 'producerArtifactId': 16481278109,
+              'producerSourceSha': '1ffa362e0633399453f541c5db5acea026ad629b',
+              'producerArchiveSha256': 'e1869a0c409a10d9e0d0fa991e715f00f1e6f5dc14c1d98442c493f0e0d5135a',
+              'runtimeImageId': image_id, 'runtimeUid': int(uid),
+              'cases': outcomes, 'sharedKeyMetadata': metadata, 'isolatedKeyMetadata': negative_metadata,
+              'providerNetwork': False, 'externalTlsTerminationQualified': False,
+              'productionKeyEncryptionQualified': False, 'release': 'RELEASE_NO_GO'
+          }
+          output = pathlib.Path('artifacts/oidc-actual-keyring/receipt.json')
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+          PY
+      - name: Upload sanitized finite key-ring qualification receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-actual-keyring-continuity
+          path: artifacts/oidc-actual-keyring/receipt.json
+          if-no-files-found: error
+          retention-days: 7
