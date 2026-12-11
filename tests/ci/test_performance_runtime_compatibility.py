@@ -158,12 +158,19 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 recipe = (ROOT / relative_path).read_text(encoding='utf-8').replace('\\\n', ' ')
                 self.assertEqual(1, recipe.count(theme_check))
                 current = collector.production_runtime_identity(self.image, recipe, self.packages)
-                without = recipe.replace(theme_check, '')
+                directory_fix = "RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +"
+                self.assertEqual(1, recipe.count(directory_fix))
+                self.assertLess(recipe.index(directory_fix), recipe.index('USER $APP_UID'))
+                without = recipe.replace(theme_check, '').replace(directory_fix, '')
                 self.assertNotEqual(current, collector.production_runtime_identity(self.image, without, self.packages))
-                for changed in (recipe.replace(theme_check, theme_check + '\nRUN touch /unexpected'),
+                for changed in (recipe.replace(theme_check, ''),
+                                recipe.replace(directory_fix, ''),
+                                recipe.replace(directory_fix, directory_fix.replace('0750', '0777')),
+                                recipe.replace(directory_fix, '').replace('USER $APP_UID', 'USER $APP_UID\n' + directory_fix),
+                                recipe.replace(theme_check, theme_check + '\nRUN touch /unexpected'),
                                 recipe.replace(theme_check, theme_check + '\n' + theme_check),
                                 recipe.replace(theme_check, theme_check.replace('test -r', 'test -w')),
-                                without.replace('USER $APP_UID', theme_check + '\nUSER $APP_UID')):
+                                recipe.replace(theme_check, '').replace('USER $APP_UID', theme_check + '\nUSER $APP_UID')):
                     with self.assertRaises(collector.PerformanceContractError):
                         collector.production_runtime_identity(self.image, changed, self.packages)
 
