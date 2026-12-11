@@ -36,11 +36,12 @@ public sealed class FeedbackExportMaintenanceCycle
 {
     private readonly FeedbackExportMaintenanceCyclePolicy _policy;
     private readonly IFeedbackExportMaintenanceTenantPageRunner _pages;
+    private readonly FeedbackExportOperationalMetrics? _metrics;
     private FeedbackExportMaintenanceDispatchPosition? _after;
     private int _running;
 
     public FeedbackExportMaintenanceCycle(FeedbackExportMaintenanceCyclePolicy policy,
-        IFeedbackExportMaintenanceTenantPageRunner pages)
+        IFeedbackExportMaintenanceTenantPageRunner pages, FeedbackExportOperationalMetrics? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(pages);
@@ -53,6 +54,7 @@ public sealed class FeedbackExportMaintenanceCycle
         ValidateLimit(policy.PagesPerCycle);
         _policy = policy;
         _pages = pages;
+        _metrics = metrics;
     }
 
     public async Task<FeedbackExportMaintenanceCycleResult> RunAsync(CancellationToken token)
@@ -72,7 +74,7 @@ public sealed class FeedbackExportMaintenanceCycle
                 var page = await _pages.TryRunPageAsync(_policy, _after, token);
                 token.ThrowIfCancellationRequested();
                 if (page is null)
-                    return new(completed, observed, unavailable, false, true);
+                    return Finish(new(completed, observed, unavailable, false, true));
 
                 ValidatePage(page, _after);
                 // Advance only after the awaited runner has disposed its
@@ -83,16 +85,26 @@ public sealed class FeedbackExportMaintenanceCycle
                 unavailable += page.Observations.Count(item => item.Receipt is null);
                 _after = page.Continuation;
 
+                // Observe only acknowledged pages. A telemetry failure
+                // cannot undo this cursor or a committed maintenance pass.
+                _metrics?.RecordMaintenancePage(page);
+
                 if (_after is null)
-                    return new(completed, observed, unavailable, true, false);
+                    return Finish(new(completed, observed, unavailable, true, false));
             }
 
-            return new(completed, observed, unavailable, false, false);
+            return Finish(new(completed, observed, unavailable, false, false));
         }
         finally
         {
             Volatile.Write(ref _running, 0);
         }
+    }
+
+    private FeedbackExportMaintenanceCycleResult Finish(FeedbackExportMaintenanceCycleResult result)
+    {
+        _metrics?.RecordMaintenanceCycle(result);
+        return result;
     }
 
     private void ValidatePage(FeedbackExportMaintenanceDispatchResult page,
