@@ -11,7 +11,9 @@ submissions, values, receipt records, capacity and acceptance audit records.
 
 The existing PR CI backend result check requires the named basic journeys in
 `scripts/ci/aq-basic-required-tests.txt` whenever the backend selection is full
-or includes the AQ namespace. The existing TRX verifier rejects missing tests and
+or includes the AQ namespace. The additive CI router selects AQ for shared Forms,
+AQ/feedback backend sources, AQ frontend changes and the required-test manifest;
+existing test owners remain selected. The existing TRX verifier rejects missing tests and
 nonpassing or skipped results. No required context, test threshold, authorization
 rule, feature flag, deployment or numerical performance policy is changed.
 
