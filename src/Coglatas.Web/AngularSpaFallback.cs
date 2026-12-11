@@ -1,4 +1,5 @@
 using Coglatas.Web.Models;
+using Microsoft.Extensions.FileProviders;
 
 namespace Coglatas.Web;
 
@@ -36,6 +37,27 @@ public static class AngularSpaFallback
     public static bool HasAngularBuild(string webRootPath) =>
         File.Exists(Path.Combine(webRootPath, "index.html")) &&
         File.Exists(Path.Combine(webRootPath, BuildMarkerFileName));
+
+    public static void UseAngularStaticFiles(WebApplication app, string webRootPath)
+    {
+        // The independently assembled Angular artifact is not part of the .NET
+        // producer's static-web-asset inventory. Resolve it from the same physical
+        // root used by the build marker and SPA fallback rather than an inventory
+        // captured before the frontend artifact was restored.
+        PhysicalFileProvider? provider = Directory.Exists(webRootPath)
+            ? new PhysicalFileProvider(webRootPath)
+            : null;
+        if (provider is not null)
+            app.Lifetime.ApplicationStopped.Register(provider.Dispose);
+
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = provider ?? app.Environment.WebRootFileProvider,
+            RequestPath = AppRequestPath,
+            OnPrepareResponse = context =>
+                ApplyStaticFileHeaders(context.Context.Response, context.Context.Request.Path)
+        });
+    }
 
     public static void MapEndpointFallback(IApplicationBuilder app, string webRootPath)
     {
