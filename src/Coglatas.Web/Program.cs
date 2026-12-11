@@ -256,7 +256,12 @@ app.Use(async (context, next) =>
     await next();
 });
 
-AngularSpaFallback.UseAngularStaticFiles(app, webRootPath);
+app.UseStaticFiles(new StaticFileOptions
+{
+    RequestPath = AngularSpaFallback.AppRequestPath,
+    OnPrepareResponse = context =>
+        AngularSpaFallback.ApplyStaticFileHeaders(context.Context.Response, context.Context.Request.Path)
+});
 
 app.UseRouting();
 app.UseCors(HttpSecurityPolicy.CorsPolicyName);
