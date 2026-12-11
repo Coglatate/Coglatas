@@ -166,6 +166,12 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertIn('apt-get -o Acquire::Retries=3 --error-on=any update', runtime)
                 self.assertIn('apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade', runtime)
                 self.assertIn('apt libapt-pkg7.0', runtime)
+                self.assertIn('libc6 libc-bin libc-gconv-modules-extra', runtime)
+                for package in ('libc6', 'libc-bin', 'libc-gconv-modules-extra'):
+                    self.assertIn(
+                        f'''dpkg --compare-versions "$(dpkg-query -W -f='${{Version}}' {package})" ge 2.43-2ubuntu2.8''',
+                        runtime,
+                    )
                 self.assertIn('dpkg --compare-versions', runtime)
                 self.assertIn('apt-get -o Acquire::Retries=3 install -y --no-install-recommends', runtime)
                 self.assertNotIn('Acquire::Retries=0', runtime)
