@@ -562,6 +562,15 @@ while IFS= read -r -d '' path; do
       ;;
   esac
 
+  # AQ uses the shared Forms authority and its own native test namespace.
+  # Preserve every preexisting route and add the AQ regression owner for its
+  # product sources, UI changes and required-test manifest.
+  case "$path" in
+    src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs|src/Coglatas.Domain/Entities/FormDesign*.cs|src/Coglatas.Domain/Entities/PublishedSurveyAppearance.cs|src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Infrastructure/Persistence/FormRepository.cs|src/Coglatas.Infrastructure/Persistence/SurveyFeedback/*|src/Coglatas.Infrastructure/Persistence/Configurations/Survey*.cs|src/Coglatas.Infrastructure/Persistence/Configurations/FormConfigurations.cs|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/Feedback*.cs|src/Coglatas.Web/Controllers/PresentationFeedbackController.cs|src/Coglatas.Web/Controllers/SurveyFeedbackControllerBase.cs|src/Coglatas.Web/Controllers/FormsController.cs|frontend/src/app/features/aq/*|scripts/ci/aq-basic-required-tests.txt)
+      add_backend_scope "Aq"
+      ;;
+  esac
+
   # Frontend routing.
   case "$path" in
     frontend/package.json|frontend/package-lock.json|frontend/.npmrc|frontend/angular.json|frontend/tsconfig*.json)
