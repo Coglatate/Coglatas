@@ -4,6 +4,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 
 namespace Coglatas.Web.Security;
 
@@ -18,9 +19,13 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
     private const int MaxPasswordBytes = 4096;
     private const int MaxPreviousCertificates = 4;
     private readonly X509Certificate2[] _certificates;
+    private readonly int _existingKeyCount;
 
-    private DataProtectionCertificateConfiguration(X509Certificate2[] certificates) =>
+    private DataProtectionCertificateConfiguration(X509Certificate2[] certificates, int existingKeyCount)
+    {
         _certificates = certificates;
+        _existingKeyCount = existingKeyCount;
+    }
 
     internal static DataProtectionCertificateConfiguration? Load(IConfiguration configuration)
     {
@@ -43,7 +48,7 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
             if (string.IsNullOrWhiteSpace(keysPath) || !Path.IsPathFullyQualified(keysPath))
                 throw InvalidConfiguration();
             var ring = Path.GetFullPath(keysPath);
-            RequireEncryptedExistingRing(ring);
+            var existingKeyCount = RequireEncryptedExistingRing(ring);
 
             if (section.GetChildren().Any(child => child.Key is not ("Mode" or "Current" or "Previous")))
                 throw InvalidConfiguration();
@@ -60,7 +65,7 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
             if (loaded.Select(certificate => certificate.Thumbprint).Distinct(StringComparer.OrdinalIgnoreCase).Count() != loaded.Count)
                 throw InvalidConfiguration();
 
-            return new DataProtectionCertificateConfiguration(loaded.ToArray());
+            return new DataProtectionCertificateConfiguration(loaded.ToArray(), existingKeyCount);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                            CryptographicException or ArgumentException or NotSupportedException or
@@ -77,6 +82,22 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
     internal void Configure(IDataProtectionBuilder builder) =>
         builder.ProtectKeysWithCertificate(_certificates[0])
             .UnprotectKeysWithAnyCertificate(_certificates);
+
+    internal void ValidateExistingKeys(IServiceProvider services)
+    {
+        try
+        {
+            var keys = services.GetRequiredService<IKeyManager>().GetAllKeys();
+            if (keys.Count < _existingKeyCount || keys.Any(key => !key.IsRevoked && key.CreateEncryptor() is null))
+                throw InvalidConfiguration();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                           CryptographicException or ArgumentException or NotSupportedException or
+                                           System.Security.SecurityException or XmlException or InvalidOperationException)
+        {
+            throw InvalidConfiguration();
+        }
+    }
 
     public void Dispose()
     {
@@ -101,38 +122,49 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
             var passwordBytes = ReadBounded(passwordPath, MaxPasswordBytes);
             try
             {
-                var password = new UTF8Encoding(false, true).GetString(passwordBytes);
-                if (password.EndsWith("\r\n", StringComparison.Ordinal))
-                    password = password[..^2];
-                else if (password.EndsWith('\n'))
-                    password = password[..^1];
-                if (password.Length == 0 || password.Any(character => char.IsControl(character) || character == '\uFEFF'))
-                    throw InvalidConfiguration();
-
-                var certificates = X509CertificateLoader.LoadPkcs12Collection(
-                    pfx, password, X509KeyStorageFlags.EphemeralKeySet);
+                var password = new UTF8Encoding(false, true).GetChars(passwordBytes);
                 try
                 {
-                    if (certificates.Count != 1)
+                    var length = password.Length;
+                    if (length >= 2 && password[length - 2] == '\r' && password[length - 1] == '\n')
+                        length -= 2;
+                    else if (length > 0 && password[length - 1] == '\n')
+                        length--;
+                    if (length == 0)
                         throw InvalidConfiguration();
-                    var certificate = certificates[0];
-                    using var rsa = certificate.GetRSAPrivateKey();
-                    if (rsa is null || rsa.KeySize < 2048)
-                        throw InvalidConfiguration();
-                    var now = DateTime.UtcNow;
-                    if (current && (certificate.NotBefore.ToUniversalTime() > now ||
-                                    certificate.NotAfter.ToUniversalTime() <= now))
-                        throw InvalidConfiguration();
-                    var usage = certificate.Extensions.OfType<X509KeyUsageExtension>().SingleOrDefault();
-                    if (usage is not null && !usage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyEncipherment))
-                        throw InvalidConfiguration();
-                    return certificate;
+                    for (var index = 0; index < length; index++)
+                        if (char.IsControl(password[index]) || password[index] == '\uFEFF')
+                            throw InvalidConfiguration();
+
+                    var certificates = X509CertificateLoader.LoadPkcs12Collection(
+                        pfx.AsSpan(), password.AsSpan(0, length), X509KeyStorageFlags.EphemeralKeySet);
+                    try
+                    {
+                        if (certificates.Count != 1)
+                            throw InvalidConfiguration();
+                        var certificate = certificates[0];
+                        using var rsa = certificate.GetRSAPrivateKey();
+                        if (rsa is null || rsa.KeySize < 2048)
+                            throw InvalidConfiguration();
+                        var now = DateTime.UtcNow;
+                        if (current && (certificate.NotBefore.ToUniversalTime() > now ||
+                                        certificate.NotAfter.ToUniversalTime() <= now))
+                            throw InvalidConfiguration();
+                        var usage = certificate.Extensions.OfType<X509KeyUsageExtension>().SingleOrDefault();
+                        if (usage is not null && !usage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyEncipherment))
+                            throw InvalidConfiguration();
+                        return certificate;
+                    }
+                    catch
+                    {
+                        foreach (var certificate in certificates)
+                            certificate.Dispose();
+                        throw;
+                    }
                 }
-                catch
+                finally
                 {
-                    foreach (var certificate in certificates)
-                        certificate.Dispose();
-                    throw;
+                    Array.Clear(password);
                 }
             }
             finally
@@ -187,10 +219,11 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
         }
     }
 
-    private static void RequireEncryptedExistingRing(string ring)
+    private static int RequireEncryptedExistingRing(string ring)
     {
         if (!Directory.Exists(ring))
-            return;
+            return 0;
+        var count = 0;
         // Do not silently mix an existing plaintext key ring with encrypted
         // future keys. A school-authorized migration is a separate operation.
         foreach (var path in Directory.EnumerateFiles(ring, "*.xml", SearchOption.TopDirectoryOnly))
@@ -208,7 +241,9 @@ internal sealed class DataProtectionCertificateConfiguration : IDisposable
                 !document.Descendants().Any(element => element.Name.LocalName == "encryptedSecret") ||
                 document.Descendants().Any(element => element.Name.LocalName == "masterKey"))
                 throw InvalidConfiguration();
+            count++;
         }
+        return count;
     }
 
     private static InvalidOperationException InvalidConfiguration() =>
