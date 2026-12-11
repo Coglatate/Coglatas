@@ -151,6 +151,29 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     collector.production_runtime_identity(self.image, dockerfile.replace(permission_check, ''), self.packages)
 
 
+    def test_theme_readability_check_is_exact_ordered_and_bound_to_runtime_identity(self):
+        theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
+        for relative_path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=relative_path):
+                recipe = (ROOT / relative_path).read_text(encoding='utf-8').replace('\\\n', ' ')
+                self.assertEqual(1, recipe.count(theme_check))
+                current = collector.production_runtime_identity(self.image, recipe, self.packages)
+                directory_fix = "RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +"
+                self.assertEqual(1, recipe.count(directory_fix))
+                self.assertLess(recipe.index(directory_fix), recipe.index('USER $APP_UID'))
+                without = recipe.replace(theme_check, '').replace(directory_fix, '')
+                self.assertNotEqual(current, collector.production_runtime_identity(self.image, without, self.packages))
+                for changed in (recipe.replace(theme_check, ''),
+                                recipe.replace(directory_fix, ''),
+                                recipe.replace(directory_fix, directory_fix.replace('0750', '0777')),
+                                recipe.replace(directory_fix, '').replace('USER $APP_UID', 'USER $APP_UID\n' + directory_fix),
+                                recipe.replace(theme_check, theme_check + '\nRUN touch /unexpected'),
+                                recipe.replace(theme_check, theme_check + '\n' + theme_check),
+                                recipe.replace(theme_check, theme_check.replace('test -r', 'test -w')),
+                                recipe.replace(theme_check, '').replace('USER $APP_UID', theme_check + '\nUSER $APP_UID')):
+                    with self.assertRaises(collector.PerformanceContractError):
+                        collector.production_runtime_identity(self.image, changed, self.packages)
+
     def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):
         # APT may otherwise return success after a transient pocket fetch failure,
         # leaving curl's transitive dependencies absent from the incomplete index.
