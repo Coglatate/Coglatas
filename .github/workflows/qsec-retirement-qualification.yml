@@ -324,6 +324,7 @@ jobs:
             artifacts/python-sast-wheel/stevedore-source-notices.json
             artifacts/python-sast-wheel/libyaml-native-review.json
             artifacts/python-sast-wheel/libyaml-source-advisories.json
+            artifacts/python-sast-wheel/libyaml-notice-review.json
           if-no-files-found: error
           retention-days: 7
 

@@ -94,6 +94,8 @@
     "license": "MIT",
     "noticeSha256": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29",
     "noticeBytes": 1101,
+    "noticeGitBlobSha1": "3d82c281ee8ceb45368153139f5935bd8d39c816",
+    "noticeSourceUrl": "https://raw.githubusercontent.com/yaml/libyaml/fc96aa689026e314f2177e69a2903ef045aec571/License",
     "pyyamlVersion": "6.0.4",
     "wheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
     "nativeMember": {

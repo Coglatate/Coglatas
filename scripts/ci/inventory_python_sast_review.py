@@ -26,7 +26,7 @@ from urllib.request import Request, build_opener
 from pip._vendor.packaging.tags import sys_tags
 
 from inspect_native_libyaml import ELF_LIMIT, inspect_elf_metadata
-from inspect_python_sast_wheel import validate_archive_names
+from inspect_python_sast_wheel import git_blob_sha1, validate_archive_names
 from inventory_changed_csharp_coverage import git
 from inventory_python_sast_closure import (
     NoRedirect, fetch_release, inspect_wheel, require_frozen_record, validate_frozen,
@@ -298,6 +298,99 @@ def observe_native_libyaml(path: Path, package: dict, candidate: dict) -> dict:
             "noticeReconciliation": "PENDING", "actualLinkedVersion": "NOT_EVALUATED"}
 
 
+LIBYAML_NOTICE_URL = (
+    "https://raw.githubusercontent.com/yaml/libyaml/"
+    "fc96aa689026e314f2177e69a2903ef045aec571/License"
+)
+LIBYAML_NOTICE_LIMIT = 16 * 1024
+
+
+def inspect_libyaml_notice(path: Path, candidate: dict, notice: bytes) -> dict:
+    """Search the frozen wheel in memory for the exact separate upstream notice."""
+    if (type(candidate["noticeBytes"]) is not int
+            or not 0 < candidate["noticeBytes"] <= LIBYAML_NOTICE_LIMIT
+            or len(notice) != candidate["noticeBytes"]
+            or hashlib.sha256(notice).hexdigest() != candidate["noticeSha256"]
+            or git_blob_sha1(notice) != candidate["noticeGitBlobSha1"]):
+        raise ValueError("Native source notice identity differs")
+    if (path.is_symlink() or not path.is_file()
+            or not 0 < path.stat().st_size <= ELF_LIMIT
+            or digest(path) != candidate["wheelSha256"]):
+        raise ValueError("Native notice wheel identity differs")
+    # A line-ending-only variation is recorded separately; no partial or
+    # whitespace-stripped text is accepted as an exact complete notice.
+    crlf = notice.replace(b"\n", b"\r\n") if b"\r" not in notice else notice
+    matches = []
+    count = 0
+    expanded = 0
+    with zipfile.ZipFile(path) as archive:
+        validate_archive_names(archive)
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            with archive.open(info) as stream:
+                data = stream.read(info.file_size + 1)
+            if len(data) != info.file_size:
+                raise ValueError("Native notice member size differs")
+            count += 1
+            expanded += len(data)
+            match = None
+            if data == notice:
+                match = "EXACT_COMPLETE_MEMBER"
+            elif notice in data:
+                match = "EXACT_EMBEDDED_BYTES"
+            elif crlf != notice and crlf in data:
+                match = "CRLF_VARIATION"
+            if match is not None:
+                matches.append({"path": info.filename, "match": match,
+                                "bytes": len(data),
+                                "sha256": hashlib.sha256(data).hexdigest()})
+    return {"sourceNoticeSha256": candidate["noticeSha256"],
+            "sourceNoticeGitBlobSha1": candidate["noticeGitBlobSha1"],
+            "sourceNoticeBytes": len(notice), "wheelSha256": candidate["wheelSha256"],
+            "inspectedRegularMemberCount": count, "inspectedExpandedBytes": expanded,
+            "matches": sorted(matches, key=lambda entry: entry["path"]),
+            "exactMatchCount": sum(row["match"].startswith("EXACT_") for row in matches),
+            "lineEndingVariationCount": sum(row["match"] == "CRLF_VARIATION" for row in matches),
+            "status": "NATIVE_NOTICE_BYTES_COMPARED_REVIEW_PENDING",
+            "noticeReconciliation": "PENDING", "licenseApproval": "NOT_EVALUATED"}
+
+
+def observe_libyaml_notice(path: Path, candidate: dict) -> dict:
+    if (candidate.get("name") != "libyaml"
+            or candidate.get("candidateCommit") != "fc96aa689026e314f2177e69a2903ef045aec571"
+            or candidate.get("noticeSourceUrl") != LIBYAML_NOTICE_URL
+            or candidate.get("noticeBytes") != 1101
+            or candidate.get("noticeSha256") != "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29"
+            or candidate.get("noticeGitBlobSha1") != "3d82c281ee8ceb45368153139f5935bd8d39c816"):
+        raise ValueError("Unexpected upstream libyaml notice pin")
+    request = Request(LIBYAML_NOTICE_URL, headers={"User-Agent": "Coglatas-native-notice-review"})
+    with build_opener(NoRedirect()).open(request, timeout=30) as response:
+        notice = response.read(candidate["noticeBytes"] + 1)
+    return {**inspect_libyaml_notice(path, candidate, notice),
+            "sourceNoticeUrl": LIBYAML_NOTICE_URL,
+            "observedAtUtc": datetime.now(timezone.utc).isoformat()}
+
+
+def source_advisory_identities(payload: dict) -> list:
+    """Called only after complete querybatch response validation."""
+    records = payload["results"][0].get("vulns", [])
+    if len(records) > 128:
+        raise ValueError("Native source advisory identities exceed inspection budget")
+    rows = []
+    for record in records:
+        modified = record["modified"]
+        if (len(modified) > 64 or not re.fullmatch(
+                r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})",
+                modified)):
+            raise ValueError("Unexpected native source advisory timestamp")
+        date = datetime.fromisoformat(modified.replace("Z", "+00:00"))
+        if date.tzinfo is None:
+            raise ValueError("Missing native source advisory timezone")
+        rows.append({"id": record["id"], "modified": modified})
+    return sorted(rows, key=lambda row: row["id"])
+
+
 def observe_libyaml_source_advisories(candidate: dict) -> dict:
     """Query the proposed upstream revision, not an inferred binary version."""
     commit = candidate["candidateCommit"]
@@ -307,7 +400,14 @@ def observe_libyaml_source_advisories(candidate: dict) -> dict:
     queries = [{"commit": commit}]
     payload, transport = fetch_advisory_response(queries)
     result = parse_advisories(payload, queries)
+    identities = source_advisory_identities(payload)
+    if len(identities) != result["distinctMatchedAdvisoryCount"]:
+        raise ValueError("Native source advisory identity count differs")
     return {**transport, "sourceCommit": commit,
+            "matchedSourceAdvisories": identities,
+            "sourceAdvisoryDisposition": (
+                "MATCHED_SOURCE_ADVISORIES_REVIEW_REQUIRED" if identities
+                else "NO_MATCH_OBSERVED_REVIEW_PENDING"),
             "queriedSourceCommitCount": result["queriedPackageCount"],
             "distinctMatchedAdvisoryCount": result["distinctMatchedAdvisoryCount"],
             "status": "CANDIDATE_SOURCE_COMMIT_ADVISORY_METADATA_OBSERVED",
@@ -409,6 +509,10 @@ def main() -> None:
                                      "componentReviewSha256": digest(output)})
         write_receipt(output.with_name("libyaml-source-advisories.json"),
                       {**common, **observe_libyaml_source_advisories(candidate),
+                       "nativeReviewSha256": digest(native_output)})
+        notice_review = observe_libyaml_notice(folder / frozen["pyyaml"]["filename"], candidate)
+        write_receipt(output.with_name("libyaml-notice-review.json"),
+                      {**common, **notice_review,
                        "nativeReviewSha256": digest(native_output)})
     print("Frozen wheel component and advisory evidence inspected; approval NOT_EVALUATED")
 

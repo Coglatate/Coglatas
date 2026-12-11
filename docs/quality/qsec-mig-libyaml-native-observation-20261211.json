@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "status": "STATIC_NATIVE_EVIDENCE_VERIFIED_SOURCE_ADVISORY_MATCH_REVIEW_REQUIRED",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-11",
+  "sourceSha": "a930ecbe4bda2bd7ede17a6df99fb0ce527c624d",
+  "treeSha": "fbf56cc23f974ab4f578b3e2de88c0a7c20fb537",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "hostedMetadataEvidence": {
+    "runId": 48732462183,
+    "jobId": 149804846409,
+    "attempt": "1",
+    "artifactId": 16495457449,
+    "archiveBytes": 11078,
+    "archiveSha256": "1eb31f8ec2a8998d38b4e2cac27ea2462bf50ab6f87aba3fd489b7e3a835897d",
+    "archiveDigestIndependentlyVerified": true,
+    "allSevenReceiptIdentitiesAndPresentHashLinksVerified": true,
+    "receiptSha256": {
+      "receipt.json": "7b2b03adc538014eae3ebeb6dd402ca8521c11f528ded7abf6697ba143c0684d",
+      "closure.json": "4bdfd19a359842ab08357fb262f63824209e7a99b790e43fc96f13631a4e331c",
+      "component-review.json": "0e6b000b83134bb027f49150c0eedbc18c5a5b56ad6f9c52526461897f2a1738",
+      "dependency-advisories.json": "f791c652ae0de98021e7847f4e4ca882b21d7fe1df1f628b33b3c0c9a095a5d8",
+      "stevedore-source-notices.json": "d5aa822f3a31cd22b46c3870bd9594b32b467ecfec799d32934c842836790c27",
+      "libyaml-native-review.json": "d50de76aba7e20702545d87435d452adcb6704ab2b548cf6c3445c18d25e561d",
+      "libyaml-source-advisories.json": "ecf7d4116bc2f2ec64fcd672dffa3ba5e4058c0084ad39a92bfdab7359f3e258"
+    },
+    "frozenStevedoreReplay": {
+      "identityStatus": "EXACT_FROZEN_SOURCE_REPLAY",
+      "sha256": "6005f32c09dc3159802a61c04862770e439e32db22f6da78ba56e8a735466882",
+      "bytes": 520466,
+      "matchedNoticeCount": 2
+    },
+    "frozenNoticeCount": 10,
+    "queriedPublicPyPIPackages": 7,
+    "distinctMatchedPackageAdvisories": 0
+  },
+  "nativeObservation": {
+    "wheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+    "member": {
+      "path": "yaml/_yaml.cpython-313-x86_64-linux-gnu.so",
+      "bytes": 2787656,
+      "sha256": "e5c555e8a563534a4e7bb8fd5d4eab8bb454b40949b08b83eb5c312d50f6b2b4",
+      "kind": "ELF"
+    },
+    "staticElf": {
+      "format": "ELF64_X86_64_SHARED_OBJECT",
+      "directNeededLibraries": [
+        "libpthread.so.0",
+        "libc.so.6"
+      ],
+      "directLibyamlNeeded": false,
+      "selectedLibyamlDefinedSymbols": [
+        "yaml_emitter_initialize",
+        "yaml_get_version",
+        "yaml_get_version_string",
+        "yaml_parser_initialize"
+      ],
+      "selectedLibyamlUndefinedSymbols": [],
+      "candidateVersionMarkerPresent": true,
+      "binarySourceProvenance": "NOT_EVALUATED"
+    },
+    "candidateSourceCommit": "fc96aa689026e314f2177e69a2903ef045aec571",
+    "sourceAdvisoryObservedAtUtc": "2026-12-11T06:58:24.757195+00:00",
+    "distinctMatchedSourceAdvisories": 1,
+    "advisoryIdentity": "NOT_RETAINED_BY_PREVIOUS_COUNT_ONLY_RECEIPT",
+    "binaryVersionAdvisoryReview": "NOT_EVALUATED",
+    "noticeReconciliation": "PENDING"
+  },
+  "validation": {
+    "angularTests": 2363,
+    "nodeTests": 172,
+    "toolingTests": 333,
+    "componentReviewTests": 36,
+    "newSyntheticControls": 8,
+    "newHead": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidateRunId": 48732462143,
+    "candidateJobId": 149804842942,
+    "mainRunId": 48732462183,
+    "mainJobId": 149804843173,
+    "eslintFindings": 82665,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 125,
+    "stylelintRegressions": 2,
+    "completeHostedLogUnionAgainstMain": 195,
+    "completeHostedLogUnionAgainstPrevious": 186,
+    "increasesAgainstMain": [],
+    "increasesAgainstPrevious": [],
+    "method": "Hosted RULE-DEBT rows, not independent lint archive replay"
+  },
+  "nextQualification": {
+    "noticeSourceUrl": "https://raw.githubusercontent.com/yaml/libyaml/fc96aa689026e314f2177e69a2903ef045aec571/License",
+    "noticeGitBlobSha1": "3d82c281ee8ceb45368153139f5935bd8d39c816",
+    "noticeSha256": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29",
+    "noticeBytes": 1101,
+    "scope": "Exact frozen wheel, every regular member inspected in memory under existing archive expansion limit; distinguish complete, embedded, and CRLF variants. Exact notice match does not establish legal clearance, and no exact match does not establish a licensing violation.",
+    "advisoryScope": "Capture bounded public advisory IDs and modification timestamps for the candidate upstream commit only, after complete-response validation. Retain review-required status for matches; absence of matches is not clearance.",
+    "status": "PENDING_HOSTED_EXECUTION"
+  },
+  "installed": false,
+  "executed": false,
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

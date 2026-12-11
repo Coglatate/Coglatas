@@ -487,5 +487,98 @@ class NativeLibyamlTests(unittest.TestCase):
                 review.bind_stevedore_source({**observed, field: changed}, source)
 
 
+class NativeNoticeAdvisoryTests(unittest.TestCase):
+    notice = b"Synthetic separate component copyright\nSynthetic permission notice\n"
+
+    def fixture(self, path, members):
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in members:
+                archive.writestr(name, data)
+        return {"noticeBytes": len(self.notice),
+                "noticeSha256": hashlib.sha256(self.notice).hexdigest(),
+                "noticeGitBlobSha1": review.git_blob_sha1(self.notice),
+                "wheelSha256": review.digest(path)}
+
+    def test_complete_embedded_and_crlf_matches_are_distinguished(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            members = [("LICENSE", self.notice), ("native.bin", b"\0" + self.notice + b"\0"),
+                       ("OTHER", self.notice.replace(b"\n", b"\r\n")),
+                       ("unrelated", b"Synthetic permission notice\n")]
+            candidate = self.fixture(path, members)
+            result = review.inspect_libyaml_notice(path, candidate, self.notice)
+            self.assertEqual(result["inspectedRegularMemberCount"], 4)
+            self.assertEqual(result["inspectedExpandedBytes"], sum(len(data) for _, data in members))
+            self.assertEqual(result["exactMatchCount"], 2)
+            self.assertEqual(result["lineEndingVariationCount"], 1)
+            self.assertEqual([m["match"] for m in result["matches"]],
+                             ["EXACT_COMPLETE_MEMBER", "CRLF_VARIATION", "EXACT_EMBEDDED_BYTES"])
+            self.assertEqual(result["licenseApproval"], "NOT_EVALUATED")
+            self.assertNotIn(self.notice.decode().strip(), json.dumps(result))
+
+    def test_partial_notice_never_qualifies_as_complete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            candidate = self.fixture(path, [("LICENSE", self.notice.splitlines()[0])])
+            result = review.inspect_libyaml_notice(path, candidate, self.notice)
+            self.assertEqual(result["matches"], [])
+            self.assertEqual(result["noticeReconciliation"], "PENDING")
+
+    def test_notice_digest_blob_and_wheel_drift_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            candidate = self.fixture(path, [("LICENSE", self.notice)])
+            for key, value in (("noticeBytes", len(self.notice) - 1),
+                               ("noticeSha256", "0" * 64), ("noticeGitBlobSha1", "0" * 40),
+                               ("wheelSha256", "0" * 64)):
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "identity differs"):
+                    review.inspect_libyaml_notice(path, {**candidate, key: value}, self.notice)
+
+    def test_unsafe_archive_path_refused_before_comparison(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            candidate = self.fixture(path, [("../LICENSE", self.notice)])
+            with self.assertRaisesRegex(ValueError, "Unsafe"):
+                review.inspect_libyaml_notice(path, candidate, self.notice)
+
+    def test_unexpected_source_url_refused_without_network(self):
+        with patch.object(review, "build_opener") as opener:
+            with self.assertRaisesRegex(ValueError, "notice pin"):
+                review.observe_libyaml_notice(Path("unused"), {
+                    "name": "libyaml",
+                    "candidateCommit": "fc96aa689026e314f2177e69a2903ef045aec571",
+                    "noticeSourceUrl": "https://example.invalid/License"})
+            opener.assert_not_called()
+
+    def test_source_advisory_identities_retained_without_approval(self):
+        payload = {"results": [{"vulns": [
+            {"id": "TEST-B", "modified": "2026-01-01T00:00:00Z", "details": "not retained"},
+            {"id": "TEST-A", "modified": "2026-01-01T00:00:00.123Z"}]}]}
+        with patch.object(review, "fetch_advisory_response", return_value=(payload, {})):
+            result = review.observe_libyaml_source_advisories(NativeLibyamlTests.candidate)
+        self.assertEqual(result["matchedSourceAdvisories"], [
+            {"id": "TEST-A", "modified": "2026-01-01T00:00:00.123Z"},
+            {"id": "TEST-B", "modified": "2026-01-01T00:00:00Z"}])
+        self.assertEqual(result["distinctMatchedAdvisoryCount"], 2)
+        self.assertEqual(result["sourceAdvisoryDisposition"], "MATCHED_SOURCE_ADVISORIES_REVIEW_REQUIRED")
+        self.assertEqual(result["binaryVersionAdvisoryReview"], "NOT_EVALUATED")
+
+    def test_source_advisory_invalid_timestamp_refused(self):
+        for value in ("private text", "2026-01-01T00:00:00", "2026-13-01T00:00:00Z"):
+            payload = {"results": [{"vulns": [{"id": "TEST-A", "modified": value}]}]}
+            with self.subTest(value=value), patch.object(
+                    review, "fetch_advisory_response", return_value=(payload, {})):
+                with self.assertRaises(ValueError):
+                    review.observe_libyaml_source_advisories(NativeLibyamlTests.candidate)
+
+    def test_source_advisory_identity_budget_refused(self):
+        payload = {"results": [{"vulns": [
+            {"id": "TEST-" + str(index), "modified": "2026-01-01T00:00:00Z"}
+            for index in range(129)]}]}
+        with patch.object(review, "fetch_advisory_response", return_value=(payload, {})):
+            with self.assertRaisesRegex(ValueError, "identities exceed"):
+                review.observe_libyaml_source_advisories(NativeLibyamlTests.candidate)
+
+
 if __name__ == "__main__":
     unittest.main()
