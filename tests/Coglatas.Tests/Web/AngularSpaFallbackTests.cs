@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.FileProviders;
 
 namespace Coglatas.Tests.Web;
 
@@ -83,6 +84,40 @@ public sealed class AngularSpaFallbackTests : IDisposable
         var context = CreateContext("/app/assets/missing.js");
 
         Assert.False(AngularSpaFallback.CanServeAngularFallback(context.Request, _webRootPath));
+    }
+
+    [Fact]
+    public async Task IndependentlyAssembledThemeAssetsAreServedFromPhysicalAngularRoot()
+    {
+        WriteAngularBuild();
+        string[] themes = ["base", "grids", "treegrid", "layouts", "popups", "gantt"];
+        foreach (var theme in themes)
+        {
+            var directory = Path.Combine(_webRootPath, "assets", "vendor", "syncfusion", theme);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "material3.css"), ".synthetic{display:block}");
+        }
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Environment.WebRootFileProvider = new NullFileProvider();
+        builder.Services.AddHttpClient();
+        await using var app = builder.Build();
+        AngularSpaFallback.UseAngularStaticFiles(app, _webRootPath);
+        AngularSpaFallback.MapEndpointFallback(app, _webRootPath);
+        await app.StartAsync();
+
+        using var client = app.Services.GetRequiredService<IHttpClientFactory>().CreateClient();
+        client.BaseAddress = new Uri(app.Urls.Single());
+        foreach (var theme in themes)
+        {
+            using var response = await client.GetAsync($"/app/assets/vendor/syncfusion/{theme}/material3.css");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(".synthetic{display:block}", await response.Content.ReadAsStringAsync());
+        }
+        using var missing = await client.GetAsync("/app/assets/vendor/syncfusion/missing/material3.css");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
     [Fact]
