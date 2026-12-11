@@ -7,6 +7,7 @@ LICENSE_FILE="${SYNCFUSION_LICENSE_FILE:-/srv/coglatas/app/secrets/syncfusion-li
 COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.yml"
 TRYCLOUDFLARE_COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.trycloudflare.yml"
 GOOGLE_OIDC_COMPOSE_FILE="${SOURCE_DIR}/deploy/sakura/docker-compose.google-oidc.yml"
+DP_CERTIFICATE_RENDERER="${SOURCE_DIR}/deploy/common/data-protection-compose.py"
 PROCESS_EDGE_MODE="${COGLATAS_EDGE_MODE:-}"
 EDGE_MODE=""
 EDGE_MODE_SOURCE=""
@@ -27,6 +28,8 @@ it in the invoking process, or pass the mode explicitly as the single positional
 argument. Persisting the mode outside the Git worktree prevents unrelated pulls
 or deployments from silently switching proxy topology.
 
+Certificate key wrapping is separately opt-in through an owner-only external
+manifest referenced by COGLATAS_DP_CERTIFICATE_MANIFEST in the deployment file.
 Use COGLATAS_DEPLOY_VALIDATE_ONLY=true to validate the rendered deployment
 contract without building or starting containers.
 EOF
@@ -92,6 +95,10 @@ case "$GOOGLE_OIDC_FILE_CONFIG" in
   *) fail "COGLATAS_GOOGLE_OIDC_FILE_CONFIG must be true, false, 1, or 0." ;;
 esac
 
+# Certificate wrapping is independent of Google initiation. Only the persisted
+# operator-owned manifest selects this overlay; ambient environment cannot enable it.
+DP_CERTIFICATE_MANIFEST="$(read_deploy_env_value COGLATAS_DP_CERTIFICATE_MANIFEST)"
+
 PERSISTED_EDGE_MODE="$(read_deploy_env_value COGLATAS_EDGE_MODE)"
 if (( $# == 1 )); then
   EDGE_MODE="$1"
@@ -151,12 +158,22 @@ if [[ "$GOOGLE_OIDC_FILE_CONFIG" == "true" ]]; then
   compose+=(-f "$GOOGLE_OIDC_COMPOSE_FILE")
 fi
 
+dp_certificate_args=(--service web --source-root "$SOURCE_DIR")
+if [[ -n "$DP_CERTIFICATE_MANIFEST" ]]; then
+  dp_certificate_args+=(--manifest "$DP_CERTIFICATE_MANIFEST")
+  dp_certificate_overlay="$(mktemp)"
+  trap 'rm -f "$dp_certificate_overlay"' EXIT
+  python3 "$DP_CERTIFICATE_RENDERER" "${dp_certificate_args[@]}" > "$dp_certificate_overlay"
+  compose+=(-f "$dp_certificate_overlay")
+fi
+
 validate_rendered_contract() {
   local rendered
   rendered="$(mktemp)"
   trap 'rm -f "$rendered"' RETURN
 
   "${compose[@]}" config --format json > "$rendered"
+  python3 "$DP_CERTIFICATE_RENDERER" "${dp_certificate_args[@]}" --rendered "$rendered"
 
   python3 - "$EDGE_MODE" "$rendered" "$BUNDLED_CADDY_FILE" "$CADDY_FILE" "$GOOGLE_OIDC_FILE_CONFIG" "$SOURCE_DIR" <<'PY'
 import json
