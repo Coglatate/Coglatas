@@ -1,0 +1,74 @@
+name: ProjectIDE D13 read-only qualification 2541 2546 2550 (NO MERGE)
+on:
+  push:
+    branches:
+      - 'verification/projectide-d13-2541-2546-2550-20261211'
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: read
+  statuses: read
+jobs:
+  qualify:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 2541
+            head: '6a2b4f48f2faa39320f1a073d4cb8a7f45c112c8'
+            tree: '4dce9732b88ea49a348680a71f0c6246eb2c0811'
+            run: 48580105827
+          - pr: 2546
+            head: '36ac3777fa7b889d89433f6f6862c74186d9d0dd'
+            tree: 'b21e3e722c0def5f5c830166ff9f678499488c41'
+            run: 48579963545
+          - pr: 2550
+            head: '8795b222f375f57e8f12a91700e038d8924ed3fd'
+            tree: '89aace4b5638ef7748f2757c3c69d5ba498d242e'
+            run: 48556796750
+    steps:
+      - name: Checkout the landed unmodified D13 evaluator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '35d236616fbe8904bb88758da6091b0bbe9388c9'
+          persist-credentials: false
+      - name: Verify exact evaluator source and existing refusal controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '35d236616fbe8904bb88758da6091b0bbe9388c9'
+          test "$(git hash-object scripts/ci/projectide_resharper_integration_gate.py)" = '4ba048d0688585d13f57c7b66ba0102fef0d5074'
+          python3 -B -m unittest discover -s tests/ci -p 'test_projectide_*resharper*.py' -v
+          git diff --exit-code HEAD --
+      - name: Run existing D13 against live PR, branch rules, reviews and original report
+        id: admission
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_PR: ${{ matrix.pr }}
+          CANDIDATE_HEAD: ${{ matrix.head }}
+          CANDIDATE_TREE: ${{ matrix.tree }}
+          ORDINARY_RUN: ${{ matrix.run }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/d13-safe"
+          python3 -B scripts/ci/projectide_resharper_integration_gate.py \
+            --repository Coglatate/Coglatas \
+            --pr "$CANDIDATE_PR" \
+            --expected-head "$CANDIDATE_HEAD" \
+            --expected-base '35d236616fbe8904bb88758da6091b0bbe9388c9' \
+            --expected-tree "$CANDIDATE_TREE" \
+            --run-id "$ORDINARY_RUN" \
+            --attempt 1 | tee "$RUNNER_TEMP/d13-safe/receipt.txt"
+      - name: Retain only the D13 evaluator disposition
+        if: ${{ !cancelled() && steps.admission.outcome != 'skipped' && steps.admission.outcome != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: projectide-d13-${{ matrix.pr }}-receipt
+          path: ${{ runner.temp }}/d13-safe/receipt.txt
+          if-no-files-found: error
+          retention-days: 14
