@@ -149,6 +149,9 @@ public sealed class FeedbackExportMaintenanceDispatch(IFeedbackExportMaintenance
         FeedbackExportMaintenanceScopePosition position, int reconciliationLimit, int cleanupLimit,
         FeedbackExportRetiredClaim? cleanupAfter)
     {
+        if (!receipt.Health.IsValidPartition())
+            throw new InvalidOperationException("The maintenance queue health receipt is invalid.");
+
         var reconciliation = receipt.Reconciliation;
         if (reconciliation.SelectedCount < 0 || reconciliation.SelectedCount > reconciliationLimit ||
             reconciliation.ExpiredCount < 0 || reconciliation.ExhaustedCount < 0 ||
