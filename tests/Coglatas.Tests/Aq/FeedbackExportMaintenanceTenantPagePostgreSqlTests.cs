@@ -4,7 +4,6 @@ using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Coglatas.Tests.PostgreSql;
-using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Tests.Aq;
 
@@ -23,8 +22,8 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             clock.UtcNow = Now.AddMinutes(2);
 
             var policy = new FeedbackExportMaintenanceCyclePolicy(key.TenantId, 3, 1, 1, 1, 1);
-            var factory = new MaintenancePageContexts(database, key.TenantId, key.RequesterId);
-            var runner = new EfFeedbackExportMaintenanceTenantPageRunner(factory, clock, new NoCleanupStorage());
+            var factory = new TenantPageFixtureContexts(database, key.TenantId, key.RequesterId);
+            var runner = new EfFeedbackExportMaintenanceTenantPageRunner(factory, clock, new TenantPageNoCleanupStorage());
 
             factory.TenantAllowed = false;
             Assert.Null(await runner.TryRunPageAsync(policy, null, token));
@@ -35,7 +34,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             factory.WrongTenant = true;
             await Assert.ThrowsAsync<InvalidOperationException>(() => runner.TryRunPageAsync(policy, null, token));
             Assert.Empty(factory.RequesterRequests);
-            AssertDisposed(factory.Opened);
+            AssertTenantPageContextsDisposed(factory.Opened);
             factory.WrongTenant = false;
 
             factory.RequesterAllowed = false;
@@ -44,14 +43,14 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             Assert.Null(Assert.Single(denied.Observations).Receipt);
             Assert.Equal(SurveyFeedbackExportExecutionState.Queued,
                 Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, token)).State);
-            AssertDisposed(factory.Opened);
+            AssertTenantPageContextsDisposed(factory.Opened);
 
             factory.RequesterAllowed = true;
             factory.ReuseReader = true;
             await Assert.ThrowsAsync<InvalidOperationException>(() => runner.TryRunPageAsync(policy, null, token));
             Assert.Equal(SurveyFeedbackExportExecutionState.Queued,
                 Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, token)).State);
-            AssertDisposed(factory.Opened);
+            AssertTenantPageContextsDisposed(factory.Opened);
             factory.ReuseReader = false;
 
             var completed = Assert.IsType<FeedbackExportMaintenanceDispatchResult>(
@@ -63,7 +62,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             Assert.Equal(SurveyFeedbackExportExecutionState.Expired,
                 Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, token)).State);
             Assert.NotNull(completed.Continuation);
-            AssertDisposed(factory.Opened);
+            AssertTenantPageContextsDisposed(factory.Opened);
 
             var end = Assert.IsType<FeedbackExportMaintenanceDispatchResult>(
                 await runner.TryRunPageAsync(policy, completed.Continuation, token));
@@ -74,7 +73,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             Assert.All(factory.RequesterRequests, position =>
                 Assert.Equal(new FeedbackExportMaintenanceScopePosition(key.TenantId, key.RequesterId, 3), position));
             Assert.Equal(6, factory.Opened.Count);
-            AssertDisposed(factory.Opened);
+            AssertTenantPageContextsDisposed(factory.Opened);
         });
 
     [Fact]
@@ -83,8 +82,8 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         var tenant = Guid.NewGuid();
         var requester = Guid.NewGuid();
         var policy = new FeedbackExportMaintenanceCyclePolicy(tenant, 3, 1, 1, 1, 1);
-        var factory = new MaintenancePageContexts(string.Empty, tenant, requester);
-        var runner = new EfFeedbackExportMaintenanceTenantPageRunner(factory, new TestClock(), new NoCleanupStorage());
+        var factory = new TenantPageFixtureContexts(string.Empty, tenant, requester);
+        var runner = new EfFeedbackExportMaintenanceTenantPageRunner(factory, new TestClock(), new TenantPageNoCleanupStorage());
         var token = CancellationToken.None;
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -103,10 +102,10 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         Assert.Empty(factory.RequesterRequests);
     }
 
-    private static void AssertDisposed(IEnumerable<AppDbContext> contexts) =>
+    private static void AssertTenantPageContextsDisposed(IEnumerable<AppDbContext> contexts) =>
         Assert.All(contexts, db => Assert.Throws<ObjectDisposedException>(() => { _ = db.Model; }));
 
-    private sealed class MaintenancePageContexts(string database, Guid tenantId, Guid requesterId)
+    private sealed class TenantPageFixtureContexts(string database, Guid tenantId, Guid requesterId)
         : IFeedbackExportMaintenanceContextFactory
     {
         private AppDbContext? _reader;
@@ -145,7 +144,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
         }
     }
 
-    private sealed class NoCleanupStorage : IFeedbackExportClaimStorage
+    private sealed class TenantPageNoCleanupStorage : IFeedbackExportClaimStorage
     {
         public Task<Result> SealAndDeleteAsync(FeedbackExportExecutionKey key, Guid claimToken,
             IReadOnlyList<SurveyFeedbackExportArtifactManifest> artifacts, CancellationToken cancellationToken) =>
