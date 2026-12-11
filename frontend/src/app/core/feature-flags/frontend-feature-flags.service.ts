@@ -9,6 +9,7 @@ export interface FrontendRuntimeFlags {
   readonly 'tasks.kanbanV1'?: boolean;
   readonly 'tasks.ganttV1'?: boolean;
   readonly 'realtime.signalR'?: boolean;
+  readonly 'authentication.google'?: boolean;
   readonly 'realtime.optimisticMessaging'?: boolean;
 }
 
@@ -32,6 +33,8 @@ export class FrontendFeatureFlagsService {
   readonly kanbanV1Enabled = computed(() => this.values()['tasks.kanbanV1'] ?? true);
   readonly ganttV1Enabled = computed(() => this.values()['tasks.ganttV1'] ?? true);
   readonly realtimeSignalREnabled = computed(() => this.values()['realtime.signalR'] ?? false);
+  // Presentation only. The server rechecks current connection authority at initiation.
+  readonly googleAuthenticationAvailable = computed(() => this.values()['authentication.google'] === true);
   readonly optimisticMessagingEnabled = computed(() => this.values()['realtime.optimisticMessaging'] ?? true);
 
   constructor() {

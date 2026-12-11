@@ -1,5 +1,6 @@
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
+using Coglatas.Web.Security;
 
 namespace Coglatas.Web.Middleware;
 
@@ -35,6 +36,12 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
                 headers["Cache-Control"] = HttpSecurityPolicy.NoStoreCacheControl;
                 headers["Pragma"] = "no-cache";
                 headers["Expires"] = "0";
+            }
+
+            if (context.Request.Path == GoogleOidcHost.StartPath ||
+                context.Request.Path == GoogleOidcHost.CallbackPath)
+            {
+                headers["Referrer-Policy"] = "no-referrer";
             }
 
             if (HttpSecurityPolicy.IsRedirectStatusCode(context.Response.StatusCode) &&

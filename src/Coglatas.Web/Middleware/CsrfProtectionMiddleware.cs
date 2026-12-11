@@ -1,6 +1,9 @@
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
+using Coglatas.Web.Realtime;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 
 namespace Coglatas.Web.Middleware;
@@ -18,6 +21,7 @@ public sealed class CsrfProtectionMiddleware(
         var publicSurvey = AqPublicRoutes.IsSurveySubmission(context.Request.Path);
         if ((!securityOptions.Value.EnableCsrfProtection && !publicSurvey) ||
             IsSafeMethod(context.Request.Method) ||
+            IsVerifiedAppHubWebSocketConnect(context) ||
             IsMethodNotAllowedEndpoint(context))
         {
             await next(context);
@@ -99,6 +103,20 @@ public sealed class CsrfProtectionMiddleware(
 
         await next(context);
     }
+
+    // HTTP/2 WebSocket establishment is an extended CONNECT, not a form/API
+    // mutation. The authenticated AppHub and its origin policy remain the
+    // authority. Never classify a generic CONNECT or negotiate POST as safe.
+    private bool IsVerifiedAppHubWebSocketConnect(HttpContext context) =>
+        string.Equals(context.Request.Method, "CONNECT", StringComparison.Ordinal) &&
+        string.Equals(context.Request.Protocol, "HTTP/2", StringComparison.Ordinal) &&
+        string.Equals(context.Request.Path.Value, "/hubs/app", StringComparison.Ordinal) &&
+        context.GetEndpoint()?.Metadata.GetMetadata<HubMetadata>()?.HubType == typeof(AppHub) &&
+        context.Features.Get<IHttpExtendedConnectFeature>() is { IsExtendedConnect: true, Protocol: "websocket" } &&
+        context.WebSockets.IsWebSocketRequest &&
+        context.User.Identity?.IsAuthenticated == true &&
+        context.Request.Headers.Origin.Count == 1 &&
+        HttpSecurityPolicy.IsAllowedRealtimeOrigin(context.Request, securityOptions.Value);
 
     private static bool IsSafeMethod(string method)
     {
