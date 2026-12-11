@@ -23,7 +23,8 @@ public sealed class FeedbackExportMaintenanceDispatchTests
             {
                 if (position == First && after is null)
                     return new(default, new(1, 0, 1, FirstClaim), default);
-                Assert.Equal(position == First ? FirstClaim : (FeedbackExportRetiredClaim?)null, after);
+                FeedbackExportRetiredClaim? expected = position == First ? FirstClaim : null;
+                Assert.Equal(expected, after);
                 return default;
             }
         };
@@ -126,17 +127,11 @@ public sealed class FeedbackExportMaintenanceDispatchTests
     {
         var discovery = new Discovery { Positions = [First, Second] };
         using var cancellation = new CancellationTokenSource();
-        var factory = new Factory
-        {
-            Execute = (_, _) =>
-            {
-                cancellation.Cancel();
-                return default;
-            }
-        };
+        var factory = new Factory { CancelOnExecution = cancellation };
         var dispatch = new FeedbackExportMaintenanceDispatch(discovery, factory);
+        var cancelledToken = cancellation.Token;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            dispatch.RunPageAsync(Tenant, 2, 2, 1, 1, null, cancellation.Token));
+            dispatch.RunPageAsync(Tenant, 2, 2, 1, 1, null, cancelledToken));
         Assert.Equal(First, Assert.Single(factory.Disposed));
         Assert.Equal(First, Assert.Single(factory.Requested));
 
@@ -158,7 +153,7 @@ public sealed class FeedbackExportMaintenanceDispatchTests
             int maximumAttempts, FeedbackExportMaintenanceScopePosition? after, int limit, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult<IReadOnlyList<FeedbackExportMaintenanceScopePosition>>(IgnorePaging ? Positions :
+            return Task.FromResult(IgnorePaging ? Positions :
                 Positions.Where(position => after is null || position.RequesterId.CompareTo(after.Value.RequesterId) > 0)
                     .Take(limit).ToArray());
         }
@@ -173,6 +168,7 @@ public sealed class FeedbackExportMaintenanceDispatchTests
         public Func<FeedbackExportMaintenanceScopePosition, bool> Denied { get; init; } = _ => false;
         public Func<FeedbackExportMaintenanceScopePosition, FeedbackExportRetiredClaim?, FeedbackExportMaintenancePassResult>
             Execute { get; init; } = (_, _) => default;
+        public CancellationTokenSource? CancelOnExecution { get; init; }
 
         public Task<IFeedbackExportMaintenanceScope?> TryOpenAsync(FeedbackExportMaintenanceScopePosition position,
             CancellationToken token)
@@ -197,6 +193,7 @@ public sealed class FeedbackExportMaintenanceDispatchTests
                 Assert.Equal(1, reconciliationLimit);
                 Assert.Equal(1, cleanupLimit);
                 Assert.Equal(1, owner.Active);
+                owner.CancelOnExecution?.Cancel();
                 return Task.FromResult(owner.Execute(position, cleanupAfter));
             }
 
