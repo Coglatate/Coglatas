@@ -107,26 +107,26 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
             var version = Assert.IsType<string>(publicForm.GetProperty("versionRef").GetString());
             var digest = Assert.IsType<string>(publicForm.GetProperty("schemaDigest").GetString());
-            AqPublicSubmissionInput Answer(int score) =>
+            AqPublicSubmissionInput RatingSubmission(int score) =>
                 new(version, digest, [new AqPublicAnswerInput("rating", JsonSerializer.SerializeToElement(score))], null, false);
             var submissionRoute = publicRoute + "/submissions";
             using (var invalid = await SendAsync(guest, HttpMethod.Post, submissionRoute,
-                       Answer(2) with { Answers = [] }, "basic-invalid"))
+                       RatingSubmission(2) with { Answers = [] }, "basic-invalid"))
                 Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-            using (var first = await SendAsync(guest, HttpMethod.Post, submissionRoute, Answer(2), "basic-first"))
+            using (var first = await SendAsync(guest, HttpMethod.Post, submissionRoute, RatingSubmission(2), "basic-first"))
             {
                 Assert.Equal(HttpStatusCode.Created, first.StatusCode);
                 using var receipt = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
                 Assert.True(receipt.RootElement.GetProperty("data").GetProperty("accepted").GetBoolean());
-                using var replay = await SendAsync(guest, HttpMethod.Post, submissionRoute, Answer(2), "basic-first");
+                using var replay = await SendAsync(guest, HttpMethod.Post, submissionRoute, RatingSubmission(2), "basic-first");
                 Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
                 using var replayReceipt = JsonDocument.Parse(await replay.Content.ReadAsStringAsync());
                 Assert.Equal(receipt.RootElement.GetProperty("requestId").GetString(),
                     replayReceipt.RootElement.GetProperty("requestId").GetString());
             }
-            using (var changed = await SendAsync(guest, HttpMethod.Post, submissionRoute, Answer(4), "basic-first"))
+            using (var changed = await SendAsync(guest, HttpMethod.Post, submissionRoute, RatingSubmission(4), "basic-first"))
                 Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
-            using (var second = await SendAsync(secondGuest, HttpMethod.Post, submissionRoute, Answer(4), "basic-second"))
+            using (var second = await SendAsync(secondGuest, HttpMethod.Post, submissionRoute, RatingSubmission(4), "basic-second"))
                 Assert.Equal(HttpStatusCode.Created, second.StatusCode);
 
             var summaryRoute = $"{core}/presentations/{presentationId:D}/feedback-summary";
@@ -200,7 +200,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 expectedVersionNo = currentSettings.GetProperty("versionNo").GetInt64(),
                 receptionStopped = true
             });
-            using (var blocked = await SendAsync(secondGuest, HttpMethod.Post, submissionRoute, Answer(5), "basic-after-stop"))
+            using (var blocked = await SendAsync(secondGuest, HttpMethod.Post, submissionRoute, RatingSubmission(5), "basic-after-stop"))
                 Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
             Assert.Equal(2L, (await GetAsync(host.Client, summaryRoute)).GetProperty("responses").GetInt64());
             await WriteAsync(host.Client, HttpMethod.Patch, settingsRoute, new
