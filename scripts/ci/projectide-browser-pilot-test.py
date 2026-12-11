@@ -2,6 +2,7 @@
 
 import importlib.util
 import re
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from copy import deepcopy
@@ -30,6 +31,36 @@ def junit_report(selected):
 
 
 class BrowserPilotControls(unittest.TestCase):
+    def test_evidence_directory_and_fresh_report_boundary(self):
+        with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryDirectory() as outside:
+            root = Path(scratch).resolve()
+            evidence = root / "pilot..evidence"
+            evidence.mkdir()
+            self.assertEqual(evidence, pilot.evidence_directory(evidence, root))
+            with self.assertRaises(ValueError):
+                pilot.evidence_directory(Path(outside), root)
+            output = evidence / "receipt.json"
+            pilot.write_json(output, {"original": True})
+            original = output.read_bytes()
+            with self.assertRaises(FileExistsError):
+                pilot.write_json(output, {"replacement": True})
+            self.assertEqual(original, output.read_bytes())
+
+    def test_report_creation_refuses_symbolic_link(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            evidence = Path(scratch)
+            output = evidence / "receipt.json"
+            pilot.write_json(output, {"original": True})
+            original = output.read_bytes()
+            linked = evidence / "linked.json"
+            try:
+                linked.symlink_to(output)
+            except OSError as exc:
+                self.skipTest(f"Symbolic links unavailable: {exc}")
+            with self.assertRaises(FileExistsError):
+                pilot.write_json(linked, {"replacement": True})
+            self.assertEqual(original, output.read_bytes())
+
     def test_shared_selection_is_reflected_with_added_or_removed_supplemental_specs(self):
         workbench = "tests/ui/projectide-workbench.spec.ts"
         added = "tests/ui/projectide-added.spec.ts"

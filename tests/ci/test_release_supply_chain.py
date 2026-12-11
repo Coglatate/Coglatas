@@ -135,6 +135,31 @@ class ReleaseSupplyChainTests(unittest.TestCase):
         release.write_json(evidence_path, evidence)
         return evidence_path
 
+    def test_policy_output_is_fresh_and_confined(self) -> None:
+        evidence = self.root / "release-signing-evidence.json"
+        original = b"unchanged"
+        evidence.write_bytes(original)
+        output = self.root / "policies" / "policy..rego"
+        self.assertEqual(output.resolve(), release.fresh_output(self.root, output))
+        with self.assertRaises(release.ReleaseEvidenceError):
+            release.fresh_output(self.root, evidence)
+        with tempfile.TemporaryDirectory() as outside:
+            with self.assertRaises(release.ReleaseEvidenceError):
+                release.fresh_output(self.root, Path(outside) / "policy.rego")
+        self.assertEqual(original, evidence.read_bytes())
+
+    def test_policy_output_rejects_symbolic_link(self) -> None:
+        original = self.root / "original.rego"
+        original.write_bytes(b"unchanged")
+        linked = self.root / "linked.rego"
+        try:
+            linked.symlink_to(original)
+        except OSError as exc:
+            self.skipTest(f"Symbolic links unavailable: {exc}")
+        with self.assertRaises(release.ReleaseEvidenceError):
+            release.fresh_output(self.root, linked)
+        self.assertEqual(b"unchanged", original.read_bytes())
+
     def test_good_digest_and_sbom_binding_succeeds(self) -> None:
         digest, cdx_hash, spdx_hash = release.validate_sbom_binding(
             subject=self.subject,
