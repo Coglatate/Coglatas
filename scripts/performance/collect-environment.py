@@ -109,8 +109,14 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
                        or "USER $APP_UID" not in tail
                        or tail.index(permission_check) <= tail.index("USER $APP_UID")):
         raise PerformanceContractError("production application permission check is missing or misplaced")
+    # The reviewed theme check only reads the final application payload.
+    # Keep it exact, ordered, and part of the runtime recipe fingerprint.
+    theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
+    if theme_check in tail and (not normalized or tail.count(theme_check) != 1
+                                or tail.index(theme_check) <= tail.index(permission_check)):
+        raise PerformanceContractError("production theme permission check is misplaced")
     if any(line.split()[0].upper() not in {"ENV", "EXPOSE", "ENTRYPOINT", "CMD", "USER", "LABEL", "STOPSIGNAL"}
-           and not (normalized and line == permission_check) for line in tail):
+           and not (normalized and line in {permission_check, theme_check}) for line in tail):
         raise PerformanceContractError("filesystem instruction after application layer")
     layers = image.get("RootFS", {}).get("Layers")
     if (not isinstance(layers, list) or len(layers) < 2
