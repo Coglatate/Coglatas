@@ -23,9 +23,9 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0' }),
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.0',
-    '@storybook/angular': '11.0.2',
+    '@storybook/angular': '11.0.4',
     jsdom: '30.1.3',
-    storybook: '11.0.2',
+    storybook: '11.0.4',
     vitest: '5.1.2',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -75,8 +75,8 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 });
 
 
-test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both workspaces', () => {
-  const version = '11.0.2';
+test('keeps the coordinated Storybook 11.0.4 dependency graph pinned in both workspaces', () => {
+  const version = '11.0.4';
   const core = ['storybook', '@storybook/angular'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
@@ -248,4 +248,22 @@ test('keeps the Angular 22 Vitest runner contract on the reviewed jsdom toolchai
 
   assert.equal(testTarget.builder, '@angular/build:unit-test');
   assert.equal(testTarget.options.runnerConfig, 'vitest.config.ts');
+});
+
+test('retains the reviewed Storybook type-checker graph without introducing minimatch 9.0.9', () => {
+  for (const [workspace, manifest, lockfile] of [
+    ['frontend', packageJson, frontendPackageLock],
+    ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
+  ]) {
+    assert.equal(manifest.overrides['@storybook/builder-webpack5']['fork-ts-checker-webpack-plugin'], '9.1.0', workspace);
+    const checker = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin'];
+    assert.equal(checker?.version, '9.1.0', workspace);
+    assert.match(checker?.integrity ?? '', /^sha512-/u, workspace);
+    const minimatch = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin/node_modules/minimatch']
+      ?? lockfile.packages['node_modules/minimatch'];
+    assert.equal(minimatch?.version, '3.1.5', workspace);
+    assert.match(minimatch?.integrity ?? '', /^sha512-/u, workspace);
+    assert.equal(Object.entries(lockfile.packages).some(([name, entry]) =>
+      name.endsWith('/minimatch') && entry.version === '9.0.9'), false, workspace);
+  }
 });
