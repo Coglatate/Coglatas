@@ -74,27 +74,33 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 var context = services.GetRequiredService<AppDbContext>();
                 var tenant = services.GetRequiredService<ICurrentTenantAccessor>();
                 var clock = services.GetRequiredService<IClock>();
-                var observation = new SyntheticQueueScopeObservation(queue, context, campaign.Id);
+                var observation = new SyntheticQueueScopeObservation(queue, context);
                 var store = new EfAqPublicSurveyStore(context, tenant,
                     services.GetRequiredService<IAqPublicProjectionCodec>(), clock,
                     services.GetRequiredService<ISurveyFeedbackInvalidation>(), observation);
                 var service = new AqPublicSurveyService(store, services.GetRequiredService<ICurrentUser>(), clock);
                 var result = await service.SubmitAsync(survey.TargetCode, key, Payload(survey), requestId, CancellationToken.None);
                 Assert.Equal(1, observation.Acquisitions);
+                Assert.Equal(campaign.Id, observation.ObservedCampaignId);
+                Assert.False(observation.HadTransaction);
+                Assert.Equal(ConnectionState.Closed, observation.ConnectionStateAtAcquisition);
                 return result;
             }
         });
 
     private sealed class SyntheticQueueScopeObservation(
-        AqSyntheticSubmissionQueue queue, AppDbContext context, Guid expectedCampaign) : IAqSyntheticSubmissionQueue
+        AqSyntheticSubmissionQueue queue, AppDbContext context) : IAqSyntheticSubmissionQueue
     {
         public int Acquisitions { get; private set; }
+        public Guid ObservedCampaignId { get; private set; }
+        public bool HadTransaction { get; private set; }
+        public ConnectionState ConnectionStateAtAcquisition { get; private set; }
 
         public ValueTask<IDisposable?> AcquireAsync(Guid campaignId, CancellationToken cancellationToken)
         {
-            Assert.Equal(expectedCampaign, campaignId);
-            Assert.Null(context.Database.CurrentTransaction);
-            Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
+            ObservedCampaignId = campaignId;
+            HadTransaction = context.Database.CurrentTransaction is not null;
+            ConnectionStateAtAcquisition = context.Database.GetDbConnection().State;
             Acquisitions++;
             return queue.AcquireAsync(campaignId, cancellationToken);
         }
