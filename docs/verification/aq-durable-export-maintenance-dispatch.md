@@ -32,3 +32,9 @@ retained metadata. The native factory has only synthetic fixture authority.
 No scheduler, production registration, new HTTP route, durable cursor,
 cross-tenant enumeration, background source authorization, or schema change.
 Fresh hosted implementation CI is required.
+
+The dispatcher additionally validates every returned queue-health partition
+using the shared overflow-safe contract, even for a host-supplied scope.
+A malformed partition aborts without acknowledging the page or visiting
+later requesters; already committed maintenance remains recoverable. A
+regression covers invalid partitions and valid observations across scopes.

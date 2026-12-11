@@ -58,6 +58,9 @@ public sealed class FeedbackExportMaintenancePass(
         var observed = await health.ReadAsync(tenantId, requesterId, maximumAttempts, token);
         token.ThrowIfCancellationRequested();
 
+        if (!observed.IsValidPartition())
+            throw new InvalidOperationException("The maintenance queue health receipt is invalid.");
+
         // Known cleanup failures remain visible in the receipt; the health
         // read is independent of whether physical artifacts were reclaimed.
         // Unknown exceptions/cancellation yield no receipt. Already committed

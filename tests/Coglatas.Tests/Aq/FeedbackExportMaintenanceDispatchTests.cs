@@ -143,6 +143,38 @@ public sealed class FeedbackExportMaintenanceDispatchTests
         Assert.Equal(First, Assert.Single(failed.Requested));
     }
 
+    [Fact]
+    public async Task RejectsInconsistentQueueHealthBeforeAcknowledgingOrVisitingAnotherScope()
+    {
+        var discovery = new Discovery { Positions = [First, Second] };
+        var invalid = new[]
+        {
+            new FeedbackExportQueueHealth(1, 0, 0, 0, 0, 0, 0, 0, 0),
+            new FeedbackExportQueueHealth(0, -1, 1, 0, 0, 0, 0, 0, 0),
+            new FeedbackExportQueueHealth(long.MaxValue, long.MaxValue, 1, 0, 0, 0, 0, 0, 0)
+        };
+
+        foreach (var health in invalid)
+        {
+            var factory = new Factory { Execute = (_, _) => new(default, default, health) };
+            var dispatch = new FeedbackExportMaintenanceDispatch(discovery, factory);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                dispatch.RunPageAsync(Tenant, 2, 2, 1, 1, null, Token));
+            Assert.Equal(First, Assert.Single(factory.Requested));
+            Assert.Equal(First, Assert.Single(factory.Disposed));
+            Assert.Equal(0, factory.Active);
+        }
+
+        var valid = new FeedbackExportQueueHealth(2, 1, 0, 0, 0, 0, 0, 0, 1);
+        var allowed = new Factory { Execute = (_, _) => new(default, default, valid) };
+        var completed = await new FeedbackExportMaintenanceDispatch(discovery, allowed)
+            .RunPageAsync(Tenant, 2, 2, 1, 1, null, Token);
+        Assert.Equal(2, completed.Observations.Count);
+        Assert.All(completed.Observations, observation => Assert.Equal(valid, observation.Receipt!.Value.Health));
+        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition(Second, null), completed.Continuation);
+        Assert.Equal(allowed.Opened.ToArray(), allowed.Disposed.ToArray());
+    }
+
     private sealed class Discovery : IFeedbackExportMaintenanceScopes
     {
         public IReadOnlyList<FeedbackExportMaintenanceScopePosition> Positions { get; set; } = [];
