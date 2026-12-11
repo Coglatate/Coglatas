@@ -80,17 +80,16 @@ public sealed class FeedbackExportMaintenanceContextFactoryTests
         Assert.Empty(authority.Requests);
 
         using var source = new CancellationTokenSource();
-        authority.Decide = target =>
-        {
-            source.Cancel();
-            return new(target, "synthetic-maintenance");
-        };
+        var cancellationAuthority = new ProbeAuthority { CancelOnDecision = source };
+        var cancellationFactory = CreateFactory(cancellationAuthority);
+        var cancelledToken = source.Token;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            factory.TryOpenTenantAsync(Tenant, source.Token));
+            cancellationFactory.TryOpenTenantAsync(Tenant, cancelledToken));
+        Assert.Single(cancellationAuthority.Requests);
 
         authority.Decide = _ => throw new IOException("Synthetic authority unavailable.");
         await Assert.ThrowsAsync<IOException>(() => factory.TryOpenTenantAsync(Tenant, Token));
-        Assert.Equal(2, authority.Requests.Count);
+        Assert.Single(authority.Requests);
     }
 
     [Fact]
@@ -114,12 +113,14 @@ public sealed class FeedbackExportMaintenanceContextFactoryTests
         public Func<FeedbackExportMaintenanceAuthorityTarget, FeedbackExportMaintenanceAuthorization?> Decide { get; set; } =
             target => new(target, "synthetic-maintenance");
         public List<FeedbackExportMaintenanceAuthorityTarget> Requests { get; } = [];
+        public CancellationTokenSource? CancelOnDecision { get; init; }
 
         public Task<FeedbackExportMaintenanceAuthorization?> AuthorizeAsync(
             FeedbackExportMaintenanceAuthorityTarget target, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             Requests.Add(target);
+            CancelOnDecision?.Cancel();
             return Task.FromResult(Decide(target));
         }
     }
