@@ -369,15 +369,11 @@ public sealed class TenantExportRepository(
                 .ToListAsync(cancellationToken);
 
             await AddRedactedJsonAsync(archive, "audit_logs.json", auditLogs
-                .Select(log => new
+                .Select(log => log with
                 {
-                    log.Id, log.TenantId, log.ActorUserId, log.Action, log.EntityType,
-                    log.EntityId, log.WorkspaceId, log.GroupId, log.ProjectId,
-                    log.IpAddress, log.UserAgent, log.Summary,
                     MetadataJson = includeAuditMetadata && !string.IsNullOrWhiteSpace(log.MetadataJson)
                         ? AuditMetadataDisclosurePolicy.Project(log.Id, log.MetadataJson).Metadata.ToJsonString()
-                        : null,
-                    log.CorrelationId, log.CreatedAt
+                        : null
                 })
                 .ToList(), cancellationToken);
 
