@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Positive and refusal controls using only synthetic wheel/advisory data."""
+import gzip
 import hashlib
 import io
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -266,6 +268,106 @@ class ReviewReceiptTests(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_SHA": sha}), self.assertRaisesRegex(ValueError, "notice inventory differs"):
             self.execute()
         self.observe.assert_not_called()
+
+
+class StevedoreSourceTests(unittest.TestCase):
+    prefix = "stevedore-5.10.0"
+    wheel_prefix = prefix + ".dist-info/licenses/"
+    payloads = {"AUTHORS": b"synthetic authors\n", "LICENSE": b"synthetic license\n",
+                "PKG-INFO": b"Name: stevedore\nVersion: 5.10.0\n\n"}
+
+    def fixture(self, payloads=None, extra=None):
+        payloads = self.payloads if payloads is None else payloads
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            for name, content in payloads.items():
+                member = tarfile.TarInfo(self.prefix + "/" + name)
+                member.size = len(content)
+                archive.addfile(member, io.BytesIO(content))
+            if extra is not None:
+                archive.addfile(extra)
+        raw = gzip.compress(stream.getvalue())
+        source = {"filename": self.prefix + ".tar.gz", "bytes": len(raw),
+                  "sha256": hashlib.sha256(raw).hexdigest()}
+        notices = [{"path": self.wheel_prefix + name, "bytes": len(self.payloads[name]),
+                    "sha256": hashlib.sha256(self.payloads[name]).hexdigest()}
+                   for name in ("AUTHORS", "LICENSE")]
+        return raw, source, notices
+
+    def test_source_notice_hashes_match_without_extraction(self):
+        result = review.inspect_stevedore_source(*self.fixture())
+        self.assertEqual(result["matchedNoticeCount"], 2)
+        self.assertEqual(result["sourceBuildProvenance"], "NOT_EVALUATED")
+        self.assertTrue(all(row["matchesFrozenWheelNotice"] for row in result["notices"]))
+        self.assertNotIn("synthetic authors", json.dumps(result))
+
+    def test_source_notice_mismatch_is_not_approval(self):
+        result = review.inspect_stevedore_source(*self.fixture(
+            {**self.payloads, "AUTHORS": b"different\n"}))
+        self.assertEqual(result["matchedNoticeCount"], 1)
+        self.assertFalse(result["notices"][0]["matchesFrozenWheelNotice"])
+        self.assertEqual(result["status"], "SOURCE_NOTICE_COMPARISON_COMPLETE_REVIEW_PENDING")
+
+    def test_source_digest_and_size_drift_refused(self):
+        raw, source, notices = self.fixture()
+        for changed in ({**source, "sha256": "0" * 64}, {**source, "bytes": len(raw) - 1}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "bytes differ"):
+                review.inspect_stevedore_source(raw, changed, notices)
+
+    def test_source_traversal_link_and_duplicate_refused(self):
+        traversal = tarfile.TarInfo(self.prefix + "/../outside")
+        link = tarfile.TarInfo(self.prefix + "/alias")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "AUTHORS"
+        duplicate = tarfile.TarInfo(self.prefix + "/AUTHORS")
+        for member in (traversal, link, duplicate):
+            with self.subTest(path=member.name), self.assertRaisesRegex(ValueError, "archive member"):
+                review.inspect_stevedore_source(*self.fixture(extra=member))
+
+    def test_missing_notice_and_wrong_metadata_refused(self):
+        with self.assertRaisesRegex(ValueError, "Missing stevedore source notice"):
+            review.inspect_stevedore_source(*self.fixture(
+                {name: data for name, data in self.payloads.items() if name != "AUTHORS"}))
+        with self.assertRaisesRegex(ValueError, "metadata identity"):
+            review.inspect_stevedore_source(*self.fixture(
+                {**self.payloads, "PKG-INFO": b"Name: other\nVersion: 5.10.0\n\n"}))
+
+    def test_expanded_budget_is_enforced_before_tar_inspection(self):
+        args = self.fixture()
+        with patch.object(review, "SOURCE_EXPANDED_LIMIT", 128):
+            with self.assertRaisesRegex(ValueError, "expanded budget"):
+                review.inspect_stevedore_source(*args)
+
+    def release_fixture(self):
+        wheel_name = self.prefix + "-py3-none-any.whl"
+        wheel_url = "https://files.pythonhosted.org/packages/01/ab/" + wheel_name
+        wheel = {"name": "stevedore", "version": "5.10.0", "filename": wheel_name,
+                 "bytes": 42, "sha256": "a" * 64, "url": wheel_url}
+        source = {"filename": self.prefix + ".tar.gz", "packagetype": "sdist",
+                  "yanked": False, "size": 64, "digests": {"sha256": "b" * 64},
+                  "url": "https://files.pythonhosted.org/packages/01/ab/" + self.prefix + ".tar.gz"}
+        release = {"info": {"name": "stevedore", "version": "5.10.0"}, "urls": [
+            {"filename": wheel_name, "packagetype": "bdist_wheel", "yanked": False,
+             "size": 42, "digests": {"sha256": "a" * 64}, "url": wheel_url}, source]}
+        return wheel, release, source
+
+    def test_source_metadata_binds_exact_frozen_wheel_release(self):
+        wheel, release, source = self.release_fixture()
+        result = review.select_stevedore_source(wheel, release)
+        self.assertEqual(result["sha256"], source["digests"]["sha256"])
+        self.assertEqual(result["identityStatus"], "PUBLISHER_METADATA_OBSERVED_NOT_FROZEN")
+        with self.assertRaises(ValueError):
+            review.select_stevedore_source({**wheel, "sha256": "c" * 64}, release)
+
+    def test_source_wrong_origin_yanked_oversize_and_ambiguity_refused(self):
+        wheel, release, source = self.release_fixture()
+        for changed in ({**source, "url": "https://example.invalid/" + source["filename"]},
+                        {**source, "yanked": True},
+                        {**source, "size": review.SOURCE_LIMIT + 1}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                review.select_stevedore_source(wheel, {**release, "urls": [release["urls"][0], changed]})
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            review.select_stevedore_source(wheel, {**release, "urls": [*release["urls"], source]})
 
 
 if __name__ == "__main__":

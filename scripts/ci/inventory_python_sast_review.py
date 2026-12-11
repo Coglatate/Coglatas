@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inventory notice bytes, native members and advisory metadata without execution.
 
-Only public upstream wheel metadata and package coordinates are handled.
+Only public upstream distribution metadata and package coordinates are handled.
 No repository source is transmitted, and no candidate package is installed.
 A successful inventory never constitutes license, security or release approval.
 """
@@ -9,12 +9,18 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+from email import policy as email_policy
+from email.parser import BytesParser
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
+import tarfile
 import zipfile
+from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
 from pip._vendor.packaging.tags import sys_tags
@@ -22,7 +28,8 @@ from pip._vendor.packaging.tags import sys_tags
 from inspect_python_sast_wheel import validate_archive_names
 from inventory_changed_csharp_coverage import git
 from inventory_python_sast_closure import (
-    NoRedirect, inspect_wheel, require_frozen_record, validate_frozen,
+    NoRedirect, fetch_release, inspect_wheel, require_frozen_record, validate_frozen,
+    verify_release,
 )
 from verify_native_coverage_evidence import digest, load_json, owned_file, validate_identity
 
@@ -144,6 +151,109 @@ def observe_advisories(frozen: dict) -> dict:
     return observation
 
 
+SOURCE_LIMIT = 8 * 1024 * 1024
+SOURCE_EXPANDED_LIMIT = 32 * 1024 * 1024
+SOURCE_MEMBER_LIMIT = 2000
+STEVEDORE_VERSION = "5.10.0"
+
+
+def select_stevedore_source(entry: dict, release: dict) -> dict:
+    """Observe one source archive from the exact release containing the frozen wheel."""
+    if (entry.get("name"), entry.get("version")) != ("stevedore", STEVEDORE_VERSION):
+        raise ValueError("Unexpected stevedore candidate identity")
+    if verify_release(entry, release) != entry["url"]:
+        raise ValueError("Frozen stevedore wheel URL differs")
+    filename = "stevedore-" + STEVEDORE_VERSION + ".tar.gz"
+    sources = [item for item in release["urls"] if item.get("packagetype") == "sdist"]
+    if len(sources) != 1:
+        raise ValueError("Missing or ambiguous stevedore source archive")
+    source = sources[0]
+    url = urlsplit(source["url"])
+    sha256 = source.get("digests", {}).get("sha256")
+    size = source.get("size")
+    if (source.get("filename") != filename or source.get("yanked") is not False
+            or type(size) is not int or not 0 < size <= SOURCE_LIMIT
+            or not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256)
+            or url.scheme != "https" or url.netloc != "files.pythonhosted.org"
+            or url.query or url.fragment
+            or not re.fullmatch(r"/packages/(?:[a-f0-9]+/)+" + re.escape(filename), url.path)):
+        raise ValueError("Unexpected stevedore source archive metadata")
+    return {"filename": filename, "url": source["url"], "bytes": size,
+            "sha256": sha256, "identityStatus": "PUBLISHER_METADATA_OBSERVED_NOT_FROZEN"}
+
+
+def inspect_stevedore_source(raw: bytes, source: dict, wheel_notices: list) -> dict:
+    """Compare source notice bytes without extracting or building the archive."""
+    if (len(raw) != source["bytes"] or len(raw) > SOURCE_LIMIT
+            or hashlib.sha256(raw).hexdigest() != source["sha256"]):
+        raise ValueError("Stevedore source archive bytes differ")
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+        unpacked = stream.read(SOURCE_EXPANDED_LIMIT + 1)
+    if len(unpacked) > SOURCE_EXPANDED_LIMIT:
+        raise ValueError("Stevedore source archive exceeds expanded budget")
+    prefix = "stevedore-" + STEVEDORE_VERSION
+    names = ("AUTHORS", "LICENSE")
+    required = {prefix + "/" + name for name in (*names, "PKG-INFO")}
+    seen, contents = set(), {}
+    with tarfile.open(fileobj=io.BytesIO(unpacked), mode="r:") as archive:
+        for member in archive:
+            path = member.name.rstrip("/")
+            parts = path.split("/")
+            if (parts[0] != prefix or any(part in ("", ".", "..") for part in parts)
+                    or "\\" in path or ":" in path or path in seen
+                    or not (member.isfile() or member.isdir())
+                    or (len(parts) == 1 and not member.isdir())):
+                raise ValueError("Unexpected stevedore source archive member")
+            seen.add(path)
+            if len(seen) > SOURCE_MEMBER_LIMIT:
+                raise ValueError("Stevedore source archive exceeds member budget")
+            if path not in required:
+                continue
+            if not member.isfile() or not 0 < member.size <= LIMIT:
+                raise ValueError("Invalid stevedore source notice or metadata")
+            stream = archive.extractfile(member)
+            if stream is None:
+                raise ValueError("Missing stevedore source member bytes")
+            contents[path] = stream.read(LIMIT + 1)
+            if len(contents[path]) != member.size:
+                raise ValueError("Truncated stevedore source member")
+    if set(contents) != required:
+        raise ValueError("Missing stevedore source notice or metadata")
+    metadata = BytesParser(policy=email_policy.default).parsebytes(contents[prefix + "/PKG-INFO"])
+    if (metadata.defects or metadata.get_all("Name") != ["stevedore"]
+            or metadata.get_all("Version") != [STEVEDORE_VERSION]):
+        raise ValueError("Stevedore source metadata identity differs")
+    wheel_prefix = prefix + ".dist-info/licenses/"
+    expected = {entry["path"]: entry for entry in wheel_notices}
+    if len(wheel_notices) != 2 or set(expected) != {wheel_prefix + name for name in names}:
+        raise ValueError("Unexpected frozen stevedore notice set")
+    observations = []
+    for name in names:
+        path = prefix + "/" + name
+        data = contents[path]
+        digest_value = hashlib.sha256(data).hexdigest()
+        wheel = expected[wheel_prefix + name]
+        observations.append({"sourcePath": path, "bytes": len(data), "sha256": digest_value,
+                             "wheelNoticePath": wheel["path"], "wheelNoticeSha256": wheel["sha256"],
+                             "matchesFrozenWheelNotice": len(data) == wheel["bytes"]
+                             and digest_value == wheel["sha256"]})
+    return {"sourceDistribution": source, "notices": observations,
+            "matchedNoticeCount": sum(row["matchesFrozenWheelNotice"] for row in observations),
+            "sourceArchiveMemberCount": len(seen),
+            "status": "SOURCE_NOTICE_COMPARISON_COMPLETE_REVIEW_PENDING",
+            "sourceBuildProvenance": "NOT_EVALUATED"}
+
+
+def observe_stevedore_source(entry: dict, wheel_notices: list) -> dict:
+    source = select_stevedore_source(entry, fetch_release(entry["name"], entry["version"]))
+    request = Request(source["url"], headers={"User-Agent": "Coglatas-source-notice-review"})
+    with build_opener(NoRedirect()).open(request, timeout=30) as response:
+        raw = response.read(source["bytes"] + 1)
+    return {**inspect_stevedore_source(raw, source, wheel_notices),
+            "observedAtUtc": datetime.now(timezone.utc).isoformat(),
+            "wheelSha256": entry["sha256"]}
+
+
 def write_receipt(path: Path, data: dict) -> None:
     with path.open("x", encoding="utf-8") as handle:
         json.dump(data, handle, indent=2, sort_keys=True)
@@ -153,6 +263,7 @@ def write_receipt(path: Path, data: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel-dir", required=True, type=Path)
+    parser.add_argument("--review-stevedore-source", action="store_true")
     args = parser.parse_args()
     root = ROOT.resolve()
     sha, run, attempt = (os.environ[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
@@ -220,6 +331,10 @@ def main() -> None:
     observation = observe_advisories(frozen)
     write_receipt(output.with_name("dependency-advisories.json"),
                   {**common, **observation, "componentReviewSha256": digest(output)})
+    if args.review_stevedore_source:
+        source_review = observe_stevedore_source(frozen["stevedore"], policy["observedNotices"]["stevedore"])
+        write_receipt(output.with_name("stevedore-source-notices.json"),
+                      {**common, **source_review, "componentReviewSha256": digest(output)})
     print("Frozen wheel component and advisory evidence inspected; approval NOT_EVALUATED")
 
 

@@ -21,8 +21,8 @@ function inspectActualConfig(env) {
 }
 
 function fixture(body, reporterOverride = '', extra = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'frontend-native-evidence-')),
-    fixtureOptions = { ...extra };
+  const fixtureOptions = { ...extra },
+    root = mkdtempSync(join(tmpdir(), 'frontend-native-evidence-'));
   writeFileSync(join(root, '.gitignore'), 'artifacts/\nrunner-output/\n');
   writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
   writeFileSync(join(root, 'fixture.spec.mjs'), `import {test,expect} from ${JSON.stringify(playwrightUrl)};

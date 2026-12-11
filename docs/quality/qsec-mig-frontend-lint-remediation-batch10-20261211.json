@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_ARCHIVES_VERIFIED_CORRECTION_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "36b91447f751c7f7c7f94d8941ff6f1dc0c2a0c5",
+  "treeSha": "a214db5797b8744bb0ee121a3b7c8f31bfb55b94",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedOn": "2026-12-11",
+  "candidate": {
+    "runId": 48712117097,
+    "jobId": 149737731844,
+    "artifactId": 16486383024,
+    "archiveBytes": 2243764,
+    "archiveSha256": "9a483b86259b5e6243eaf69ffc96aa4f96f0f668eb976ff2df8ce5c49f093ee1",
+    "eslintFindings": 82668,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 125,
+    "stylelintRegressions": 2
+  },
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": 48712117084,
+    "jobId": 149737732195,
+    "artifactId": 16486109306,
+    "archiveBytes": 2258850,
+    "archiveSha256": "01420bc50e98e1f771b5b8bd7d22ba194581cfe6127f7f69a895c2b95d0ca477",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "previousCandidate": {
+    "sourceSha": "55ebb825809311fc5cc3321bfcb40b481486d6d4",
+    "runId": 48701818336,
+    "jobId": 149703030954,
+    "artifactId": 16481769555,
+    "archiveBytes": 2243841,
+    "archiveSha256": "f2f7f7525f5c292313e58fd017fdeeac33f26d144e10f4523f4a2bb840704618",
+    "eslintFindings": 82669,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 127,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "allThreeArchiveHashesAndSizesIndependentlyVerified": true,
+    "nativeCountsRecomputed": true,
+    "summaryAndDebtTotalsReconciled": true,
+    "unionAgainstMain": 195,
+    "unionAgainstPrevious": 188,
+    "sharedRows": 186,
+    "ceilingMismatches": 0,
+    "increasesAgainstBoth": [
+      {
+        "rule": "no-underscore-dangle",
+        "before": 33,
+        "after": 35
+      },
+      {
+        "rule": "sort-vars",
+        "before": 222,
+        "after": 223
+      }
+    ],
+    "priorBatchReductions": [
+      {
+        "rule": "dot-notation",
+        "before": 2,
+        "after": 0
+      },
+      {
+        "rule": "no-param-reassign",
+        "before": 1,
+        "after": 0
+      },
+      {
+        "rule": "no-unused-vars",
+        "before": 2,
+        "after": 1
+      }
+    ]
+  },
+  "remediation": {
+    "status": "PENDING",
+    "targets": [
+      {
+        "rule": "no-underscore-dangle",
+        "current": 35,
+        "projectedCurrent": 33
+      },
+      {
+        "rule": "sort-vars",
+        "current": 223,
+        "projectedCurrent": 222
+      }
+    ],
+    "files": [
+      {
+        "path": "tests/ui/helpers/group-keyboard-observation.mjs",
+        "sourceBlobSha1": "0ea10fbe4b1a82032e0b9dba1c12e2c2d4651574"
+      },
+      {
+        "path": "tests/ui/helpers/search-drawer-observation.mjs",
+        "sourceBlobSha1": "1db168144d4ab639b96e3d4ef6624f2e3d261a28"
+      },
+      {
+        "path": "tests/ui/frontend-execution-reporter.node-test.mjs",
+        "sourceBlobSha1": "03bc335439d8ffe00bf4e371c35eb227681e374e"
+      }
+    ],
+    "constraints": [
+      "Pass the fixed window observation key explicitly across the Playwright evaluation boundary; retain optional member invocation, receiver and exact property identity. No diagnostic scope, failure handling or privacy changes.",
+      "Order two independent synthetic fixture variable initializers alphabetically. Options are shallow-copied before allocating the temporary directory. Preserve the teardown, retry and result assertions.",
+      "Retain all existing qualification commands and tests; verify complete native lint union and existing Node fixtures on new head. Projected reductions are not measured."
+    ]
+  },
+  "validation": {
+    "angularTests": 2363,
+    "angularTestFiles": 176,
+    "nodeTests": 172,
+    "toolingTests": 317,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

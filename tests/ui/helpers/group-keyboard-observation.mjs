@@ -141,7 +141,7 @@ export async function observeGroupKeyboardCase(page, testInfo, body) {
   await install(page);
   return withGroupKeyboardObservation(body, async (bodyOutcome) => {
     let snapshot = null;
-    try { snapshot = await page.evaluate(() => window.__groupKeyboardObservation?.() ?? null); } catch { /* Publish explicit unavailability. */ }
+    try { snapshot = await page.evaluate((key) => window[key]?.() ?? null, '__groupKeyboardObservation'); } catch { /* Publish explicit unavailability. */ }
     const value = validateGroupKeyboardObservation({ schemaVersion: 2, scope: 'MOCKED_UI_KEYBOARD_OBSERVATION_ONLY',
       profile: testInfo.project.name, attempt: testInfo.retry, bodyOutcome,
       captureState: snapshot ? 'CAPTURED' : 'UNAVAILABLE', events: snapshot?.events ?? [], truncated: snapshot?.truncated ?? false,
