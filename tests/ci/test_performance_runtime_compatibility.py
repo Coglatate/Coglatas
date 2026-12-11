@@ -146,10 +146,30 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertFalse(any('chown -R' in line for line in stage))
                 self.assertTrue(all('--chown=0:app --chmod=u=rwX,g=rX,o=' in stage[index] for index in copies))
                 permission_check = 'RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys'
+                directory_normalization = r'RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} +'
+                self.assertEqual(1, stage.count(directory_normalization))
+                self.assertEqual(copies[-1] + 1, stage.index(directory_normalization))
+                self.assertGreater(stage.index('USER $APP_UID'), stage.index(directory_normalization))
                 self.assertGreater(stage.index(permission_check), stage.index('USER $APP_UID'))
                 with self.assertRaises(collector.PerformanceContractError):
                     collector.production_runtime_identity(self.image, dockerfile.replace(permission_check, ''), self.packages)
 
+
+    def test_directory_normalization_is_strict_and_changes_runtime_identity(self):
+        normalization = r'RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} +'
+        current = collector.production_runtime_identity(self.image, self.dockerfile, self.packages)
+        historical = self.dockerfile.replace(normalization + '\n', '')
+        previous = collector.production_runtime_identity(self.image, historical, self.packages)
+        self.assertNotEqual(current['configHash'], previous['configHash'])
+        for changed in (
+            self.dockerfile.replace(normalization, normalization.replace('0750', '0770')),
+            self.dockerfile.replace(normalization, normalization.replace('-path /app/data', '-path /app/other')),
+            self.dockerfile.replace(normalization + '\nUSER $APP_UID', 'USER $APP_UID\n' + normalization),
+            self.dockerfile.replace(normalization, normalization + '\n' + normalization),
+        ):
+            with self.subTest(recipe=changed[-1500:]):
+                with self.assertRaises(collector.PerformanceContractError):
+                    collector.production_runtime_identity(self.image, changed, self.packages)
 
     def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):
         # APT may otherwise return success after a transient pocket fetch failure,
