@@ -115,6 +115,8 @@ public sealed class FeedbackExportMaintenanceCycle
                     (scope.RequesterId.CompareTo(position.RequesterId) < 0 ||
                      (scope.RequesterId == position.RequesterId && !(index == 0 && canResume)))))
                 throw new InvalidOperationException("The maintenance cycle received an invalid scope order.");
+            if (observation.Receipt is { } receipt)
+                ValidateReceipt(receipt);
             if (observation.Receipt?.Cleanup.Continuation is { } cleanup &&
                 (index != page.Observations.Count - 1 || page.Continuation != new FeedbackExportMaintenanceDispatchPosition(scope, cleanup)))
                 throw new InvalidOperationException("The maintenance cycle lost a partial cleanup continuation.");
@@ -139,6 +141,25 @@ public sealed class FeedbackExportMaintenanceCycle
                      CompareClaims(claim, old) <= 0))) ||
             (next.CleanupAfter is null && page.Observations.Count != _policy.ScopeLimit))
             throw new InvalidOperationException("The maintenance cycle received an invalid continuation.");
+    }
+
+    private void ValidateReceipt(FeedbackExportMaintenancePassResult receipt)
+    {
+        if (!receipt.Health.IsValidPartition())
+            throw new InvalidOperationException("The maintenance cycle received an invalid health partition.");
+
+        var reconciliation = receipt.Reconciliation;
+        if (reconciliation.SelectedCount < 0 || reconciliation.SelectedCount > _policy.ReconciliationLimit ||
+            reconciliation.ExpiredCount < 0 || reconciliation.ExhaustedCount < 0 ||
+            (long)reconciliation.ExpiredCount + reconciliation.ExhaustedCount > reconciliation.SelectedCount)
+            throw new InvalidOperationException("The maintenance cycle received an invalid reconciliation receipt.");
+
+        var cleanup = receipt.Cleanup;
+        if (cleanup.SelectedCount < 0 || cleanup.SelectedCount > _policy.CleanupLimit ||
+            cleanup.WithoutErrorCount < 0 || cleanup.FailedCount < 0 ||
+            (long)cleanup.WithoutErrorCount + cleanup.FailedCount != cleanup.SelectedCount ||
+            (cleanup.SelectedCount == _policy.CleanupLimit) != cleanup.Continuation.HasValue)
+            throw new InvalidOperationException("The maintenance cycle received an invalid cleanup receipt.");
     }
 
     private bool MatchesPolicy(FeedbackExportMaintenanceScopePosition scope) =>

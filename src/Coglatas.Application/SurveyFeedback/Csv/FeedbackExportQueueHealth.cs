@@ -14,7 +14,34 @@ public readonly record struct FeedbackExportQueueHealth(
     long ExpiryDueCount,
     long AttemptsExhaustedCount,
     long FutureTransitionCount,
-    long TerminalCount);
+    long TerminalCount)
+{
+    /// <summary>
+    /// All buckets are disjoint, non-negative and cover the total. Subtract
+    /// from the total rather than adding untrusted counts to avoid overflow.
+    /// A valid empty observation is not evidence of maintenance authority.
+    /// </summary>
+    public bool IsValidPartition()
+    {
+        var remaining = TotalCount;
+        if (remaining < 0)
+            return false;
+
+        foreach (var count in new[]
+        {
+            QueuedEligibleCount, RecoveryEligibleCount, LiveBuildingCount, ReadyCount,
+            ExpiryDueCount, AttemptsExhaustedCount, FutureTransitionCount, TerminalCount
+        })
+        {
+            if (count < 0 || count > remaining)
+                return false;
+
+            remaining -= count;
+        }
+
+        return remaining == 0;
+    }
+}
 
 /// <summary>
 /// Inactive maintenance read. The caller must establish authority for the

@@ -28,3 +28,10 @@ cancellation. A concrete production authority/page runner, trusted storage
 and deployment/registration remain separate prerequisites. The new service
 is not registered in the production composition root. No new route, schema
 change, data access authority or release decision.
+
+The cycle also independently validates every supplied reconciliation and
+cleanup count against its fixed policy and checks each queue-health partition.
+A malformed observation cannot advance the last acknowledged cursor even
+when its scope and page shape are valid. The additional regression exercises
+malformed counts followed by a successful resume. No committed work is
+represented as rolled back by receipt rejection.
