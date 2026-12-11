@@ -103,21 +103,30 @@ public sealed class FeedbackExportMaintenanceCycle
 
         var previous = prior?.Scope;
         var canResume = prior is { CleanupAfter: not null };
-        var first = true;
-        foreach (var observation in page.Observations)
+        if (canResume && (page.Observations.Count == 0 || page.Observations[0].Scope != prior!.Value.Scope))
+            throw new InvalidOperationException("The maintenance cycle did not resume its cleanup scope.");
+
+        for (var index = 0; index < page.Observations.Count; index++)
         {
+            var observation = page.Observations[index];
             var scope = observation.Scope;
             if (!MatchesPolicy(scope) ||
                 (previous is { } position &&
                     (scope.RequesterId.CompareTo(position.RequesterId) < 0 ||
-                     (scope.RequesterId == position.RequesterId && !(first && canResume)))))
+                     (scope.RequesterId == position.RequesterId && !(index == 0 && canResume)))))
                 throw new InvalidOperationException("The maintenance cycle received an invalid scope order.");
+            if (observation.Receipt?.Cleanup.Continuation is { } cleanup &&
+                (index != page.Observations.Count - 1 || page.Continuation != new FeedbackExportMaintenanceDispatchPosition(scope, cleanup)))
+                throw new InvalidOperationException("The maintenance cycle lost a partial cleanup continuation.");
             previous = scope;
-            first = false;
         }
 
         if (page.Continuation is not { } next)
+        {
+            if (page.Observations.Count == _policy.ScopeLimit)
+                throw new InvalidOperationException("The maintenance cycle lost a full-page continuation.");
             return;
+        }
 
         if (page.Observations.Count == 0 || next.Scope != page.Observations[^1].Scope ||
             next == prior ||
