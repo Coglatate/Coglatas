@@ -1,0 +1,656 @@
+name: Google OIDC encrypted key-ring and database recovery qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-encrypted-recovery-20261212']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  encrypted-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: fixture-only-2bd8e67c49a14f3a
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      ASPNETCORE_ENVIRONMENT: Test
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=fixture-only-2bd8e67c49a14f3a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind exact candidate and migrate isolated database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          candidate='047ec898a2b8376cade5904dd8048be8273dcaa7'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-encrypted-recovery.yml'
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+          dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --locked-mode --disable-parallel --verbosity minimal
+          dotnet build src/Coglatas.Web/Coglatas.Web.csproj --configuration Release --no-restore --disable-build-servers -m:1 -warnaserror
+          dotnet tool restore
+          dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Verify and load the successful ordinary PR runtime artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate='047ec898a2b8376cade5904dd8048be8273dcaa7'
+          source='0a2de8d6f9354cbe7dde0034e2ed79c6da875ae1'
+          run_id=48781276964
+          artifact_id=16520672114
+          expected_digest='1d9e9373a0e056d8216d58673273607bd8e5fab361dc24a3066ed81327eb0fdc'
+          directory="$(mktemp -d)"
+          trap 'rm -rf "$directory"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$directory/run.json"
+          jq -e --arg source "$source" --arg candidate "$candidate" '
+            .status == "completed" and .conclusion == "success" and
+            .event == "pull_request" and
+            (.head_sha == $source or .head_sha == $candidate)
+          ' "$directory/run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" > "$directory/artifacts.json"
+          jq -e --argjson id "$artifact_id" --arg digest "sha256:$expected_digest" '
+            [.artifacts[] | select(.id == $id and .name == "pr-functional-runtime" and
+              .expired == false and .digest == $digest)] | length == 1
+          ' "$directory/artifacts.json" >/dev/null
+          source_tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$source" --jq '.tree.sha')"
+          test "$source_tree" = "$(git rev-parse "$candidate^{tree}")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$directory/runtime.zip"
+          printf '%s  %s\n' "$expected_digest" "$directory/runtime.zip" | sha256sum --check --status
+          unzip -q "$directory/runtime.zip" -d "$directory/runtime"
+          test "$(cat "$directory/runtime/source-sha")" = "$source"
+          test "$(cat "$directory/runtime/pr-head-sha")" = "$candidate"
+          image="coglatas-pr-functional:$source"
+          test "$(cat "$directory/runtime/runtime-image-name")" = "$image"
+          expected_image_id="$(cat "$directory/runtime/runtime-image-id")"
+          [[ "$expected_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker load --input "$directory/runtime/runtime-image.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$expected_image_id"
+          docker tag "$image" "coglatas-oidc-startup:$GITHUB_RUN_ID"
+          test "$(docker image inspect --format '{{.Id}}' "coglatas-oidc-startup:$GITHUB_RUN_ID")" = "$expected_image_id"
+          printf 'Verified exact PR runtime archive SHA-256, producer tree and loaded image identity.\n'
+      - name: Exercise isolated encrypted backup and independent database and key-ring restoration
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+          import time
+          import uuid
+          import xml.etree.ElementTree as ET
+
+          candidate = '047ec898a2b8376cade5904dd8048be8273dcaa7'
+          image = 'coglatas-oidc-startup:' + os.environ['GITHUB_RUN_ID']
+          pg = os.environ['POSTGRES_CONTAINER']
+          project = 'oidc-recovery-' + uuid.uuid4().hex[:12]
+          network = project + '-network'
+          shared = project + '-source-keys'
+          restored = project + '-restored-keys'
+          isolated = project + '-unrelated-keys'
+          target_pg = project + '-restored-postgres'
+          target_data = project + '-restored-db'
+          target_started = False
+          marker = 'synthetic-oidc-' + uuid.uuid4().hex
+          local_secret = 'Fixture!' + uuid.uuid4().hex + 'Aa9'
+          db_secret = 'fixture-only-2bd8e67c49a14f3a'
+          email = 'keyring-fixture@example.test'
+          protected = [marker, local_secret, db_secret]
+          target = '/run/secrets/coglatas_google_oidc_client_secret'
+          names = []
+          volumes = []
+          outcomes = {}
+
+          def run(args, label, *, stdin=None, required=True, timeout=120):
+              try:
+                  result = subprocess.run(args, input=stdin, text=True, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, timeout=timeout)
+              except (OSError, subprocess.SubprocessError):
+                  raise AssertionError(label + ': controlled process could not execute') from None
+              if any(value in result.stderr for value in protected):
+                  raise AssertionError(label + ': protected material in diagnostics')
+              if required and result.returncode:
+                  raise AssertionError(label + ': exit=' + str(result.returncode))
+              return result
+
+          def safe_logs(name):
+              result = run(['docker', 'logs', name], 'application diagnostics')
+              value = result.stdout + result.stderr
+              assert not any(secret in value for secret in protected), 'Protected material in application logs'
+              return value
+
+          def record(name):
+              assert name not in outcomes, 'Duplicate control group'
+              outcomes[name] = True
+              print('PASS ' + name, flush=True)
+
+          def curl(name, method, path, cookies=None, token=None, body=None, form=False):
+              # Credentials, cookies and CSRF tokens stay in an in-memory config
+              # supplied on stdin; no curl traces, command-line values or artifacts.
+              args = ['docker', 'exec', '-i', name, 'curl', '--ipv4', '--silent', '--show-error',
+                      '--max-time', '15', '--include', '--request', method, '--config', '-']
+              cfg = ['url = ' + json.dumps('http://localhost:8080' + path)]
+              headers = ['X-Forwarded-For: 192.0.2.10', 'X-Forwarded-Proto: https',
+                         'X-Forwarded-Host: portal.example.test']
+              if cookies:
+                  headers.append('Cookie: ' + '; '.join(k + '=' + v for k, v in cookies.items()))
+              if token is not None:
+                  headers.append('X-CSRF-Token: ' + token)
+              if body is not None or form:
+                  headers.append('Content-Type: ' + ('application/x-www-form-urlencoded' if form else 'application/json'))
+                  cfg.append('data = ' + json.dumps('' if form else json.dumps(body, separators=(',', ':'))))
+              cfg.extend('header = ' + json.dumps(value) for value in headers)
+              result = run(args, method + ' ' + path, stdin='\n'.join(cfg) + '\n')
+              head, separator, payload = result.stdout.partition('\n\n')
+              assert separator, 'Missing controlled HTTP header boundary'
+              lines = head.splitlines()
+              match = re.fullmatch(r'HTTP/\S+ (\d{3})(?: .*)?', lines[0])
+              assert match, 'Invalid controlled HTTP status'
+              received = {}
+              for line in lines[1:]:
+                  key, _, value = line.partition(':')
+                  if key.lower() == 'set-cookie':
+                      pair = value.strip().split(';', 1)[0]
+                      cookie, _, content = pair.partition('=')
+                      if content:
+                          assert '\r' not in content and '\n' not in content
+                          received[cookie] = content
+                          if cookie in ('.Coglatas.Auth', '.Coglatas.Csrf'):
+                              assert 'secure' in value.lower() and 'httponly' in value.lower()
+                              protected.append(content)
+              return int(match.group(1)), payload, received
+
+          def expect(name, method, path, status, **kwargs):
+              actual, body, cookies = curl(name, method, path, **kwargs)
+              assert actual == status, method + ' ' + path + ': expected ' + str(status) + ', observed ' + str(actual)
+              return body, cookies
+
+          def csrf(name, cookies=None):
+              payload, received = expect(name, 'GET', '/api/security/csrf-token', 200, cookies=cookies)
+              document = json.loads(payload)
+              assert document['headerName'] == 'X-CSRF-Token' and document['token']
+              token = document['token']
+              protected.append(token)
+              updated = dict(cookies or {})
+              updated.update(received)
+              assert '.Coglatas.Csrf' in updated
+              return token, updated
+
+          def me(name, cookies, expected_user):
+              payload, _ = expect(name, 'GET', '/api/auth/me', 200, cookies=cookies)
+              assert json.loads(payload)['userId'] == expected_user, 'Canonical user changed'
+
+          def denied(name, cookies):
+              expect(name, 'GET', '/api/auth/me', 401, cookies=cookies)
+
+          def oidc(name, cookies, token, status):
+              expect(name, 'POST', '/api/auth/google/start', status, cookies=cookies, token=token, form=True)
+
+          def sql(statement, database=pg):
+              return run(['docker', 'exec', database, 'psql', '-X', '-U', 'coglatas_ci', '-d', 'coglatas_ci',
+                          '-v', 'ON_ERROR_STOP=1', '-Atc', statement], 'database authority').stdout.strip()
+
+          def ring_metadata(name, uid):
+              result = run(['docker', 'exec', name, 'find', '/app/data/protection-keys', '-maxdepth', '1',
+                            '-type', 'f', '-name', 'key-*.xml', '-printf', '%f %m %U\n'], 'key file metadata')
+              counts = {'keyFiles': 0, 'plaintextMasterKeys': 0, 'encryptedSecrets': 0, 'ownerOnlyFiles': 0}
+              for line in result.stdout.splitlines():
+                  file, mode, owner = line.split()
+                  assert re.fullmatch(r'key-[a-fA-F0-9-]{36}\.xml', file)
+                  assert owner == uid and int(mode, 8) & 0o077 == 0, 'Key file not owner-only'
+                  counts['ownerOnlyFiles'] += 1
+                  # Never publish XML, key IDs, key material or hashes of key material.
+                  xml = run(['docker', 'exec', name, 'cat', '/app/data/protection-keys/' + file],
+                            'private synthetic XML inspection').stdout
+                  try:
+                      document = ET.fromstring(xml)
+                  except ET.ParseError:
+                      raise AssertionError('Invalid persisted key XML') from None
+                  elements = list(document.iter())
+                  local = lambda item: item.tag.rsplit('}', 1)[-1]
+                  counts['keyFiles'] += 1
+                  counts['encryptedSecrets'] += sum(local(e) == 'encryptedSecret' for e in elements)
+                  counts['plaintextMasterKeys'] += sum(
+                      local(e) == 'masterKey' and any(local(c) == 'value' and bool(c.text) for c in e)
+                      for e in elements)
+              assert counts['keyFiles'] > 0, 'Missing persisted key positive control'
+              assert counts['plaintextMasterKeys'] + counts['encryptedSecrets'] > 0, 'Unclassified key descriptor'
+              return counts
+
+          def binary(args, label, *, stdin=None, required=True, timeout=120):
+              try:
+                  result = subprocess.run(args, input=stdin, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, timeout=timeout)
+              except (OSError, subprocess.SubprocessError):
+                  raise AssertionError(label + ': controlled process failed') from None
+              assert not any(value.encode() in result.stderr for value in protected), 'Protected material in diagnostics'
+              if required and result.returncode:
+                  raise AssertionError(label + ': exit=' + str(result.returncode))
+              return result
+
+          def ring_documents(name):
+              result = run(['docker', 'exec', name, 'find', '/app/data/protection-keys', '-maxdepth', '1',
+                            '-type', 'f', '-name', '*.xml', '-printf', '%f\n'], 'list encrypted key documents')
+              documents = {}
+              for file in sorted(result.stdout.splitlines()):
+                  assert re.fullmatch(r'(?:key|revocation)-[a-fA-F0-9-]{36}\.xml', file)
+                  value = binary(['docker', 'exec', name, 'cat', '/app/data/protection-keys/' + file],
+                                 'private key document read').stdout
+                  assert 0 < len(value) <= 1024 * 1024
+                  documents[file] = value
+              assert documents
+              return documents
+
+          def ring_snapshot(name):
+              # Compare exact persisted key bytes in memory only. Do not emit
+              # key identifiers, content or hashes to logs or the receipt.
+              result = run(['docker', 'exec', name, 'find', '/app/data/protection-keys', '-maxdepth', '1',
+                            '-type', 'f', '-name', '*.xml', '-printf', '%f\n'], 'snapshot key documents')
+              snapshot = {}
+              for file in sorted(result.stdout.splitlines()):
+                  assert re.fullmatch(r'(?:key|revocation)-[a-fA-F0-9-]{36}\.xml', file)
+                  raw = run(['docker', 'exec', name, 'cat', '/app/data/protection-keys/' + file],
+                            'private key document snapshot').stdout
+                  snapshot[file] = hashlib.sha256(raw.encode('utf-8')).digest()
+              assert snapshot, 'Expected persisted document positive control'
+              return snapshot
+
+          image_id = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image], 'exact image').stdout.strip()
+          assert re.fullmatch(r'sha256:[a-f0-9]{64}', image_id)
+          uid = run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u'],
+                    'runtime UID').stdout.strip()
+          assert re.fullmatch(r'[1-9][0-9]*', uid)
+          run(['docker', 'network', 'create', '--internal', network], 'isolated network')
+          try:
+              run(['docker', 'network', 'connect', '--alias', 'oidc-postgres', network, pg], 'attach PostgreSQL')
+              assert run(['docker', 'network', 'inspect', '--format', '{{.Internal}}', network],
+                         'internal network').stdout.strip() == 'true'
+              for volume in (shared, restored, isolated, target_data):
+                  run(['docker', 'volume', 'create', '--label', 'coglatas.qualification=' + project, volume], 'isolated key volume')
+                  volumes.append(volume)
+              with tempfile.TemporaryDirectory(prefix='oidc-keyring-') as tmp:
+                  credential = pathlib.Path(tmp) / 'credential'
+                  credential.write_text(marker + '\n', encoding='utf-8')
+                  credential.chmod(0o400)
+                  run(['sudo', 'chown', uid, str(credential)], 'protect synthetic secret')
+
+                  certificates = {}
+                  unsafe_password = pathlib.Path(tmp) / 'unsafe-credential'
+                  for label in ('old', 'new'):
+                      key = pathlib.Path(tmp) / (label + '.pem')
+                      public = pathlib.Path(tmp) / (label + '.crt')
+                      pfx = pathlib.Path(tmp) / (label + '.pfx')
+                      password = pathlib.Path(tmp) / (label + '.credential')
+                      secret = 'FixturePfx!' + uuid.uuid4().hex
+                      protected.append(secret)
+                      password.write_text(secret + '\n', encoding='utf-8')
+                      password.chmod(0o600)
+                      run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                           '-keyout', str(key), '-out', str(public), '-days', '1',
+                           '-subj', '/CN=synthetic-data-protection',
+                           '-addext', 'keyUsage=critical,keyEncipherment,dataEncipherment'],
+                          'generate synthetic certificate')
+                      try:
+                          run(['openssl', 'pkcs12', '-export', '-inkey', str(key), '-in', str(public),
+                               '-out', str(pfx), '-passout', 'file:' + str(password)], 'wrap synthetic certificate')
+                      finally:
+                          key.unlink()
+                          public.unlink()
+                      for file in (pfx, password):
+                          file.chmod(0o400)
+                          run(['sudo', 'chown', uid, str(file)], 'protect certificate source')
+                      certificates[label] = (pfx, password)
+                      if label == 'new':
+                          # Identical valid password; only the file mode differs.
+                          unsafe_password.write_text(secret + '\n', encoding='utf-8')
+                          unsafe_password.chmod(0o444)
+                          run(['sudo', 'chown', uid, str(unsafe_password)], 'prepare unsafe mode control')
+
+                  def start(suffix, volume, seed=False, current='old', previous=None,
+                            reject=False, missing_password=False, unsafe_mode=False, db_host='oidc-postgres'):
+                      name = project + '-' + suffix
+                      names.append(name)
+                      env = {
+                          'ASPNETCORE_ENVIRONMENT': 'Production',
+                          'DOTNET_ENVIRONMENT': 'Production',
+                          'ConnectionStrings__DefaultConnection': 'Host=' + db_host + ';Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=' + db_secret,
+                          'AllowedHosts': 'localhost;portal.example.test',
+                          'DataProtection__KeysPath': '/app/data/protection-keys',
+                          'FileStorage__Provider': 'LocalFileSystem',
+                          'FileStorage__RootPath': '/app/storage/uploads',
+                          'Tenancy__AppMode': 'OnPremSingleTenant',
+                          'Tenancy__TenantResolutionStrategy': 'ConfigDefault',
+                          'Tenancy__DefaultTenantSlug': 'default',
+                          'Tenancy__AllowTenantSwitching': 'false',
+                          'Tenancy__SeedOnStartup': 'true',
+                          'Security__RequireHttps': 'true',
+                          'Security__EnableHsts': 'true',
+                          'Security__CookieSecurePolicy': 'Always',
+                          'ReverseProxy__TrustForwardedHeaders': 'true',
+                          'ReverseProxy__RequireHeaderSymmetry': 'true',
+                          'ReverseProxy__TrustedProxies__0': '127.0.0.1',
+                          'Authentication__Google__Enabled': 'true',
+                          'Authentication__Google__ConnectionId': '11111111-2222-4333-8444-555555555555',
+                          'Authentication__Google__ClientId': 'synthetic-client',
+                          'Authentication__Google__PublicOrigin': 'https://portal.example.test',
+                          'Authentication__Google__ClientSecretFile': target,
+                          'COGLATAS_SEED_ADMIN_ENABLED': str(seed).lower(),
+                      }
+                      if seed:
+                          env.update(COGLATAS_SEED_ADMIN_EMAIL=email,
+                                     COGLATAS_SEED_ADMIN_USERNAME='Synthetic key-ring operator',
+                                     COGLATAS_SEED_ADMIN_PASSWORD=local_secret)
+                      args = ['docker', 'run', '-d', '--pull', 'never', '--name', name,
+                              '--network', network, '--ulimit', 'core=0',
+                              '--mount', 'type=volume,source=' + volume + ',target=/app/data/protection-keys',
+                              '--mount', 'type=bind,source=' + str(credential) + ',target=' + target + ',readonly']
+                      cert_targets = []
+                      if current is not None:
+                          env['DataProtection__KeyEncryption__Mode'] = 'Certificate'
+                          def mount_certificate(label, section, target_name, absent=False, unsafe=False):
+                              pfx, password = certificates[label]
+                              if unsafe:
+                                  password = unsafe_password
+                              pfx_target = '/run/secrets/' + target_name + '.pfx'
+                              password_target = '/run/secrets/' + target_name + '-credential'
+                              env[section + '__PfxFile'] = pfx_target
+                              env[section + '__PasswordFile'] = password_target
+                              args.extend(['--mount', 'type=bind,source=' + str(pfx) + ',target=' + pfx_target + ',readonly'])
+                              cert_targets.append(pfx_target)
+                              if not absent:
+                                  args.extend(['--mount', 'type=bind,source=' + str(password) + ',target=' + password_target + ',readonly'])
+                                  cert_targets.append(password_target)
+                          mount_certificate(current, 'DataProtection__KeyEncryption__Current', 'coglatas-dp-current',
+                                            absent=missing_password, unsafe=unsafe_mode)
+                          if previous is not None:
+                              mount_certificate(previous, 'DataProtection__KeyEncryption__Previous__0', 'coglatas-dp-previous')
+                      for key, value in env.items():
+                          args.extend(['--env', key + '=' + value])
+                      run(args + [image], suffix + '-start')
+                      deadline = time.monotonic() + 120
+                      while time.monotonic() < deadline:
+                          state = json.loads(run(['docker', 'inspect', '--format', '{{json .State}}', name], suffix + '-state').stdout)
+                          if reject:
+                              if not state['Running']:
+                                  assert state['ExitCode'] != 0, suffix + ' unexpectedly exited successfully'
+                                  diagnostics = safe_logs(name)
+                                  assert 'Data Protection certificate encryption configuration is invalid.' in diagnostics, suffix + ' did not report generic certificate configuration rejection'
+                                  assert not any('/run/secrets/' + stem in diagnostics for stem in ('coglatas-dp-current', 'coglatas-dp-previous')), 'Certificate source path in rejection diagnostics'
+                                  run(['docker', 'rm', '-f', name], 'remove rejected fixture')
+                                  names.remove(name)
+                                  return None
+                              time.sleep(1)
+                              continue
+                          assert state['Running'], suffix + ' exited before readiness'
+                          probe = run(['docker', 'exec', name, 'curl', '--ipv4', '--fail', '--silent', '--max-time', '5',
+                                       'http://localhost:8080/health/ready'], suffix + '-ready', required=False)
+                          if probe.returncode == 0 and json.loads(probe.stdout).get('status') == 'OK':
+                              break
+                          time.sleep(1)
+                      else:
+                          raise AssertionError(suffix + ' readiness timed out')
+                      assert run(['docker', 'inspect', '--format', '{{.Image}}', name], suffix + '-image').stdout.strip() == image_id
+                      assert run(['docker', 'exec', name, 'id', '-u'], suffix + '-uid').stdout.strip() == uid
+                      mounts = json.loads(run(['docker', 'inspect', '--format', '{{json .Mounts}}', name], suffix + '-mounts').stdout)
+                      key_mount = [m for m in mounts if m['Destination'] == '/app/data/protection-keys']
+                      secret_mount = [m for m in mounts if m['Destination'] == target]
+                      assert len(key_mount) == 1 and key_mount[0]['Type'] == 'volume' and key_mount[0]['Name'] == volume
+                      assert len(secret_mount) == 1 and secret_mount[0]['RW'] is False
+                      for destination in cert_targets:
+                          matches = [m for m in mounts if m['Destination'] == destination]
+                          assert len(matches) == 1 and matches[0]['Type'] == 'bind' and matches[0]['RW'] is False
+                      assert not json.loads(run(['docker', 'inspect', '--format', '{{json .HostConfig.PortBindings}}', name],
+                                                suffix + '-no-ports').stdout)
+                      return name
+
+                  def remove(name):
+                      safe_logs(name)
+                      run(['docker', 'rm', '-f', name], 'remove fixture')
+                      names.remove(name)
+
+                  source = start('source', shared, seed=True)
+                  def login(name):
+                      token, anon = csrf(name)
+                      oidc(name, anon, token, 404)
+                      body, cookies = expect(name, 'POST', '/api/auth/login', 200,
+                                             cookies=anon, token=token, body={'email': email, 'password': local_secret})
+                      user = json.loads(body)['userId']
+                      assert uuid.UUID(user).int != 0 and '.Coglatas.Auth' in cookies
+                      auth = dict(anon)
+                      auth.update(cookies)
+                      me(name, auth, user)
+                      authenticated_token, auth = csrf(name, auth)
+                      return user, auth, authenticated_token, anon, token
+
+                  user, active, active_token, anon, anon_token = login(source)
+                  revoked_user, revoked, revoked_token, _, _ = login(source)
+                  assert revoked_user == user
+                  assert active['.Coglatas.Auth'] != revoked['.Coglatas.Auth']
+                  expect(source, 'POST', '/api/auth/logout', 200, cookies=revoked, token=revoked_token)
+                  denied(source, revoked)
+                  me(source, active, user)
+                  assert sql('SELECT count(*) FROM sessions') == '2'
+                  assert sql('SELECT count(*) FROM sessions WHERE "RevokedAt" IS NOT NULL') == '1'
+                  assert sql('SELECT count(*) FROM federated_identity_connections') == '0'
+                  metadata = ring_metadata(source, uid)
+                  assert metadata['plaintextMasterKeys'] == 0 and metadata['encryptedSecrets'] == metadata['keyFiles']
+                  key_documents = ring_documents(source)
+                  assert len(key_documents) == metadata['keyFiles']
+                  record('source_active_and_revoked_sessions_with_encrypted_ring')
+
+                  # Stop all application writers before capturing the database
+                  # and key-ring pair. Source remains retained, never restored
+                  # in-place. No certificate/password bytes enter the bundle.
+                  remove(source)
+                  dump = binary(['docker', 'exec', pg, 'pg_dump', '-U', 'coglatas_ci', '-d', 'coglatas_ci',
+                                 '--format=custom', '--no-owner', '--no-privileges'],
+                                'quiescent logical backup').stdout
+                  assert dump.startswith(b'PGDMP') and 0 < len(dump) <= 32 * 1024 * 1024
+                  package = {'schemaVersion': 1, 'candidateSha': candidate,
+                             'databaseDump': base64.b64encode(dump).decode('ascii'),
+                             'keyDocuments': {name: base64.b64encode(data).decode('ascii')
+                                              for name, data in key_documents.items()}}
+                  plaintext = json.dumps(package, sort_keys=True, separators=(',', ':')).encode('utf-8')
+                  assert not any(secret.encode() in plaintext for secret in protected)
+                  backup = pathlib.Path(tmp) / 'encrypted-recovery.gpg'
+                  backup_password = pathlib.Path(tmp) / 'backup-credential'
+                  wrong_password = pathlib.Path(tmp) / 'wrong-backup-credential'
+                  gpg_home = pathlib.Path(tmp) / 'gpg'
+                  gpg_home.mkdir(mode=0o700)
+                  for file in (backup_password, wrong_password):
+                      secret = 'SyntheticBackup!' + uuid.uuid4().hex + uuid.uuid4().hex
+                      protected.append(secret)
+                      file.write_text(secret + '\n', encoding='utf-8')
+                      file.chmod(0o600)
+                  gpg = ['gpg', '--homedir', str(gpg_home), '--batch', '--yes', '--no-tty',
+                         '--pinentry-mode', 'loopback', '--no-symkey-cache']
+                  binary(gpg + ['--passphrase-file', str(backup_password), '--symmetric', '--cipher-algo', 'AES256',
+                                '--compress-algo', 'none', '--output', str(backup)],
+                         'encrypt synthetic backup', stdin=plaintext)
+                  backup.chmod(0o600)
+                  ciphertext = backup.read_bytes()
+                  assert ciphertext and b'PGDMP' not in ciphertext and b'keyDocuments' not in ciphertext
+                  assert plaintext != ciphertext
+                  bad_password = binary(gpg + ['--passphrase-file', str(wrong_password), '--decrypt', str(backup)],
+                                        'wrong backup credential', required=False)
+                  assert bad_password.returncode != 0
+                  tampered = pathlib.Path(tmp) / 'tampered.gpg'
+                  damaged = bytearray(ciphertext)
+                  damaged[-1] ^= 1
+                  tampered.write_bytes(damaged)
+                  tampered.chmod(0o600)
+                  bad_integrity = binary(gpg + ['--passphrase-file', str(backup_password), '--decrypt', str(tampered)],
+                                         'backup integrity rejection', required=False)
+                  assert bad_integrity.returncode != 0
+                  recovered_bytes = binary(gpg + ['--passphrase-file', str(backup_password), '--decrypt', str(backup)],
+                                           'decrypt authenticated synthetic backup').stdout
+                  assert recovered_bytes == plaintext
+                  recovered = json.loads(recovered_bytes)
+                  assert set(recovered) == {'schemaVersion', 'candidateSha', 'databaseDump', 'keyDocuments'}
+                  assert recovered['schemaVersion'] == 1 and recovered['candidateSha'] == candidate
+                  recovered_dump = base64.b64decode(recovered['databaseDump'], validate=True)
+                  recovered_keys = {name: base64.b64decode(data, validate=True)
+                                    for name, data in recovered['keyDocuments'].items()}
+                  assert recovered_dump == dump and recovered_keys == key_documents
+                  record('encrypted_backup_wrong_credential_and_integrity_controls')
+
+                  # A distinct PostgreSQL container and named data volume,
+                  # exact same pinned service image, no host ports or external
+                  # network. Do not reuse the source database or its data volume.
+                  pg_image = run(['docker', 'inspect', '--format', '{{.Config.Image}}', pg], 'source PostgreSQL image').stdout.strip()
+                  assert re.fullmatch(r'postgres:18\.7@sha256:[a-f0-9]{64}', pg_image)
+                  run(['docker', 'run', '-d', '--pull', 'never', '--name', target_pg,
+                       '--network', network, '--network-alias', 'oidc-restored-postgres',
+                       '--mount', 'type=volume,source=' + target_data + ',target=/var/lib/postgresql',
+                       '--env', 'POSTGRES_DB=coglatas_ci', '--env', 'POSTGRES_USER=coglatas_ci',
+                       '--env', 'POSTGRES_PASSWORD=' + db_secret,
+                       '--env', 'POSTGRES_INITDB_ARGS=--set=log_error_verbosity=terse --set=log_min_error_statement=panic --set=log_parameter_max_length=0 --set=log_parameter_max_length_on_error=0',
+                       pg_image], 'start independent restore database')
+                  target_started = True
+                  pg_id = run(['docker', 'inspect', '--format', '{{.Id}}', target_pg], 'restored PostgreSQL identity').stdout.strip()
+                  assert re.fullmatch(r'[a-f0-9]{64}', pg_id) and pg_id != pg
+                  assert run(['docker', 'inspect', '--format', '{{.Image}}', target_pg], 'restore PostgreSQL image').stdout == run(
+                      ['docker', 'inspect', '--format', '{{.Image}}', pg], 'source PostgreSQL image identity').stdout
+                  assert not json.loads(run(['docker', 'inspect', '--format', '{{json .HostConfig.PortBindings}}', target_pg],
+                                            'no restore database ports').stdout)
+                  deadline = time.monotonic() + 90
+                  while time.monotonic() < deadline:
+                      # TCP readiness, not the transient initialization socket.
+                      probe = run(['docker', 'exec', target_pg, 'pg_isready', '-h', '127.0.0.1', '-U', 'coglatas_ci', '-d', 'coglatas_ci'],
+                                  'restore database readiness', required=False)
+                      if probe.returncode == 0:
+                          break
+                      time.sleep(1)
+                  else:
+                      raise AssertionError('Independent database readiness timed out')
+                  run(['python3', '-B', 'scripts/ci/verify-postgres-log-privacy.py', '--container', pg_id],
+                      'restored PostgreSQL privacy control')
+                  assert sql("SELECT to_regclass('public.sessions') IS NULL", target_pg) == 't'
+                  binary(['docker', 'exec', '-i', target_pg, 'pg_restore', '-U', 'coglatas_ci', '-d', 'coglatas_ci',
+                          '--no-owner', '--no-privileges', '--single-transaction', '--exit-on-error'],
+                         'restore independent database', stdin=recovered_dump)
+                  assert sql('SELECT count(*) FROM sessions', target_pg) == '2'
+                  assert sql('SELECT count(*) FROM sessions WHERE "RevokedAt" IS NOT NULL', target_pg) == '1'
+                  # Restore only validated encrypted XML to a fresh, privately
+                  # owned named volume through the normal nonroot runtime UID.
+                  for file, value in recovered_keys.items():
+                      assert re.fullmatch(r'(?:key|revocation)-[a-fA-F0-9-]{36}\.xml', file)
+                      binary(['docker', 'run', '--rm', '-i', '--network', 'none', '--entrypoint', '/bin/sh',
+                              '--mount', 'type=volume,source=' + restored + ',target=/app/data/protection-keys',
+                              image, '-ec', 'test "$(id -u)" != 0; umask 077; test ! -e "$1"; cat > "$1"',
+                              'restore-key', '/app/data/protection-keys/' + file],
+                             'restore encrypted key document', stdin=value)
+                  record('independent_database_and_private_key_volume_restore')
+
+                  # Certificate material is supplied separately from the bundle.
+                  # An unavailable old decryption certificate must not create a
+                  # replacement ring. Then prove both session outcomes on the
+                  # same restored database and exact restored ring.
+                  start('missing-reader', restored, current='new', reject=True, db_host='oidc-restored-postgres')
+                  recovery = start('recovery', restored, current='new', previous='old', db_host='oidc-restored-postgres')
+                  assert ring_documents(recovery) == key_documents
+                  assert ring_metadata(recovery, uid) == metadata
+                  record('missing_reader_denied_and_restored_encrypted_ring_unchanged')
+                  me(recovery, active, user)
+                  denied(recovery, revoked)
+                  oidc(recovery, anon, anon_token, 404)
+                  assert sql('SELECT count(*) FROM federated_identity_connections', target_pg) == '0'
+                  assert sql('SELECT count(*) FROM federated_identity_links', target_pg) == '0'
+                  record('restored_active_session_csrf_and_prior_revocation_preserved')
+
+                  unrelated = start('unrelated', isolated, current='new', db_host='oidc-restored-postgres')
+                  denied(unrelated, active)
+                  oidc(unrelated, anon, anon_token, 403)
+                  token, own = csrf(unrelated)
+                  oidc(unrelated, own, token, 404)
+                  remove(unrelated)
+                  me(recovery, active, user)
+                  expect(recovery, 'POST', '/api/auth/logout', 200, cookies=active, token=active_token)
+                  denied(recovery, active)
+                  denied(recovery, revoked)
+                  assert sql('SELECT count(*) FROM sessions WHERE "RevokedAt" IS NOT NULL', target_pg) == '2'
+                  assert sql('SELECT count(*) FROM sessions WHERE "RevokedAt" IS NOT NULL') == '1'
+                  assert ring_documents(recovery) == key_documents
+                  record('wrong_ring_denied_and_restore_revocation_does_not_mutate_source')
+                  remove(recovery)
+              expected = {
+                  'source_active_and_revoked_sessions_with_encrypted_ring',
+                  'encrypted_backup_wrong_credential_and_integrity_controls',
+                  'independent_database_and_private_key_volume_restore',
+                  'missing_reader_denied_and_restored_encrypted_ring_unchanged',
+                  'restored_active_session_csrf_and_prior_revocation_preserved',
+                  'wrong_ring_denied_and_restore_revocation_does_not_mutate_source',
+              }
+              assert set(outcomes) == expected and all(outcomes.values())
+          finally:
+              for name in names:
+                  run(['docker', 'rm', '-f', name], 'remove controlled fixture', required=False)
+              if target_started:
+                  safe_logs(target_pg)
+                  run(['docker', 'rm', '-f', target_pg], 'remove restore database')
+              run(['docker', 'network', 'disconnect', network, pg], 'detach PostgreSQL', required=False)
+              run(['docker', 'network', 'rm', network], 'remove isolated network')
+              for volume in volumes:
+                  run(['docker', 'volume', 'rm', volume], 'remove isolated key volume')
+          receipt = {
+              'schemaVersion': 1, 'candidateSha': candidate,
+              'scope': 'ACTUAL_PR_IMAGE_SYNTHETIC_ENCRYPTED_DATABASE_AND_KEY_RING_RECOVERY_ONLY',
+              'producerRunId': 48781276964, 'producerArtifactId': 16520672114,
+              'producerSourceSha': '0a2de8d6f9354cbe7dde0034e2ed79c6da875ae1',
+              'producerArchiveSha256': '1d9e9373a0e056d8216d58673273607bd8e5fab361dc24a3066ed81327eb0fdc',
+              'runtimeImageId': image_id, 'runtimeUid': int(uid),
+              'cases': outcomes, 'sourceKeyMetadata': metadata,
+              'backupCipher': 'GPG-AES256', 'distinctPostgreSqlContainers': True,
+              'distinctKeyVolumes': True, 'sourceSessions': 2, 'sourceRevoked': 1,
+              'restoredSessions': 2, 'restoredRevokedAfterLogout': 2,
+              'certificateFilesInBackup': False, 'backupPayloadUploaded': False,
+              'providerNetwork': False, 'externalTlsTerminationQualified': False,
+              'productionKeyEncryptionQualified': False, 'release': 'RELEASE_NO_GO'
+          }
+          output = pathlib.Path('artifacts/oidc-encrypted-recovery/receipt.json')
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+          PY
+      - name: Upload sanitized finite key-ring qualification receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-encrypted-recovery
+          path: artifacts/oidc-encrypted-recovery/receipt.json
+          if-no-files-found: error
+          retention-days: 7
