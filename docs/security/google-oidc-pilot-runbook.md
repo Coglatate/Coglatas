@@ -308,8 +308,63 @@ storage for certificate files themselves, actual host/volume encryption,
 backup protection, cross-VM key distribution, operator recovery, or key
 rotation under production load. A deployment-managed encrypted volume or
 approved external key service may instead be selected by the maintainer.
-No Compose certificate mount or automatic enablement is supplied by this
-candidate.
+### Optional Compose certificate references
+
+The reference-only helper `deploy/common/data-protection-compose.py` renders
+an operator-selected Compose fragment for `app` (On-prem) or `web` (Sakura).
+The manifest is a separate owner-only JSON file outside the source worktree.
+It contains absolute file references, never certificate bytes or passwords:
+
+```json
+{
+  "schemaVersion": 1,
+  "current": {
+    "pfxFile": "/protected/coglatas/current.pfx",
+    "passwordFile": "/protected/coglatas/current.credential"
+  },
+  "previous": []
+}
+```
+
+These are illustrative paths, not credentials or a production deployment.
+For rotation, `previous` may contain zero to four objects with the same two
+fields, in decryption-certificate order. Each source file must be distinct,
+regular, nonempty, non-symlinked, outside the worktree, and have mode 0400 or
+0600. Files with additional hard links, interpolation characters, oversized
+contents (as measured by file metadata), or duplicate/unknown manifest keys
+are rejected. Each file must be owned/readable by the verified runtime UID;
+the helper checks metadata, not actual container readability or certificate
+validity. Keep all parent directories under the maintainer's exclusive
+control. The application independently checks its mounted credentials and
+existing key ring at startup. Never pass certificate/password contents as
+environment variables, arguments, Compose build secrets, or diagnostic output.
+
+For Sakura, set `COGLATAS_DP_CERTIFICATE_MANIFEST` to the absolute manifest
+path in the existing owner-only deployment environment file, only after
+explicit operator approval. The deployment entrypoint ignores an ambient
+process value for this selector, adds the generated private temporary overlay,
+and validates the final rendered configuration before any build or start.
+A missing/blank selector retains the existing deployment. For On-prem the
+maintainer may generate the same fragment with `--service app`,
+`--source-root` set to the verified source worktree and `--manifest` set to
+the approved external manifest. Save its stdout to an owner-only temporary
+file, append it to the reviewed Compose project/file prefix, render to a
+private temporary JSON file and invoke the helper with the same arguments and
+`--rendered` pointing to that render. Do not publish rendered configuration.
+Remove private temporary files on exit. The helper validates that the selected
+runtime alone receives the exact certificate files and configuration, with no
+certificate build secrets or mounts in other services.
+
+The manifest selects key wrapping independently of the Google OIDC overlay;
+it does not enable Google initiation. Changing a source file or a manifest
+does not guarantee runtime recreation. Use the separately approved coordinated
+replacement procedure, preserve the key-ring and database volumes, verify the
+new reader set, and do not remove old decryption certificates while any
+non-revoked key requires them. Do not select or remove certificate mode on a
+live ring as a rollback shortcut. An absent manifest preserves legacy behavior,
+but a previously encrypted ring still requires its approved decryption
+configuration. A successful configuration-only validation does not approve
+migration, the actual host/volume, or provider activation.
 
 ## 7. Release record
 
