@@ -1,7 +1,9 @@
 using System.IO.Compression;
 using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Audit;
 using Coglatas.Application.Security.Redaction;
+using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -348,7 +350,13 @@ public sealed class TenantExportRepository(
                 })
                 .ToListAsync(cancellationToken), cancellationToken);
 
-            await AddRedactedJsonAsync(archive, "audit_logs.json", await dbContext.AuditLogs
+            // AuditLog.MetadataJson is governed by the independent
+            // audit.sensitive_metadata.view capability, not by export authority.
+            // Without that grant the column is withheld; with it, the value is
+            // passed through the audit disclosure policy before serialization.
+            var includeAuditMetadata = authorizationContext.FieldAccessPolicy
+                .IsExplicitlyGranted(CapabilityKeys.AuditSensitiveMetadataView);
+            var auditLogs = await dbContext.AuditLogs
                 .IgnoreQueryFilters()
                 .Where(log => log.TenantId == tenantId)
                 .Select(log => new
@@ -358,7 +366,16 @@ public sealed class TenantExportRepository(
                     log.IpAddress, log.UserAgent, log.Summary, log.MetadataJson,
                     log.CorrelationId, log.CreatedAt
                 })
-                .ToListAsync(cancellationToken), cancellationToken);
+                .ToListAsync(cancellationToken);
+
+            await AddRedactedJsonAsync(archive, "audit_logs.json", auditLogs
+                .Select(log => log with
+                {
+                    MetadataJson = includeAuditMetadata && !string.IsNullOrWhiteSpace(log.MetadataJson)
+                        ? AuditMetadataDisclosurePolicy.Project(log.Id, log.MetadataJson).Metadata.ToJsonString()
+                        : null
+                })
+                .ToList(), cancellationToken);
 
             await AddRedactedJsonAsync(archive, "tenant_settings.json", await dbContext.TenantSettings
                 .IgnoreQueryFilters()

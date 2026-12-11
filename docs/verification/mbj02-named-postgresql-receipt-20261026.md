@@ -66,3 +66,22 @@ The original evidence above remains bound to its eight-fact source.
 Main `5231da4626402ca1d241397ae82baa1b00c3078d`, [Main CI 46827898536](https://github.com/Coglatate/Coglatas/actions/runs/46827898536), [licensed real-backend job 143280117705](https://github.com/Coglatate/Coglatas/actions/runs/46827898536/job/143280117705) reproduced the receipt failure after successful runtime invite acceptance and PostgreSQL persistence/isolation verification. The published [receipt artifact 15578829414](https://github.com/Coglatate/Coglatas/actions/runs/46827898536/artifacts/15578829414) is 854 bytes; independently downloaded ZIP SHA-256 `f0b9739bd6212cbc6f474e3032132c16dbc4819c79a317342b12ac631ed94b83` matches service metadata. It records the exact source/run/attempt, `acceptanceExitCode=0`, `testExitCode=0`, non-null TRX digest, eight NOT_EVALUATED facts, and `INVALID_EVIDENCE` before any parsed facts, assembly digest or PostgreSQL version were projected. Raw TRX was intentionally unavailable; this new receipt alone does not prove the precise parser predicate.
 
 Current Main's two class-level Issue527 PostgreSQL test classes contain nine and one PostgreSqlFact methods respectively. Their exact ten names match this correction's manifest; the current Main parser still requires eight. This is consistent with the prior exact-source ten-result reproduction documented in #2497. All original eight facts and both account-generation facts remain mandatory. No filter, product behavior, required gate, credential or raw-report publication change. Verify fresh hosted checks and protected MBJ-02 execution after authorized adoption; do not relabel the observed Main failure as a pass.
+
+## Main recurrence on 2026-12-11 (UTC)
+
+[Main CI 48898359388](https://github.com/Coglatate/Coglatas/actions/runs/48898359388/job/150385214474)
+ran the invite journey and persistence probe on `eac6d8d23b4aab7ea9c6f0f7bc3469cda0be7cfa`.
+The [closed receipt](https://github.com/Coglatate/Coglatas/actions/runs/48898359388/artifacts/16584935130)
+records zero test and acceptance exit codes, a TRX digest and
+`INVALID_EVIDENCE`. All eight legacy entries were still `NOT_EVALUATED`.
+The raw TRX stays private, so the specific failing predicate in that run
+remains unconfirmed.
+
+The two Issue527 classes in this revision declare nine and one PostgreSQL
+facts. Their ten fully qualified names match the updated manifest and the
+[backend test log](https://github.com/Coglatate/Coglatas/actions/runs/48891733478/job/150360845507).
+An independent replay using these names and synthetic VSTest XML reproduced
+the count mismatch. Main accepted the legacy eight and rejected ten. The
+updated parser accepted the complete ten and rejected eight, nine and eleven.
+All 25 receipt tests and the synthetic runtime protocol test passed locally.
+Protected execution on the corrected revision is still required.
