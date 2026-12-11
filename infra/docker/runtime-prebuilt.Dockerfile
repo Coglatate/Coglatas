@@ -49,13 +49,14 @@ RUN set -eu; \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 
 # Match the full production image permission contract, even for owner-only artifacts.
-COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./
+COPY --chown=0:app artifacts/main-runtime/publish/ ./
 RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot
-COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/
+COPY --chown=0:app artifacts/main-runtime/frontend/ /app/wwwroot/
 
-# Normalize directory traversal explicitly: BuildKit's symbolic COPY mode can
-# leave copied directories at 0640. Keep runtime-owned data and keys untouched.
-RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} +
+# Preserve source executable bits until GNU chmod can evaluate X. Symbolic
+# BuildKit COPY chmod can flatten directories and executables to 0640.
+# Normalize only the application payload; retain private writable data/keys.
+RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} + && find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type f -exec chmod u=rwX,g=rX,o= {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 ENV PORT=8080
