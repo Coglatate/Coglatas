@@ -33,18 +33,22 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             // Exercise the actual provider and admission locks. Stop at the decision
             // boundary so the structural test neither creates work nor stages an outbox event.
             var decisionReached = false;
+            var observedTargetId = Guid.Empty;
+            var hadPrevious = true;
             var locksAtDecision = 0;
             var outcome = await store.SubmitAsync(AqPublicSurveyService.Hash(survey.TargetCode),
                 AqPublicSurveyService.Hash("synthetic-capacity-command"), null, (target, previous) =>
                 {
-                    Assert.Equal(survey.TargetId, target.Target.Id);
-                    Assert.Null(previous);
+                    observedTargetId = target.Target.Id;
+                    hadPrevious = previous is not null;
                     decisionReached = true;
                     locksAtDecision = observation.Commands.Count;
                     return new AqPublicWriteDecision(AqPublicCommandResult.Reject("ValidationFailed"));
                 }, CancellationToken.None);
 
             Assert.True(decisionReached);
+            Assert.Equal(survey.TargetId, observedTargetId);
+            Assert.False(hadPrevious);
             Assert.Equal("ValidationFailed", outcome.ErrorCode);
             Assert.Null(outcome.Receipt);
             Assert.Equal(1, locksAtDecision);
