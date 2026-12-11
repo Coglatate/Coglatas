@@ -751,4 +751,39 @@ for feature_case in newline list-separator valid; do
   fi
 done
 
+# Shared Forms changes retain the ordinary Forms namespace and add AQ. A
+# frontend-only change and a manifest-only change must not omit AQ evidence.
+# Content-based routing may select another owner for a survey controller or
+# entity; retain that owner as well as AQ.
+for aq_input in \
+  src/Coglatas.Application/Forms/SurveyManagement/Probe.cs \
+  src/Coglatas.Domain/Entities/SurveySubmissionEntities.cs \
+  src/Coglatas.Infrastructure/Persistence/AqSurveyManagementRepository.cs \
+  src/Coglatas.Web/Controllers/AqSurveyManagementController.cs \
+  frontend/src/app/features/aq/aq-management.ts \
+  scripts/ci/aq-basic-required-tests.txt; do
+  repo="$tmp_root/aq-routing-$(basename "$aq_input")"
+  init_repo "$repo" Aq Forms PostgreSql Workspaces
+  mkdir -p "$repo/$(dirname "$aq_input")"
+  printf 'WorkspaceProbe original\n' > "$repo/$aq_input"
+  base="$(commit_all "$repo" base)"
+  printf 'WorkspaceProbe changed\n' > "$repo/$aq_input"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head")"
+  assert_routes "$output" "AQ basic owner $aq_input" backend=true backend_tests=true backend_test_scope=scoped
+  filter="$(value_of "$output" backend_test_filter)"
+  assert_contains "|$filter|" '|FullyQualifiedName~Coglatas.Tests.Aq|' "AQ native owner $aq_input"
+  case "$aq_input" in
+    src/Coglatas.Application/Forms/*)
+      assert_contains "|$filter|" '|FullyQualifiedName~Coglatas.Tests.Forms|' "shared Forms owner retained"
+      ;;
+    src/Coglatas.Domain/Entities/*|src/Coglatas.Infrastructure/Persistence/*)
+      assert_contains "|$filter|" '|FullyQualifiedName~Coglatas.Tests.PostgreSql|' "PostgreSQL owner retained"
+      ;;
+    frontend/*)
+      assert_routes "$output" "AQ frontend routing retained" frontend=true frontend_build=true frontend_playwright=true
+      ;;
+  esac
+done
+
 echo "route-main-ci-changes regression tests passed ($(wc -l < "$tmp_root/router-invocations.txt") route invocations)"

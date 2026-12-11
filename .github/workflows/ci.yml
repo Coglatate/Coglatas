@@ -364,6 +364,100 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  aq-basic-browser:
+    name: PR AQ real-browser journeys (${{ matrix.profile }})
+    needs: [changes, functional-runtime]
+    if: needs.changes.outputs.functional == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [basic, cross-tenant]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact producer revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select AQ basic regression scope
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          selected=false
+          if [[ "$BASE_REF" == integration/aq-forms-expansion || "$HEAD_REF" == integration/aq-forms-expansion ]]; then
+            selected=true
+          elif ! git diff --no-renames --name-only -z "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/aq-basic-paths"; then
+            selected=true
+          else
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                .github/workflows/ci.yml|tests/aq-acceptance/*|tests/Coglatas.Tests/Aq/*|frontend/src/app/features/aq/*|src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs|src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Infrastructure/Persistence/SurveyFeedback/*|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/Feedback*.cs|src/Coglatas.Web/Controllers/FormsController.cs|src/Coglatas.Web/Controllers/PresentationFeedbackController.cs|infra/compose/test/aq-basic-browser.yml|infra/compose/test/aq-cross-tenant-browser.yml|infra/compose/security/security.yml|infra/compose/test/real-backend-smoke.yml|scripts/ci/functional-compose-harness.sh|scripts/ci/package-pr-functional-runtime.sh|scripts/ci/restore-main-build-artifacts.sh)
+                  selected=true
+                  break
+                  ;;
+              esac
+            done < "$RUNNER_TEMP/aq-basic-paths"
+          fi
+          echo "selected=$selected" >> "$GITHUB_OUTPUT"
+          if [[ "$selected" == false ]]; then
+            echo "AQ basic browser: NOT_APPLICABLE (no selected AQ/Forms changes)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Set up pinned Node
+        if: steps.scope.outputs.selected == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "26"
+      - name: Validate fixed browser manifest and false-green controls
+        if: steps.scope.outputs.selected == 'true'
+        run: |
+          node --check tests/aq-acceptance/run-basic-ci.mjs
+          node --check tests/aq-acceptance/run-basic-host.mjs
+          node --test tests/aq-acceptance/basic-ci-evidence.node-test.mjs
+      - name: Install locked browser dependencies without scripts
+        if: steps.scope.outputs.selected == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Download same-run canonical PR runtime
+        if: steps.scope.outputs.selected == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-functional-runtime
+          path: ${{ runner.temp }}/aq-basic-inputs
+      - name: Download same-run frontend provenance
+        if: steps.scope.outputs.selected == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-build-artifacts
+          path: ${{ runner.temp }}/aq-basic-inputs
+      - name: Restore exact producer runtime without rebuilding
+        if: steps.scope.outputs.selected == 'true'
+        run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/aq-basic-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE"
+      - name: Prepare immutable browser image
+        if: steps.scope.outputs.selected == 'true'
+        run: docker pull mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      - name: Execute basic AQ real-browser journeys
+        id: run
+        if: steps.scope.outputs.selected == 'true'
+        env:
+          AQ_ARTIFACT_ROOT: ${{ runner.temp }}/aq-basic-inputs
+          AQ_BROWSER_PROFILE: ${{ matrix.profile }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: node tests/aq-acceptance/run-basic-host.mjs
+      - name: Publish finite AQ browser receipt
+        if: always() && steps.scope.outputs.selected == 'true' && steps.run.outcome != 'skipped'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: aq-basic-browser-${{ matrix.profile }}-pr-${{ github.run_attempt }}
+          path: artifacts/aq-basic-browser/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
   functional-fast:
     name: functional-fast
     needs: [changes, functional-runtime, functional-run]
@@ -600,6 +694,7 @@ jobs:
         shell: bash
         env:
           BACKEND_TEST_SCOPE: ${{ needs.dotnet-build.outputs.backend_test_scope }}
+          BACKEND_TEST_FILTER: ${{ needs.dotnet-build.outputs.backend_test_filter }}
           BACKEND_PR07B: ${{ needs.dotnet-build.outputs.backend_pr07b }}
           BACKEND_PR07C: ${{ needs.dotnet-build.outputs.backend_pr07c }}
           BACKEND_PR07D: ${{ needs.dotnet-build.outputs.backend_pr07d }}
@@ -609,6 +704,16 @@ jobs:
             artifacts/test-results/backend/backend-tests.trx \
             --minimum-total 1 \
             --label "backend test suite"
+
+          # Require the basic AQ journeys whenever the full suite or AQ namespace ran.
+          # Match a complete filter term so unrelated scoped suites are not affected.
+          if [[ "$BACKEND_TEST_SCOPE" != "scoped" || "|$BACKEND_TEST_FILTER|" == *"|FullyQualifiedName~Coglatas.Tests.Aq|"* ]]; then
+            bash scripts/ci/verify-trx-results.sh \
+              artifacts/test-results/backend/backend-tests.trx \
+              --minimum-total 1 \
+              --required-tests scripts/ci/aq-basic-required-tests.txt \
+              --label "backend AQ basic required tests"
+          fi
 
           # Enforce the PR07 required-test manifests for every routed PR07 slice.
           if [[ "$BACKEND_PR07B" == "true" ]]; then
