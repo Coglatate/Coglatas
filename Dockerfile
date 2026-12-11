@@ -103,6 +103,11 @@ RUN set -eu; \
         apt libapt-pkg7.0 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.2.1ubuntu0.1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.2.1ubuntu0.1 \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
+        libc6 libc-bin libc-gconv-modules-extra \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-gconv-modules-extra)" ge 2.43-2ubuntu2.8 \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         curl \
         openssl \
@@ -117,8 +122,17 @@ RUN set -eu; \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 # Normalize publish metadata from restrictive host umasks without granting app write access.
 COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
+# BuildKit symbolic COPY chmod can omit directory search bits. Normalize
+# only the static payload directories; never grant the app user write access.
+RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
+# Qualify all six real theme files as the final non-root runtime user.
+RUN set -eu; \
+    for theme in base grids treegrid layouts popups gantt; do \
+      asset="/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css"; \
+      test -f "$asset" && test -s "$asset" && test -r "$asset" || { echo "Missing or unreadable theme asset: $theme" >&2; exit 1; }; \
+    done
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]
