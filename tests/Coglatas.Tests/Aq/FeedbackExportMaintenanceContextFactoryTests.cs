@@ -31,7 +31,7 @@ public sealed class FeedbackExportMaintenanceContextFactoryTests
             new(Tenant, null, null),
             new(Tenant, Requester, 3),
             new(Tenant, Requester, 3)
-        }, authority.Requests);
+        }, authority.Requests.ToArray());
 
         // A previous successful acquisition cannot authorize the next one.
         authority.Decide = _ => null;
@@ -169,6 +169,17 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             Assert.True(await reader.Set<SurveyFeedbackExportRequest>().AnyAsync(row => row.Id == key.ExportRequestId, token));
             Assert.All(await reader.Set<SurveyFeedbackExportRequest>().Select(row => row.TenantId).Distinct()
                 .ToListAsync(token), tenant => Assert.Equal(key.TenantId, tenant));
+
+            // A separate synthetic authority for another tenant must not
+            // expose this tenant's real persisted export request.
+            var otherTenant = Guid.NewGuid();
+            var otherFactory = new EfFeedbackExportMaintenanceContextFactory(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options,
+                new SyntheticMaintenanceAuthority(otherTenant, key.RequesterId));
+            await using var otherReader = Assert.IsType<AppDbContext>(
+                await otherFactory.TryOpenTenantAsync(otherTenant, token));
+            Assert.False(await otherReader.Set<SurveyFeedbackExportRequest>()
+                .AnyAsync(row => row.Id == key.ExportRequestId, token));
         });
 
     private sealed class SyntheticMaintenanceAuthority(Guid tenant, Guid requester) : IFeedbackExportMaintenanceAuthority
