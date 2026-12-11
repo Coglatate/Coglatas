@@ -13,7 +13,7 @@ import {
   RealtimeSubscriptionRequest,
   RealtimeSubscriptionResult
 } from './realtime.models';
-import { COGLATAS_REALTIME_TRANSPORT, RealtimeTransport, RealtimeTransportStatus } from './realtime-transport';
+import { COGLATAS_REALTIME_TRANSPORT, RealtimeTransportStatus } from './realtime-transport';
 import { SignalrRealtimeTransport } from './signalr-realtime.transport';
 
 export interface RealtimeCatchUpContext {
@@ -45,7 +45,6 @@ interface PendingRealtimeEvent {
   readonly event: DurableRealtimeEvent;
 }
 
-const CORE_OWNER = 'core-session';
 const MAX_DEDUP_EVENTS = 256;
 const MAX_PENDING_EVENTS = 512;
 

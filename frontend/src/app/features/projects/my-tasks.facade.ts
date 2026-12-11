@@ -664,8 +664,6 @@ function urgencyLabel(group: MyTasksUrgencyGroup): ProjectFeedbackString {
   return labels[group];
 }
 
-function capitalize(value: string): string { return value[0].toUpperCase() + value.slice(1); }
-
 function savedFilterStatusAnnouncement(status: SavedFiltersStatus): ProjectFeedbackString {
   if (status === 'storageUnavailable') {return projectFeedbackText("projectFeedback.myTasks.savedFiltersAreUnavailableInThisBrowserCurrentFiltersStill");}
   if (status === 'discarded') {return projectFeedbackText("projectFeedback.myTasks.anInvalidSavedFilterRecordWasDiscarded");}

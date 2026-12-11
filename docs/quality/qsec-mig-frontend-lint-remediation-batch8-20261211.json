@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_LINT_LOGS_RECONCILED_REMEDIATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-11",
+  "sourceSha": "9859d5fd42e9782e7da817e62059748ebac8d6a3",
+  "treeSha": "b6f4ea98a51d3bce8d15462860d6d554762110c2",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": 48700036144,
+    "jobId": 149697016573,
+    "artifactId": 16480619647,
+    "archiveBytes": 2258848,
+    "githubReportedArchiveSha256": "298d394a8de13d5ffdc8097f9f43febd3ceead815c454b22ccf774a149bd6655",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "candidate": {
+    "sourceSha": "9859d5fd42e9782e7da817e62059748ebac8d6a3",
+    "runId": 48700036380,
+    "jobId": 149697017788,
+    "artifactId": 16480981636,
+    "archiveBytes": 2244688,
+    "archiveSha256": "a38fa4c0962f74cd3474f87d01493e65ea53ceb5920ea16f756862be384558f7",
+    "archiveDigestIndependentlyVerified": true,
+    "eslintFindings": 82688,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 128,
+    "stylelintRegressions": 2
+  },
+  "previousCandidate": {
+    "sourceSha": "184db5151e3d2103a39ceb47c7fed3aa0399dc39",
+    "runId": 48680737303,
+    "jobId": 149630589143,
+    "eslintFindings": 82696,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 128,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "method": "Reconcile complete union of hosted RULE-DEBT log rows, using zero only for absent rule rows. Candidate ZIP independently hashed; SARIF locations and native message identities reviewed for edited symbols. Main and previous archives were not independently downloaded again for this checkpoint.",
+    "increasesAgainstMain": [],
+    "increasesAgainstPreviousCandidate": [],
+    "ceilingMismatchesAgainstMain": 0,
+    "ceilingMismatchesAgainstPreviousCandidate": 0,
+    "previousCandidateChanges": [
+      {
+        "rule": "no-void",
+        "before": 359,
+        "after": 358
+      },
+      {
+        "rule": "one-var",
+        "before": 9210,
+        "after": 9208
+      },
+      {
+        "rule": "sort-imports",
+        "before": 1499,
+        "after": 1496
+      },
+      {
+        "rule": "dot-notation",
+        "before": 3,
+        "after": 2
+      },
+      {
+        "rule": "no-unused-vars",
+        "before": 3,
+        "after": 2
+      }
+    ]
+  },
+  "validation": {
+    "priorAngularTests": 2363,
+    "priorAngularTestFiles": 176,
+    "priorNodeTests": 140,
+    "priorNodeTestsFailed": 0,
+    "priorNodeTestsSkipped": 0,
+    "priorToolingTests": 317,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "remediation": {
+    "target": "@typescript-eslint/no-unused-vars",
+    "current": 24,
+    "ceiling": 17,
+    "targetedDiagnostics": 11,
+    "projectedCurrent": 13,
+    "projectedOnly": true,
+    "files": [
+      {
+        "path": "frontend/src/app/core/realtime/realtime.facade.ts",
+        "sourceBlobSha1": "c4ea78e4aafefa6df2fb697221bcc2f32b64c403",
+        "removedUnusedSymbols": [
+          "RealtimeTransport",
+          "CORE_OWNER"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/files/files.facade.ts",
+        "sourceBlobSha1": "45a4b953a89900260ce6dd2f4125b1c89b862f6c",
+        "removedUnusedSymbols": [
+          "FileSelectionSnapshot"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/messaging-ui.spec.ts",
+        "sourceBlobSha1": "d8083dd1bb467f0fe008082621c3c058545c3693",
+        "removedUnusedSymbols": [
+          "ComponentFixture"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/messaging/thread-preview/thread-preview.component.ts",
+        "sourceBlobSha1": "78fafab0a891958db79aed0d0d1f4f08978b6dfb",
+        "removedUnusedSymbols": [
+          "inject"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/projects/project-feedback.spec.ts",
+        "sourceBlobSha1": "018d1852d3404ca0c7ce7111c20df643f16d54c7",
+        "removedUnusedSymbols": [
+          "inject"
+        ]
+      },
+      {
+        "path": "frontend/src/app/shared/shared-ui-states.spec.ts",
+        "sourceBlobSha1": "05e540fddc193caaaf48d2340a093821d031cf76",
+        "removedUnusedSymbols": [
+          "ComponentFixture"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/projects/projects.facade.ts",
+        "sourceBlobSha1": "5d11a2f9c0a0b25a546d22894cd3013dbd937de9",
+        "removedUnusedSymbols": [
+          "HttpErrorResponse",
+          "ErrorBody",
+          "stringValue"
+        ]
+      },
+      {
+        "path": "frontend/src/app/features/projects/my-tasks.facade.ts",
+        "sourceBlobSha1": "ad9c7112d24f467c775bca8434b3594692fe60b6",
+        "removedUnusedSymbols": [
+          "capitalize"
+        ]
+      }
+    ],
+    "constraints": [
+      "Only unreferenced named import specifiers, non-exported constant, interface and helper declarations are removed; no entire module import is removed.",
+      "Preserve every original test assertion and actual runtime authorization/realtime/file/project behavior. Do not modify dynamic wire validation or unused-looking framework lifecycle parameters.",
+      "Check full Angular build and tests, existing Node and Python controls and whole rule-union changes on the new head. No lint or test suppression, gate or baseline changes, dependency changes, or scanner activation."
+    ]
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

@@ -1,6 +1,6 @@
 import { injectProjectsI18n } from '../../core/i18n/providers/projects-i18n';
 import { projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, trimProjectFeedback, ProjectFeedbackString, projectFeedbackError, normalizeProjectFeedbackError, projectPriorityFeedback, projectSectionFeedback } from './project-feedback';
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { EMPTY, forkJoin, Observable, of, Subscription, throwError } from 'rxjs';
@@ -59,13 +59,6 @@ interface TaskDetailLoadResult {
   readonly parentProject?: ProjectMockRecord;
   readonly scopeMismatch?: boolean;
   readonly workspacePending?: boolean;
-}
-
-interface ErrorBody {
-  readonly message?: unknown;
-  readonly error?: unknown;
-  readonly traceId?: unknown;
-  readonly requestId?: unknown;
 }
 
 @Injectable({
@@ -1467,6 +1460,3 @@ function isLabelDefinitionOnlyPermissionDenied(code: string): boolean {
   return code === 'TASK_LABEL_FORBIDDEN' || code === 'TASK_LABEL_DEFINITION_FORBIDDEN';
 }
 
-function stringValue(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
-}

@@ -35,7 +35,6 @@ import {
   FileUploadViewModel,
   FileViewModel,
   FileSearchFilters,
-  FileSelectionSnapshot,
   FileSelectionSnapshotState,
   FileSearchViewModel,
   TaskFilePickerState,

@@ -9,7 +9,6 @@ import {
   Output,
   SimpleChanges,
   ViewChild,
-  inject,
 } from '@angular/core';
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
 import { LucideArrowLeft, LucideX } from '@lucide/angular';
