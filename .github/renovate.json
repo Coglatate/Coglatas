@@ -305,6 +305,60 @@
         "mcr.microsoft.com/playwright"
       ],
       "enabled": false
+    },
+    {
+      "description": "Keep PostgreSQL images on the qualified 18.x major",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "postgres",
+        "library/postgres",
+        "docker.io/library/postgres"
+      ],
+      "allowedVersions": "/^18([.-]|$)/"
+    },
+    {
+      "description": "Coordinate SDK, runtime and Renovate tool constraints behind owner approval",
+      "matchPackageNames": [
+        "dotnet",
+        "dotnet-sdk",
+        "mcr.microsoft.com/dotnet/sdk",
+        "mcr.microsoft.com/dotnet/aspnet"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": "Coordinated .NET toolchain candidates",
+      "groupSlug": "dotnet-toolchain-coordinated"
+    },
+    {
+      "description": "Separate exact-pinned Angular third-party dependencies from routine npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "@microsoft/signalr",
+        "@syncfusion/ej2-angular-gantt",
+        "@syncfusion/ej2-angular-grids",
+        "@syncfusion/ej2-angular-inputs",
+        "@syncfusion/ej2-angular-popups",
+        "ag-grid-angular",
+        "ag-grid-community",
+        "rxjs",
+        "tslib",
+        "zone.js",
+        "jsdom"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "dependencyDashboardApproval": true,
+      "groupName": "ANG22 third-party reviewed candidates",
+      "groupSlug": "ang22-third-party-reviewed"
     }
   ],
   "vulnerabilityAlerts": {
