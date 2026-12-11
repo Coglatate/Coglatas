@@ -1,6 +1,5 @@
 using System.Net;
 using System.Security.Claims;
-using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
