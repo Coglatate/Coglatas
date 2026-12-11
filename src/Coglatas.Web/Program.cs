@@ -98,6 +98,7 @@ if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(builder.Configurat
 }
 
 var app = builder.Build();
+dataProtectionCertificates?.ValidateExistingKeys(app.Services);
 
 if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(app.Configuration))
 {
