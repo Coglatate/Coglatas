@@ -1,4 +1,4 @@
-name: Google OIDC actual certificate configuration container qualification (temporary)
+name: Google OIDC actual certificate configuration container qualification R2 (temporary)
 
 on:
   push:
@@ -146,6 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           import pathlib
@@ -291,6 +292,20 @@ jobs:
               assert counts['plaintextMasterKeys'] + counts['encryptedSecrets'] > 0, 'Unclassified key descriptor'
               return counts
 
+          def ring_snapshot(name):
+              # Compare exact persisted key bytes in memory only. Do not emit
+              # key identifiers, content or hashes to logs or the receipt.
+              result = run(['docker', 'exec', name, 'find', '/app/data/protection-keys', '-maxdepth', '1',
+                            '-type', 'f', '-name', '*.xml', '-printf', '%f\n'], 'snapshot key documents')
+              snapshot = {}
+              for file in sorted(result.stdout.splitlines()):
+                  assert re.fullmatch(r'(?:key|revocation)-[a-fA-F0-9-]{36}\.xml', file)
+                  raw = run(['docker', 'exec', name, 'cat', '/app/data/protection-keys/' + file],
+                            'private key document snapshot').stdout
+                  snapshot[file] = hashlib.sha256(raw.encode('utf-8')).digest()
+              assert snapshot, 'Expected persisted document positive control'
+              return snapshot
+
           image_id = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image], 'exact image').stdout.strip()
           assert re.fullmatch(r'sha256:[a-f0-9]{64}', image_id)
           uid = run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'id', image, '-u'],
@@ -311,6 +326,7 @@ jobs:
                   run(['sudo', 'chown', uid, str(credential)], 'protect synthetic secret')
 
                   certificates = {}
+                  unsafe_password = pathlib.Path(tmp) / 'unsafe-credential'
                   for label in ('old', 'new'):
                       key = pathlib.Path(tmp) / (label + '.pem')
                       public = pathlib.Path(tmp) / (label + '.crt')
@@ -335,10 +351,11 @@ jobs:
                           file.chmod(0o400)
                           run(['sudo', 'chown', uid, str(file)], 'protect certificate source')
                       certificates[label] = (pfx, password)
-                  unsafe_password = pathlib.Path(tmp) / 'unsafe-credential'
-                  unsafe_password.write_text('invalid-fixture\n', encoding='utf-8')
-                  unsafe_password.chmod(0o444)
-                  run(['sudo', 'chown', uid, str(unsafe_password)], 'prepare unsafe mode control')
+                      if label == 'new':
+                          # Identical valid password; only the file mode differs.
+                          unsafe_password.write_text(secret + '\n', encoding='utf-8')
+                          unsafe_password.chmod(0o444)
+                          run(['sudo', 'chown', uid, str(unsafe_password)], 'prepare unsafe mode control')
 
                   def start(suffix, volume, seed=False, current='old', previous=None,
                             reject=False, missing_password=False, unsafe_mode=False):
@@ -477,7 +494,9 @@ jobs:
 
                   old_id = run(['docker', 'inspect', '--format', '{{.Id}}', a], 'original identity').stdout.strip()
                   remove(a)
+                  before_rejection = ring_snapshot(b)
                   start('wrong-current', shared, current='new', reject=True)
+                  assert ring_snapshot(b) == before_rejection, 'Rejected certificate changed key documents'
                   assert ring_metadata(b, uid) == metadata, 'Rejected certificate changed ring metadata'
                   me(b, auth, user)
                   record('missing_previous_certificate_rejects_startup_without_mutating_ring')
@@ -485,6 +504,7 @@ jobs:
                   assert run(['docker', 'inspect', '--format', '{{.Id}}', replacement], 'replacement identity').stdout.strip() != old_id
                   me(replacement, auth, user)
                   oidc(replacement, anon, anon_token, 404)
+                  assert ring_snapshot(replacement) == before_rejection, 'Reader rollover unexpectedly changed key documents'
                   assert ring_metadata(replacement, uid) == metadata, 'Reader rollover unexpectedly rewrote existing keys'
                   record('replacement_with_previous_certificate_preserves_cookie_and_csrf')
                   assert sql('SELECT count(*) FROM sessions') == '1'
@@ -503,7 +523,9 @@ jobs:
                   oidc(legacy_host, legacy_anon, legacy_token, 404)
                   legacy_metadata = ring_metadata(legacy_host, uid)
                   assert legacy_metadata['plaintextMasterKeys'] == legacy_metadata['keyFiles'] and legacy_metadata['encryptedSecrets'] == 0
+                  legacy_snapshot = ring_snapshot(legacy_host)
                   start('legacy-rejected', legacy, current='new', reject=True)
+                  assert ring_snapshot(legacy_host) == legacy_snapshot, 'Rejected migration changed legacy documents'
                   assert ring_metadata(legacy_host, uid) == legacy_metadata
                   oidc(legacy_host, legacy_anon, legacy_token, 404)
                   record('legacy_default_works_and_encrypted_mode_rejects_plaintext_ring')
