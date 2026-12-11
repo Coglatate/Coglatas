@@ -114,7 +114,7 @@ jobs:
               upgraded.GetRequiredService<IKeyManager>().CreateNewKey(now.AddMinutes(-1), now.AddDays(60));
           }
           Check(Count(legacy) == (2, 1, 1), "configuration-does-not-retrofit-existing-keys");
-          Check(results.Count == 13, "all-thirteen-controls-executed");
+          if (results.Count != 14) throw new InvalidOperationException("Expected all fourteen controlled predicates.");
           var receipt = new
           {
               schemaVersion = 1,
