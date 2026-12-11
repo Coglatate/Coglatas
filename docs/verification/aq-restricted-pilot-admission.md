@@ -17,7 +17,7 @@ Record these fields in the release record before collecting evidence:
 | --- | --- |
 | Product Main, AQ reviewed head and prospective merge | Full Git SHAs, parents and source tree; reconcile any concurrent changes |
 | Runtime | Exact application image digest, frontend/runtime provenance and PostgreSQL version |
-| CI | Run/attempt, required checks, 12 named AQ native journeys, 16 basic and 2 cross-Tenant browser executions, security and publication results |
+| CI | Run/attempt, required checks, every named AQ native journey in the candidate manifest, 16 basic and 2 cross-Tenant browser executions, security and publication results |
 | Target | Approved topology, environment, effective nonsecret configuration, migration inventory, readiness and backup identity |
 | Scope | Explicitly admitted features, excluded capabilities, intended audience, operator and approval references |
 
@@ -56,6 +56,46 @@ of the configuration; never upload a raw environment dump.
 - Verify the expected tenant, authentication and resource permissions through
   the actual target topology. Do not relax rate limits, CSRF, cookie, proxy
   trust or server-side authorization to accommodate a demonstration.
+
+### Target configuration inspection
+
+The checked-in Sakura Compose file (`deploy/sakura/docker-compose.yml`, service
+`web`), OnPrem Compose file (`deploy/onprem/compose.yml`, service `app`), and
+root Compose file (`docker-compose.yml`, service `app`) do not explicitly
+forward `AQ__EnablePublicSurveys` to the application container at the audited
+base. A value in the Compose project `.env` is not sufficient evidence of
+container injection. Recheck these mappings on the final candidate.
+
+The authorized target operator must use the exact deployed Compose project,
+file set and service name. On an existing isolated target, the following
+read-only checks may be used with that already selected Compose invocation;
+they do not start, recreate or enable a service:
+
+```sh
+docker compose ps
+docker compose images
+docker compose exec -T <application-service> printenv ASPNETCORE_ENVIRONMENT
+docker compose exec -T <application-service> printenv AQ__EnablePublicSurveys
+```
+
+Replace the placeholder with the actual service name and include the target's
+approved Compose project/file arguments. Missing environment output is not
+proof that the effective .NET configuration is false: JSON, mounted
+configuration and other configuration providers may supply a value. Inspect
+only the specific nonsecret settings and their precedence. Do not disclose
+complete Compose configuration, environment dumps or credentials.
+
+For the public activation boundary, first use a known synthetic published
+entry and its matching valid submission payload in the isolated target.
+When the switch is disabled, the public program GET, survey GET and a POST
+with valid CSRF and idempotency headers must deny the known entry with 404
+and no-store. An unknown code or an invalid request is not a positive control
+for a disabled switch. Check that no response or receipt was created. With a
+separately authorized enabled configuration, confirm the same entry is
+available and accepts a synthetic submission. Any disable/re-enable exercise
+must preserve its original committed receipt and response count. Record the
+scope, effective configuration evidence, sanitized outcome and operator
+approval; do not record actual entry codes or request bodies.
 
 ## 3. Basic acceptance coverage
 
