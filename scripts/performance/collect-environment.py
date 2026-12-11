@@ -105,12 +105,18 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
     if not normalized and application not in legacy_application:
         raise PerformanceContractError("production application layer boundary is not supported")
     tail = stage[last + 1:]
+    directory_normalization = r"RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} +"
+    explicit_directories = directory_normalization in tail
+    if explicit_directories and (not normalized or tail.count(directory_normalization) != 1
+                                 or tail[0] != directory_normalization):
+        raise PerformanceContractError("production directory normalization is misplaced")
     if normalized and (tail.count(permission_check) != 1
                        or "USER $APP_UID" not in tail
                        or tail.index(permission_check) <= tail.index("USER $APP_UID")):
         raise PerformanceContractError("production application permission check is missing or misplaced")
     if any(line.split()[0].upper() not in {"ENV", "EXPOSE", "ENTRYPOINT", "CMD", "USER", "LABEL", "STOPSIGNAL"}
-           and not (normalized and line == permission_check) for line in tail):
+           and not (normalized and line == permission_check)
+           and not (explicit_directories and line == directory_normalization) for line in tail):
         raise PerformanceContractError("filesystem instruction after application layer")
     layers = image.get("RootFS", {}).get("Layers")
     if (not isinstance(layers, list) or len(layers) < 2
@@ -126,6 +132,8 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
               "recipe": stage[:copies[0]] + stage[last + 1:]}
     if normalized:
         config["applicationPermissions"] = "root:app/u=rwX,g=rX,o="
+        if explicit_directories:
+            config["applicationPermissions"] += "/explicit-directories-0750"
     def digest(value):
         return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return {"schemaVersion": 1, "mode": "production", "packageHash": digest(sorted(packages.splitlines())), "configHash": digest(config)}
