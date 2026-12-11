@@ -7,6 +7,7 @@ using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.VisualBasic.FileIO;
 
 namespace Coglatas.Web.Controllers;
@@ -30,6 +31,7 @@ public sealed class AqRosterImportController(
     private readonly IAqRosterPreviewCodec _previewCodec = new PreviewCodec(protection);
 
     [HttpPost("import-preview")]
+    [AqRosterPreviewForm]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaximumBytes + 4096)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaximumBytes)]
@@ -143,4 +145,45 @@ public sealed class AqRosterImportController(
             }
         }
     }
+}
+
+// Validate the bounded, authorized form before MVC creates value providers.
+// Restrict exception translation to parsing the request, never application code.
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class AqRosterPreviewFormAttribute : Attribute, IAsyncResourceFilter
+{
+    public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
+    {
+        var request = context.HttpContext.Request;
+        if (!request.HasFormContentType)
+        {
+            await next();
+            return;
+        }
+
+        IFormCollection form;
+        try
+        {
+            form = await request.ReadFormAsync(request.HttpContext.RequestAborted);
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException)
+        {
+            Reject(context);
+            return;
+        }
+
+        if (form.Count != 0 || form.Files.Count != 1 ||
+            !string.Equals(form.Files[0].Name, "file", StringComparison.OrdinalIgnoreCase))
+        {
+            Reject(context);
+            return;
+        }
+
+        await next();
+    }
+
+    private static void Reject(ResourceExecutingContext context) =>
+        context.Result = new BadRequestObjectResult(ApiEnvelope.Error(
+            context.HttpContext, StatusCodes.Status400BadRequest,
+            "ValidationFailed", "Provide one bounded CSV file."));
 }
