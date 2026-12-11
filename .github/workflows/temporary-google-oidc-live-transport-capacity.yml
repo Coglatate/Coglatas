@@ -1,0 +1,129 @@
+name: Google OIDC live transport pilot capacity qualification (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-live-transport-capacity-20261211']
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind isolated candidate and verify diagnostic privacy
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          candidate='52af5a3f7c4ee55ac85fce0a15a0b816b29e3f08'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-live-transport-capacity.yml'
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+      - name: Restore exact artifact-verified dependency locks
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Build exact host qualification candidate
+        run: |
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1 -warnaserror
+      - name: Apply migrations and verify EF model snapshot
+        run: |
+          dotnet tool restore
+          dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+      - name: Execute architecture boundaries
+        run: >-
+          dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --logger "trx;LogFileName=architecture.trx"
+          --results-directory artifacts/federation-host
+      - name: Execute complete federation fixture class including actual 128 socket qualification
+        run: |
+          set -euo pipefail
+          export COGLATAS_OIDC_LIVE_CAPACITY_REPORT="$GITHUB_WORKSPACE/artifacts/federation-host/live-capacity.json"
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj \
+            --configuration Release --no-build --no-restore --disable-build-servers -m:1 \
+            --filter "FullyQualifiedName~FederatedIdentityPostgreSqlTests" \
+            --logger "trx;LogFileName=federation-host.trx" \
+            --results-directory artifacts/federation-host
+      - name: Require exact test execution and finite sanitized live-capacity evidence
+        run: |
+          set -euo pipefail
+          bash scripts/ci/verify-trx-results.sh artifacts/federation-host/federation-host.trx --minimum-total 19 --label "federation fixture regression"
+          bash scripts/ci/verify-trx-results.sh artifacts/federation-host/architecture.trx --minimum-total 12 --label "architecture regression"
+          python3 - <<'PY'
+          import json
+          import math
+          import xml.etree.ElementTree as ET
+          root = ET.parse('artifacts/federation-host/federation-host.trx').getroot()
+          methods = {}
+          for test in root.findall('.//{*}UnitTest'):
+              method = test.find('{*}TestMethod')
+              if method is not None:
+                  methods[test.attrib['id']] = (method.attrib.get('className', ''), method.attrib.get('name', ''))
+          rows = root.findall('.//{*}UnitTestResult')
+          assert len(rows) == 19 and all(row.attrib.get('outcome') == 'Passed' for row in rows)
+          selected = [methods.get(row.attrib.get('testId'), ('', '')) for row in rows]
+          assert all('.FederatedIdentityPostgreSqlTests' in name for name, _ in selected)
+          assert sum(method == 'LiveMonitorCapacityRejectsOverflowAndClosesEveryIdleSocketAfterRevision' for _, method in selected) == 1
+          assert sum(method == 'HostedOidcSecretRotationRequiresHostRestartAndExplicitConnectionRevision' for _, method in selected) == 1
+          with open('artifacts/federation-host/live-capacity.json', encoding='utf-8') as handle:
+              receipt = json.load(handle)
+          expected = {'schemaVersion': 1, 'scope': 'synthetic-single-session-actual-loopback-websockets-real-postgresql',
+                      'capacity': 128, 'admitted': 128, 'overflowDenied': 1, 'distinctSessions': 1,
+                      'invalidObservations': 128, 'physicallyClosed': 128, 'trackedAfter': 0,
+                      'subscriptionsAfter': 0, 'providerNetwork': False, 'productionCapacityQualified': False}
+          assert all(receipt.get(key) == value for key, value in expected.items())
+          assert isinstance(receipt['healthyObservations'], int) and receipt['healthyObservations'] >= 128
+          assert 1 <= receipt['peakConcurrent'] <= 4
+          for key in ('admissionMs', 'healthyWindowMs', 'revocationClosureMs'):
+              assert math.isfinite(receipt[key]) and receipt[key] > 0
+          assert receipt['healthyWindowMs'] >= 10000
+          assert set(receipt) == set(expected) | {'healthyObservations', 'peakConcurrent', 'admissionMs',
+                                                  'healthyWindowMs', 'revocationClosureMs'}
+          print(json.dumps(receipt, sort_keys=True))
+          PY
+      - name: Upload finite live transport and test execution evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-live-capacity-regression
+          path: |
+            artifacts/federation-host/*.trx
+            artifacts/federation-host/live-capacity.json
+          if-no-files-found: error
+          retention-days: 7
