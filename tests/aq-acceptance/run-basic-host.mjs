@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { verifyBrowserReceipt } from './basic-ci-evidence.mjs';
+import { scopeForProfile, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
 const sha = /^[0-9a-f]{40}$/;
 const image = /^sha256:[0-9a-f]{64}$/;
@@ -11,6 +11,8 @@ const source = process.env.GITHUB_SHA;
 const head = process.env.PR_HEAD_SHA;
 const run = process.env.GITHUB_RUN_ID;
 const attempt = process.env.GITHUB_RUN_ATTEMPT;
+const profile = process.env.AQ_BROWSER_PROFILE ?? 'basic';
+const scope = scopeForProfile(profile);
 const output = resolve('artifacts/aq-basic-browser/receipt.json');
 mkdirSync(resolve('artifacts/aq-basic-browser'), { recursive: true });
 let receipt = { schemaVersion: 1, qualification: 'INCOMPLETE', release: 'RELEASE_NO_GO' };
@@ -46,14 +48,18 @@ try {
   for (const name of ['home', 'tmp', 'diagnostics']) mkdirSync(join(control, name), { mode: 0o700 });
   const password = 'AqBrowser!' + randomBytes(24).toString('hex');
   const adminPassword = 'AqOwner!' + randomBytes(24).toString('hex');
-  for (const value of [password, password + ':recipient', adminPassword]) console.log('::add-mask::' + value);
+  const securityPassword = 'AqSecurity!' + randomBytes(24).toString('hex');
+  for (const value of [password, password + ':recipient', adminPassword, securityPassword]) console.log('::add-mask::' + value);
   const env = { ...process.env,
     AQ_BASIC_UID: String(process.getuid()), AQ_BASIC_GID: String(process.getgid()),
     AQ_BASIC_CONTROL_DIR: control, TARGET_SHA: source,
     COGLATAS_BROWSER_SMOKE_EMAIL: 'e2e-user@example.test', COGLATAS_BROWSER_SMOKE_PASSWORD: password,
-    COGLATAS_SEED_ADMIN_PASSWORD: adminPassword, SYNCFUSION_LICENSE: 'artifact-reuse-no-build',
-    FUNCTIONAL_COMPOSE_PROJECT_NAME: 'coglatas-aq-basic-' + run + '-' + attempt,
-    FUNCTIONAL_COMPOSE_FILES: 'infra/compose/test/real-backend-smoke.yml,infra/compose/test/aq-basic-browser.yml',
+    COGLATAS_SEED_ADMIN_PASSWORD: adminPassword, COGLATAS_SECURITY_CI_PASSWORD: securityPassword,
+    AQ_BROWSER_PROFILE: profile, SYNCFUSION_LICENSE: 'artifact-reuse-no-build',
+    FUNCTIONAL_COMPOSE_PROJECT_NAME: 'coglatas-aq-' + profile + '-' + run + '-' + attempt,
+    FUNCTIONAL_COMPOSE_FILES: profile === 'cross-tenant'
+      ? 'infra/compose/test/real-backend-smoke.yml,infra/compose/security/security.yml,infra/compose/test/aq-cross-tenant-browser.yml'
+      : 'infra/compose/test/real-backend-smoke.yml,infra/compose/test/aq-basic-browser.yml',
     COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics'),
   };
   for (const key of ['COGLATAS_REAL_BACKEND_MOBILE', 'COGLATAS_FUNCTIONAL_DOMAIN', 'COGLATAS_REAL_BACKEND_P0_SETUP'])
@@ -83,7 +89,7 @@ try {
     const stat = lstatSync(browserPath);
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
     browser = JSON.parse(read(browserPath));
-    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK)|BROWSER_(AUTHORING|PUBLIC|PROTECTED))$/;
+    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT))$/;
     if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
     const status = browser.httpStatus;
     if (status && [status.expected, status.observed].every(value => Number.isInteger(value) && value >= 100 && value <= 599))
@@ -103,9 +109,9 @@ try {
   assert.equal(binding.beforeProbeVerified, true);
   assert.equal(binding.afterProbeVerified, true);
   assert.equal(binding.suiteExitCode, 0);
-  const count = verifyBrowserReceipt(browser);
+  const count = verifyBrowserReceipt(browser, profile);
   receipt = { schemaVersion: 1, qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO',
-    scope: 'AQ_BASIC_BROWSER_SYNTHETIC', sourceSha: source, reviewedHeadSha: head,
+    scope, sourceSha: source, reviewedHeadSha: head,
     runId: run, attempt, cases: browser.cases, passed: count, cleanupSucceeded: true,
     producerImageId: binding.expectedProducerImageId, engineImageId: binding.engineImageId,
     imageBeforeAfterVerified: true };

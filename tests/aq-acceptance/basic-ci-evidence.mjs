@@ -16,7 +16,25 @@ export const suites = Object.freeze({
   protected: Object.freeze([
     'feedback clears an old answer and rereads the current visibility on reconnect',
   ]),
+  'cross-tenant': Object.freeze([
+    'authors and publishes a generic survey and Event common survey through the shared editor',
+  ]),
 });
+
+export const profiles = Object.freeze({
+  basic: Object.freeze(['authoring', 'public', 'protected']),
+  'cross-tenant': Object.freeze(['cross-tenant']),
+});
+
+export function suitesForProfile(profile) {
+  assert.ok(Object.hasOwn(profiles, profile), 'Unknown AQ browser profile');
+  return profiles[profile];
+}
+
+export function scopeForProfile(profile) {
+  suitesForProfile(profile);
+  return profile === 'basic' ? 'AQ_BASIC_BROWSER_SYNTHETIC' : 'AQ_CROSS_TENANT_BROWSER_SYNTHETIC';
+}
 
 export function requiredCases(suite) {
   assert.ok(Object.hasOwn(suites, suite), 'Unknown basic AQ suite');
@@ -48,18 +66,18 @@ export function verifyPlaywrightReport(suite, report) {
   return expected;
 }
 
-export function verifyBrowserReceipt(receipt) {
+export function verifyBrowserReceipt(receipt, profile = 'basic') {
   assert.equal(receipt.schemaVersion, 1);
-  assert.equal(receipt.scope, 'AQ_BASIC_BROWSER_SYNTHETIC');
+  assert.equal(receipt.scope, scopeForProfile(profile));
   assert.equal(receipt.qualification, 'BOUNDED_PASS');
   assert.equal(receipt.release, 'RELEASE_NO_GO');
-  assert.deepEqual(receipt.cases, Object.keys(suites).flatMap(requiredCases));
+  assert.deepEqual(receipt.cases, suitesForProfile(profile).flatMap(requiredCases));
   return receipt.cases.length;
 }
 
-export function selectSyntheticProject(projects, workspaceId) {
+export function selectSyntheticProject(projects, workspaceId, title = 'Browser Smoke Project') {
   assert.ok(Array.isArray(projects), 'Unexpected project list contract');
-  const matching = projects.filter(project => project.title === 'Browser Smoke Project'
+  const matching = projects.filter(project => project.title === title
     && project.workspaceId === workspaceId);
   assert.equal(matching.length, 1, 'Expected exactly one scoped synthetic project');
   assert.match(matching[0].id, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);

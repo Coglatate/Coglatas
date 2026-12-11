@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { request } from '@playwright/test';
-import { suites, selectSyntheticProject, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
+import { suites, selectSyntheticProject, suitesForProfile, scopeForProfile, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
 const origin = 'http://127.0.0.1:8080';
 const control = '/control';
 const contexts = [];
-const receipt = { schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
+const profile = process.env.AQ_BROWSER_PROFILE ?? 'basic';
+const receipt = { schemaVersion: 1, scope: scopeForProfile(profile),
   qualification: 'INCOMPLETE', release: 'RELEASE_NO_GO', cases: [] };
 let phase = 'ADMISSION';
 
@@ -26,8 +27,9 @@ function rows(body) {
   assert.ok(Array.isArray(list), 'Unexpected fixture list contract');
   return list;
 }
-async function context() {
-  const api = await request.newContext({ baseURL: origin, timeout: 30_000 });
+async function context(tenantSlug) {
+  const api = await request.newContext({ baseURL: origin, timeout: 30_000,
+    ...(tenantSlug ? { extraHTTPHeaders: { 'X-Tenant-Slug': tenantSlug } } : {}) });
   contexts.push(api);
   return api;
 }
@@ -49,9 +51,9 @@ async function api(client, method, path, expected, data, idempotencyKey) {
   const body = await response.json();
   return body?.data ?? body;
 }
-async function login(email, password) {
+async function login(email, password, tenantSlug) {
   assert.match(email, /^[^@]+@example\.test$/i);
-  const client = await context();
+  const client = await context(tenantSlug);
   const body = await api(client, 'POST', '/api/auth/login', 200, { email, password });
   return { client, id: guid(body.userId ?? body.id) };
 }
@@ -190,6 +192,86 @@ async function seed() {
     COGLATAS_AQ_PRESENTATION_ID: protectedSurvey.presentationId,
   };
 }
+async function crossTenantScope(slug, email, password, workspaceName, projectTitle) {
+  phase = 'FIXTURE_LOGIN';
+  const owner = await login(email, password, slug);
+  phase = 'FIXTURE_TENANT';
+  const tenant = await api(owner.client, 'GET', '/api/tenants/current', 200);
+  assert.equal(tenant.tenantSlug, slug);
+  assert.equal(tenant.isAvailable, true);
+  assert.equal(tenant.isPlatformScope, false);
+  const tenantId = guid(tenant.tenantId);
+  phase = 'FIXTURE_WORKSPACE';
+  const matches = rows(await api(owner.client, 'GET', '/api/workspaces', 200))
+    .filter(workspace => workspace.name === workspaceName);
+  assert.equal(matches.length, 1);
+  const workspaceId = guid(matches[0].id);
+  phase = 'FIXTURE_PROJECT';
+  const projectId = selectSyntheticProject(
+    rows(await api(owner.client, 'GET', '/api/projects?workspaceId=' + workspaceId, 200)),
+    workspaceId, projectTitle);
+  phase = 'FIXTURE_GRANTS';
+  for (const capabilityKey of ['survey.manage', 'survey.questions.edit', 'presentation.assign']) {
+    const grant = await api(owner.client, 'POST', '/api/tenant/capability-grants', 200, {
+      subjectUserId: owner.id, capabilityKey, scopeType: 1, scopeId: workspaceId,
+      expiresAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    });
+    assert.equal(grant.tenantId, tenantId);
+    assert.equal(grant.subjectUserId, owner.id);
+    assert.equal(grant.capabilityKey, capabilityKey);
+  }
+  const refreshed = await login(email, password, slug);
+  assert.equal(refreshed.id, owner.id);
+  return { ...refreshed, tenantId, workspaceId, projectId };
+}
+
+async function seedCrossTenant() {
+  const password = required('COGLATAS_SECURITY_CI_PASSWORD');
+  const alphaSlug = 'security-alpha', betaSlug = 'security-beta';
+  const alphaEmail = 'security-alpha-owner@example.test', betaEmail = 'security-beta-owner@example.test';
+  const alpha = await crossTenantScope(alphaSlug, alphaEmail, password,
+    'SEC-02 Alpha Workspace Canary', 'SEC-02 Alpha Private Project Canary');
+  const beta = await crossTenantScope(betaSlug, betaEmail, password,
+    'SEC-02 Beta Workspace Canary', 'SEC-02 Beta Private Project Canary');
+  assert.notEqual(alpha.id, beta.id);
+  assert.notEqual(alpha.tenantId, beta.tenantId);
+  assert.notEqual(alpha.workspaceId, beta.workspaceId);
+  assert.notEqual(alpha.projectId, beta.projectId);
+  phase = 'FIXTURE_POSITIVE_CONTROL';
+  // Establish actual equivalent authority in Beta, rather than accepting a denial
+  // from an actor who cannot author or publish even within their own Tenant.
+  const form = await api(beta.client, 'POST', '/api/v1/core/forms', 201, {
+    owner: { scopeType: 'workspace', scopeId: beta.workspaceId },
+    purpose: 'survey', title: 'Synthetic Beta positive control',
+  });
+  const formRoute = '/api/v1/core/forms/' + guid(form.id);
+  const draft = await api(beta.client, 'PUT', formRoute + '/question-draft', 200, {
+    expectedVersionNo: 0, fields: [{ fieldKey: 'positive', label: 'Synthetic Beta question', type: 'text', required: true }],
+  });
+  assert.ok(draft.revision > 0);
+  const version = await api(beta.client, 'POST', formRoute + '/versions', 201, {
+    expectedVersionNo: form.versionNo, action: 'publish', expectedDraftRevision: draft.revision,
+  });
+  assert.equal(version.versionNo, 1);
+  const saved = await api(beta.client, 'GET', formRoute + '/versions/' + guid(version.id), 200);
+  assert.equal(saved.fields.length, 1);
+  assert.equal(saved.fields[0].fieldKey, 'positive');
+  phase = 'FIXTURE_EVENTS';
+  const event = await createEvent(alpha.client, alpha.projectId, 'Synthetic AQ cross-Tenant authoring');
+  return {
+    COGLATAS_AQ_SYNTHETIC_ORIGIN: origin,
+    COGLATAS_AQ_SYNTHETIC_EMAIL: alphaEmail,
+    COGLATAS_AQ_SYNTHETIC_PASSWORD: password,
+    COGLATAS_AQ_SYNTHETIC_TENANT_SLUG: alphaSlug,
+    COGLATAS_AQ_FOREIGN_EMAIL: betaEmail,
+    COGLATAS_AQ_FOREIGN_PASSWORD: password,
+    COGLATAS_AQ_FOREIGN_TENANT_SLUG: betaSlug,
+    COGLATAS_AQ_WORKSPACE_ID: alpha.workspaceId,
+    COGLATAS_AQ_EVENT_ID: event.eventId,
+    COGLATAS_AQ_EVENT_PROJECT_ID: alpha.projectId,
+  };
+}
+
 function runSuite(suite, fixture) {
   phase = 'BROWSER_' + suite.toUpperCase();
   const reportFile = control + '/' + suite + '.private.json';
@@ -211,10 +293,10 @@ function runSuite(suite, fixture) {
 }
 try {
   assert.equal(process.env.COGLATAS_AQ_SYNTHETIC_ORIGIN, origin);
-  const fixture = await seed();
-  for (const suite of Object.keys(suites)) runSuite(suite, fixture);
+  const fixture = profile === 'cross-tenant' ? await seedCrossTenant() : await seed();
+  for (const suite of suitesForProfile(profile)) runSuite(suite, fixture);
   receipt.qualification = 'BOUNDED_PASS';
-  verifyBrowserReceipt(receipt);
+  verifyBrowserReceipt(receipt, profile);
 } catch {
   receipt.qualification = 'INCOMPLETE';
   process.exitCode = 1;
