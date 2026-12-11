@@ -1,0 +1,98 @@
+name: BuildKit copied file mode differential (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-buildkit-copy-mode-differential-20261211']
+
+permissions:
+  contents: read
+
+jobs:
+  copy-mode-differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind candidate and exercise exact copy options on a finite synthetic tree
+        run: |
+          set -euo pipefail
+          candidate='66d4609971766e4f1cca2993a5e9fbeaef599dd6'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-buildkit-copy-mode-differential.yml'
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+
+          recipe = pathlib.Path('Dockerfile').read_text()
+          syntax = recipe.splitlines()[0]
+          runtime = re.search(r'^FROM (mcr\.microsoft\.com/dotnet/aspnet:[^\s]+@sha256:[a-f0-9]{64}) AS runtime$', recipe, re.M)
+          assert runtime
+          base = runtime.group(1)
+          assert '--chown=0:app --chmod=u=rwX,g=rX,o=' in recipe
+          receipt = {}
+          with tempfile.TemporaryDirectory(prefix='oidc-copy-mode-') as tmp:
+              root = pathlib.Path(tmp)
+              nested = root / 'payload' / 'nested'
+              nested.mkdir(parents=True, mode=0o700)
+              (root / 'payload').chmod(0o700)
+              (nested / 'ordinary').write_text('synthetic data\n')
+              (nested / 'executable').write_text('#!/bin/sh\nexit 0\n')
+              (nested / 'ordinary').chmod(0o600)
+              (nested / 'executable').chmod(0o700)
+              for mode in ('symbolic-copy', 'symbolic-copy-plus-dirs', 'explicit-post-copy'):
+                  recipe_lines = [syntax, 'FROM ' + base, 'WORKDIR /app']
+                  if mode == 'explicit-post-copy':
+                      recipe_lines.extend([
+                          'COPY --chown=0:app payload/ /app/payload/',
+                          'RUN find /app/payload -type d -exec chmod 0750 {} + && find /app/payload -type f -exec chmod u=rwX,g=rX,o= {} +',
+                      ])
+                  else:
+                      recipe_lines.append('COPY --chown=0:app --chmod=u=rwX,g=rX,o= payload/ /app/payload/')
+                      if mode == 'symbolic-copy-plus-dirs':
+                          recipe_lines.append('RUN find /app/payload -type d -exec chmod 0750 {} +')
+                  recipe_lines.append('USER $APP_UID')
+                  (root / 'Dockerfile').write_text('\n'.join(recipe_lines) + '\n')
+                  image = 'oidc-copy-mode:' + mode
+                  subprocess.run(['docker', 'build', '-t', image, str(root)], check=True)
+                  metadata = subprocess.check_output([
+                      'docker', 'run', '--rm', '--network', 'none', '--user', '0', '--entrypoint', '/bin/sh', image, '-ec',
+                      'stat -c "%a" /app/payload/nested /app/payload/nested/ordinary /app/payload/nested/executable'
+                  ], text=True).splitlines()
+                  assert len(metadata) == 3
+                  checks = {}
+                  for label, command in {
+                      'read': 'test -r /app/payload/nested/ordinary',
+                      'immutable': 'test ! -w /app/payload/nested/ordinary',
+                      'ordinaryNonExecutable': 'test ! -x /app/payload/nested/ordinary',
+                      'execute': 'test -x /app/payload/nested/executable && /app/payload/nested/executable'
+                  }.items():
+                      result = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', '/bin/sh', image, '-ec', command], capture_output=True)
+                      checks[label] = result.returncode == 0
+                  receipt[mode] = {'directoryMode': metadata[0], 'ordinaryMode': metadata[1],
+                                   'executableMode': metadata[2], 'checks': checks}
+                  print(mode + ': ' + json.dumps(receipt[mode], sort_keys=True), flush=True)
+                  subprocess.run(['docker', 'image', 'rm', image], check=True)
+          # Diagnostic results are not assertions of baseline success. Require
+          # the proposed explicit mode operation to preserve all boundaries.
+          assert receipt['explicit-post-copy']['directoryMode'] == '750'
+          assert receipt['explicit-post-copy']['ordinaryMode'] == '640'
+          assert receipt['explicit-post-copy']['executableMode'] == '750'
+          assert all(receipt['explicit-post-copy']['checks'].values())
+          output = pathlib.Path('artifacts/copy-mode-differential.json')
+          output.parent.mkdir(exist_ok=True)
+          output.write_text(json.dumps({'candidateSha': '66d4609971766e4f1cca2993a5e9fbeaef599dd6',
+                                       'scope': 'SYNTHETIC_BUILDKit_COPY_MODE_ONLY', 'observed': receipt},
+                                      sort_keys=True, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-buildkit-copy-mode-differential
+          path: artifacts/copy-mode-differential.json
+          if-no-files-found: error
+          retention-days: 7
