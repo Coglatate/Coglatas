@@ -249,7 +249,69 @@ credential rotation/overlap policy, or a school rollout. Retain the
 synthetic HTTPS/PostgreSQL rotation regression and actual maintainer-approved
 operational qualification as separate release evidence.
 
-## 6. Release record
+## 6. Data Protection certificate wrapping (optional candidate)
+
+The existing filesystem persistence behavior is unchanged unless an operator
+explicitly selects certificate wrapping. This feature is independent of OIDC
+initiation and protects the entire host Data Protection key ring, including
+ordinary account cookies and antiforgery state. It is not a Google credential
+rotation mechanism. Do not enable it without a separately approved maintenance,
+backup, recovery and migration procedure.
+
+The candidate supports the following host configuration keys. There is no
+implicit certificate selection, private-key generation, or credential upload.
+
+| Configuration | Meaning |
+| --- | --- |
+| DataProtection:KeyEncryption:Mode | Absent or None preserves legacy behavior; Certificate selects wrapping |
+| DataProtection:KeysPath | Absolute key-ring directory in Certificate mode |
+| DataProtection:KeyEncryption:Current:PfxFile | Absolute path to one RSA private-key PKCS#12 certificate |
+| DataProtection:KeyEncryption:Current:PasswordFile | Separate absolute protected UTF-8 password file |
+| DataProtection:KeyEncryption:Previous:0:PfxFile | Optional previous decryption certificate |
+| DataProtection:KeyEncryption:Previous:0:PasswordFile | Separate previous-certificate password file |
+
+Previous entries use contiguous indices 0 through 3 (at most four). The
+current certificate must be valid and have an RSA private key of at least
+2048 bits, with key encipherment permitted if the key-usage extension exists.
+An expired previous certificate may still be required for decryption.
+Only a single certificate is accepted per PFX, not a certificate-chain bundle.
+The PFX and password file references must be outside the key-ring directory;
+do not place them in key-ring backups, the source tree or build context. The
+supported Linux runtime requires owner-only files with no group/other access;
+Windows ACLs and directory ownership are a separate operator control.
+The password file permits one terminal LF or CRLF; its remaining content is
+used exactly. File contents are bounded and are not included in startup errors.
+
+Certificate mode refuses an existing plaintext or unclassified key document
+rather than silently creating a mixed ring. It also checks that existing
+non-revoked keys can be materialized using the configured certificate set.
+It does not edit, delete, replace or re-encrypt any existing key. A fresh
+encrypted-only ring, or a separately authorized migration, is required for
+a legacy plaintext ring; changing the ring can invalidate existing cookies
+and other protected application data. Assess that impact before approving it.
+Keep the existing application discriminator, origin and tenant boundaries.
+Do not share a ring across unrelated applications or environments.
+
+For a qualified encrypted ring, coordinate certificate deployment across all
+replicas. All writers must use the same approved mode and current wrapping
+certificate and retain the prior decryption certificates required by live
+keys. Configure and verify the new reader set before a coordinated cutover.
+Automatic key generation remains the framework's responsibility; changing
+the certificate does not immediately generate a new key or change old
+descriptors. Do not use mixed legacy and certificate-mode writers or delete
+a key to make startup succeed. A missing prior certificate is a recovery
+blocker, not a reason to silently generate an unrelated replacement ring.
+
+The current proposal uses software-held certificates and separate protected
+files, not a hardware-backed key service. It does not prove encrypted
+storage for certificate files themselves, actual host/volume encryption,
+backup protection, cross-VM key distribution, operator recovery, or key
+rotation under production load. A deployment-managed encrypted volume or
+approved external key service may instead be selected by the maintainer.
+No Compose certificate mount or automatic enablement is supplied by this
+candidate.
+
+## 7. Release record
 
 Record the exact qualified candidate, approved test environment, maintainer
 authorization, lifecycle/reauthentication policy, backup/recovery evidence,
