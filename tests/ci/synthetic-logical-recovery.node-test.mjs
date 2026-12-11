@@ -460,7 +460,7 @@ function closedReceipt(fixture, status = 'ERROR') {
     runtimeMode: 'Test/SaaS', publicPorts: false, restoredTargetMigrations: false,
     postgresVersionNum: null, appImage: null, postgresImage: null, restoreCalls: { target: 0, fault: 0 },
     helperImage: 'node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413',
-    migrationSdkImage: 'mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112',
+    migrationSdkImage: 'mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d',
     strictCheckpoint: 'NOT_EVALUATED', startupDelta: 'NOT_EVALUATED', api: 'NOT_EVALUATED',
     faultSourcePreserved: false, originalSourceRollback: false, cleanup: false,
     rolesAndRlsQualification: 'NOT_EVALUATED', productionHttps: 'NOT_EVALUATED',
