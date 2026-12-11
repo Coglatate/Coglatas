@@ -80,6 +80,42 @@ public sealed class FeedbackExportMaintenanceCycleTests
     }
 
     [Fact]
+    public async Task InvalidReceiptCountsNeverAdvanceTheLastAcknowledgedCursor()
+    {
+        var pages = new ScriptedPages();
+        pages.Results.Enqueue(PartialPage());
+        var invalid = new FeedbackExportMaintenancePassResult[]
+        {
+            new(default, default, new(1, 0, 0, 0, 0, 0, 0, 0, 0)),
+            new(new(-1, 0, 0), default, default),
+            new(new(3, 0, 0), default, default),
+            new(new(1, 1, 1), default, default),
+            new(default, new(1, 0, 0, null), default),
+            new(default, new(1, 1, 0, null), default),
+            new(default, new(2, 2, 0, Claim), default)
+        };
+
+        foreach (var receipt in invalid)
+            pages.Results.Enqueue(new FeedbackExportMaintenanceDispatchResult([new(First, receipt)], FirstEnd));
+
+        var valid = new FeedbackExportMaintenancePassResult(new(2, 1, 1), default,
+            new(2, 0, 0, 0, 0, 0, 0, 0, 2));
+        pages.Results.Enqueue(new FeedbackExportMaintenanceDispatchResult([new(First, valid)], FirstEnd));
+        pages.Results.Enqueue(EmptyPage());
+
+        var cycle = new FeedbackExportMaintenanceCycle(Policy, pages);
+        foreach (var _ in invalid)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(Token));
+
+        Assert.Equal(new FeedbackExportMaintenanceCycleResult(2, 1, 0, true, false),
+            await cycle.RunAsync(Token));
+        Assert.Null(pages.Cursors[0]);
+        Assert.All(pages.Cursors.Skip(1).Take(invalid.Length + 1), cursor => Assert.Equal(Partial, cursor));
+        Assert.Equal(FirstEnd, pages.Cursors[^1]);
+        Assert.Equal(invalid.Length + 3, pages.Cursors.Count);
+    }
+
+    [Fact]
     public async Task RejectsWrongScopeAndInvalidPolicyBeforeSchedulingWork()
     {
         var pages = new ScriptedPages();

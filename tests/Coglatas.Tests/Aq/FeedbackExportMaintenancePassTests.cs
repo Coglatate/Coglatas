@@ -46,6 +46,57 @@ public sealed class FeedbackExportMaintenancePassTests
         Assert.Equal("reconcile", Assert.Single(probe.Calls));
     }
 
+    [Fact]
+    public async Task RejectsInvalidHealthPartitionsInsteadOfAcknowledgingMaintenance()
+    {
+        var valid = new FeedbackExportQueueHealth(8, 1, 1, 1, 1, 1, 1, 1, 1);
+        var invalid = new[]
+        {
+            valid with { TotalCount = -1 },
+            valid with { TotalCount = 7 },
+            valid with { TotalCount = 9 },
+            valid with { QueuedEligibleCount = -1 },
+            valid with { RecoveryEligibleCount = -1 },
+            valid with { LiveBuildingCount = -1 },
+            valid with { ReadyCount = -1 },
+            valid with { ExpiryDueCount = -1 },
+            valid with { AttemptsExhaustedCount = -1 },
+            valid with { FutureTransitionCount = -1 },
+            valid with { TerminalCount = -1 },
+            new FeedbackExportQueueHealth(long.MaxValue, long.MaxValue, 1, 0, 0, 0, 0, 0, 0),
+            new FeedbackExportQueueHealth(0, long.MaxValue, long.MaxValue, 2, 0, 0, 0, 0, 0)
+        };
+
+        foreach (var observation in invalid)
+        {
+            var probe = new Probe { Health = observation };
+            var pass = CreatePass(probe);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => pass.RunAsync(
+                Guid.NewGuid(), Guid.NewGuid(), 1, 1, 1, null, CancellationToken.None));
+            Assert.Equal(new[] { "reconcile", "cleanup-discovery", "health" }, probe.Calls.ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task ReturnsValidHealthPartitionsIncludingEmptyAndLongMaximumTotals()
+    {
+        var valid = new[]
+        {
+            default(FeedbackExportQueueHealth),
+            new FeedbackExportQueueHealth(8, 1, 1, 1, 1, 1, 1, 1, 1),
+            new FeedbackExportQueueHealth(long.MaxValue, long.MaxValue - 1, 1, 0, 0, 0, 0, 0, 0)
+        };
+
+        foreach (var observation in valid)
+        {
+            var probe = new Probe { Health = observation };
+            var pass = CreatePass(probe);
+            var receipt = await pass.RunAsync(Guid.NewGuid(), Guid.NewGuid(), 1, 1, 1, null, CancellationToken.None);
+            Assert.Equal(observation, receipt.Health);
+            Assert.Equal(new[] { "reconcile", "cleanup-discovery", "health" }, probe.Calls.ToArray());
+        }
+    }
+
     private static FeedbackExportMaintenancePass CreatePass(Probe probe) =>
         new(probe, new FeedbackExportCleanupSweep(probe, new FeedbackExportClaimCleanup(probe, probe)), probe);
 
@@ -54,6 +105,7 @@ public sealed class FeedbackExportMaintenancePassTests
     {
         public List<string> Calls { get; } = [];
         public FeedbackExportReconciliationResult Reconciled { get; init; }
+        public FeedbackExportQueueHealth Health { get; init; }
 
         public Task<FeedbackExportReconciliationResult> ReconcileAsync(Guid tenantId, Guid requesterId,
             int maximumAttempts, int limit, CancellationToken cancellationToken)
@@ -73,7 +125,7 @@ public sealed class FeedbackExportMaintenancePassTests
             int maximumAttempts, CancellationToken cancellationToken)
         {
             Calls.Add("health");
-            return Task.FromResult(default(FeedbackExportQueueHealth));
+            return Task.FromResult(Health);
         }
 
         public Task<IReadOnlyList<SurveyFeedbackExportArtifactManifest>> ReadRetiredClaimAsync(
