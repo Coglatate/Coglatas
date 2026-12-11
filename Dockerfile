@@ -116,10 +116,11 @@ RUN set -eu; \
     && test ! -e /usr/bin/pebble \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 # Normalize publish metadata from restrictive host umasks without granting app write access.
-COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
-# Normalize directory traversal explicitly: BuildKit's symbolic COPY mode can
-# leave copied directories at 0640. Keep runtime-owned data and keys untouched.
-RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} +
+COPY --from=build --chown=0:app /app/publish .
+# Preserve source executable bits until GNU chmod can evaluate X. Symbolic
+# BuildKit COPY chmod can flatten directories and executables to 0640.
+# Normalize only the application payload; retain private writable data/keys.
+RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} + && find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type f -exec chmod u=rwX,g=rX,o= {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 ENV PORT=8080
