@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projects, suites, requiredCases, selectSyntheticProject, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
+import { projects, suites, requiredCases, selectSyntheticProject, suitesForProfile, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
 
 function report(suite) {
   return {
@@ -17,7 +17,7 @@ function report(suite) {
 }
 
 test('every named basic browser case must execute in both engines', () => {
-  const cases = Object.keys(suites).flatMap(suite => verifyPlaywrightReport(suite, report(suite)));
+  const cases = suitesForProfile('basic').flatMap(suite => verifyPlaywrightReport(suite, report(suite)));
   assert.equal(verifyBrowserReceipt({
     schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases,
@@ -56,4 +56,15 @@ test('uses the actual project title and workspace identity from ProjectResponse'
   assert.throws(() => selectSyntheticProject([project, project], workspace));
   assert.throws(() => selectSyntheticProject([{ ...project, title: undefined, name: project.title }], workspace));
   assert.throws(() => selectSyntheticProject([{ ...project, id: 'invalid' }], workspace));
+});
+
+test('requires the distinct cross-Tenant case in both engines and rejects basic evidence substitution', () => {
+  const cases = verifyPlaywrightReport('cross-tenant', report('cross-tenant'));
+  const receipt = { schemaVersion: 1, scope: 'AQ_CROSS_TENANT_BROWSER_SYNTHETIC',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases };
+  assert.equal(verifyBrowserReceipt(receipt, 'cross-tenant'), 2);
+  assert.throws(() => verifyBrowserReceipt(receipt, 'basic'));
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: requiredCases('public') }, 'cross-tenant'));
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: cases.slice(0, 1) }, 'cross-tenant'));
+  assert.throws(() => suitesForProfile('unknown'));
 });
