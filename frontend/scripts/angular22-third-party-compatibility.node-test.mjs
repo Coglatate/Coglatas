@@ -114,7 +114,7 @@ test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both wor
   assert.match(reactDom?.integrity ?? '', /^sha512-/u);
 });
 
-test('keeps the approved Angular 22.3.2 runtime and compiler patches pinned in both workspaces', () => {
+test('keeps the approved Angular 22.3.3 runtime and compiler patches pinned in both workspaces', () => {
   const runtime = ['@angular/animations', '@angular/common', '@angular/compiler', '@angular/core',
     '@angular/forms', '@angular/platform-browser', '@angular/router'];
   for (const [workspace, manifest, lockfile] of [
@@ -123,10 +123,10 @@ test('keeps the approved Angular 22.3.2 runtime and compiler patches pinned in b
   ]) {
     for (const name of [...runtime, '@angular/platform-browser-dynamic', '@angular/compiler-cli']) {
       const section = Object.hasOwn(manifest.dependencies ?? {}, name) ? 'dependencies' : 'devDependencies';
-      assert.equal(manifest[section][name], '22.3.2', `${workspace}: ${name} manifest`);
-      assert.equal(lockfile.packages[''][section][name], '22.3.2', `${workspace}: ${name} lock root`);
+      assert.equal(manifest[section][name], '22.3.3', `${workspace}: ${name} manifest`);
+      assert.equal(lockfile.packages[''][section][name], '22.3.3', `${workspace}: ${name} lock root`);
       const installed = lockfile.packages[`node_modules/${name}`];
-      assert.equal(installed?.version, '22.3.2', `${workspace}: ${name} installed version`);
+      assert.equal(installed?.version, '22.3.3', `${workspace}: ${name} installed version`);
       assert.match(installed?.integrity ?? '', /^sha512-/u, `${workspace}: ${name} integrity`);
     }
     assert.equal(lockfile.packages['node_modules/vitest']?.version, '5.1.2', `${workspace}: Vitest`);
@@ -171,9 +171,9 @@ void test('denies unreviewed nested Syncfusion 35.2.12 installers with a package
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.2');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.2');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.2');
+  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.3');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.3');
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.3');
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.0',
