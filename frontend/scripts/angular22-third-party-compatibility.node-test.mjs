@@ -249,3 +249,21 @@ test('keeps the Angular 22 Vitest runner contract on the reviewed jsdom toolchai
   assert.equal(testTarget.builder, '@angular/build:unit-test');
   assert.equal(testTarget.options.runnerConfig, 'vitest.config.ts');
 });
+
+test('retains the reviewed Storybook type-checker graph without introducing minimatch 9.0.9', () => {
+  for (const [workspace, manifest, lockfile] of [
+    ['frontend', packageJson, frontendPackageLock],
+    ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
+  ]) {
+    assert.equal(manifest.overrides['@storybook/builder-webpack5']['fork-ts-checker-webpack-plugin'], '9.1.0', workspace);
+    const checker = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin'];
+    assert.equal(checker?.version, '9.1.0', workspace);
+    assert.match(checker?.integrity ?? '', /^sha512-/u, workspace);
+    const minimatch = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin/node_modules/minimatch']
+      ?? lockfile.packages['node_modules/minimatch'];
+    assert.equal(minimatch?.version, '3.1.5', workspace);
+    assert.match(minimatch?.integrity ?? '', /^sha512-/u, workspace);
+    assert.equal(Object.entries(lockfile.packages).some(([name, entry]) =>
+      name.endsWith('/minimatch') && entry.version === '9.0.9'), false, workspace);
+  }
+});

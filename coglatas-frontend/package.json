@@ -63,7 +63,8 @@
     "webpack-dev-server": "6.2.0",
     "less": "4.9.1",
     "@storybook/builder-webpack5": {
-      "webpack-dev-middleware": "8.7.2"
+      "webpack-dev-middleware": "8.7.2",
+      "fork-ts-checker-webpack-plugin": "9.1.0"
     },
     "vite@<8.3.5": "^8.3.5"
   },
