@@ -17,7 +17,7 @@ public static class FeedbackExportMaintenanceHosting
 {
     public static IServiceCollection Add(IServiceCollection services,
         FeedbackExportMaintenanceCyclePolicy policy, DbContextOptions<AppDbContext> databaseOptions,
-        TimeSpan interval, TimeProvider timeProvider)
+        TimeSpan interval, TimeProvider timeProvider, bool recordOperationalMetrics = false)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(policy);
@@ -43,6 +43,9 @@ public static class FeedbackExportMaintenanceHosting
         RequireSingle<IFeedbackExportMaintenanceAuthority>(services);
         RequireSingle<IFeedbackExportClaimStorage>(services);
         RequireSingle<IClock>(services);
+        if (recordOperationalMetrics && services.Any(item =>
+                item.ServiceType == typeof(FeedbackExportOperationalMetrics) && !item.IsKeyedService))
+            throw new InvalidOperationException("Maintenance metrics must have a single explicit host owner.");
 
         var countBeforeRegistration = services.Count;
         services.AddHostedService<FeedbackExportMaintenanceWorker>(provider =>
@@ -50,12 +53,17 @@ public static class FeedbackExportMaintenanceHosting
             var settings = provider.GetRequiredService<Registration>();
             var pages = new ScopedPageRunner(provider.GetRequiredService<IServiceScopeFactory>(),
                 settings.DatabaseOptions);
-            return new FeedbackExportMaintenanceWorker(new FeedbackExportMaintenanceCycle(settings.Policy, pages),
+            var metrics = settings.RecordOperationalMetrics
+                ? provider.GetRequiredService<FeedbackExportOperationalMetrics>()
+                : null;
+            return new FeedbackExportMaintenanceWorker(new FeedbackExportMaintenanceCycle(settings.Policy, pages, metrics),
                 settings.Interval, settings.TimeProvider);
         });
         if (services.Count != countBeforeRegistration + 1)
             throw new InvalidOperationException("The maintenance worker is already registered.");
-        services.AddSingleton(new Registration(policy, databaseOptions, interval, timeProvider));
+        if (recordOperationalMetrics)
+            services.AddSingleton<FeedbackExportOperationalMetrics>();
+        services.AddSingleton(new Registration(policy, databaseOptions, interval, timeProvider, recordOperationalMetrics));
         return services;
     }
 
@@ -72,7 +80,8 @@ public static class FeedbackExportMaintenanceHosting
     }
 
     private sealed record Registration(FeedbackExportMaintenanceCyclePolicy Policy,
-        DbContextOptions<AppDbContext> DatabaseOptions, TimeSpan Interval, TimeProvider TimeProvider);
+        DbContextOptions<AppDbContext> DatabaseOptions, TimeSpan Interval, TimeProvider TimeProvider,
+        bool RecordOperationalMetrics);
 
     private sealed class ScopedPageRunner(IServiceScopeFactory scopes, DbContextOptions<AppDbContext> options)
         : IFeedbackExportMaintenanceTenantPageRunner
