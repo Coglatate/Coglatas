@@ -121,6 +121,18 @@ describe('FileActivityPanelComponent issue #363', () => {
     expect(host.querySelector('a[href*="attacker.invalid"]')).toBeNull();
   });
 
+  it('keeps generic sharing activity and unavailable access labels explicit', async () => {
+    const fixture = await render();
+    TestBed.inject(HttpTestingController).expectOne(`/api/files/${FILE_ID}/activity`).flush({
+      fileObjectId: FILE_ID,
+      items: [],
+    });
+    const i18n = TestBed.inject(I18nService);
+    expect(fixture.componentInstance.sharingLabel({ accessState: 'unavailable', change: 'changed' })).toBe(
+      `${i18n.translate('files.activity.sharingChanged')} · ${i18n.translate('files.sharing.unavailable')}`,
+    );
+  });
+
   it('reconstructs historical version viewing from authorized identities instead of trusting a server URL', async () => {
     const fixture = await render();
     const http = TestBed.inject(HttpTestingController);

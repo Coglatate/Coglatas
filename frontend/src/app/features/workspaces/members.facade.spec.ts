@@ -486,7 +486,7 @@ describe('WorkspaceMembersFacade', () => {
     },
   );
 
-  it('cancels late member responses and reloads only through authorization recovery', () => {
+  it('cancels late member responses and reloads only through authorization recovery', async () => {
     facade.ensureLoaded('workspace-alpha');
     const stale = http.expectOne('/api/workspaces/workspace-alpha/members');
 
@@ -496,7 +496,7 @@ describe('WorkspaceMembersFacade', () => {
     expect(facade.getPage('workspace-alpha').rows).toEqual([]);
     expect(facade.getPage('workspace-alpha').status).toBe('loading');
 
-    catchUp?.();
+    const completion = catchUp?.();
     http.expectOne('/api/workspaces/workspace-alpha/members').flush([
       { userId: 'user-current', displayName: 'Current Member', role: 'Member', status: 'Active' },
     ]);
@@ -504,6 +504,7 @@ describe('WorkspaceMembersFacade', () => {
     expect(facade.getPage('workspace-alpha').rows.map((row) => row.id)).toEqual([
       'user-current',
     ]);
+    await completion;
   });
 
   it('keeps authorization catch-up pending until the authoritative member request settles', async () => {
@@ -529,14 +530,14 @@ describe('WorkspaceMembersFacade', () => {
     ]);
   });
 
-  it('fails a revoked mounted member route closed during degraded HTTP recovery', () => {
+  it('fails a revoked mounted member route closed during degraded HTTP recovery', async () => {
     facade.ensureLoaded('workspace-alpha');
     http.expectOne('/api/workspaces/workspace-alpha/members').flush([
       { userId: 'user-old', displayName: 'Old Member', role: 'Member', status: 'Active' },
     ]);
 
     clearProtectedState?.('authorization');
-    catchUp?.();
+    const completion = catchUp?.();
     http.expectOne('/api/workspaces/workspace-alpha/members').flush(
       { error: 'revoked' },
       { status: 403, statusText: 'Forbidden' },
@@ -546,6 +547,7 @@ describe('WorkspaceMembersFacade', () => {
       status: 'permissionDenied',
       rows: [],
     });
+    await completion;
   });
 
   it('discards the mounted member intent at a genuine Workspace boundary', () => {

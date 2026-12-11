@@ -418,6 +418,7 @@ export class FileActivityPanelComponent implements OnChanges, OnDestroy {
           return this.i18n.translate('files.activity.recipientGranted');
         case 'recipientRevoked':
           return this.i18n.translate('files.activity.recipientRevoked');
+        case 'changed':
         default:
           return this.i18n.translate('files.activity.sharingChanged');
       }
@@ -428,6 +429,7 @@ export class FileActivityPanelComponent implements OnChanges, OnDestroy {
           return this.i18n.translate('files.sharing.private');
         case 'workspace':
           return this.i18n.translate('files.sharing.workspace');
+        case 'unavailable':
         default:
           return this.i18n.translate('files.sharing.unavailable');
       }

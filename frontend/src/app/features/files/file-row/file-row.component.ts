@@ -127,6 +127,7 @@ export class FileRowComponent {
         return this.i18n.translate('files.sharing.workspace');
       case 'external':
         return this.i18n.translate('files.sharing.external');
+      case 'unavailable':
       default:
         return this.i18n.translate('files.sharing.unavailable');
     }

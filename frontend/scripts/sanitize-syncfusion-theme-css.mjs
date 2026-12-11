@@ -28,7 +28,7 @@ async function findCssFiles(directory) {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Unable to inspect Syncfusion theme directory ${directory}: ${reason}`);
+    throw new Error(`Unable to inspect Syncfusion theme directory ${directory}: ${reason}`, { cause: error });
   }
 
   const files = [];

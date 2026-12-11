@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_LINT_VERIFIED_REMEDIATION_PENDING",
+  "sourceSha": "23ab85cc2c5d3d41b3c1ba504198bf5392994ebe",
+  "treeSha": "f35ec7f408a21a37c374a55a61c4120a6f718efc",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "observedOn": "2026-12-11",
+  "parentIssue": 2633,
+  "mainControl": {
+    "sourceSha": "393669485fa9c90855882c250579aecb3c927219",
+    "runId": "48663995393",
+    "jobId": 149572118060,
+    "artifactId": 16464573490,
+    "archiveBytes": 2258846,
+    "archiveSha256": "942be2eaf47d214db292f4ac26a74baf1a02767704eb00c1f35fcb6383e37b80",
+    "eslintFindings": 82744,
+    "stylelintFindings": 3445,
+    "eslintRegressions": 147,
+    "stylelintRegressions": 12
+  },
+  "candidate": {
+    "sourceSha": "23ab85cc2c5d3d41b3c1ba504198bf5392994ebe",
+    "runId": "48663995346",
+    "jobId": 149572117741,
+    "artifactId": 16464975476,
+    "archiveBytes": 2245165,
+    "archiveSha256": "126ab4b3baf051621524368949ed24208f37e4398156697bf960ef915cd1e831",
+    "eslintFindings": 82697,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 131,
+    "stylelintRegressions": 2
+  },
+  "comparison": {
+    "archiveDigestsIndependentlyVerified": true,
+    "nativeRuleCountsRecomputed": true,
+    "sharedRuleRowsAgainstMain": 188,
+    "unionRuleRowsAgainstMain": 195,
+    "sharedRuleIncreasesAgainstMain": 0,
+    "ceilingMismatchesAgainstMain": 0,
+    "batch4": {
+      "sourceSha": "5977fd7051a83417db47fbc752292819a5fc384e",
+      "archiveSha256": "698a39c68fa1e52ff565ec7f00ab2a3fb44494a7b1409441f54568dbca5a0b88",
+      "sharedRows": 188,
+      "increases": [
+        {
+          "rule": "sort-keys",
+          "previous": 14476,
+          "current": 14477
+        }
+      ]
+    },
+    "batch5": {
+      "sourceSha": "0072cf1852fe15606be5bddc809bcaae3c2ec850",
+      "archiveSha256": "745bb5ea0051b483259c79837c16e72235a3ccc6c09e59d6d94d65ce75939257",
+      "sharedRows": 188,
+      "increases": [
+        {
+          "rule": "@angular-eslint/prefer-host-metadata-property",
+          "previous": 10,
+          "current": 11
+        },
+        {
+          "rule": "new-cap",
+          "previous": 848,
+          "current": 849
+        }
+      ]
+    },
+    "limits": "The preceding candidate intentionally rolled back HostListener migration. Do not confuse lower aggregate debt with monotonic improvement across all prior revisions."
+  },
+  "remediation": {
+    "status": "PENDING_HOSTED_QUALIFICATION",
+    "targets": [
+      {
+        "rule": "@typescript-eslint/switch-exhaustiveness-check",
+        "current": 28,
+        "baseline": 26,
+        "targetedDiagnostics": 3,
+        "projectedCurrent": 25
+      },
+      {
+        "rule": "@typescript-eslint/no-floating-promises",
+        "current": 8,
+        "baseline": 7,
+        "targetedDiagnostics": 2,
+        "projectedCurrent": 6
+      },
+      {
+        "rule": "preserve-caught-error",
+        "current": 2,
+        "baseline": 1,
+        "targetedDiagnostics": 1,
+        "projectedCurrent": 1
+      }
+    ],
+    "files": [
+      {
+        "path": "frontend/src/app/features/files/file-activity-panel/file-activity-panel.component.ts",
+        "previousBlobSha1": "0ca048926655cc42c741fc93e07ea202441823fd"
+      },
+      {
+        "path": "frontend/src/app/features/files/file-row/file-row.component.ts",
+        "previousBlobSha1": "2f09fd52148d2a33ebe4a948b1274f66804e80a0"
+      },
+      {
+        "path": "frontend/src/app/features/files/file-activity-panel/file-activity-panel.component.spec.ts",
+        "previousBlobSha1": "d12e3ce53e5df7b49d987e97504632071477c96b"
+      },
+      {
+        "path": "frontend/src/app/features/files/file-row/file-row.component.spec.ts",
+        "previousBlobSha1": "2ade461cfe4e70ed1eeb9a2adb79dc15f7b871d5"
+      },
+      {
+        "path": "frontend/src/app/features/workspaces/members.facade.spec.ts",
+        "previousBlobSha1": "260e04eebe6a511b416904874ce1e4bc9ccdbc87"
+      },
+      {
+        "path": "frontend/scripts/sanitize-syncfusion-theme-css.mjs",
+        "previousBlobSha1": "3693f33bbba439b9ef39f4e448532ae3c6c0a7ca"
+      },
+      {
+        "path": "frontend/scripts/sanitize-syncfusion-theme-css.node-test.mjs",
+        "previousBlobSha1": "d8b43dc5e27178a46f12a66fb06768924c4ed6fd"
+      },
+      {
+        "path": ".github/workflows/qsec-retirement-qualification.yml",
+        "previousBlobSha1": "b2a5ccc93b3fc1be5f7b8f048861889bacde0a62"
+      }
+    ],
+    "constraints": [
+      "Explicit typed switch cases share the previous fallback and retain the runtime default; no authorization or download decision changes.",
+      "Await the actual catch-up completion only after synchronous assertions and response flush, retaining the existing fail-closed checks.",
+      "Retain the original filesystem exception as Error.cause without changing the build failure condition or error message.",
+      "Add two Angular label tests and one filesystem-error Node test; execute the existing sanitizer suite alongside the three prior Node suites.",
+      "No lint suppression, baseline modification, new dependency, test weakening, scanner activation, or canonical gate changes."
+    ],
+    "projectedCountsOnly": true
+  },
+  "validation": {
+    "priorAngularTests": 2361,
+    "priorAngularTestFiles": 176,
+    "priorTargetedNodeTests": 76,
+    "priorToolingRegressionTests": 317,
+    "addedAngularTests": 2,
+    "addedNodeTests": 1,
+    "additionalExistingNodeTests": 2,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

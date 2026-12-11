@@ -92,6 +92,11 @@ describe('FileRowComponent input lifecycle', () => {
     expect(requested).toEqual(['synthetic-canonical-first', 'synthetic-canonical-next']);
   });
 
+  it('keeps an unavailable sharing projection unavailable', () => {
+    render(downloadableFile({ sharing: { accessState: 'unavailable', canManageSharing: false } }));
+    expect(fixture.componentInstance.sharingLabel()).toBe(i18n.translate('files.sharing.unavailable'));
+  });
+
   it('permits a manual retry after a failed authorization without auto-dispatch or the presentation row id', () => {
     const pending = downloadableFile({ downloadState: 'pending' });
     const host = render(pending);
