@@ -1,0 +1,296 @@
+name: Optional certificate deployment manifest qualification (temporary)
+on:
+  push:
+    branches: ['verification/google-oidc-certificate-deployment-20261211']
+permissions:
+  contents: read
+jobs:
+  synthetic-certificate-mount:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DB_PASSWORD: synthetic_ci_password
+      LOCAL_ADMIN_PASSWORD: synthetic_ci_admin
+      SYNCFUSION_LICENSE: synthetic_ci_license
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind exact candidate and verify existing deployment contract
+        run: |
+          set -euo pipefail
+          candidate='047ec898a2b8376cade5904dd8048be8273dcaa7'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-certificate-compose-boundary.yml'
+          license="$(mktemp)"
+          trap 'rm -f "$license"' EXIT
+          chmod 600 "$license"
+          printf '%s\n' synthetic_ci_license > "$license"
+          python3 -B deploy/common/test_data_protection_compose.py
+          bash -n deploy/sakura/deploy.sh
+          SYNCFUSION_LICENSE_FILE="$license" bash scripts/ci/verify-onprem-proxy-topology.sh
+      - name: Qualify optional certificate mounts independently of OIDC
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+          import uuid
+
+          candidate = '047ec898a2b8376cade5904dd8048be8273dcaa7'
+          root = pathlib.Path.cwd().resolve()
+          project = 'dp-certificate-' + uuid.uuid4().hex[:10]
+          prefix = 'DataProtection__KeyEncryption__'
+          mode_key = prefix + 'Mode'
+          oidc_name = 'coglatas_google_oidc_client_secret'
+          oidc_target = '/run/secrets/' + oidc_name
+          protected = []
+          outcomes = []
+          missing_controls = 0
+          entrypoint_controls = 0
+          renderer = root / 'deploy/common/data-protection-compose.py'
+
+          def run(args, env=None, *, required=True, timeout=120, label='controlled operation'):
+              try:
+                  result = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, timeout=timeout)
+              except (OSError, subprocess.SubprocessError):
+                  raise AssertionError(label + ': could not execute') from None
+              assert not any(value in result.stdout or value in result.stderr for value in protected), \
+                  'Synthetic file contents appeared in output'
+              if required and result.returncode:
+                  combined = (result.stdout + '\n' + result.stderr).lower()
+                  categories = [kind for kind, phrase in (
+                      ('permission', 'permission denied'), ('missing', 'no such file'),
+                      ('interpolation', 'required variable'), ('mount', 'error mounting'),
+                      ('network', 'network'), ('flag', 'unknown flag')) if phrase in combined]
+                  raise AssertionError(label + ': exit=' + str(result.returncode) + '; categories=' + ','.join(categories))
+              return result
+
+          dockerfile = (root / 'Dockerfile').read_text()
+          match = re.search(r'^FROM (mcr\.microsoft\.com/dotnet/aspnet:[^\s]+@sha256:[a-f0-9]{64}) AS runtime$', dockerfile, re.M)
+          assert match and 'USER $APP_UID' in dockerfile
+          image = match.group(1)
+          run(['docker', 'pull', image], timeout=180, label='pull exact runtime fixture')
+          image_id = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', image]).stdout.strip()
+          uid = run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'sh', image,
+                     '-c', 'printf "%s" "$APP_UID"']).stdout
+          assert re.fullmatch(r'sha256:[a-f0-9]{64}', image_id)
+          assert re.fullmatch(r'[1-9][0-9]*', uid)
+          layouts = [
+              ('onprem', 'app', ['deploy/onprem/compose.yml'], 'deploy/onprem/compose.google-oidc.yml'),
+              ('sakura', 'web', ['deploy/sakura/docker-compose.yml'], 'deploy/sakura/docker-compose.google-oidc.yml'),
+              ('sakura-tunnel', 'web', ['deploy/sakura/docker-compose.yml', 'deploy/sakura/docker-compose.trycloudflare.yml'],
+               'deploy/sakura/docker-compose.google-oidc.yml'),
+          ]
+          def compose(files):
+              args = ['docker', 'compose', '-p', project]
+              for path in files:
+                  args += ['-f', str(path)]
+              return args
+          def config(args, env):
+              return json.loads(run(args + ['config', '--format', 'json'], env, label='render controlled compose').stdout)
+          def verify_absent(document):
+              assert not any(name.startswith('coglatas_dp_') for name in document.get('secrets', {}))
+              for service in document['services'].values():
+                  assert not any(key.startswith(prefix) for key in service.get('environment', {}))
+
+          with tempfile.TemporaryDirectory(prefix='coglatas-dp-mount-') as tmp:
+              directory = pathlib.Path(tmp).resolve()
+              assert not directory.is_relative_to(root)
+              env = dict(os.environ)
+              for key in list(env):
+                  if key.startswith(('COGLATAS_DP_', 'COGLATAS_GOOGLE_OIDC_', prefix, 'Authentication__Google__')):
+                      del env[key]
+              license = directory / 'license'
+              license.write_text('synthetic_ci_license')
+              license.chmod(0o600)
+              env.update(SYNCFUSION_LICENSE_FILE=str(license),
+                         COGLATAS_GOOGLE_OIDC_CONNECTION_ID='11111111-2222-4333-8444-555555555555',
+                         COGLATAS_GOOGLE_OIDC_CLIENT_ID='synthetic-client',
+                         COGLATAS_GOOGLE_OIDC_PUBLIC_ORIGIN='https://portal.example.test',
+                         COGLATAS_PUBLIC_HOST='portal.example.test')
+
+              def fixture(name):
+                  # Non-certificate synthetic bytes: mount proof, not parser proof.
+                  value = 'mount-fixture-' + uuid.uuid4().hex
+                  protected.append(value)
+                  source = directory / name
+                  source.write_text(value + '\n', encoding='utf-8')
+                  source.chmod(0o400)
+                  run(['sudo', 'chown', uid, str(source)], label='protect synthetic file')
+                  assert source.stat().st_uid == int(uid) and source.stat().st_mode & 0o777 == 0o400
+                  return source, hashlib.sha256((value + '\n').encode()).hexdigest()
+
+              oidc_source, oidc_digest = fixture(oidc_name)
+              env['COGLATAS_GOOGLE_OIDC_CLIENT_SECRET_FILE'] = str(oidc_source)
+              entries = []
+              for slot in range(5):
+                  label = 'current' if slot == 0 else 'previous_' + str(slot - 1)
+                  section = 'Current' if slot == 0 else 'Previous__' + str(slot - 1)
+                  for field, ending in (('PfxFile', 'pfx'), ('PasswordFile', 'credential')):
+                      name = 'coglatas_dp_' + label + '_' + ending
+                      var = 'COGLATAS_DP_' + label.upper() + '_' + ending.upper() + '_FILE'
+                      source, digest = fixture(name)
+                      env[var] = str(source)
+                      entries.append((prefix + section + '__' + field, name, var, source, digest))
+
+              def render_manifest(service, manifest, output, required=True):
+                  result = run(['python3', '-B', str(renderer), '--service', service,
+                                '--source-root', str(root), '--manifest', str(manifest)],
+                               env, required=required, label='render certificate manifest')
+                  if required:
+                      output.write_text(result.stdout, encoding='utf-8')
+                      output.chmod(0o600)
+                  return result
+
+              def verify_manifest(service, manifest, document, required=True):
+                  rendered = directory / 'rendered.json'
+                  rendered.write_text(json.dumps(document), encoding='utf-8')
+                  rendered.chmod(0o600)
+                  args = ['python3', '-B', str(renderer), '--service', service, '--source-root', str(root),
+                          '--rendered', str(rendered)]
+                  if manifest is not None:
+                      args += ['--manifest', str(manifest)]
+                  return run(args, env, required=required, label='validate rendered certificate contract')
+
+              manifest = directory / 'certificate-manifest.json'
+              for layout, service, base, oidc_overlay in layouts:
+                  for files in (base, base + [oidc_overlay]):
+                      default = config(compose(files), env)
+                      verify_absent(default)
+                      verify_manifest(service, None, default)
+                  for previous_count in (0, 4):
+                      chosen = entries[:2 * (1 + previous_count)]
+                      overlay = directory / (layout + '-' + str(previous_count) + '.json')
+                      runtime_override = directory / (layout + '-runtime.yml')
+                      pairs = [
+                          {'pfxFile': str(chosen[index][3]), 'passwordFile': str(chosen[index + 1][3])}
+                          for index in range(0, len(chosen), 2)
+                      ]
+                      specification = {'schemaVersion': 1, 'current': pairs[0], 'previous': pairs[1:]}
+                      manifest.write_text(json.dumps(specification), encoding='utf-8')
+                      manifest.chmod(0o600)
+                      render_manifest(service, manifest, overlay)
+                      runtime_override.write_text('services:\n  ' + service + ':\n    image: "' + image +
+                                                  '"\n    user: "' + uid + '"\n    build: !reset null\n')
+                      # Missing each individual required source must fail
+                      # before Compose sees a generated certificate fragment.
+                      for index, (_, _, _, source, _) in enumerate(chosen):
+                          import copy
+                          invalid = copy.deepcopy(specification)
+                          pair = invalid['current'] if index < 2 else invalid['previous'][index // 2 - 1]
+                          pair['pfxFile' if index % 2 == 0 else 'passwordFile'] = str(directory / 'absent-file')
+                          manifest.write_text(json.dumps(invalid), encoding='utf-8')
+                          result = render_manifest(service, manifest, overlay, required=False)
+                          assert result.returncode != 0 and not result.stdout
+                          missing_controls += 1
+                      manifest.write_text(json.dumps(specification), encoding='utf-8')
+                      for with_oidc in (False, True):
+                          args = compose(base + ([oidc_overlay] if with_oidc else []) + [overlay, runtime_override])
+                          document = config(args, env)
+                          verify_manifest(service, manifest, document)
+                          service_cfg = document['services'][service]
+                          environment = service_cfg['environment']
+                          assert environment[mode_key] == 'Certificate'
+                          assert environment['DataProtection__KeysPath'] == '/app/data/protection-keys'
+                          assert set(k for k in environment if k.startswith(prefix)) == {mode_key, *(entry[0] for entry in chosen)}
+                          assert not service_cfg.get('build')
+                          assert service_cfg['image'] == image and str(service_cfg['user']) == uid
+                          expected = {name: (source, digest) for _, name, _, source, digest in chosen}
+                          if with_oidc:
+                              expected[oidc_name] = (oidc_source, oidc_digest)
+                              assert environment['Authentication__Google__ClientSecretFile'] == oidc_target
+                              assert environment['Authentication__Google__Enabled'] == 'false'
+                          else:
+                              assert not any(k.startswith('Authentication__Google__') for k in environment)
+                          for key, name, _, source, _ in chosen:
+                              assert environment[key] == '/run/secrets/' + name
+                              assert document['secrets'][name]['file'] == str(source)
+                          for service_name, other in document['services'].items():
+                              assert 'Authentication__Google__ClientSecret' not in other.get('environment', {})
+                              selected = [item for item in other.get('secrets', []) if item.get('source') in expected]
+                              assert len(selected) == (len(expected) if service_name == service else 0)
+                              assert {item['source'] for item in selected} == (set(expected) if service_name == service else set())
+                              assert all(item.get('source') not in expected for item in other.get('build', {}).get('secrets', []))
+                          name = project + '-' + layout + '-' + str(previous_count) + ('-oidc' if with_oidc else '-alone')
+                          try:
+                              commands = ['test "$(id -u)" = "' + uid + '"',
+                                          'test "$DataProtection__KeyEncryption__Mode" = Certificate',
+                                          'test -z "$Authentication__Google__ClientSecret"']
+                              for secret_name, (_, digest) in expected.items():
+                                  target = '/run/secrets/' + secret_name
+                                  commands += ['test -r "' + target + '"', 'test ! -w "' + target + '"',
+                                               'test "$(sha256sum "' + target + '" | cut -d" " -f1)" = "' + digest + '"']
+                              commands += ['echo CERTIFICATE_MOUNT_COMPLETE']
+                              observed = run(args + ['run', '--name', name, '--no-deps', '--pull', 'never',
+                                                     '-T', '--entrypoint', '/bin/sh', service, '-ec', '; '.join(['set -e', *commands])],
+                                             env, timeout=180, label='nonroot certificate file mount')
+                              assert 'CERTIFICATE_MOUNT_COMPLETE' in observed.stdout
+                              assert run(['docker', 'inspect', '--format', '{{.Image}}', name]).stdout.strip() == image_id
+                              mounts = json.loads(run(['docker', 'inspect', '--format', '{{json .Mounts}}', name]).stdout)
+                              relevant = [item for item in mounts if item['Destination'].startswith('/run/secrets/coglatas_dp_')
+                                          or item['Destination'] == oidc_target]
+                              assert len(relevant) == len(expected)
+                              assert {item['Destination'] for item in relevant} == {'/run/secrets/' + key for key in expected}
+                              for item in relevant:
+                                  source, _ = expected[item['Destination'].rsplit('/', 1)[1]]
+                                  assert item['Type'] == 'bind' and item['RW'] is False
+                                  assert pathlib.Path(item['Source']).resolve() == source
+                              outcomes.append({'layout': layout, 'previousCount': previous_count, 'oidcOverlay': with_oidc,
+                                               'readonlyMountCount': len(expected)})
+                              print('PASS ' + layout + ' previous=' + str(previous_count) + ' oidc=' + str(with_oidc), flush=True)
+                          finally:
+                              run(['docker', 'rm', '-f', name], required=False, label='remove fixture')
+                              run(args + ['down', '--volumes', '--remove-orphans'], env, timeout=120, label='remove isolated project')
+              # Actual Sakura entrypoint: selection is persisted only, not
+              # inherited from the process. The fixture never starts services.
+              deploy_env = directory / 'deploy.env'
+              deploy_env.chmod(0o600) if deploy_env.exists() else None
+              common = 'DB_PASSWORD=synthetic_ci_password\nLOCAL_ADMIN_PASSWORD=synthetic_ci_admin\nCOGLATAS_PUBLIC_HOST=portal.example.test\nHTTPS_PORT=443\n'
+              entrypoint_env = dict(env, COGLATAS_SOURCE_DIR=str(root), COGLATAS_DEPLOY_ENV=str(deploy_env),
+                                    SYNCFUSION_LICENSE_FILE=str(license), COGLATAS_DEPLOY_VALIDATE_ONLY='true')
+              entrypoint_env.pop('COGLATAS_EDGE_MODE', None)
+              entrypoint_env['COGLATAS_DP_CERTIFICATE_MANIFEST'] = '/nonexistent/ambient-reference'
+              for edge in ('caddy', 'trycloudflare'):
+                  for with_manifest in (False, True):
+                      deploy_env.write_text(common + 'COGLATAS_EDGE_MODE=' + edge + '\n' +
+                                            ('COGLATAS_DP_CERTIFICATE_MANIFEST=' + str(manifest) + '\n'
+                                             if with_manifest else ''), encoding='utf-8')
+                      deploy_env.chmod(0o600)
+                      result = run(['bash', 'deploy/sakura/deploy.sh'], entrypoint_env, label='persisted certificate selection')
+                      assert 'deployment contract is valid' in result.stdout
+                      entrypoint_controls += 1
+                  deploy_env.write_text(common + 'COGLATAS_EDGE_MODE=' + edge + '\nCOGLATAS_DP_CERTIFICATE_MANIFEST=/nonexistent/invalid\n',
+                                        encoding='utf-8')
+                  result = run(['bash', 'deploy/sakura/deploy.sh'], entrypoint_env, required=False, label='invalid persisted selection')
+                  assert result.returncode != 0
+                  assert 'Data Protection certificate deployment configuration is invalid.' in result.stderr
+                  entrypoint_controls += 1
+          assert len(outcomes) == 12
+          assert missing_controls == 36
+          assert entrypoint_controls == 6
+          receipt = {'schemaVersion': 1, 'candidateSha': candidate,
+                     'scope': 'PRODUCT_CERTIFICATE_REFERENCE_RENDERER_SYNTHETIC_MOUNT_ONLY',
+                     'runtimeImageId': image_id, 'runtimeUid': int(uid),
+                     'defaultLayoutControls': 6, 'missingReferenceControls': missing_controls,
+                     'cases': outcomes, 'sakuraEntrypointControls': entrypoint_controls,
+                     'productComposeChanged': False, 'productRendererQualified': True,
+                     'actualCertificateParsingQualifiedHere': False, 'release': 'RELEASE_NO_GO'}
+          output = pathlib.Path('artifacts/oidc-certificate-deployment/receipt.json')
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n')
+          PY
+      - name: Upload finite certificate mount qualification evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-certificate-deployment-manifest
+          path: artifacts/oidc-certificate-deployment/receipt.json
+          if-no-files-found: error
+          retention-days: 7
