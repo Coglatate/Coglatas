@@ -235,9 +235,9 @@ public sealed class DataProtectionCertificateConfigurationTests
         foreach (var file in files)
         {
             var xml = XDocument.Load(file);
-            Assert.Single(xml.Descendants().Where(element => element.Name.LocalName == "encryptedSecret"));
-            Assert.False(xml.Descendants().Any(element => element.Name.LocalName == "masterKey" &&
-                element.Elements().Any(child => child.Name.LocalName == "value" && child.Value.Length > 0)));
+            Assert.Single(xml.Descendants(), element => element.Name.LocalName == "encryptedSecret");
+            Assert.DoesNotContain(xml.Descendants(), element => element.Name.LocalName == "masterKey" &&
+                element.Elements().Any(child => child.Name.LocalName == "value" && child.Value.Length > 0));
         }
     }
 
