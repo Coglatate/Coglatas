@@ -365,9 +365,13 @@ jobs:
           retention-days: 14
 
   aq-basic-browser:
-    name: PR AQ basic real-browser journeys
+    name: PR AQ real-browser journeys (${{ matrix.profile }})
     needs: [changes, functional-runtime]
     if: needs.changes.outputs.functional == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [basic, cross-tenant]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -394,7 +398,7 @@ jobs:
           else
             while IFS= read -r -d '' path; do
               case "$path" in
-                .github/workflows/ci.yml|tests/aq-acceptance/*|tests/Coglatas.Tests/Aq/*|frontend/src/app/features/aq/*|src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs|src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Infrastructure/Persistence/SurveyFeedback/*|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/Feedback*.cs|src/Coglatas.Web/Controllers/FormsController.cs|src/Coglatas.Web/Controllers/PresentationFeedbackController.cs|infra/compose/test/aq-basic-browser.yml|infra/compose/test/real-backend-smoke.yml|scripts/ci/functional-compose-harness.sh|scripts/ci/package-pr-functional-runtime.sh|scripts/ci/restore-main-build-artifacts.sh)
+                .github/workflows/ci.yml|tests/aq-acceptance/*|tests/Coglatas.Tests/Aq/*|frontend/src/app/features/aq/*|src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs|src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Infrastructure/Persistence/SurveyFeedback/*|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/Feedback*.cs|src/Coglatas.Web/Controllers/FormsController.cs|src/Coglatas.Web/Controllers/PresentationFeedbackController.cs|infra/compose/test/aq-basic-browser.yml|infra/compose/test/aq-cross-tenant-browser.yml|infra/compose/security/security.yml|infra/compose/test/real-backend-smoke.yml|scripts/ci/functional-compose-harness.sh|scripts/ci/package-pr-functional-runtime.sh|scripts/ci/restore-main-build-artifacts.sh)
                   selected=true
                   break
                   ;;
@@ -442,13 +446,14 @@ jobs:
         if: steps.scope.outputs.selected == 'true'
         env:
           AQ_ARTIFACT_ROOT: ${{ runner.temp }}/aq-basic-inputs
+          AQ_BROWSER_PROFILE: ${{ matrix.profile }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: node tests/aq-acceptance/run-basic-host.mjs
       - name: Publish finite AQ browser receipt
         if: always() && steps.scope.outputs.selected == 'true' && steps.run.outcome != 'skipped'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: aq-basic-browser-pr-${{ github.run_attempt }}
+          name: aq-basic-browser-${{ matrix.profile }}-pr-${{ github.run_attempt }}
           path: artifacts/aq-basic-browser/receipt.json
           if-no-files-found: error
           retention-days: 14
