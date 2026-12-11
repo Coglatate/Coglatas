@@ -48,6 +48,40 @@ public sealed class FeedbackExportMaintenanceHostingTests
     }
 
     [Fact]
+    public async Task OperationalMetricsRequireExplicitOptInAndHaveOneHostOwner()
+    {
+        var withoutMetrics = new ServiceCollection();
+        AddDependencies(withoutMetrics, new LifecycleProbe(false));
+        FeedbackExportMaintenanceHosting.Add(withoutMetrics, Policy, CreateOptions(), Interval, TimeProvider.System);
+        Assert.DoesNotContain(withoutMetrics, item => item.ServiceType == typeof(FeedbackExportOperationalMetrics));
+
+        var services = new ServiceCollection();
+        var probe = new LifecycleProbe(false);
+        AddDependencies(services, probe);
+        FeedbackExportMaintenanceHosting.Add(services, Policy, CreateOptions(), Interval, TimeProvider.System,
+            recordOperationalMetrics: true);
+        Assert.Single(services, item => item.ServiceType == typeof(FeedbackExportOperationalMetrics));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
+        Assert.IsType<FeedbackExportMaintenanceWorker>(Assert.Single(provider.GetServices<IHostedService>()));
+        Assert.Same(provider.GetRequiredService<FeedbackExportOperationalMetrics>(),
+            provider.GetRequiredService<FeedbackExportOperationalMetrics>());
+        Assert.False(probe.Entered.Task.IsCompleted);
+
+        var ambiguous = new ServiceCollection();
+        AddDependencies(ambiguous, new LifecycleProbe(false));
+        ambiguous.AddSingleton<FeedbackExportOperationalMetrics>();
+        var count = ambiguous.Count;
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportMaintenanceHosting.Add(
+            ambiguous, Policy, CreateOptions(), Interval, TimeProvider.System, recordOperationalMetrics: true));
+        Assert.Equal(count, ambiguous.Count);
+        Assert.DoesNotContain(ambiguous, item => item.ServiceType == typeof(IHostedService));
+    }
+
+    [Fact]
     public void RejectsAmbiguousAuthorityRegistrationBeforeAddingWorker()
     {
         var services = new ServiceCollection();
