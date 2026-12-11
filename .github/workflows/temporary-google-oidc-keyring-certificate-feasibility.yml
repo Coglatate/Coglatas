@@ -1,0 +1,208 @@
+name: ASP.NET Core key-ring certificate feasibility (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-keyring-certificate-feasibility-20261211']
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-certificate-keyring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind exact candidate and test built-in certificate wrapping without changing production configuration
+        run: |
+          set -euo pipefail
+          candidate='d3b753f430e5eb3f57543f42f262e7915adcd241'
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-keyring-certificate-feasibility.yml'
+          test "$(dotnet --version)" = "$(python3 -c 'import json; print(json.load(open("global.json"))["sdk"]["version"])')"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          chmod 700 "$work"
+          mkdir -p "$work/app" "$work/state"
+          cat > "$work/app/Proof.csproj" <<'XML'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <Nullable>enable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            </PropertyGroup>
+            <ItemGroup>
+              <FrameworkReference Include="Microsoft.AspNetCore.App" />
+            </ItemGroup>
+          </Project>
+          XML
+          cat > "$work/app/Program.cs" <<'CS'
+          using System.Security.Cryptography;
+          using System.Security.Cryptography.X509Certificates;
+          using System.Text.Json;
+          using System.Xml.Linq;
+          using Microsoft.AspNetCore.DataProtection;
+          using Microsoft.AspNetCore.DataProtection.KeyManagement;
+          using Microsoft.Extensions.DependencyInjection;
+
+          var root = args.Single();
+          var encrypted = Directory.CreateDirectory(Path.Combine(root, "encrypted"));
+          var legacy = Directory.CreateDirectory(Path.Combine(root, "legacy"));
+          using var previous = MakeCertificate();
+          using var next = MakeCertificate();
+          using var unrelated = MakeCertificate();
+          var now = DateTimeOffset.UtcNow;
+          var payload = Guid.NewGuid().ToString("N");
+          var results = new List<string>();
+
+          string before;
+          using (var writer = Create(encrypted, previous))
+          {
+              writer.GetRequiredService<IKeyManager>().CreateNewKey(now.AddMinutes(-10), now.AddDays(30));
+              before = Protector(writer).Protect(payload);
+          }
+          Check(Count(encrypted) == (1, 0, 1), "fresh-ring-only-encrypted-key");
+          using (var replica = Create(encrypted, previous))
+              Check(Protector(replica).Unprotect(before) == payload, "independent-provider-decrypts");
+          using (var wrong = Create(encrypted, unrelated))
+              Check(Rejected(() => Protector(wrong).Unprotect(before)), "unrelated-certificate-rejected");
+          using (var wrongPurpose = Create(encrypted, previous))
+              Check(Rejected(() => wrongPurpose.GetRequiredService<IDataProtectionProvider>()
+                  .CreateProtector("unrelated-purpose").Unprotect(before)), "purpose-isolation");
+
+          string after;
+          using (var rotated = Create(encrypted, next, previous))
+          {
+              rotated.GetRequiredService<IKeyManager>().CreateNewKey(now.AddMinutes(-1), now.AddDays(60));
+              Check(Protector(rotated).Unprotect(before) == payload, "rotation-retains-old-reader");
+              after = Protector(rotated).Protect(payload);
+          }
+          Check(Count(encrypted) == (2, 0, 2), "rotation-generates-only-encrypted-keys");
+          using (var replica = Create(encrypted, next, previous))
+          {
+              Check(Protector(replica).Unprotect(before) == payload, "replacement-decrypts-old-payload");
+              Check(Protector(replica).Unprotect(after) == payload, "replacement-decrypts-new-payload");
+          }
+          using (var newOnly = Create(encrypted, next))
+          {
+              Check(Protector(newOnly).Unprotect(after) == payload, "new-certificate-protects-new-key");
+              Check(Rejected(() => Protector(newOnly).Unprotect(before)), "retired-certificate-still-required");
+          }
+          using (var oldOnly = Create(encrypted, previous))
+              Check(Rejected(() => Protector(oldOnly).Unprotect(after)), "stale-certificate-cannot-decrypt-new-key");
+
+          // Existing plaintext key files are immutable. Enabling wrapping
+          // changes future keys; it is not a retrofit of existing key XML.
+          string legacyPayload;
+          using (var writer = Create(legacy, null))
+          {
+              writer.GetRequiredService<IKeyManager>().CreateNewKey(now.AddMinutes(-10), now.AddDays(30));
+              legacyPayload = Protector(writer).Protect(payload);
+          }
+          Check(Count(legacy) == (1, 1, 0), "legacy-plaintext-positive-control");
+          using (var upgraded = Create(legacy, next))
+          {
+              Check(Protector(upgraded).Unprotect(legacyPayload) == payload, "legacy-payload-remains-readable");
+              upgraded.GetRequiredService<IKeyManager>().CreateNewKey(now.AddMinutes(-1), now.AddDays(60));
+          }
+          Check(Count(legacy) == (2, 1, 1), "configuration-does-not-retrofit-existing-keys");
+          Check(results.Count == 13, "all-thirteen-controls-executed");
+          var receipt = new
+          {
+              schemaVersion = 1,
+              candidateSha = "d3b753f430e5eb3f57543f42f262e7915adcd241",
+              scope = "SYNTHETIC_FRAMEWORK_CERTIFICATE_FEASIBILITY_ONLY",
+              passed = results,
+              encryptedRingKeyCount = 2,
+              legacyRingPlaintextKeyCount = 1,
+              productionConfigurationChanged = false,
+              release = "RELEASE_NO_GO"
+          };
+          File.WriteAllText(Path.Combine(root, "receipt.json"), JsonSerializer.Serialize(receipt));
+          return;
+
+          void Check(bool condition, string name)
+          {
+              if (!condition) throw new InvalidOperationException("Failed controlled predicate: " + name);
+              results.Add(name);
+              Console.WriteLine("PASS " + name);
+          }
+
+          static ServiceProvider Create(DirectoryInfo directory, X509Certificate2? current,
+              params X509Certificate2[] previousCertificates)
+          {
+              var services = new ServiceCollection();
+              services.AddLogging();
+              var builder = services.AddDataProtection()
+                  .SetApplicationName("Coglatas.SyntheticCertificateQualification")
+                  .PersistKeysToFileSystem(directory)
+                  .DisableAutomaticKeyGeneration();
+              if (current is not null)
+              {
+                  builder.ProtectKeysWithCertificate(current)
+                      .UnprotectKeysWithAnyCertificate([current, .. previousCertificates]);
+              }
+              return services.BuildServiceProvider();
+          }
+
+          static IDataProtector Protector(IServiceProvider provider) =>
+              provider.GetRequiredService<IDataProtectionProvider>().CreateProtector("synthetic-keyring-payload");
+
+          static bool Rejected(Action operation)
+          {
+              try { operation(); return false; }
+              catch (CryptographicException) { return true; }
+          }
+
+          static (int Files, int Plaintext, int Encrypted) Count(DirectoryInfo directory)
+          {
+              var files = directory.GetFiles("key-*.xml");
+              var plaintext = 0;
+              var encrypted = 0;
+              foreach (var file in files)
+              {
+                  var xml = XDocument.Load(file.FullName);
+                  plaintext += xml.Descendants().Count(element => element.Name.LocalName == "masterKey" &&
+                      element.Elements().Any(child => child.Name.LocalName == "value" && child.Value.Length > 0));
+                  encrypted += xml.Descendants().Count(element => element.Name.LocalName == "encryptedSecret");
+              }
+              return (files.Length, plaintext, encrypted);
+          }
+
+          static X509Certificate2 MakeCertificate()
+          {
+              using var key = RSA.Create(2048);
+              var request = new CertificateRequest("CN=synthetic-keyring-certificate", key,
+                  HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+              request.CertificateExtensions.Add(new X509KeyUsageExtension(
+                  X509KeyUsageFlags.KeyEncipherment | X509KeyUsageFlags.DataEncipherment, true));
+              using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-10),
+                  DateTimeOffset.UtcNow.AddDays(1));
+              var bytes = certificate.Export(X509ContentType.Pkcs12, "");
+              try
+              {
+                  return X509CertificateLoader.LoadPkcs12(bytes, "", X509KeyStorageFlags.EphemeralKeySet);
+              }
+              finally { CryptographicOperations.ZeroMemory(bytes); }
+          }
+          CS
+          # No actual school certificate, private key export, key-ring XML,
+          # protected payload or secret is included in the result artifact.
+          dotnet run --project "$work/app/Proof.csproj" --configuration Release -- "$work/state"
+          mkdir -p artifacts/oidc-certificate-feasibility
+          cp "$work/state/receipt.json" artifacts/oidc-certificate-feasibility/receipt.json
+      - name: Upload finite certificate feasibility receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-certificate-feasibility
+          path: artifacts/oidc-certificate-feasibility/receipt.json
+          if-no-files-found: error
+          retention-days: 7
