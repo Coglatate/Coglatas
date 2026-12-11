@@ -48,13 +48,15 @@ if (browserSmokeResponseGateEnabled)
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();
 }
 
+using var dataProtectionCertificates = DataProtectionCertificateConfiguration.Load(builder.Configuration);
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
 {
     var keysDirectory = Path.GetFullPath(dataProtectionKeysPath);
     Directory.CreateDirectory(keysDirectory);
-    builder.Services.AddDataProtection()
+    var dataProtection = builder.Services.AddDataProtection()
         .PersistKeysToFileSystem(new DirectoryInfo(keysDirectory));
+    dataProtectionCertificates?.Configure(dataProtection);
 }
 
 var authentication = builder.Services
