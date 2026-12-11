@@ -1,4 +1,4 @@
-name: Google OIDC exact upstream SDK and npm integration qualification (temporary)
+name: Google OIDC exact upstream SDK and npm integration qualification R2 (temporary)
 
 on:
   push:
@@ -46,14 +46,14 @@ jobs:
         run: |
           set -euo pipefail
           candidate='047ec898a2b8376cade5904dd8048be8273dcaa7'
-          upstream='d6fc79b828c12a55ad5dabdeb004e3e142577734'
+          upstream='bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
           oldbase='393669485fa9c90855882c250579aecb3c927219'
           git merge-base --is-ancestor "$candidate" HEAD
           test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-upstream-sdk-npm-sync.yml'
           git cat-file -e "$upstream^{commit}"
           test "$(git merge-base "$candidate" "$upstream")" = "$oldbase"
           git merge-base --is-ancestor "$oldbase" "$upstream"
-          test "$(git rev-list --count "$oldbase..$upstream")" = 2
+          test "$(git rev-list --count "$oldbase..$upstream")" = 3
           expected_tree="$(git merge-tree --write-tree "$candidate" "$upstream")"
           [[ "$expected_tree" =~ ^[a-f0-9]{40}$ ]]
           git switch --detach "$candidate"
@@ -117,7 +117,7 @@ jobs:
         run: |
           test "$(dotnet --version)" = "11.0.101"
           test "$(git rev-parse HEAD^1)" = "047ec898a2b8376cade5904dd8048be8273dcaa7"
-          test "$(git rev-parse HEAD^2)" = "d6fc79b828c12a55ad5dabdeb004e3e142577734"
+          test "$(git rev-parse HEAD^2)" = "bef4876998f5edf1eb9b51e2fe84f1be2eb50742"
           python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
       - name: Restore exact artifact-verified dependency locks
         run: |
@@ -241,14 +241,14 @@ jobs:
         run: |
           set -euo pipefail
           candidate='047ec898a2b8376cade5904dd8048be8273dcaa7'
-          upstream='d6fc79b828c12a55ad5dabdeb004e3e142577734'
+          upstream='bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
           oldbase='393669485fa9c90855882c250579aecb3c927219'
           git merge-base --is-ancestor "$candidate" HEAD
           test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-upstream-sdk-npm-sync.yml'
           git cat-file -e "$upstream^{commit}"
           test "$(git merge-base "$candidate" "$upstream")" = "$oldbase"
           git merge-base --is-ancestor "$oldbase" "$upstream"
-          test "$(git rev-list --count "$oldbase..$upstream")" = 2
+          test "$(git rev-list --count "$oldbase..$upstream")" = 3
           expected_tree="$(git merge-tree --write-tree "$candidate" "$upstream")"
           [[ "$expected_tree" =~ ^[a-f0-9]{40}$ ]]
           git switch --detach "$candidate"
