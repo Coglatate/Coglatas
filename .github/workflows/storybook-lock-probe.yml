@@ -47,19 +47,7 @@ jobs:
           for dir in frontend coglatas-frontend; do
             (
               cd "$dir"
-              node - "$candidate" <<'NODE'
-              const fs = require('node:fs');
-              const candidate = process.argv[2];
-              const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-              for (const section of ['dependencies','devDependencies']) {
-                for (const name of Object.keys(p[section] || {})) {
-                  if (name === 'storybook' || name.startsWith('@storybook/')) {
-                    p[section][name] = candidate;
-                  }
-                }
-              }
-              fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
-              NODE
+              node -e 'const fs = require("node:fs"); const candidate = process.argv[1]; const p = JSON.parse(fs.readFileSync("package.json", "utf8")); for (const section of ["dependencies","devDependencies"]) { for (const name of Object.keys(p[section] || {})) { if (name === "storybook" || name.startsWith("@storybook/")) p[section][name] = candidate; } } fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");' "$candidate"
               npm install --package-lock-only --ignore-scripts --no-audit --no-fund
               npm ci --ignore-scripts --no-audit --no-fund
               npm ls --all --json > "$RUNNER_TEMP/$(basename "$dir")-dependency-tree.json"
