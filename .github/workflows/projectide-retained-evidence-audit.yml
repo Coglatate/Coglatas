@@ -35,6 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C canonical rev-parse HEAD)" = '35d236616fbe8904bb88758da6091b0bbe9388c9'
+          python3 -B verifier/scripts/ci/test-diagnostic-projectide-retained-evidence-20261211.py -v
           python3 -B verifier/scripts/ci/diagnostic-projectide-retained-evidence-20261211.py "$CASE" canonical "$RUNNER_TEMP/receipt.json"
           git -C canonical diff --exit-code HEAD --
       - name: Retain only bounded audit receipt

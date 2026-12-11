@@ -52,14 +52,37 @@ def open_archive(spec, candidate):
                     for n in names) and z.testzip() is None, "Invalid archive member or CRC")
         return {m.filename: z.read(m) for m in members if not m.is_dir()}
 
+def expected_execution_sha(candidate):
+    """Supplemental producers explicitly checkout HEAD; ordinary CI tests its merge."""
+    if candidate["mode"] in {"entry", "parity"}:
+        return candidate["head"]
+    if candidate["mode"] == "messaging":
+        return candidate["merge"]
+    raise ValueError("Unknown producer execution mode")
+
+def require_source(observed, candidate):
+    require(observed == expected_execution_sha(candidate), "Producer checkout identity mismatch")
+
 def checked_source(candidate):
+    head = read_json(gh("git/commits/" + candidate["head"]))
+    require(head["sha"] == candidate["head"] and head["tree"]["sha"] == candidate["tree"],
+            "Candidate HEAD tree mismatch")
     commit = read_json(gh("git/commits/" + candidate["merge"]))
     require(commit["sha"] == candidate["merge"] and commit["tree"]["sha"] == candidate["tree"]
             and [p["sha"] for p in commit["parents"]] == [BASE, candidate["head"]],
             "Original merge identity mismatch")
     run = read_json(gh(f"actions/runs/{candidate['run']}"))
-    require(run["head_sha"] == candidate["head"] and run["repository"]["id"] == REPO_ID,
+    paths = {"entry": ".github/workflows/projectide-entry-isolated.yml",
+             "parity": ".github/workflows/projectide-artifact-candidates.yml",
+             "messaging": ".github/workflows/ci.yml"}
+    require(run["head_sha"] == candidate["head"] and run["repository"]["id"] == REPO_ID
+            and run["event"] == "pull_request" and run["path"] == paths[candidate["mode"]],
             "Workflow producer identity mismatch")
+    require(len(run["pull_requests"]) == 1
+            and run["pull_requests"][0]["head"]["sha"] == candidate["head"]
+            and run["pull_requests"][0]["base"]["sha"] == BASE
+            and run["pull_requests"][0]["base"]["ref"] == "projectide/integration-20261031",
+            "Workflow PR source mismatch")
     require(run["status"] == "completed", "Incomplete source run")
     if candidate["mode"] != "messaging":
         require(run["run_attempt"] == 1 and run["conclusion"] == "success", "Source run not successful")
@@ -77,8 +100,9 @@ def roster(raw):
 
 def verify_entry(files, candidate, canonical):
     receipt = read_json(files["receipt.json"])
-    require(receipt["integratedHead"] == receipt["verificationCommit"] == candidate["merge"]
-            and receipt["integratedTree"] == candidate["tree"]
+    require_source(receipt["integratedHead"], candidate)
+    require_source(receipt["verificationCommit"], candidate)
+    require(receipt["integratedTree"] == candidate["tree"]
             and receipt["mode"] == "INTEGRATED_PROJECTIDE_CANDIDATE"
             and receipt["executionScope"] == "PURE_CORE_ONLY" and receipt["adoptionCredit"] is False,
             "Entry source receipt mismatch")
@@ -107,10 +131,10 @@ def verify_entry(files, candidate, canonical):
     return rosters, {"payload_hashes": len(declared), "counts": {k: len(v) for k, v in rosters.items()}}
 
 def verify_parity(files, candidate, host):
-    require(files["candidate-sha.txt"].decode("utf-8-sig").strip() == candidate["merge"],
-            "Parity source mismatch")
+    require_source(files["candidate-sha.txt"].decode("utf-8-sig").strip(), candidate)
     partition = read_json(files["projectide-partition.json"])
-    require(partition["source"] == candidate["merge"] and partition["pureResult"] == "Passed"
+    require_source(partition["source"], candidate)
+    require(partition["pureResult"] == "Passed"
             and partition["requiredBackendQualificationSeparate"] is True, "Parity partition mismatch")
     declared = read_json(files["trx-digests.json"])
     require(isinstance(declared, list) and len(declared) == len({i["file"] for i in declared}),
@@ -120,8 +144,8 @@ def verify_parity(files, candidate, host):
     require({"projectide.trx", "architecture.trx"}.issubset({i["file"] for i in declared}),
             "Parity TRX manifest incomplete")
     receipt = read_json(files["operator-replay-receipt.json"])
-    require(receipt["candidateHead"] == candidate["merge"]
-            and receipt["executionScope"] == "SYNTHETIC_FIXED_SOURCE_ONLY"
+    require_source(receipt["candidateHead"], candidate)
+    require(receipt["executionScope"] == "SYNTHETIC_FIXED_SOURCE_ONLY"
             and receipt["projectIdeTrxSha256"] == digest(files["projectide.trx"])
             and receipt["operatorTrxSha256"] == digest(files["operator-replay.trx"]),
             "Operator replay receipt mismatch")
@@ -216,7 +240,8 @@ def main():
             results = [verify_parity(a, candidate, i) for i, a in enumerate(archives)]
         require(results[0][0] == results[1][0], "Cross-host test ID/name/outcome parity mismatch")
         result = {"cross_host_roster_parity": "PASS", "ubuntu": results[0][1], "windows": results[1][1]}
-    report = {"case": case, "source": candidate["head"], "test_merge": candidate["merge"],
+    report = {"case": case, "source": candidate["head"], "execution_sha": expected_execution_sha(candidate),
+              "test_merge": candidate["merge"],
               "tree": candidate["tree"], "producer_run": candidate["run"],
               "archive_ids": [a[0] for a in candidate["archives"]],
               "archive_integrity": "PASS", "evidence_audit": "PASS", "result": result, "merge_credit": False}
