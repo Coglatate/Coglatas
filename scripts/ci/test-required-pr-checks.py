@@ -6,6 +6,7 @@ import datetime as dt
 import io
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -122,6 +123,79 @@ class RegistryTests(unittest.TestCase):
             policy_path.write_text(Path(guard.POLICY_PATH).read_text(encoding="utf-8"), encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "stable state"):
                 guard.load_required_check_registry(registry_path, policy_path)
+
+
+class AqBrowserFunctionalGateTests(unittest.TestCase):
+    """Exercise the actual aggregate shell and required browser job topology."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        workflow = (guard.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        parser = MODULE_PATH.with_name("workflow-trust-boundaries-lib.rb")
+        result = subprocess.run(
+            ["ruby", "-E", "UTF-8", "-r", str(parser), "-e",
+             "puts JSON.generate(WorkflowYamlParser.parse_text(STDIN.read, 'workflow').to_data)"],
+            input=workflow, text=True, capture_output=True, check=True,
+        )
+        cls.jobs = json.loads(result.stdout)["jobs"]
+        cls.gate = cls.jobs["functional-fast"]
+        cls.step = next(step for step in cls.gate["steps"]
+                        if step["name"] == "Enforce selected Functional evidence or explicit exemption")
+
+    def test_selected_matrix_cannot_skip_required_execution_or_receipt(self) -> None:
+        job = self.jobs["aq-basic-browser"]
+        self.assertEqual("needs.changes.outputs.aq_browser == 'true'", job["if"])
+        self.assertEqual(["changes", "functional-runtime"], job["needs"])
+        self.assertEqual(["basic", "cross-tenant"], job["strategy"]["matrix"]["profile"])
+        self.assertNotIn("continue-on-error", job)
+        steps = job["steps"]
+        self.assertFalse(any("continue-on-error" in step for step in steps))
+        run = next(step for step in steps if step.get("id") == "run")
+        self.assertEqual("node tests/aq-acceptance/run-basic-host.mjs", run["run"])
+        self.assertNotIn("if", run)
+        receipt = next(step for step in steps if step["name"] == "Publish finite AQ browser receipt")
+        self.assertEqual("always()", receipt["if"])
+        self.assertEqual("error", receipt["with"]["if-no-files-found"])
+        self.assertEqual(["changes", "functional-runtime", "functional-run", "aq-basic-browser"],
+                         self.gate["needs"])
+        self.assertEqual("${{ needs.changes.outputs.aq_browser }}", self.step["env"]["AQ_REQUIRED"])
+        self.assertEqual("${{ needs.aq-basic-browser.result }}", self.step["env"]["AQ_RESULT"])
+
+    def assert_gate(self, expected: bool, **overrides: str) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            env = dict(os.environ, ROUTE_RESULT="success", REQUIRED="true",
+                       ROUTING_REASON="runtime-or-unclassified-change", RUNTIME_RESULT="success",
+                       FUNCTIONAL_RESULT="success", AQ_REQUIRED="true", AQ_RESULT="success",
+                       PR_HEAD_SHA=HEAD, GITHUB_SHA=OLD_HEAD, GITHUB_STEP_SUMMARY=str(Path(td) / "summary"))
+            env.update(overrides)
+            result = subprocess.run(["bash", "-c", self.step["run"]], env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(expected, result.returncode == 0, result.stdout + result.stderr)
+
+    def test_success_requires_selected_matrix_and_existing_functional_owners(self) -> None:
+        self.assert_gate(True)
+        for result in ("failure", "cancelled", "skipped", "", "unknown"):
+            with self.subTest(result=result):
+                self.assert_gate(False, AQ_RESULT=result)
+        self.assert_gate(False, AQ_REQUIRED="")
+        self.assert_gate(False, AQ_REQUIRED="unknown")
+        self.assert_gate(False, ROUTE_RESULT="failure")
+        self.assert_gate(False, RUNTIME_RESULT="failure")
+        self.assert_gate(False, FUNCTIONAL_RESULT="failure")
+
+    def test_only_explicit_unselected_route_can_skip_browser_matrix(self) -> None:
+        self.assert_gate(True, AQ_REQUIRED="false", AQ_RESULT="skipped")
+        for result in ("success", "failure", "cancelled", ""):
+            with self.subTest(result=result):
+                self.assert_gate(False, AQ_REQUIRED="false", AQ_RESULT=result)
+        docs = dict(REQUIRED="false", ROUTING_REASON="validated-documentation-only",
+                    RUNTIME_RESULT="skipped", FUNCTIONAL_RESULT="skipped")
+        self.assert_gate(True, **docs, AQ_REQUIRED="false", AQ_RESULT="skipped")
+        self.assert_gate(False, **docs, AQ_REQUIRED="true", AQ_RESULT="success")
+        self.assert_gate(False, **docs, AQ_REQUIRED="false", AQ_RESULT="")
+        self.assert_gate(False, REQUIRED="false", ROUTING_REASON="unknown-diff-run-all",
+                         RUNTIME_RESULT="skipped", FUNCTIONAL_RESULT="skipped",
+                         AQ_REQUIRED="false", AQ_RESULT="skipped")
 
 
 class StaticTopologyTests(unittest.TestCase):
