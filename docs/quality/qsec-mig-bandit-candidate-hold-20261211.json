@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "status": "CANDIDATE_ADOPTION_HOLD",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-11",
+  "sourceSha": "22714f965ea9d47d9af3587ef211a08cfa93031e",
+  "treeSha": "f9bf3ae4b946b9c8aa5d5050fbed3d94ac958c52",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "activationAllowed": false,
+  "hostedMetadataEvidence": {
+    "runId": 48745459788,
+    "jobId": 149847839075,
+    "attempt": "1",
+    "artifactId": 16500712027,
+    "archiveBytes": 12170,
+    "archiveSha256": "3f14086bcf726de7ef6c707ad17ea81278336ca7dacdfe1fcd565b4b0b233b7a",
+    "archiveDigestIndependentlyVerified": true,
+    "allEightReceiptIdentitiesAndPresentHashLinksVerified": true,
+    "receiptSha256": {
+      "receipt.json": "8ee685aeee0ce26053bf989d5878fd863dc6d918c18f7e54164126e7b495c077",
+      "closure.json": "d37659e1a49c025ba09349a0b8a31b22abd49f52b8229319c20521e30a304c6a",
+      "component-review.json": "ad62f712287e15fbdb4c52f9dbc1d488166e57baaf24f1bf09dc23882257819b",
+      "dependency-advisories.json": "ca2dd26d3563ef65c9f78cf121019552de9359aa89d9fee91de0cac72946e765",
+      "stevedore-source-notices.json": "32bb2e453a1ede0ed198a8c44bd24017a9768e241c26de46b44397dd364f35af",
+      "libyaml-native-review.json": "d735124ace7beedb4ea926bcb9a137aca348642b548ba049924f2058e48e42e4",
+      "libyaml-source-advisories.json": "560101bfc9cf68a57673835a0f2a55ebc16eca394bb1e54a76b57ef14057ea3d",
+      "libyaml-notice-review.json": "7150cc65636aa57d198b28804a0f7965487570a12820716daa782688f2580a5b"
+    },
+    "fixedWheelNoticesMatched": 10,
+    "stevedoreNoticeMatches": 2,
+    "publicPyPIPackagesQueried": 7,
+    "distinctMatchedPackageAdvisories": 0
+  },
+  "nativeNotice": {
+    "wheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+    "sourceNoticeSha256": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29",
+    "inspectedRegularMemberCount": 24,
+    "inspectedExpandedBytes": 3012297,
+    "exactMatchCount": 0,
+    "lineEndingVariationCount": 0,
+    "observedAtUtc": "2026-12-11T08:30:59.065298+00:00",
+    "conclusion": "No exact or CRLF equivalent complete notice was identified by the byte comparison. This is not a legal finding of noncompliance; notice terms and distribution boundary remain subject to review."
+  },
+  "sourceAdvisory": {
+    "id": "OSV-2020-1611",
+    "modified": "2026-11-24T14:15:02.704244Z",
+    "observedAtUtc": "2026-12-11T08:30:58.892434+00:00",
+    "sourceCommit": "fc96aa689026e314f2177e69a2903ef045aec571",
+    "artifactId": 16500712027,
+    "archiveSha256": "3f14086bcf726de7ef6c707ad17ea81278336ca7dacdfe1fcd565b4b0b233b7a",
+    "advisoryReceiptSha256": "560101bfc9cf68a57673835a0f2a55ebc16eca394bb1e54a76b57ef14057ea3d",
+    "disposition": "UNRESOLVED",
+    "officialRecord": "https://osv.dev/vulnerability/OSV-2020-1611",
+    "reviewedOn": "2026-12-11",
+    "sourceRecordModifiedUtc": "2026-11-24T14:15:02Z",
+    "classification": "Reported native memory-safety issue",
+    "ecosystem": "OSS-Fuzz",
+    "package": "libyaml",
+    "candidateVersion": "0.2.6",
+    "officialRecordListsCandidateVersion": true,
+    "officialGitRangeFixedEventObserved": false,
+    "applicabilityToActualBinary": "NOT_EVALUATED",
+    "dispositionRationale": "The official affected-version list includes the candidate and the Git range does not publish a fixed boundary. Do not assert a patched version or exploitability of the installed product. Preserve historical match until a separately reviewed disposition exists."
+  },
+  "alternativeCandidateResearch": {
+    "status": "SOURCE_FEASIBILITY_REVIEWED_NOT_BUILT",
+    "pyyamlVersion": "6.0.4",
+    "upstreamSourceCommit": "575f0e87bcc3b95f4df8da4aaddb0bef4e4553fc",
+    "sourceFiles": [
+      {
+        "path": "setup.py",
+        "gitBlobSha1": "faa27fb726435a96c900d4e01fd3a90cebe9472b",
+        "observation": "Distribution.ext_status supports explicitly disabling the optional libyaml extension via environment-controlled feature selection; this is not proof of a resulting distribution."
+      },
+      {
+        "path": "lib/yaml/__init__.py",
+        "gitBlobSha1": "7e211a83f4d1356d326bc7e3192322848a70b9f6",
+        "observation": "The package exposes pure-Python fallback when the optional C binding is unavailable."
+      },
+      {
+        "path": "pyproject.toml",
+        "gitBlobSha1": "00ce069c6f896d8a7d42af6c9ec24b364c7f9d47",
+        "observation": "PEP 517 source-build backend has additional setuptools and Cython build-time requirements."
+      }
+    ],
+    "preferredNextCandidate": "Investigate independently qualified native-free PyYAML build; retain exact current wheel as rejected-for-activation historical candidate. Do not silently substitute, remove a native member from a wheel, or alter installation pins.",
+    "requiredBeforeBuild": [
+      "Freeze publisher source artifact and source notices; review complete build-tool dependency closure and provenance.",
+      "Use isolated offline build after approval; require a pure-Python compatible wheel and verify all members, including byte magic and native suffixes, without trusting filename alone.",
+      "Qualify dependency metadata, notices, advisory evidence and equivalent analyzer controls before any approval. Review functional and performance differences."
+    ],
+    "otherRoute": "A verified remediated native candidate with complete notices, provenance and separately adjudicated advisory evidence remains possible; no fixed version asserted.",
+    "built": false,
+    "installed": false,
+    "executed": false
+  },
+  "validation": {
+    "angularTests": 2363,
+    "angularTestFiles": 176,
+    "nodeTests": 172,
+    "toolingTests": 341,
+    "componentReviewTests": 44,
+    "newSyntheticHoldControls": 6,
+    "newHead": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidateRunId": 48745459848,
+    "candidateJobId": 149847838305,
+    "mainRunId": 48745459788,
+    "mainJobId": 149847839152,
+    "eslintFindings": 82665,
+    "stylelintFindings": 3002,
+    "eslintRegressions": 125,
+    "stylelintRegressions": 2,
+    "completeHostedLogUnionAgainstMain": 195,
+    "completeHostedLogUnionAgainstPrevious": 186,
+    "increasesAgainstMain": [],
+    "increasesAgainstPrevious": [],
+    "method": "Hosted RULE-DEBT rows, no fresh independent lint ZIP replay"
+  },
+  "limits": [
+    "Diagnostic hold receipt is not a new required check or a grant of release admission.",
+    "No package installation, source build, analyzer activation, product SAST execution, dependency pin changes or service-setting mutations."
+  ],
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

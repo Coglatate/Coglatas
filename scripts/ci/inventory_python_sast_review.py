@@ -415,6 +415,75 @@ def observe_libyaml_source_advisories(candidate: dict) -> dict:
             "releaseAdmission": "NOT_EVALUATED"}
 
 
+def native_candidate_hold(policy: dict, native: dict, advisory: dict, notice: dict) -> dict:
+    """Diagnostic-only disposition for the exact unapproved native candidate.
+
+    A successful collection job cannot grant permission to install or activate.
+    Retain unresolved historical matches even if a later query returns none.
+    """
+    candidate = policy["nativeLibyamlCandidate"]
+    historical = policy["unresolvedNativeSourceAdvisories"]
+    commit = candidate["candidateCommit"]
+    if (native.get("candidate") != candidate
+            or native.get("nativeMember") != candidate["nativeMember"]
+            or native.get("status") != "NATIVE_METADATA_OBSERVED_PROVENANCE_PENDING"
+            or native.get("actualLinkedVersion") != "NOT_EVALUATED"
+            or advisory.get("sourceCommit") != commit
+            or advisory.get("status") != "CANDIDATE_SOURCE_COMMIT_ADVISORY_METADATA_OBSERVED"
+            or advisory.get("binaryVersionAdvisoryReview") != "NOT_EVALUATED"
+            or notice.get("wheelSha256") != candidate["wheelSha256"]
+            or notice.get("sourceNoticeSha256") != candidate["noticeSha256"]
+            or notice.get("status") != "NATIVE_NOTICE_BYTES_COMPARED_REVIEW_PENDING"
+            or notice.get("noticeReconciliation") != "PENDING"):
+        raise ValueError("Native candidate review identity or state differs")
+    if not isinstance(historical, list) or not 1 <= len(historical) <= 128:
+        raise ValueError("Missing historical native advisory hold")
+    past = set()
+    for item in historical:
+        if (item.get("sourceCommit") != commit or item.get("disposition") != "UNRESOLVED"
+                or not isinstance(item.get("id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", item["id"])
+                or item["id"] in past
+                or type(item.get("artifactId")) is not int or item["artifactId"] <= 0
+                or any(not re.fullmatch(r"[0-9a-f]{64}", item.get(key, ""))
+                       for key in ("archiveSha256", "advisoryReceiptSha256"))):
+            raise ValueError("Invalid historical native advisory hold")
+        past.add(item["id"])
+    current = source_advisory_identities({"results": [
+        {"vulns": advisory["matchedSourceAdvisories"]}]})
+    current_ids = {item["id"] for item in current}
+    if (len(current_ids) != len(current)
+            or any(not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", value) for value in current_ids)
+            or type(advisory.get("distinctMatchedAdvisoryCount")) is not int
+            or advisory["distinctMatchedAdvisoryCount"] != len(current_ids)):
+        raise ValueError("Native source advisory identities differ")
+    exact, crlf = notice["exactMatchCount"], notice["lineEndingVariationCount"]
+    if (type(exact) is not int or type(crlf) is not int or min(exact, crlf) < 0
+            or not isinstance(notice.get("matches"), list)
+            or len(notice["matches"]) != exact + crlf):
+        raise ValueError("Native notice observation counts differ")
+    blockers = ["NATIVE_SOURCE_ADVISORY_DISPOSITION_REQUIRED",
+                "NATIVE_BINARY_PROVENANCE_UNRESOLVED",
+                "NATIVE_NOTICE_TERMS_REVIEW_REQUIRED",
+                "PLUGIN_LICENSE_AND_ATTESTATION_REVIEW_PENDING",
+                "OWNER_ACTIVATION_APPROVAL_PENDING"]
+    if exact == 0 and crlf == 0:
+        blockers.append("EXACT_NATIVE_NOTICE_NOT_FOUND")
+    return {"status": "CANDIDATE_ADOPTION_HOLD",
+            "activationAllowed": False,
+            "wheelSha256": candidate["wheelSha256"],
+            "sourceCommit": commit,
+            "historicalUnresolvedSourceAdvisoryIds": sorted(past),
+            "currentObservedSourceAdvisoryIds": sorted(current_ids),
+            "unresolvedSourceAdvisoryIds": sorted(past | current_ids),
+            "exactNativeNoticeMatches": exact,
+            "nativeNoticeLineEndingVariations": crlf,
+            "blockers": sorted(blockers),
+            "binaryVersionAdvisoryReview": "NOT_EVALUATED",
+            "licenseApproval": "NOT_EVALUATED",
+            "releaseAdmission": "NOT_EVALUATED"}
+
+
 def write_receipt(path: Path, data: dict) -> None:
     with path.open("x", encoding="utf-8") as handle:
         json.dump(data, handle, indent=2, sort_keys=True)
@@ -507,13 +576,20 @@ def main() -> None:
         native_output = output.with_name("libyaml-native-review.json")
         write_receipt(native_output, {**common, **native_review,
                                      "componentReviewSha256": digest(output)})
-        write_receipt(output.with_name("libyaml-source-advisories.json"),
-                      {**common, **observe_libyaml_source_advisories(candidate),
-                       "nativeReviewSha256": digest(native_output)})
+        advisory_review = observe_libyaml_source_advisories(candidate)
+        advisory_output = output.with_name("libyaml-source-advisories.json")
+        write_receipt(advisory_output, {**common, **advisory_review,
+                                       "nativeReviewSha256": digest(native_output)})
         notice_review = observe_libyaml_notice(folder / frozen["pyyaml"]["filename"], candidate)
-        write_receipt(output.with_name("libyaml-notice-review.json"),
-                      {**common, **notice_review,
-                       "nativeReviewSha256": digest(native_output)})
+        notice_output = output.with_name("libyaml-notice-review.json")
+        write_receipt(notice_output, {**common, **notice_review,
+                                     "nativeReviewSha256": digest(native_output)})
+        hold = native_candidate_hold(policy, native_review, advisory_review, notice_review)
+        write_receipt(output.with_name("native-candidate-hold.json"),
+                      {**common, **hold,
+                       "nativeReviewSha256": digest(native_output),
+                       "sourceAdvisoryReviewSha256": digest(advisory_output),
+                       "noticeReviewSha256": digest(notice_output)})
     print("Frozen wheel component and advisory evidence inspected; approval NOT_EVALUATED")
 
 

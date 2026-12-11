@@ -106,10 +106,22 @@
     },
     "binaryProvenance": "NOT_EVALUATED"
   },
+  "unresolvedNativeSourceAdvisories": [
+    {
+      "id": "OSV-2020-1611",
+      "modified": "2026-11-24T14:15:02.704244Z",
+      "observedAtUtc": "2026-12-11T08:30:58.892434+00:00",
+      "sourceCommit": "fc96aa689026e314f2177e69a2903ef045aec571",
+      "artifactId": 16500712027,
+      "archiveSha256": "3f14086bcf726de7ef6c707ad17ea81278336ca7dacdfe1fcd565b4b0b233b7a",
+      "advisoryReceiptSha256": "560101bfc9cf68a57673835a0f2a55ebc16eca394bb1e54a76b57ef14057ea3d",
+      "disposition": "UNRESOLVED"
+    }
+  ],
   "advisoryService": {
     "url": "https://api.osv.dev/v1/querybatch",
     "ecosystem": "PyPI",
-    "requestScope": "Only public frozen package names and versions; no repository source, private paths or secrets.",
+    "requestScope": "Only public frozen package names and versions and the fixed libyaml source candidate commit; no repository source, private paths or secrets.",
     "responseLimitBytes": 1048576
   },
   "limitations": [

@@ -580,5 +580,80 @@ class NativeNoticeAdvisoryTests(unittest.TestCase):
                 review.observe_libyaml_source_advisories(NativeLibyamlTests.candidate)
 
 
+class NativeCandidateHoldTests(unittest.TestCase):
+    def fixture(self):
+        candidate = {"candidateCommit": "a" * 40, "nativeMember": {"sha256": "b" * 64},
+                     "wheelSha256": "c" * 64, "noticeSha256": "d" * 64}
+        policy = {"nativeLibyamlCandidate": candidate,
+                  "unresolvedNativeSourceAdvisories": [
+                      {"id": "TEST-OLD", "sourceCommit": candidate["candidateCommit"],
+                       "disposition": "UNRESOLVED", "artifactId": 123,
+                       "archiveSha256": "e" * 64, "advisoryReceiptSha256": "f" * 64}]}
+        native = {"candidate": candidate, "nativeMember": candidate["nativeMember"],
+                  "status": "NATIVE_METADATA_OBSERVED_PROVENANCE_PENDING",
+                  "actualLinkedVersion": "NOT_EVALUATED"}
+        advisory = {"sourceCommit": candidate["candidateCommit"],
+                    "status": "CANDIDATE_SOURCE_COMMIT_ADVISORY_METADATA_OBSERVED",
+                    "binaryVersionAdvisoryReview": "NOT_EVALUATED",
+                    "matchedSourceAdvisories": [], "distinctMatchedAdvisoryCount": 0}
+        notice = {"wheelSha256": candidate["wheelSha256"],
+                  "sourceNoticeSha256": candidate["noticeSha256"],
+                  "status": "NATIVE_NOTICE_BYTES_COMPARED_REVIEW_PENDING",
+                  "noticeReconciliation": "PENDING", "matches": [],
+                  "exactMatchCount": 0, "lineEndingVariationCount": 0}
+        return policy, native, advisory, notice
+
+    def test_zero_current_matches_cannot_erase_historical_hold(self):
+        result = review.native_candidate_hold(*self.fixture())
+        self.assertEqual(result["status"], "CANDIDATE_ADOPTION_HOLD")
+        self.assertEqual(result["historicalUnresolvedSourceAdvisoryIds"], ["TEST-OLD"])
+        self.assertEqual(result["currentObservedSourceAdvisoryIds"], [])
+        self.assertEqual(result["unresolvedSourceAdvisoryIds"], ["TEST-OLD"])
+        self.assertIn("EXACT_NATIVE_NOTICE_NOT_FOUND", result["blockers"])
+        self.assertIs(result["activationAllowed"], False)
+
+    def test_current_and_historical_advisory_union_is_retained(self):
+        policy, native, advisory, notice = self.fixture()
+        advisory.update({"matchedSourceAdvisories": [
+            {"id": name, "modified": "2026-01-01T00:00:00Z"}
+            for name in ("TEST-OLD", "TEST-NEW")], "distinctMatchedAdvisoryCount": 2})
+        result = review.native_candidate_hold(policy, native, advisory, notice)
+        self.assertEqual(result["unresolvedSourceAdvisoryIds"], ["TEST-NEW", "TEST-OLD"])
+
+    def test_exact_notice_match_does_not_grant_approval(self):
+        policy, native, advisory, notice = self.fixture()
+        notice.update({"matches": [{"match": "EXACT_COMPLETE_MEMBER"}], "exactMatchCount": 1})
+        result = review.native_candidate_hold(policy, native, advisory, notice)
+        self.assertNotIn("EXACT_NATIVE_NOTICE_NOT_FOUND", result["blockers"])
+        self.assertIn("NATIVE_NOTICE_TERMS_REVIEW_REQUIRED", result["blockers"])
+        self.assertEqual(result["licenseApproval"], "NOT_EVALUATED")
+        self.assertEqual(result["releaseAdmission"], "NOT_EVALUATED")
+        self.assertIs(result["activationAllowed"], False)
+
+    def test_missing_historical_or_wrong_native_identity_refused(self):
+        policy, native, advisory, notice = self.fixture()
+        with self.assertRaisesRegex(ValueError, "historical"):
+            review.native_candidate_hold({**policy, "unresolvedNativeSourceAdvisories": []},
+                                         native, advisory, notice)
+        with self.assertRaisesRegex(ValueError, "identity or state"):
+            review.native_candidate_hold(policy, native, {**advisory, "sourceCommit": "other"}, notice)
+        with self.assertRaisesRegex(ValueError, "identity or state"):
+            review.native_candidate_hold(policy, native, advisory, {**notice, "wheelSha256": "other"})
+
+    def test_duplicate_or_inconsistent_advisory_counts_refused(self):
+        policy, native, advisory, notice = self.fixture()
+        record = {"id": "TEST-NEW", "modified": "2026-01-01T00:00:00Z"}
+        for records, count in (([record, record], 2), ([record], 0)):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, "identities differ"):
+                review.native_candidate_hold(policy, native,
+                    {**advisory, "matchedSourceAdvisories": records,
+                     "distinctMatchedAdvisoryCount": count}, notice)
+
+    def test_invalid_notice_counts_refused(self):
+        policy, native, advisory, notice = self.fixture()
+        with self.assertRaisesRegex(ValueError, "notice observation counts"):
+            review.native_candidate_hold(policy, native, advisory, {**notice, "exactMatchCount": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

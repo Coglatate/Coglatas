@@ -325,6 +325,7 @@ jobs:
             artifacts/python-sast-wheel/libyaml-native-review.json
             artifacts/python-sast-wheel/libyaml-source-advisories.json
             artifacts/python-sast-wheel/libyaml-notice-review.json
+            artifacts/python-sast-wheel/native-candidate-hold.json
           if-no-files-found: error
           retention-days: 7
 
