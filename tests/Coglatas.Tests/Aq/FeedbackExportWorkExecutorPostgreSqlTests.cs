@@ -17,7 +17,7 @@ namespace Coglatas.Tests.Aq;
 
 [Trait("Feature", "AQ")]
 [Trait("Category", "PostgreSQLIntegration")]
-public sealed class FeedbackExportWorkExecutorPostgreSqlTests
+public sealed partial class FeedbackExportWorkExecutorPostgreSqlTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
