@@ -44,7 +44,7 @@ public static class FeedbackExportMaintenanceHosting
         RequireSingle<IFeedbackExportClaimStorage>(services);
         RequireSingle<IClock>(services);
 
-        services.AddSingleton(new Registration(policy, databaseOptions, interval, timeProvider));
+        var countBeforeRegistration = services.Count;
         services.AddHostedService<FeedbackExportMaintenanceWorker>(provider =>
         {
             var settings = provider.GetRequiredService<Registration>();
@@ -53,6 +53,9 @@ public static class FeedbackExportMaintenanceHosting
             return new FeedbackExportMaintenanceWorker(new FeedbackExportMaintenanceCycle(settings.Policy, pages),
                 settings.Interval, settings.TimeProvider);
         });
+        if (services.Count != countBeforeRegistration + 1)
+            throw new InvalidOperationException("The maintenance worker is already registered.");
+        services.AddSingleton(new Registration(policy, databaseOptions, interval, timeProvider));
         return services;
     }
 
