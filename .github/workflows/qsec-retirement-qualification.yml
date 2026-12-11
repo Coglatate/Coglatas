@@ -309,6 +309,7 @@ jobs:
           python3 -B scripts/ci/inventory_python_sast_review.py
           --wheel-dir "$RUNNER_TEMP/qsec-python-wheel/closure"
           --review-stevedore-source
+          --review-libyaml-source
 
       - name: Retain public upstream metadata receipt
         if: always()
@@ -321,6 +322,8 @@ jobs:
             artifacts/python-sast-wheel/component-review.json
             artifacts/python-sast-wheel/dependency-advisories.json
             artifacts/python-sast-wheel/stevedore-source-notices.json
+            artifacts/python-sast-wheel/libyaml-native-review.json
+            artifacts/python-sast-wheel/libyaml-source-advisories.json
           if-no-files-found: error
           retention-days: 7
 

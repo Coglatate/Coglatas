@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "status": "TEN_FROZEN_NOTICES_RECONCILED_NATIVE_QUALIFICATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-11",
+  "sourceSha": "1f8d4d66ece3888f882625a05a2f24b2c2baae5e",
+  "treeSha": "33f8969f76303a0ebbcbb72336981ba8fbd5f9cc",
+  "baseSha": "393669485fa9c90855882c250579aecb3c927219",
+  "sourceDistribution": {
+    "filename": "stevedore-5.10.0.tar.gz",
+    "url": "https://files.pythonhosted.org/packages/7a/ec/b628c3b1613fe9340de1c5daba957f5b152159ac350b6ce4ad3d2469f822/stevedore-5.10.0.tar.gz",
+    "bytes": 520466,
+    "sha256": "6005f32c09dc3159802a61c04862770e439e32db22f6da78ba56e8a735466882"
+  },
+  "stevedoreNoticeMatches": [
+    {
+      "name": "AUTHORS",
+      "bytes": 2860,
+      "sha256": "98ca7d18500d131b111a5a006a77a7187d04958e1c8dcb9d6bba595146f70b24"
+    },
+    {
+      "name": "LICENSE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  ],
+  "priorSourceArchiveMembers": 146,
+  "allPreviouslyFrozenNoticesMatched": 10,
+  "allPreviouslyFrozenNotices": 10,
+  "sourceToWheelBuildProvenance": "NOT_EVALUATED",
+  "hostedMetadataEvidence": {
+    "runId": 48724348936,
+    "jobId": 149778118246,
+    "artifactId": 16491037781,
+    "archiveBytes": 9118,
+    "archiveSha256": "5860471cfe938b5666ab67caf7039444e7bd15bb03f4454eb62465b8971e190e",
+    "archiveDigestIndependentlyVerified": true,
+    "rootReceiptSha256": "71671aebe8f48674200aed90608e99e1e9dffa678b1d8511048bbb7d87152fc9",
+    "closureSha256": "718d952583c5d4eb5624257178ffe3594b00af513d7abf19078b01513b4f463e",
+    "componentReviewSha256": "1b24db92b14d5c30b03cd621ee3fb5df532bf30cf4354707553f0851c763d5b4",
+    "dependencyAdvisoriesSha256": "752403c6e752d78058d713f7b8f48e275ba71e04f16a7b83755485b0139d8783",
+    "sourceNoticesSha256": "7a3f6686749f1a5b02527e46ecb5a21e5a5f2add353431b06acd437ee27abdd7",
+    "noticeCount": 10,
+    "queriedPublicPyPIPackages": 7,
+    "distinctMatchedPackageAdvisoryCount": 0,
+    "observedAtUtc": "2026-12-11T05:55:58.288865+00:00",
+    "sourceNoticeObservedAtUtc": "2026-12-11T05:55:58.360914+00:00"
+  },
+  "lintControl": {
+    "candidateRunId": 48724348993,
+    "candidateJobId": 149778117639,
+    "candidateArtifactId": 16491469709,
+    "mainRunId": 48724348936,
+    "mainJobId": 149778117786,
+    "mainArtifactId": 16491439493,
+    "previousCandidateSha": "36b91447f751c7f7c7f94d8941ff6f1dc0c2a0c5",
+    "candidateEslintFindings": 82665,
+    "candidateStylelintFindings": 3002,
+    "candidateEslintRegressions": 125,
+    "candidateStylelintRegressions": 2,
+    "comparisonMethod": "Complete union of hosted RULE-DEBT log rows; not independent lint ZIP replay this checkpoint",
+    "unionAgainstMain": 195,
+    "unionAgainstPrevious": 186,
+    "increasesAgainstMain": [],
+    "increasesAgainstPrevious": [],
+    "ceilingMismatches": 0,
+    "changes": [
+      {
+        "rule": "no-underscore-dangle",
+        "before": 35,
+        "after": 33
+      },
+      {
+        "rule": "sort-vars",
+        "before": 223,
+        "after": 222
+      }
+    ]
+  },
+  "nativeReview": {
+    "candidate": {
+      "name": "libyaml",
+      "candidateVersion": "0.2.6",
+      "candidateCommit": "fc96aa689026e314f2177e69a2903ef045aec571",
+      "sourceRepository": "https://github.com/yaml/libyaml",
+      "license": "MIT",
+      "noticeSha256": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29",
+      "noticeBytes": 1101,
+      "pyyamlVersion": "6.0.4",
+      "wheelSha256": "50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794",
+      "nativeMember": {
+        "path": "yaml/_yaml.cpython-313-x86_64-linux-gnu.so",
+        "bytes": 2787656,
+        "sha256": "e5c555e8a563534a4e7bb8fd5d4eab8bb454b40949b08b83eb5c312d50f6b2b4",
+        "kind": "ELF"
+      },
+      "binaryProvenance": "NOT_EVALUATED"
+    },
+    "status": "PENDING_HOSTED_EXECUTION",
+    "limitations": [
+      "The ELF member digest was observed in a hosted receipt. No independent native wheel-byte acquisition or linked-version verification in this checkpoint.",
+      "Bounded in-memory static ELF64 section-table inspection records selected defined and undefined symbols, direct DT_NEEDED entries and an optional candidate version byte marker. It cannot prove the exact linked version, source build invocation, transitive runtime libraries or absence of bundled notices.",
+      "OSV commit query is restricted to the public libyaml source candidate, not evidence of the actual binary's vulnerability state.",
+      "Use the separately reviewed upstream MIT notice; actual notice obligations and redistribution boundary remain pending."
+    ],
+    "references": [
+      "docs/quality/qsec-mig-pyyaml-libyaml-source-review-20261210.json",
+      "https://google.github.io/osv.dev/post-v1-querybatch/",
+      "https://gabi.xinuos.com/v42/elf/08-dynamic.html"
+    ]
+  },
+  "validation": {
+    "priorAngularTests": 2363,
+    "priorNodeTests": 172,
+    "priorToolingTests": 325,
+    "newSyntheticControls": 8,
+    "updatedHead": "NOT_EVALUATED"
+  },
+  "installed": false,
+  "executed": false,
+  "licenseApproval": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

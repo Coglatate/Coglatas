@@ -25,6 +25,7 @@ from urllib.request import Request, build_opener
 
 from pip._vendor.packaging.tags import sys_tags
 
+from inspect_native_libyaml import ELF_LIMIT, inspect_elf_metadata
 from inspect_python_sast_wheel import validate_archive_names
 from inventory_changed_csharp_coverage import git
 from inventory_python_sast_closure import (
@@ -118,8 +119,9 @@ def parse_advisories(payload: dict, queries: list[dict]) -> dict:
                 raise ValueError("Duplicate OSV advisory identity in package result")
             identities.add(record["id"])
         combined.update(identities)
-        counts.append({"name": query["package"]["name"], "version": query["version"],
-                       "matchedAdvisoryCount": len(identities)})
+        coordinate = ({"commit": query["commit"]} if "commit" in query else
+                      {"name": query["package"]["name"], "version": query["version"]})
+        counts.append({**coordinate, "matchedAdvisoryCount": len(identities)})
     return {"queriedPackageCount": len(queries), "packages": counts,
             "distinctMatchedAdvisoryCount": len(combined),
             "status": "PACKAGE_ADVISORY_METADATA_OBSERVED",
@@ -127,8 +129,7 @@ def parse_advisories(payload: dict, queries: list[dict]) -> dict:
             "releaseAdmission": "NOT_EVALUATED"}
 
 
-def observe_advisories(frozen: dict) -> dict:
-    queries = advisory_queries(frozen)
+def fetch_advisory_response(queries: list) -> tuple[dict, dict]:
     body = json.dumps({"queries": queries}, sort_keys=True).encode("utf-8")
     request = Request(OSV, data=body, method="POST",
                       headers={"Content-Type": "application/json", "Accept": "application/json",
@@ -144,11 +145,16 @@ def observe_advisories(frozen: dict) -> dict:
                 raise ValueError("Duplicate OSV JSON key")
             result[key] = value
         return result
-    observation = parse_advisories(json.loads(raw, object_pairs_hook=unique), queries)
-    observation.update({"service": OSV, "observedAtUtc": datetime.now(timezone.utc).isoformat(),
-                        "requestSha256": hashlib.sha256(body).hexdigest(),
-                        "responseSha256": hashlib.sha256(raw).hexdigest()})
-    return observation
+    return json.loads(raw, object_pairs_hook=unique), {
+        "service": OSV, "observedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "requestSha256": hashlib.sha256(body).hexdigest(),
+        "responseSha256": hashlib.sha256(raw).hexdigest()}
+
+
+def observe_advisories(frozen: dict) -> dict:
+    queries = advisory_queries(frozen)
+    payload, transport = fetch_advisory_response(queries)
+    return {**parse_advisories(payload, queries), **transport}
 
 
 SOURCE_LIMIT = 8 * 1024 * 1024
@@ -244,14 +250,69 @@ def inspect_stevedore_source(raw: bytes, source: dict, wheel_notices: list) -> d
             "sourceBuildProvenance": "NOT_EVALUATED"}
 
 
-def observe_stevedore_source(entry: dict, wheel_notices: list) -> dict:
-    source = select_stevedore_source(entry, fetch_release(entry["name"], entry["version"]))
+def bind_stevedore_source(source: dict, expected: dict) -> dict:
+    fields = ("filename", "url", "bytes", "sha256")
+    if set(expected) != set(fields) or any(source.get(key) != expected[key] for key in fields):
+        raise ValueError("Stevedore source distribution differs from frozen identity")
+    return {**source, "identityStatus": "EXACT_FROZEN_SOURCE_REPLAY"}
+
+
+def observe_stevedore_source(entry: dict, wheel_notices: list, expected: dict) -> dict:
+    source = bind_stevedore_source(
+        select_stevedore_source(entry, fetch_release(entry["name"], entry["version"])), expected)
     request = Request(source["url"], headers={"User-Agent": "Coglatas-source-notice-review"})
     with build_opener(NoRedirect()).open(request, timeout=30) as response:
         raw = response.read(source["bytes"] + 1)
     return {**inspect_stevedore_source(raw, source, wheel_notices),
             "observedAtUtc": datetime.now(timezone.utc).isoformat(),
             "wheelSha256": entry["sha256"]}
+
+
+def observe_native_libyaml(path: Path, package: dict, candidate: dict) -> dict:
+    """Bind static ELF observations to a previously frozen wheel and member."""
+    if (candidate.get("name") != "libyaml" or candidate.get("candidateVersion") != "0.2.6"
+            or candidate.get("candidateCommit") != "fc96aa689026e314f2177e69a2903ef045aec571"
+            or candidate.get("binaryProvenance") != "NOT_EVALUATED"
+            or package.get("name") != "pyyaml"
+            or package.get("version") != candidate.get("pyyamlVersion")
+            or package.get("wheelSha256") != candidate.get("wheelSha256")
+            or package.get("nativeMembers") != [candidate["nativeMember"]]
+            or path.is_symlink() or not path.is_file()
+            or digest(path) != candidate["wheelSha256"]):
+        raise ValueError("Native review candidate identity differs")
+    member = candidate["nativeMember"]
+    if type(member["bytes"]) is not int or not 0 < member["bytes"] <= ELF_LIMIT:
+        raise ValueError("Unexpected native member size")
+    with zipfile.ZipFile(path) as archive:
+        validate_archive_names(archive)
+        info = archive.getinfo(member["path"])
+        if info.file_size != member["bytes"]:
+            raise ValueError("Native member size differs")
+        with archive.open(info) as stream:
+            raw = stream.read(member["bytes"] + 1)
+        if len(raw) != member["bytes"] or hashlib.sha256(raw).hexdigest() != member["sha256"]:
+            raise ValueError("Native member digest differs")
+    return {"candidate": candidate, "nativeMember": member,
+            "staticElf": inspect_elf_metadata(raw),
+            "status": "NATIVE_METADATA_OBSERVED_PROVENANCE_PENDING",
+            "noticeReconciliation": "PENDING", "actualLinkedVersion": "NOT_EVALUATED"}
+
+
+def observe_libyaml_source_advisories(candidate: dict) -> dict:
+    """Query the proposed upstream revision, not an inferred binary version."""
+    commit = candidate["candidateCommit"]
+    if (candidate.get("name"), candidate.get("candidateVersion"), commit) != (
+            "libyaml", "0.2.6", "fc96aa689026e314f2177e69a2903ef045aec571"):
+        raise ValueError("Unexpected public libyaml source coordinate")
+    queries = [{"commit": commit}]
+    payload, transport = fetch_advisory_response(queries)
+    result = parse_advisories(payload, queries)
+    return {**transport, "sourceCommit": commit,
+            "queriedSourceCommitCount": result["queriedPackageCount"],
+            "distinctMatchedAdvisoryCount": result["distinctMatchedAdvisoryCount"],
+            "status": "CANDIDATE_SOURCE_COMMIT_ADVISORY_METADATA_OBSERVED",
+            "binaryVersionAdvisoryReview": "NOT_EVALUATED",
+            "releaseAdmission": "NOT_EVALUATED"}
 
 
 def write_receipt(path: Path, data: dict) -> None:
@@ -264,6 +325,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel-dir", required=True, type=Path)
     parser.add_argument("--review-stevedore-source", action="store_true")
+    parser.add_argument("--review-libyaml-source", action="store_true")
     args = parser.parse_args()
     root = ROOT.resolve()
     sha, run, attempt = (os.environ[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
@@ -332,9 +394,22 @@ def main() -> None:
     write_receipt(output.with_name("dependency-advisories.json"),
                   {**common, **observation, "componentReviewSha256": digest(output)})
     if args.review_stevedore_source:
-        source_review = observe_stevedore_source(frozen["stevedore"], policy["observedNotices"]["stevedore"])
+        source_review = observe_stevedore_source(
+            frozen["stevedore"], policy["observedNotices"]["stevedore"],
+            policy["stevedoreSourceDistribution"])
         write_receipt(output.with_name("stevedore-source-notices.json"),
                       {**common, **source_review, "componentReviewSha256": digest(output)})
+    if args.review_libyaml_source:
+        candidate = policy["nativeLibyamlCandidate"]
+        package = next(p for p in packages if p["name"] == "pyyaml")
+        native_review = observe_native_libyaml(
+            folder / frozen["pyyaml"]["filename"], package, candidate)
+        native_output = output.with_name("libyaml-native-review.json")
+        write_receipt(native_output, {**common, **native_review,
+                                     "componentReviewSha256": digest(output)})
+        write_receipt(output.with_name("libyaml-source-advisories.json"),
+                      {**common, **observe_libyaml_source_advisories(candidate),
+                       "nativeReviewSha256": digest(native_output)})
     print("Frozen wheel component and advisory evidence inspected; approval NOT_EVALUATED")
 
 

@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tarfile
@@ -16,6 +17,7 @@ import zipfile
 
 from pip._vendor.packaging.tags import Tag
 import inventory_python_sast_review as review
+import inspect_native_libyaml as native
 
 from inventory_python_sast_review import (
     advisory_queries, archive_inventory, check_notices, native_kind, parse_advisories,
@@ -368,6 +370,121 @@ class StevedoreSourceTests(unittest.TestCase):
                 review.select_stevedore_source(wheel, {**release, "urls": [release["urls"][0], changed]})
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             review.select_stevedore_source(wheel, {**release, "urls": [*release["urls"], source]})
+
+
+class NativeLibyamlTests(unittest.TestCase):
+    candidate = {"name": "libyaml", "candidateVersion": "0.2.6",
+                 "candidateCommit": "fc96aa689026e314f2177e69a2903ef045aec571"}
+
+    def elf(self, linked=False):
+        strings = b"\0libc.so.6\0libyaml-0.so.2\0yaml_get_version\0yaml_parser_initialize\0"
+        symbols = native.SYMBOL.pack(0, 0, 0, 0, 0, 0)
+        for name in (b"yaml_get_version", b"yaml_parser_initialize"):
+            symbols += native.SYMBOL.pack(strings.index(name), 18, 0, 0 if linked else 4, 0, 0)
+        dynamic = native.DYNAMIC.pack(1, 1)
+        if linked:
+            dynamic += native.DYNAMIC.pack(1, strings.index(b"libyaml"))
+        dynamic += native.DYNAMIC.pack(0, 0)
+        ident = b"\x7fELF\x02\x01\x01" + b"\0" * 9
+        data = bytearray(b"\0" * native.ELF_HEADER.size)
+        sections = [(0,) * 10]
+        for kind, flags, content, link, entsize in (
+                (3, 0, strings, 0, 0), (11, 0, symbols, 1, native.SYMBOL.size),
+                (6, 0, dynamic, 1, native.DYNAMIC.size), (1, 6, b"\0", 0, 0)):
+            sections.append((0, kind, flags, 0, len(data), len(content), link, 0, 1, entsize))
+            data.extend(content)
+        shoff = len(data)
+        for section in sections:
+            data.extend(native.SECTION.pack(*section))
+        data[:native.ELF_HEADER.size] = native.ELF_HEADER.pack(
+            ident, 3, 62, 1, 0, 0, shoff, 0, 64, 0, 0, 64, len(sections), 0)
+        return bytes(data)
+
+    def test_defined_symbols_are_observations_not_build_provenance(self):
+        result = native.inspect_elf_metadata(self.elf())
+        self.assertEqual(result["selectedLibyamlDefinedSymbols"],
+                         ["yaml_get_version", "yaml_parser_initialize"])
+        self.assertEqual(result["selectedLibyamlUndefinedSymbols"], [])
+        self.assertFalse(result["directLibyamlNeeded"])
+        self.assertEqual(result["directNeededLibraries"], ["libc.so.6"])
+        self.assertEqual(result["binarySourceProvenance"], "NOT_EVALUATED")
+
+    def test_linked_symbols_and_needed_libraries_remain_distinct(self):
+        result = native.inspect_elf_metadata(self.elf(linked=True))
+        self.assertEqual(result["selectedLibyamlDefinedSymbols"], [])
+        self.assertEqual(result["selectedLibyamlUndefinedSymbols"],
+                         ["yaml_get_version", "yaml_parser_initialize"])
+        self.assertTrue(result["directLibyamlNeeded"])
+
+    def test_truncated_wrong_architecture_and_invalid_string_link_refused(self):
+        raw = self.elf()
+        bad_machine = bytearray(raw)
+        struct.pack_into("<H", bad_machine, 18, 183)
+        bad_link = bytearray(raw)
+        shoff = struct.unpack_from("<Q", raw, 40)[0]
+        struct.pack_into("<I", bad_link, shoff + 2 * 64 + 40, 99)
+        for altered in (raw[:63], raw[:-1], bytes(bad_machine), bytes(bad_link)):
+            with self.subTest(length=len(altered)), self.assertRaises(ValueError):
+                native.inspect_elf_metadata(altered)
+
+    def test_invalid_dynamic_string_offset_refused(self):
+        raw = bytearray(self.elf())
+        shoff = struct.unpack_from("<Q", raw, 40)[0]
+        offset = struct.unpack_from("<Q", raw, shoff + 3 * 64 + 24)[0]
+        struct.pack_into("<Q", raw, offset + 8, len(raw))
+        with self.assertRaisesRegex(ValueError, "string offset"):
+            native.inspect_elf_metadata(bytes(raw))
+
+    def test_native_review_refuses_changed_member_or_wheel_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.whl"
+            raw = self.elf()
+            member = {"path": "yaml/native.so", "bytes": len(raw), "kind": "ELF",
+                      "sha256": hashlib.sha256(raw).hexdigest()}
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr(member["path"], raw)
+            candidate = {**self.candidate, "pyyamlVersion": "6.0.4",
+                         "wheelSha256": review.digest(path), "nativeMember": member,
+                         "binaryProvenance": "NOT_EVALUATED"}
+            package = {"name": "pyyaml", "version": "6.0.4",
+                       "wheelSha256": candidate["wheelSha256"], "nativeMembers": [member]}
+            result = review.observe_native_libyaml(path, package, candidate)
+            self.assertEqual(result["actualLinkedVersion"], "NOT_EVALUATED")
+            changed = {**member, "sha256": "0" * 64}
+            with self.assertRaisesRegex(ValueError, "member digest"):
+                review.observe_native_libyaml(path, {**package, "nativeMembers": [changed]},
+                                              {**candidate, "nativeMember": changed})
+            with self.assertRaisesRegex(ValueError, "identity differs"):
+                review.observe_native_libyaml(path, package, {**candidate, "wheelSha256": "0" * 64})
+
+    def test_source_advisory_transport_only_sends_public_commit(self):
+        opener = Mock()
+        opener.open.return_value = io.BytesIO(b'{"results":[{}]}')
+        with patch.object(review, "build_opener", return_value=opener):
+            result = review.observe_libyaml_source_advisories(self.candidate)
+        request = opener.open.call_args.args[0]
+        self.assertEqual(json.loads(request.data), {"queries": [
+            {"commit": self.candidate["candidateCommit"]}]})
+        self.assertEqual(result["distinctMatchedAdvisoryCount"], 0)
+        self.assertEqual(result["binaryVersionAdvisoryReview"], "NOT_EVALUATED")
+        with self.assertRaisesRegex(ValueError, "source coordinate"):
+            review.observe_libyaml_source_advisories({**self.candidate, "candidateCommit": "0" * 40})
+
+    def test_source_advisory_partial_result_refused(self):
+        with patch.object(review, "fetch_advisory_response",
+                          return_value=({"results": [{"next_page_token": "more"}]}, {})):
+            with self.assertRaisesRegex(ValueError, "paginated"):
+                review.observe_libyaml_source_advisories(self.candidate)
+
+    def test_frozen_source_identity_refuses_publisher_drift(self):
+        source = {"filename": "stevedore-5.10.0.tar.gz", "url": "fixture",
+                  "bytes": 64, "sha256": "a" * 64}
+        observed = {**source, "identityStatus": "PUBLISHER_METADATA_OBSERVED_NOT_FROZEN"}
+        self.assertEqual(review.bind_stevedore_source(observed, source)["identityStatus"],
+                         "EXACT_FROZEN_SOURCE_REPLAY")
+        for field, changed in (("bytes", 65), ("sha256", "b" * 64), ("url", "other")):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "frozen identity"):
+                review.bind_stevedore_source({**observed, field: changed}, source)
 
 
 if __name__ == "__main__":
