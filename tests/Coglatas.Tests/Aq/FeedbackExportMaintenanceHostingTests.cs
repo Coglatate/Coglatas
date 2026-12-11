@@ -44,7 +44,7 @@ public sealed class FeedbackExportMaintenanceHostingTests
         Assert.Throws<InvalidOperationException>(() => FeedbackExportMaintenanceHosting.Add(
             services, Policy, options, Interval, TimeProvider.System));
         Assert.Equal(registered, services.Count);
-        Assert.Single(services.Where(item => item.ServiceType == typeof(IHostedService)));
+        Assert.Single(services, item => item.ServiceType == typeof(IHostedService));
     }
 
     [Fact]
@@ -59,6 +59,20 @@ public sealed class FeedbackExportMaintenanceHostingTests
             services, Policy, CreateOptions(), Interval, TimeProvider.System));
         Assert.Equal(count, services.Count);
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
+    }
+
+    [Fact]
+    public void RejectsAnExistingHostedServiceFactoryWithoutAddingAnotherPolicy()
+    {
+        var services = new ServiceCollection();
+        AddDependencies(services, new LifecycleProbe(false));
+        services.AddHostedService<FeedbackExportMaintenanceWorker>(_ =>
+            throw new InvalidOperationException("The preexisting factory must not be resolved during registration."));
+        var count = services.Count;
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportMaintenanceHosting.Add(
+            services, Policy, CreateOptions(), Interval, TimeProvider.System));
+        Assert.Equal(count, services.Count);
+        Assert.Single(services, item => item.ServiceType == typeof(IHostedService));
     }
 
     [Theory]
@@ -108,7 +122,7 @@ public sealed class FeedbackExportMaintenanceHostingTests
     {
         services.AddScoped<IFeedbackExportMaintenanceAuthority>(_ => new ScopedAuthority(probe));
         services.AddScoped<IFeedbackExportClaimStorage>(_ => new ScopedStorage(probe));
-        services.AddSingleton<IClock, FixedClock>();
+        services.AddSingleton<IClock>(new FixedClock());
     }
 
     private sealed class FixedClock : IClock
