@@ -53,6 +53,9 @@ COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./
 RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot
 COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/
 
+# Normalize directory traversal explicitly: BuildKit's symbolic COPY mode can
+# leave copied directories at 0640. Keep runtime-owned data and keys untouched.
+RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 ENV PORT=8080
