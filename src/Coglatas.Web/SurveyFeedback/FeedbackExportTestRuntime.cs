@@ -90,6 +90,7 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
         services.AddScoped<FeedbackExportStoredDelivery>();
         services.AddScoped<FeedbackExportArtifactRenderer>();
         services.AddScoped<FeedbackExportWorkExecutor>();
+        services.AddScoped<FeedbackExportSessionWorkRunner>();
         services.AddScoped<FeedbackExportTestRuntime>();
     }
 }
