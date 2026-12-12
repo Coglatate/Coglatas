@@ -98,7 +98,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
             if (!execution.OwnsClaim(claimToken, clock.UtcNow))
                 return Expired();
 
-            var result = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context, output);
+            var result = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context, output, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!execution.OwnsClaim(claimToken, clock.UtcNow))
                 return Expired();

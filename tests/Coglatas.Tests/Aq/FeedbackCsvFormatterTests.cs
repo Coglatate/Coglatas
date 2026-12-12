@@ -667,6 +667,75 @@ public sealed class FeedbackCsvFormatterTests
         }
     }
 
+    [Theory]
+    [InlineData(FeedbackExportFormat.Csv, false)]
+    [InlineData(FeedbackExportFormat.Json, false)]
+    [InlineData(FeedbackExportFormat.Xlsx, false)]
+    [InlineData(FeedbackExportFormat.Pdf, false)]
+    [InlineData(FeedbackExportFormat.Csv, true)]
+    public void ProjectionCancellationStopsBeforeTheNextRowAndReturnsNoPartialResult(
+        FeedbackExportFormat format, bool digestOnly)
+    {
+        var submission = Submission();
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "text", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize("synthetic answer"), 1, false);
+        var source = Snapshot([submission],
+            [answer, answer with { Id = Guid.NewGuid() }, answer with { Id = Guid.NewGuid() }]);
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var context = new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback",
+            RedactionPurpose.ExportBuild, "cancellation-test", RedactionAuthorizationState.Allowed,
+            FieldAccessPolicySnapshot.ThroughConfidential);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var before = new CancellingProjectionRedaction(cancelled);
+        var beforeError = Assert.Throws<OperationCanceledException>(() => Run(before, cancelled.Token));
+        Assert.Equal(cancelled.Token, beforeError.CancellationToken);
+        Assert.Equal(0, before.Calls);
+
+        using var during = new CancellationTokenSource();
+        var observer = new CancellingProjectionRedaction(during);
+        var duringError = Assert.Throws<OperationCanceledException>(() => Run(observer, during.Token));
+        Assert.Equal(during.Token, duringError.CancellationToken);
+        Assert.Equal(1, observer.Calls);
+
+        // No cancellation changes the existing canonical bytes or fingerprint.
+        var expected = Format(request, source, format);
+        using var live = new CancellationTokenSource();
+        var ordinary = new CanonicalRedactionService();
+        Assert.True(expected.IsSuccess);
+        if (digestOnly)
+            Assert.Equal(expected.Value!.SourceDigest,
+                FeedbackCsvFormatter.ComputeSourceDigest(request, source, ordinary, context, live.Token).Value);
+        else
+        {
+            var result = FeedbackCsvFormatter.Format(request, source, ordinary, context, format, live.Token);
+            Assert.True(result.IsSuccess);
+            Assert.Equal(expected.Value!.SourceDigest, result.Value!.SourceDigest);
+            Assert.Equal(expected.Value.Content, result.Value.Content);
+        }
+
+        void Run(IRedactionService redaction, CancellationToken token)
+        {
+            if (digestOnly)
+                _ = FeedbackCsvFormatter.ComputeSourceDigest(request, source, redaction, context, token);
+            else
+                _ = FeedbackCsvFormatter.Format(request, source, redaction, context, format, token);
+        }
+    }
+
+    private sealed class CancellingProjectionRedaction(CancellationTokenSource cancellation) : IRedactionService
+    {
+        private readonly CanonicalRedactionService _inner = new();
+        public int Calls { get; private set; }
+
+        public RedactionResult Redact(AuthorizationContext context, object source, RedactionProfile profile)
+        {
+            Calls++;
+            cancellation.Cancel();
+            return _inner.Redact(context, source, profile);
+        }
+    }
+
     private static Result<string> DigestOnly(FeedbackCsvRequest request, FeedbackCsvSnapshot source) =>
         FeedbackCsvFormatter.ComputeSourceDigest(request, source, new CanonicalRedactionService(),
             new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,

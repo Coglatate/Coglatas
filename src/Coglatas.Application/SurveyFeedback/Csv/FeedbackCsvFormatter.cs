@@ -37,9 +37,10 @@ public static class FeedbackCsvFormatter
     }
 
     public static Result<FeedbackCsvFile> Format(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
-        IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat format = FeedbackExportFormat.Csv)
+        IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat format = FeedbackExportFormat.Csv,
+        CancellationToken cancellationToken = default)
     {
-        var result = Project(request, source, redaction, context, format);
+        var result = Project(request, source, redaction, context, format, cancellationToken);
         return result.IsSuccess
             ? Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(result.Value!.Content!, result.Value.SourceDigest))
             : Result<FeedbackCsvFile>.Failure(result.ErrorDetail!);
@@ -50,17 +51,19 @@ public static class FeedbackCsvFormatter
     /// authorized CSV projection without materializing a downloadable file.
     /// </summary>
     public static Result<string> ComputeSourceDigest(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
-        IRedactionService redaction, AuthorizationContext context)
+        IRedactionService redaction, AuthorizationContext context, CancellationToken cancellationToken = default)
     {
-        var result = Project(request, source, redaction, context, null);
+        var result = Project(request, source, redaction, context, null, cancellationToken);
         return result.IsSuccess
             ? Result<string>.Success(result.Value!.SourceDigest)
             : Result<string>.Failure(result.ErrorDetail!);
     }
 
     private static Result<ProjectionResult> Project(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
-        IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat? format)
+        IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat? format,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!IsValidRequest(request))
             return SurveyFeedbackService.Invalid<ProjectionResult>();
 
@@ -77,6 +80,7 @@ public static class FeedbackCsvFormatter
         // The source adapter already removes hidden answers. Keep the output projection
         // fail-closed against alternate adapters and unexpected persisted state.
         var answers = source.Answers.Where(answer => !answer.IsHidden).ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
         var rows = request.Mode == "aggregate"
             ? AggregateRows(source.Submissions.Count, answers, columns)
             : DetailRows(source.Submissions, answers, columns);
@@ -94,25 +98,31 @@ public static class FeedbackCsvFormatter
         if (!output.TryWriteRow(columns))
             return Failure(TooLarge());
 
-        var rejected = WriteAuthorizedRows(rows, columns, redaction, context, output, attachment);
+        var rejected = WriteAuthorizedRows(rows, columns, redaction, context, output, attachment, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (rejected is not null)
             return Failure(rejected);
-        if (attachment?.TryComplete() == false)
+        var completed = attachment?.TryComplete();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (completed == false)
             return Failure(TooLarge());
 
         // The original CSV fingerprint remains the format-independent grant boundary.
         // Only an actual CSV download needs the complete canonical byte buffer.
-        return Result<ProjectionResult>.Success(new ProjectionResult(
-            alternate?.ToArray() ?? output.GetContent(), DescribeSource(source, output.CompleteHash())));
+        var digest = DescribeSource(source, output.CompleteHash(), cancellationToken);
+        var content = alternate?.ToArray() ?? output.GetContent();
+        cancellationToken.ThrowIfCancellationRequested();
+        return Result<ProjectionResult>.Success(new ProjectionResult(content, digest));
     }
 
     private static ApplicationErrorDetail? WriteAuthorizedRows(IEnumerable<IEnumerable<FeedbackExportCell>> rows,
         IReadOnlyList<string> columns, IRedactionService redaction, AuthorizationContext context, CanonicalCsvWriter output,
-        IFeedbackExportAttachment? attachment)
+        IFeedbackExportAttachment? attachment, CancellationToken cancellationToken)
     {
         var count = 0;
         foreach (var row in rows)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (++count > MaxRows)
                 return TooLarge();
 
@@ -121,6 +131,7 @@ public static class FeedbackCsvFormatter
                 pair => RedactionField(pair.First),
                 pair => pair.Second.Value, StringComparer.Ordinal);
             var protectedRow = redaction.Redact(context, projection, RedactionProfile.ExportRow);
+            cancellationToken.ThrowIfCancellationRequested();
             if (protectedRow.RedactionApplied ||
                 protectedRow.Value is not IReadOnlyDictionary<string, string> safe ||
                 columns.Any(column => !safe.ContainsKey(RedactionField(column))))
@@ -129,8 +140,10 @@ public static class FeedbackCsvFormatter
             var authorized = columns.Select(column => safe[RedactionField(column)]).ToArray();
             if (!output.TryWriteRow(authorized.Select((value, index) => ToCsv(cells[index], value))))
                 return TooLarge();
+            cancellationToken.ThrowIfCancellationRequested();
             if (attachment?.TryWriteRow(cells, authorized) == false)
                 return TooLarge();
+            cancellationToken.ThrowIfCancellationRequested();
         }
         return null;
     }
@@ -313,8 +326,9 @@ public static class FeedbackCsvFormatter
         }
     }
 
-    private static string DescribeSource(FeedbackCsvSnapshot source, byte[] contentHash)
+    private static string DescribeSource(FeedbackCsvSnapshot source, byte[] contentHash, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var version = new MemoryStream();
         using var writer = new BinaryWriter(version, Encoding.UTF8, leaveOpen: true);
         writer.Write("survey-feedback-csv/v1");
@@ -324,6 +338,7 @@ public static class FeedbackCsvFormatter
         writer.Write(source.Targets.Count);
         foreach (var target in source.Targets.OrderBy(item => item.Id))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             writer.Write(target.Id.ToByteArray());
             writer.Write(target.VersionNo);
             writer.Write(target.ResultsStopped);
@@ -331,12 +346,14 @@ public static class FeedbackCsvFormatter
         writer.Write(source.Submissions.Count);
         foreach (var submission in source.Submissions.OrderBy(item => item.Id))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             writer.Write(submission.Id.ToByteArray());
             writer.Write(submission.VersionNo);
         }
         writer.Write(source.Answers.Count);
         foreach (var answer in source.Answers.OrderBy(item => item.Id))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             writer.Write(answer.Id.ToByteArray());
             writer.Write(answer.FieldId.ToByteArray());
             writer.Write((answer.CompatibilityRootFieldId ?? answer.FieldId).ToByteArray());
@@ -344,6 +361,7 @@ public static class FeedbackCsvFormatter
             writer.Write(answer.IsHidden);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         writer.Write(contentHash);
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(version.GetBuffer().AsSpan(0, (int)version.Length)));

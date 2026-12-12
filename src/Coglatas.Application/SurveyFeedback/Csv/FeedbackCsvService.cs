@@ -356,16 +356,16 @@ public sealed class FeedbackCsvService(
     private Task<Result<FeedbackCsvFile>> RevalidatePackageAsync(
         AuthorizedExport export, FeedbackExportFormat format, CancellationToken cancellationToken) =>
         RevalidateProjectionAsync<FeedbackCsvFile>(export,
-            (request, source, context) => FeedbackCsvFormatter.Format(request, source, redaction, context, format),
+            (request, source, context, token) => FeedbackCsvFormatter.Format(request, source, redaction, context, format, token),
             static file => file.SourceDigest, cancellationToken);
 
     private Task<Result<string>> RevalidateFingerprintAsync(AuthorizedExport export, CancellationToken cancellationToken) =>
         RevalidateProjectionAsync<string>(export,
-            (request, source, context) => FeedbackCsvFormatter.ComputeSourceDigest(request, source, redaction, context),
+            (request, source, context, token) => FeedbackCsvFormatter.ComputeSourceDigest(request, source, redaction, context, token),
             static digest => digest, cancellationToken);
 
     private async Task<Result<T>> RevalidateProjectionAsync<T>(AuthorizedExport export,
-        Func<FeedbackCsvRequest, FeedbackCsvSnapshot, AuthorizationContext, Result<T>> project,
+        Func<FeedbackCsvRequest, FeedbackCsvSnapshot, AuthorizationContext, CancellationToken, Result<T>> project,
         Func<T, string> fingerprint, CancellationToken cancellationToken)
     {
         if (!await IsLegacyRequestAsync(export, cancellationToken))
@@ -392,12 +392,12 @@ public sealed class FeedbackCsvService(
     private Task<Result<string>> BuildFingerprintAsync(
         FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request, CancellationToken cancellationToken) =>
         BuildProjectionAsync<string>(actor, presentationId, request,
-            (selection, source, context) => FeedbackCsvFormatter.ComputeSourceDigest(selection, source, redaction, context),
+            (selection, source, context, token) => FeedbackCsvFormatter.ComputeSourceDigest(selection, source, redaction, context, token),
             cancellationToken);
 
     private async Task<Result<T>> BuildProjectionAsync<T>(
         FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request,
-        Func<FeedbackCsvRequest, FeedbackCsvSnapshot, AuthorizationContext, Result<T>> project,
+        Func<FeedbackCsvRequest, FeedbackCsvSnapshot, AuthorizationContext, CancellationToken, Result<T>> project,
         CancellationToken cancellationToken)
     {
         var access = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
@@ -409,8 +409,9 @@ public sealed class FeedbackCsvService(
             return Forward<T, FeedbackCsvSnapshot>(source);
 
         var context = ExportContext(actor, presentationId, request.Mode);
-        var result = project(request, source.Value!, context);
+        var result = project(request, source.Value!, context, cancellationToken);
         var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         return current.IsSuccess ? result : Forward<T, PresentationFeedbackScope>(current);
     }
 
@@ -473,7 +474,7 @@ public sealed class FeedbackCsvService(
             Answers = Array.AsReadOnly(projection.Answers.ToArray())
         };
         var context = ExportContext(actor, request.PresentationId, request.Mode);
-        var prepared = FeedbackCsvFormatter.ComputeSourceDigest(selection, snapshot, redaction, context);
+        var prepared = FeedbackCsvFormatter.ComputeSourceDigest(selection, snapshot, redaction, context, cancellationToken);
         if (!prepared.IsSuccess)
             return Forward<FeedbackExportWorkInput, string>(prepared);
         if (!string.Equals(prepared.Value, request.SourceDigest, StringComparison.Ordinal))
