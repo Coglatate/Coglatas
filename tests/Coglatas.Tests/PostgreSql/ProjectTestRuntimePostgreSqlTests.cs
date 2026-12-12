@@ -390,6 +390,21 @@ public sealed class ProjectTestRuntimePostgreSqlTests
             Assert.Null(await lookup.CancelAsync(fixture.Key));
             Assert.Null(await lookup.ExportAsync(fixture.Key));
 
+            // Export would normally disclose a completed summary. Use a valid
+            // retained result so the wrong-key refusal is not vacuous.
+            var run = fixture.Evaluate();
+            var completed = wrongKey with
+            {
+                State = ProjectTestJobState.Completed, TerminalAtUtc = Now.AddTicks(1),
+                Result = Summary(run), RetainedResult = ProjectTestRetainedResult.Capture(run)
+            };
+            var wrongCompleted = fixture.Runtime(context, new StorageResponseDouble(completed));
+            Assert.Null(await wrongCompleted.FindAsync(fixture.Key));
+            Assert.Null(await wrongCompleted.ExportAsync(fixture.Key));
+            var exactCompleted = fixture.Runtime(context, new StorageResponseDouble(completed with { Key = pending.Key }));
+            Assert.Equal(completed.Result, Assert.IsType<ProjectTestJobView>(await exactCompleted.FindAsync(fixture.Key)).Result);
+            Assert.NotNull(await exactCompleted.ExportAsync(fixture.Key));
+
             var otherBranch = new BranchRef(pending.Key.Branch.TenantId, pending.Key.Branch.ProjectId, BranchId.New());
             var inconsistentScope = pending with { Key = new(otherBranch, pending.Key.JobId) };
             var scopedLookup = fixture.Runtime(context, new StorageResponseDouble(inconsistentScope));
