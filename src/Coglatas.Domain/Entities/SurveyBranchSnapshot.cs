@@ -199,8 +199,8 @@ public sealed class SurveyBranchSnapshot
             throw new ArgumentException("The branch condition is missing or exceeds the publication limit.");
         }
 
-        if (condition.Kind == ConditionKind.Comparison && condition.Children is null &&
-            condition.FieldKey is { } fieldKey && fields.TryGetValue(fieldKey, out var field) &&
+        if (condition is { Kind: ConditionKind.Comparison, Children: null, FieldKey: { } fieldKey } &&
+            fields.TryGetValue(fieldKey, out var field) &&
             condition.Comparison is { } comparison)
         {
             if (condition.Operand is { ValueKind: JsonValueKind.Number } number && number.TryGetDecimal(out var numeric))

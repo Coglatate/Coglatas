@@ -94,7 +94,7 @@ public sealed class AqSummarySnapshotPostgreSqlTests
             var next = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
             Assert.Equal(2L, next.Count);
             Assert.Equal(["1", "4"], next.Values.Where(value => value.FieldKey == "rating").Select(value => value.ValueJson).Order());
-            Assert.Single(next.Values, value => value.FieldKey == "comment" && value.IsHidden && value.ValueJson == "true");
+            Assert.Single(next.Values, value => value is { FieldKey: "comment", IsHidden: true, ValueJson: "true" });
             var summary = SurveyFeedbackAggregation.Summarize(next);
             Assert.All(summary.Questions.Where(question => question.FieldKey != "optional"),
                 question => Assert.Equal(2L, question.Denominator));

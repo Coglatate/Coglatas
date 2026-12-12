@@ -38,7 +38,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         var tenantId = tenant.TenantId;
         bool IsBound() => ReferenceEquals(http.HttpContext, request) &&
             caller.IsAuthenticated && caller.UserId == requester && caller.SessionId == session &&
-            tenant.IsAvailable && !tenant.IsPlatformScope && tenant.TenantId == tenantId &&
+            tenant is { IsAvailable: true, IsPlatformScope: false } && tenant.TenantId == tenantId &&
             string.Equals(tenant.TenantSlug, slug, StringComparison.Ordinal);
 
         if (Interlocked.Exchange(ref _running, 1) != 0)

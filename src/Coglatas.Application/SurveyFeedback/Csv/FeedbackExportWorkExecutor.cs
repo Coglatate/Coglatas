@@ -158,7 +158,7 @@ public sealed class FeedbackExportWorkExecutor(
     {
         var result = await source.ReadAsync(key, token);
         token.ThrowIfCancellationRequested();
-        return result.IsSuccess && result.Value is { } input && Matches(input, key, execution) &&
+        return result is { IsSuccess: true, Value: { } input } && Matches(input, key, execution) &&
                clock.UtcNow < input.Request.ExpiresAtUtc ? input : null;
     }
 
@@ -209,8 +209,8 @@ public sealed class FeedbackExportWorkExecutor(
         input.Request.Id == key.ExportRequestId && input.Scope.TenantId == key.TenantId &&
         input.Scope.Id == input.Request.PresentationId && !input.Scope.ResultsStopped &&
         input.Context.TenantId == key.TenantId && input.Context.ActorId == key.RequesterId &&
-        input.Context.AuthorizationState == RedactionAuthorizationState.Allowed &&
-        input.Context.Purpose == RedactionPurpose.ExportBuild && input.Context.ModuleKey == "SurveyFeedback" &&
+        input.Context is { AuthorizationState: RedactionAuthorizationState.Allowed,
+            Purpose: RedactionPurpose.ExportBuild, ModuleKey: "SurveyFeedback" } &&
         (execution is null || (execution.TenantId == key.TenantId && execution.RequesterId == key.RequesterId &&
             execution.ExportRequestId == key.ExportRequestId && execution.PresentationId == input.Request.PresentationId &&
             execution.Mode == input.Request.Mode && execution.SourceDigest == input.Request.SourceDigest &&
