@@ -496,13 +496,20 @@ test('authors and publishes all seven Workspace survey question types', async ({
   expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/i);
   const catalogue = page.getByTestId('aq-open-catalogue');
   if (firstUse) {
+    const realtime = page.getByTestId('realtime-connection-state');
+    await expect(realtime).toHaveText('Realtime updates connected.');
     for (const capability of ['survey.questions.edit', 'survey.manage']) {
       const grant = page.getByTestId('aq-grant-' + capability);
       await expect(grant).toBeEnabled();
       if (capability === 'survey.questions.edit') await expect(catalogue).toHaveCount(0);
       const granting = observe(page, 'POST', '/api/tenant/capability-grants');
+      // Each self-grant publishes an authorization invalidation. Finish the
+      // normal reconnect and scope recheck before making the next decision.
+      const reconnecting = observe(page, 'POST', '/hubs/app/negotiate');
       await grant.click();
-      const response = await granting;
+      const [response, reconnected] = await Promise.all([granting, reconnecting]);
+      expect(reconnected.status()).toBe(200);
+      await expect(realtime).toHaveText('Realtime updates connected.');
       expect(response.status()).toBe(200);
       expect(response.request().postDataJSON()).toMatchObject({
         capabilityKey: capability, scopeType: 1, scopeId: workspaceId, expiresAt: null,

@@ -33,8 +33,8 @@ malformed inventory, existing slots and stale access responses. The existing
 seven-question-type real-backend browser journey opens Forms through the
 mobile navigation. Chromium starts with the synthetic bootstrap owner,
 selects the default Workspace, confirms the catalogue is initially
-unavailable, explicitly obtains each grant through the page, and publishes a
-version. WebKit exercises the separately provisioned operator. The isolated
+unavailable, explicitly obtains each grant through the page, waits for the
+resulting authorization reconnect and scope recheck, and publishes a version. WebKit exercises the separately provisioned operator. The isolated
 browser run must qualify independently of any production rehearsal.
 
 The failed browser run for this change exposed only the authoring suite phase.
