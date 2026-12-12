@@ -8,6 +8,10 @@ public static class AqPublicSurveyServices
 {
     public static void AddAqPublicSurveys(this IServiceCollection services)
     {
+        services.AddSingleton(provider => new AqPublicAttemptPolicy(
+            provider.GetRequiredService<IHostEnvironment>().IsEnvironment("Test") &&
+            provider.GetRequiredService<IConfiguration>().GetValue<bool>("AQ:EnableSyntheticAttemptReferences")));
+        services.AddSingleton<IAqPublicAttemptCodec, AqPublicAttemptCodec>();
         services.AddScoped<AqPublicSurveyService>();
         services.AddScoped<IAqPublicSurveyStore, EfAqPublicSurveyStore>();
         services.AddSingleton<IAqPublicProjectionCodec, AqPublicProjectionCodec>();

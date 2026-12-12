@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
@@ -8,20 +9,44 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FeedbackCsvRequest(string? Mode, IReadOnlyList<string>? Columns);
 
-public sealed record FeedbackCsvQueued(Guid ExportRequestId, string State);
+public sealed record FeedbackCsvQueued(Guid ExportRequestId, string State)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Execution { get; init; }
+}
 
 public sealed record FeedbackCsvRequestReceipt(FeedbackCsvQueued Data, string RequestId);
 
 public sealed record FeedbackCsvStatus(
     Guid ExportRequestId,
     string State,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AttemptCount { get; init; }
+}
 
 public sealed record FeedbackCsvGrantReceipt(Guid GrantId, DateTimeOffset ExpiresAt);
 
 public sealed record FeedbackCsvGrantResponse(FeedbackCsvGrantReceipt Data, string RequestId);
 
 public sealed record FeedbackCsvFile(byte[] Content, string SourceDigest);
+
+public enum FeedbackExportFormat
+{
+    Csv,
+    Json,
+    Xlsx,
+    Pdf
+}
+
+internal readonly record struct FeedbackExportCell(string Value, JsonValueKind Kind);
+
+internal interface IFeedbackExportAttachment : IDisposable
+{
+    bool TryWriteRow(FeedbackExportCell[] cells, string[] authorizedValues);
+    bool TryComplete();
+}
 
 public sealed record FeedbackCsvTarget(Guid Id, long VersionNo, bool ResultsStopped);
 
@@ -50,10 +75,16 @@ public sealed record FeedbackCsvSnapshot(
 
 public interface IFeedbackCsvRepository
 {
+    Task<T> ReadCurrentAuthorizationAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
+        read(cancellationToken);
+
     Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(
         PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken);
 
     Task<SurveyFeedbackExportRequest?> FindRequestAsync(
+        Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken);
+
+    Task<bool> IsLegacyRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken);
 
     Task<SurveyFeedbackExportGrant?> FindGrantAsync(
