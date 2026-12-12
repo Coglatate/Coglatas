@@ -38,7 +38,7 @@ public sealed class FeedbackExportRequestHostingTests
         Assert.Equal(ServiceLifetime.Scoped, artifacts.Lifetime);
 
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportEnrollment));
-        Assert.DoesNotContain(services, item => item.ServiceType == typeof(FeedbackExportTestRuntime));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(FeedbackExportRequestRuntime));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportMaintenanceAuthority));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFileStorageService));
