@@ -209,6 +209,56 @@ def update_errors(config)
     gantt['matchPackageNames'] == ['@syncfusion/ej2-angular-gantt'] &&
     gantt['allowedVersions'] == '/^34\./'
 
+  postgres = find_rule.call('Keep PostgreSQL images on the qualified 18.x major')
+  errors << 'PostgreSQL 19 requires a coordinated database migration, not a CI-only image change' unless
+    postgres.is_a?(Hash) && postgres['matchDatasources'] == ['docker'] &&
+    postgres['matchPackageNames'] == ['postgres', 'library/postgres', 'docker.io/library/postgres'] &&
+    postgres['allowedVersions'] == '/^18([.-]|$)/' && !postgres.key?('matchUpdateTypes') &&
+    !postgres.key?('enabled')
+
+  toolchain = find_rule.call('Coordinate SDK, runtime and Renovate tool constraints behind owner approval')
+  errors << 'SDK, runtime and artifact tool constraints must share a reviewed update group' unless
+    toolchain.is_a?(Hash) && toolchain['matchPackageNames'] ==
+      ['dotnet', 'dotnet-sdk', 'mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    toolchain['matchUpdateTypes'] == ['minor', 'patch'] && !toolchain.key?('matchManagers') &&
+    toolchain['dependencyDashboardApproval'] == true &&
+    toolchain['groupName'] == 'Coordinated .NET toolchain candidates' &&
+    toolchain['groupSlug'] == 'dotnet-toolchain-coordinated' &&
+    !toolchain.key?('enabled') && rules.index(toolchain) > rules.index(action_dotnet)
+
+  pinned_third_party = find_rule.call('Separate exact-pinned Angular third-party dependencies from routine npm updates')
+  errors << 'Exact-pinned Angular third-party dependencies need separate owner review' unless
+    pinned_third_party.is_a?(Hash) && pinned_third_party['matchManagers'] == ['npm'] &&
+    pinned_third_party['matchPackageNames'] == %w[
+      @microsoft/signalr @syncfusion/ej2-angular-gantt @syncfusion/ej2-angular-grids
+      @syncfusion/ej2-angular-inputs @syncfusion/ej2-angular-popups ag-grid-angular
+      ag-grid-community rxjs tslib zone.js jsdom
+    ] && pinned_third_party['matchUpdateTypes'] == ['minor', 'patch'] &&
+    pinned_third_party['dependencyDashboardApproval'] == true &&
+    pinned_third_party['groupName'] == 'ANG22 third-party reviewed candidates' &&
+    pinned_third_party['groupSlug'] == 'ang22-third-party-reviewed' &&
+    !pinned_third_party.key?('enabled') && rules.index(pinned_third_party) > rules.index(npm_updates)
+
+  # Apply a seven-day cooldown to the four Semgrep findings. MCR does not
+  # expose Renovate-supported Docker release timestamps; keep that narrow
+  # exception owner-approved rather than permanently blocking SDK/image parity.
+  [playwright, postgres, toolchain, pinned_third_party].each do |rule|
+    errors << 'Reviewed dependency rules must enforce a seven-day release age' unless
+      rule.is_a?(Hash) && rule['minimumReleaseAge'] == '7 days' &&
+      rule['minimumReleaseAgeBehaviour'] == 'timestamp-required'
+  end
+
+  mcr_age = find_rule.call('Keep timestamp-less Microsoft .NET container updates owner-reviewed')
+  errors << 'Only owner-reviewed Microsoft .NET Docker updates may lack a release timestamp' unless
+    mcr_age.is_a?(Hash) && mcr_age['matchDatasources'] == ['docker'] &&
+    mcr_age['matchPackageNames'] == ['mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    mcr_age['matchUpdateTypes'] == ['minor', 'patch'] &&
+    mcr_age['dependencyDashboardApproval'] == true &&
+    mcr_age['minimumReleaseAge'] == '7 days' &&
+    mcr_age['minimumReleaseAgeBehaviour'] == 'timestamp-optional' &&
+    !mcr_age.key?('enabled') && !mcr_age.key?('matchManagers') &&
+    toolchain.is_a?(Hash) && rules.index(mcr_age) > rules.index(toolchain)
+
   alerts = config.fetch('vulnerabilityAlerts', {})
   errors << 'Renovate vulnerability alert remediation must remain enabled' unless
     alerts.is_a?(Hash) && alerts.fetch('labels', []).include?('security') &&
@@ -367,6 +417,21 @@ errors = update_errors(config) + storybook_alignment_errors + image_errors({}, s
 abort(errors.join("\n")) unless errors.empty?
 
 mutations = {
+  'remove Playwright release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }.delete('minimumReleaseAge') },
+  'remove PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }.delete('minimumReleaseAge') },
+  'remove coordinated toolchain release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }.delete('minimumReleaseAge') },
+  'remove Angular third-party release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }.delete('minimumReleaseAge') },
+  'shorten PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }['minimumReleaseAge'] = '1 day' },
+  'allow timestamp-less Angular releases' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['minimumReleaseAgeBehaviour'] = 'timestamp-optional' },
+  'broaden timestamp-less MCR exception' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['matchPackageNames'] << 'postgres' },
+  'bypass MCR owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['dependencyDashboardApproval'] = false },
+  'remove MCR release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }.delete('minimumReleaseAge') },
+  'block timestamp-less MCR candidates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['minimumReleaseAgeBehaviour'] = 'timestamp-required' },
+  'allow PostgreSQL 19 in routine CI' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }['allowedVersions'] = '/^19/' },
+  'split the coordinated SDK group' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['matchPackageNames'].delete('dotnet-sdk') },
+  'bypass toolchain owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['dependencyDashboardApproval'] = false },
+  'put exact-pinned jsdom back in routine npm updates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['matchPackageNames'].delete('jsdom') },
+  'bypass Angular third-party owner review' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['dependencyDashboardApproval'] = false },
   'drop reviewed managers' => ->(x) { x['extends'] = [] },
   'disable dashboard' => ->(x) { x['dependencyDashboard'] = false },
   'enable automerge' => ->(x) { x['automerge'] = true },
