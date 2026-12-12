@@ -8,6 +8,9 @@ permissions:
 
 jobs:
   public-https-production-gate:
+    # Defense in depth for this reviewed workflow. The public-https-gate
+    # environment must independently allow deployments only from the main branch.
+    if: github.ref == 'refs/heads/main'
     # The protected environment owns all fixture values. It must be approved
     # after deployment and configured with the dedicated synthetic account.
     environment: public-https-gate
@@ -16,19 +19,6 @@ jobs:
     concurrency:
       group: coglatas-public-https-deployment-gate
       cancel-in-progress: false
-    env:
-      COGLATAS_PUBLIC_HTTPS_SMOKE: '1'
-      COGLATAS_PUBLIC_SMOKE_SYNTHETIC_FIXTURE: '1'
-      COGLATAS_PUBLIC_SMOKE_URL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_URL }}
-      COGLATAS_PUBLIC_SMOKE_EMAIL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_EMAIL }}
-      COGLATAS_PUBLIC_SMOKE_PASSWORD: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PASSWORD }}
-      COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID }}
-      COGLATAS_PUBLIC_SMOKE_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PROJECT_ID }}
-      COGLATAS_PUBLIC_SMOKE_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_TASK_ID }}
-      COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID }}
-      COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID }}
-      COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID }}
-      COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID }}
 
     steps:
       - name: Checkout deployed candidate source
@@ -50,6 +40,19 @@ jobs:
 
       - name: Verify protected deployment-gate configuration
         shell: bash
+        env:
+          COGLATAS_PUBLIC_HTTPS_SMOKE: '1'
+          COGLATAS_PUBLIC_SMOKE_SYNTHETIC_FIXTURE: '1'
+          COGLATAS_PUBLIC_SMOKE_URL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_URL }}
+          COGLATAS_PUBLIC_SMOKE_EMAIL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_EMAIL }}
+          COGLATAS_PUBLIC_SMOKE_PASSWORD: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PASSWORD }}
+          COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID }}
         run: |
           required=(
             COGLATAS_PUBLIC_SMOKE_URL
@@ -74,4 +77,17 @@ jobs:
         # No Playwright artifacts are uploaded. The public-gate configuration
         # disables trace, screenshots, video, HTML, and JUnit output so tokens,
         # cookies, credentials, and protected metadata cannot enter artifacts.
+        env:
+          COGLATAS_PUBLIC_HTTPS_SMOKE: '1'
+          COGLATAS_PUBLIC_SMOKE_SYNTHETIC_FIXTURE: '1'
+          COGLATAS_PUBLIC_SMOKE_URL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_URL }}
+          COGLATAS_PUBLIC_SMOKE_EMAIL: ${{ secrets.COGLATAS_PUBLIC_SMOKE_EMAIL }}
+          COGLATAS_PUBLIC_SMOKE_PASSWORD: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PASSWORD }}
+          COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_WORKSPACE_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_PROJECT_ID }}
+          COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_UNAUTHORIZED_TASK_ID }}
+          COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID: ${{ secrets.COGLATAS_PUBLIC_SMOKE_REVOKED_FILE_ID }}
         run: npm run test:ui:public-https
