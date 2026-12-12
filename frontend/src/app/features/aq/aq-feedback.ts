@@ -1,14 +1,22 @@
-import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { EMPTY, catchError, distinctUntilChanged, filter, forkJoin, fromEvent, interval, map, merge, Observable } from 'rxjs';
+import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, timer } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AQ_FEEDBACK_MODERATION_COPY, type AqFeedbackModerationStatus } from './aq-feedback-moderation-copy';
+import { AQ_FEEDBACK_HOME_COPY } from './aq-feedback-home-copy';
+import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
+import { AQ_FEEDBACK_DETAIL_COPY, type AqFeedbackDetailStatus } from './aq-feedback-detail-copy';
 
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
+type ActionMessage = { detailStatus: AqFeedbackDetailStatus } | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true }
+  | { moderationStatus: AqFeedbackModerationStatus };
 interface ActionCapabilities {
   report: boolean;
   invite: boolean;
@@ -30,16 +38,48 @@ interface Invitation {
   versionNo: number;
   expiresAt?: string;
 }
-interface FeedbackAnswer { id: string; fieldKey: string; label?: string; visibility: 'visible' | 'hidden'; value?: AnswerValue; visibilityVersionNo?: number }
+interface FeedbackAnswer {
+  id: string;
+  fieldKey: string;
+  label?: string;
+  visibility: 'visible' | 'hidden';
+  value?: AnswerValue;
+  choiceLabels?: (string | null)[];
+  visibilityVersionNo?: number;
+}
 interface FeedbackRow { id: string; presentationId: string; submittedAt: string; answers: FeedbackAnswer[] }
 interface Note { body: string }
 interface ReportQueueEntry {
   report: { reportId: string; state: 'open' | 'resolved' | 'dismissed'; versionNo: number };
   openedAtUtc: string;
 }
+interface FollowUpTaskReference { projectId: string; taskId: string }
+interface ReportDetail {
+  report: ReportQueueEntry['report'];
+  reason: string;
+  canCreateFollowUpTask?: boolean;
+  followUpTask?: FollowUpTaskReference;
+}
+interface FollowUpTaskResult {
+  report: ReportQueueEntry['report'];
+  followUpTask: FollowUpTaskReference;
+}
+const FOLLOW_UP_COPY = {
+  ja: { create: 'タスクを作成', open: 'タスクを開く', created: 'フォローアップのタスクを作成しました。' },
+  en: { create: 'Create follow-up Task', open: 'Open follow-up Task', created: 'Follow-up Task created.' },
+};
 interface Recipient { recipientRef: string; label: string }
-interface ExportRequest { exportRequestId: string }
-interface ExportStatus { state: 'queued' | 'building' | 'ready' | 'failed' | 'expired' }
+interface ExportRequest { exportRequestId: string; execution?: 'durable' }
+type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
+type ExportMode = 'aggregate' | 'detail';
+interface PreparedExport { id: string; mode: ExportMode; execution?: 'durable' }
+interface ExportStatus {
+  state: 'queued' | 'building' | 'ready' | 'failed' | 'cancelled' | 'expired' | 'revoked';
+  attemptCount?: number;
+}
+function isExportPending(state: ExportStatus['state']): boolean {
+  return state === 'queued' || state === 'building';
+}
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface Comparison {
   comparison?: {
@@ -56,90 +96,91 @@ interface Comparison {
   };
 }
 
-const relationLabels: Record<Relation, string> = {
-  own: '自分の発表',
-  assigned: '担当の発表',
-  granted: '招待された発表',
-  managed: '運営中の発表',
-};
-const invitationLabels: Record<Invitation['status'], string> = {
-  pending: '承認・同意待ち', active: '有効', declined: '辞退済み', revoked: '取り消し済み', expired: '期限切れ',
-};
+function displayFeedbackAnswer(answer: FeedbackAnswer, copy: (typeof AQ_FEEDBACK_INBOX_COPY)['ja' | 'en']): string {
+  if (answer.choiceLabels) {
+    return answer.choiceLabels.map(label => label || copy.unavailableChoiceLabel).join(copy.choiceSeparator);
+  }
+  const value = answer.value;
+  if (value === undefined || value === null) return '';
+  if (Array.isArray(value)) return copy.unavailableChoiceLabel;
+  if (typeof value === 'boolean') return value ? copy.yes : copy.no;
+  return String(value);
+}
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink],
   styleUrl: './aq-page.css',
   template: `
-    <section lang="ja" class="aq-page">
-      <h1>発表のフィードバック</h1>
-      <nav class="aq-actions" aria-label="発表の機能">
-        <a routerLink="/aq/feedback/inbox">レビュー受信箱</a>
-        <a routerLink="/aq/manage">発表イベントの運営</a>
+    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+      <h1>{{ copy.title }}</h1>
+      <nav class="aq-actions" [attr.aria-label]="copy.navigation">
+        <a routerLink="/aq/feedback/inbox">{{ copy.inbox }}</a>
+        <a routerLink="/aq/manage">{{ copy.manage }}</a>
       </nav>
-      @if (loading()) { <p role="status">読み込み中…</p> }
-      @if (failed()) { <p role="alert">一覧を読み込めませんでした。</p> }
-      <button type="button" (click)="load()">更新</button>
+      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
+      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
+      <button type="button" (click)="load()">{{ copy.refresh }}</button>
       @for (category of relations; track category) {
-        <h2>{{ relationLabels[category] }}</h2>
+        <h2>{{ copy.relations[category] }}</h2>
         <ul class="aq-list">
           @for (item of related(category); track item.presentation.id) {
             <li>
               <a [routerLink]="['/aq/feedback', item.presentation.id]">{{ item.presentation.title }}</a>
               @if (category === 'managed') {
-                <p><a [routerLink]="['/aq/manage', item.presentation.eventId]">発表イベントの運営</a></p>
+                <p><a [routerLink]="['/aq/manage', item.presentation.eventId]">{{ copy.manage }}</a></p>
               }
               @if (category === 'assigned' || category === 'managed') {
-                <button type="button" [disabled]="comparisonBusy()" (click)="loadComparison(item.presentation.eventId)">イベント内の集計比較</button>
+                <button type="button" [disabled]="comparisonBusy()" (click)="loadComparison(item.presentation.eventId)">{{ copy.comparison }}</button>
               }
             </li>
-          } @empty { <li>該当する発表はありません。</li> }
+          } @empty { <li>{{ copy.empty }}</li> }
         </ul>
       }
-      @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">発表をさらに表示</button> }
-      @if (comparisonBusy()) { <p role="status">比較結果を読み込み中…</p> }
-      @if (comparisonUnavailable()) { <p role="status">このイベントの集計比較は利用できません。</p> }
+      @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">{{ copy.more }}</button> }
+      @if (comparisonBusy()) { <p role="status">{{ copy.comparisonLoading }}</p> }
+      @if (comparisonUnavailable()) { <p role="status">{{ copy.comparisonUnavailable }}</p> }
       @if (comparison(); as comparisonData) {
-        <h2>イベント内の集計比較</h2>
+        <h2>{{ copy.comparison }}</h2>
         @for (cohort of comparisonData.cohorts; track cohort.cohortLabel) {
           <article class="aq-panel">
             <h3>{{ cohort.cohortLabel }}</h3>
             @for (cell of cohort.cells; track cell.fieldKey) {
-              @if (cell.suppressed) { <p>{{ cell.fieldKey }} · 集計非表示</p> }
+              @if (cell.suppressed) { <p>{{ cell.fieldKey }} · {{ copy.suppressed }}</p> }
               @else {
-                <p>{{ cell.fieldKey }} · 有効回答 {{ cell.sampleSize }}
-                  @if (cell.mean !== undefined) { · 平均 {{ cell.mean }} }
+                <p>{{ cell.fieldKey }} · {{ copy.validAnswers }} {{ cell.sampleSize === undefined ? '' : i18n.formatNumber(cell.sampleSize) }}
+                  @if (cell.mean !== undefined) { · {{ copy.mean }} {{ i18n.formatNumber(cell.mean, meanOptions) }} }
                 </p>
                 @for (choice of cell.distribution ?? []; track choice.optionKey) {
-                  <p>{{ choice.optionKey }} · {{ choice.responses }}件</p>
+                  <p>{{ choice.optionKey }} · {{ copy.choiceResponses(i18n.formatNumber(choice.responses)) }}</p>
                 }
               }
             }
           </article>
         }
       }
-      <h2>閲覧招待</h2>
-      @if (invitationFailure()) { <p role="alert">閲覧招待の操作を完了できませんでした。</p> }
+      <h2>{{ copy.invitations }}</h2>
+      @if (invitationFailure()) { <p role="alert">{{ copy.invitationFailed }}</p> }
       <ul class="aq-list">
         @for (invitation of invitations(); track invitation.id) {
           <li>
-            <p>{{ invitation.presentationLabel }} · {{ invitation.direction === 'received' ? '受け取った招待' : '送った招待' }} · {{ invitationLabels[invitation.status] }}</p>
+            <p>{{ invitation.presentationLabel }} · {{ invitation.direction === 'received' ? copy.received : copy.issued }} · {{ copy.invitationStatuses[invitation.status] }}</p>
             @if (invitation.expiresAt) {
-              <p><time [attr.datetime]="invitation.expiresAt">{{ invitation.expiresAt | date:'medium' }}</time></p>
+              <p><time [attr.datetime]="invitation.expiresAt">{{ i18n.formatDateTime(invitation.expiresAt, dateOptions) }}</time></p>
             }
             <div class="aq-actions">
               @if (invitation.direction === 'received' && invitation.status === 'pending') {
-                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'accept')">閲覧に同意する</button>
-                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'decline')">辞退</button>
+                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'accept')">{{ copy.accept }}</button>
+                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'decline')">{{ copy.decline }}</button>
               }
               @if (invitation.status === 'active' || (invitation.direction === 'issued' && invitation.status === 'pending')) {
-                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'revoke')">招待を取り消す</button>
+                <button type="button" [disabled]="invitationBusy()" (click)="act(invitation, 'revoke')">{{ copy.revoke }}</button>
               }
             </div>
           </li>
-        } @empty { <li>現在、表示できる招待はありません。</li> }
+        } @empty { <li>{{ copy.noInvitations }}</li> }
       </ul>
       @if (invitationMore()) {
-        <button type="button" [disabled]="invitationBusy()" (click)="loadInvitations(invitationMore())">招待をさらに表示</button>
+        <button type="button" [disabled]="invitationBusy()" (click)="loadInvitations(invitationMore())">{{ copy.moreInvitations }}</button>
       }
     </section>
   `,
@@ -147,8 +188,10 @@ const invitationLabels: Record<Invitation['status'], string> = {
 export class AqFeedbackHome {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly relationLabels = relationLabels;
-  protected readonly invitationLabels = invitationLabels;
+  protected readonly i18n = inject(I18nService);
+  protected readonly dateOptions: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
+  protected readonly meanOptions: Intl.NumberFormatOptions = { maximumSignificantDigits: 21 };
+  protected get copy() { return AQ_FEEDBACK_HOME_COPY[this.i18n.locale()]; }
   protected readonly relations: Relation[] = ['own', 'assigned', 'granted', 'managed'];
   protected readonly workspaces = signal<Workspace[]>([]);
   protected readonly invitations = signal<Invitation[]>([]);
@@ -264,138 +307,201 @@ export class AqFeedbackHome {
 }
 
 @Component({
-  imports: [RouterLink, DatePipe, AqQuestionSummaryCard],
+  imports: [RouterLink, AqQuestionSummaryCard],
   styleUrl: './aq-page.css',
   template: `
-    <section lang="ja" class="aq-page">
-      <a routerLink="/aq/feedback">発表一覧へ</a>
-      <h1>発表のフィードバック</h1>
-      <button type="button" (click)="load()">更新</button>
-      @if (loading()) { <p role="status">読み込み中…</p> }
-      @if (failed()) { <p role="alert">フィードバックを表示できません。</p> }
+    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+      <a routerLink="/aq/feedback">{{ copy.back }}</a>
+      <h1>{{ copy.title }}</h1>
+      <button type="button" (click)="load()">{{ copy.refresh }}</button>
+      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
+      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
       @if (summary(); as totals) {
-        <h2>集計</h2>
-        <p class="aq-response-total">回答数 {{ totals.responses }}</p>
+        <h2>{{ copy.summary }}</h2>
+        <p class="aq-response-total">{{ copy.responses }} {{ i18n.formatNumber(totals.responses) }}</p>
         <ul class="aq-list">
           @for (question of totals.questions; track question.fieldKey) {
             <li><app-aq-question-summary-card [question]="question" /></li>
           }
         </ul>
-        <h2>個別の回答</h2>
+        <h2>{{ copy.individual }}</h2>
+        @if (questionFilters().length) {
+          <label>
+            {{ copy.feedbackQuestionFilter }}
+            <select aria-describedby="aq-feedback-question-scope"
+              (change)="filterQuestion($any($event.target).value)">
+              <option value="" [selected]="!selectedQuestion()">{{ copy.allFeedbackQuestions }}</option>
+              @for (question of questionFilters(); track question.fieldKey) {
+                <option [value]="question.fieldKey" [selected]="selectedQuestion() === question.fieldKey">
+                  {{ question.labels?.join(' / ') }}
+                </option>
+              }
+            </select>
+          </label>
+          <p id="aq-feedback-question-scope" class="aq-meta">{{ copy.feedbackQuestionScope }}</p>
+        }
         <ul class="aq-list">
           @for (response of rows(); track response.id) {
             <li>
-              <time [attr.datetime]="response.submittedAt">{{ response.submittedAt | date:'medium' }}</time>
+              <time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time>
               @for (answer of response.answers; track answer.id) {
                 @if (answer.visibility === 'visible') {
-                  <p><strong>{{ answer.label ?? answer.fieldKey }}</strong> {{ display(answer.value) }}</p>
+                  <p><strong>{{ answer.label || copy.unavailableQuestionLabel }}</strong> {{ display(answer) }}</p>
                   @if (mayReport()) {
-                    <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">この回答を通報</button>
+                    <button type="button" [disabled]="actionBusy()" (click)="reportAnswer.set(answer.id)">{{ copy.reportAnswer }}</button>
                   }
                 } @else if (answer.visibilityVersionNo) {
-                  <p>{{ answer.label ?? answer.fieldKey }} · 非表示</p>
-                  <button type="button" [disabled]="actionBusy()" (click)="readHidden(answer)">監査記録付きで原文を確認</button>
+                  <p>{{ answer.label || copy.unavailableQuestionLabel }} · <span [attr.lang]="i18n.localeTag()">{{ moderationCopy.hidden }}</span></p>
+                  <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="readHidden(answer)">
+                    {{ moderationCopy.readHidden }}
+                  </button>
                 }
                 @if (answer.visibilityVersionNo) {
-                  <button type="button" [disabled]="actionBusy()" (click)="moderating.set(answer)">
-                    {{ answer.visibility === 'visible' ? '非表示にする' : '表示を再開する' }}
+                  <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="beginModeration(answer)">
+                    {{ answer.visibility === 'visible' ? moderationCopy.hide : moderationCopy.restore }}
                   </button>
                 }
               }
             </li>
-          } @empty { <li>表示できる回答はありません。</li> }
+          } @empty {
+            @if (!loading()) { <li>{{ copy.noAnswers }}</li> }
+          }
         </ul>
-        @if (more()) { <button type="button" [disabled]="loading()" (click)="load(more())">さらに表示</button> }
+        @if (more()) { <button type="button" [disabled]="loading() || actionBusy()" (click)="load(more())">{{ copy.moreAnswers }}</button> }
         @if (reportAnswer()) {
           <form class="aq-panel" (submit)="sendReport($event)">
-            <label>通報の理由 <textarea required [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea></label>
+            <label>{{ copy.reportReason }} <textarea required [value]="reason()" (input)="reason.set($any($event.target).value)"></textarea></label>
             <div class="aq-actions">
-              <button type="submit" [disabled]="actionBusy()">通報する</button>
-              <button type="button" (click)="reportAnswer.set('')">キャンセル</button>
+              <button type="submit" [disabled]="actionBusy()">{{ copy.submitReport }}</button>
+              <button type="button" (click)="reportAnswer.set('')">{{ copy.cancel }}</button>
             </div>
           </form>
         }
-        @if (hiddenBody()) {
-          <p class="aq-panel">{{ hiddenBody() }}</p>
-          <button type="button" (click)="hiddenBody.set('')">原文を閉じる</button>
+        @if (hiddenAnswer(); as original) {
+          <p class="aq-panel">{{ original.body }}</p>
+          <button type="button" [attr.lang]="i18n.localeTag()" (click)="hiddenAnswer.set(null)">{{ moderationCopy.closeHidden }}</button>
         }
         @if (moderating(); as answer) {
-          <form class="aq-panel" (submit)="moderate($event, answer)">
-            <label>表示設定の変更理由 <textarea required [value]="moderationReason()" (input)="moderationReason.set($any($event.target).value)"></textarea></label>
+          <form class="aq-panel" [attr.lang]="i18n.localeTag()" (submit)="moderate($event, answer)">
+            <label>{{ moderationCopy.reason }} <textarea required [value]="moderationReason()" (input)="moderationReason.set($any($event.target).value)"></textarea></label>
             <div class="aq-actions">
-              <button type="submit" [disabled]="actionBusy()">変更を確定する</button>
-              <button type="button" (click)="moderating.set(null)">キャンセル</button>
+              <button type="submit" [disabled]="actionBusy()">{{ moderationCopy.confirm }}</button>
+              <button type="button" (click)="moderating.set(null)">{{ moderationCopy.cancel }}</button>
             </div>
           </form>
         }
-        @if (actionMessage()) { <p role="status">{{ actionMessage() }}</p> }
-        @if (actionFailed()) { <p role="alert">操作を完了できませんでした。</p> }
+        @if (actionMessage(); as message) {
+          <p role="status" [attr.lang]="message.language">{{ message.text }}</p>
+        }
+        @if (actionFailed()) { <p role="alert" [attr.lang]="i18n.localeTag()">{{ exportCopy.actionFailed }}</p> }
         @if (capabilities()?.invite) {
-          <h2>閲覧招待</h2>
+          <h2>{{ copy.invitations }}</h2>
           @if (recipients().length) {
-            <label>招待する参加者
+            <label>{{ copy.recipient }}
               <select (change)="recipient.set($any($event.target).value)">
-                <option value="">選択してください</option>
+                <option value="">{{ copy.chooseRecipient }}</option>
                 @for (entry of recipients(); track entry.recipientRef) {
                   <option [value]="entry.recipientRef">{{ entry.label }}</option>
                 }
               </select>
             </label>
-            <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">承認待ちの招待を送る</button>
-          } @else { <p>招待できる参加者は表示されていません。</p> }
+            <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">{{ copy.sendInvitation }}</button>
+          } @else { <p>{{ copy.noRecipients }}</p> }
         }
-        @if (reportQueue().length) {
-          <h2>未解決の通報</h2>
+        @if (reportQueueAvailable()) {
+          <h2>{{ copy.openReports }}</h2>
           <ul class="aq-list">
             @for (entry of reportQueue(); track entry.report.reportId) {
               <li>
-                <time [attr.datetime]="entry.openedAtUtc">{{ entry.openedAtUtc | date:'medium' }}</time>
-                <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">通報を確認する</button>
+                <time [attr.datetime]="entry.openedAtUtc">{{ i18n.formatDateTime(entry.openedAtUtc, dateOptions) }}</time>
+                <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">{{ copy.reviewReport }}</button>
               </li>
-            }
+            } @empty { <li>{{ copy.openReportsEmpty }}</li> }
           </ul>
+          @if (reportQueueMore(); as cursor) {
+            <button type="button" class="aq-more" data-testid="aq-more-reports" [disabled]="reportQueueLoading()"
+              (click)="loadReportQueue(cursor)">{{ copy.moreReports }}</button>
+          }
           @if (reportUnderReview(); as entry) {
             <p class="aq-panel">{{ reportOriginalReason() }}</p>
+            @if (followUpTask(); as task) {
+              <a [attr.lang]="i18n.localeTag()" [routerLink]="['/projects', task.projectId, 'tasks', task.taskId]">
+                {{ followUpCopy.open }}
+              </a>
+            } @else if (canCreateFollowUpTask()) {
+              <button type="button" [attr.lang]="i18n.localeTag()" [disabled]="actionBusy()" (click)="createFollowUpTask(entry)">
+                {{ followUpCopy.create }}
+              </button>
+            }
             <form class="aq-panel" (submit)="resolveReport($event, entry)">
-              <label>処理の理由 <textarea required [value]="resolutionReason()" (input)="resolutionReason.set($any($event.target).value)"></textarea></label>
-              <label>処理結果
+              <label>{{ copy.resolutionReason }} <textarea required [value]="resolutionReason()" (input)="resolutionReason.set($any($event.target).value)"></textarea></label>
+              <label>{{ copy.resolution }}
                 <select [value]="resolution()" (change)="resolution.set($any($event.target).value)">
-                  <option value="resolve">対応済みにする</option>
-                  <option value="dismiss">通報を却下する</option>
+                  <option value="resolve">{{ copy.resolve }}</option>
+                  <option value="dismiss">{{ copy.dismiss }}</option>
                 </select>
               </label>
-              <button type="submit" [disabled]="actionBusy()">処理結果を保存</button>
+              <button type="submit" [disabled]="actionBusy()">{{ copy.saveResolution }}</button>
             </form>
           }
         }
+        @if (reportQueueFailed()) {
+          <p role="alert">{{ copy.reportPageUnavailable }}</p>
+          @if (!reportQueueAvailable()) {
+            <button type="button" [disabled]="reportQueueLoading()" (click)="loadReportQueue()">{{ copy.retryReports }}</button>
+          }
+        }
         @if (capabilities()?.privateNote || capabilities()?.share) {
-          <h2>レビュー</h2>
+          <h2>{{ copy.review }}</h2>
           <form (submit)="writeNote($event)">
-            <label>コメント <textarea required [value]="noteBody()" (input)="noteBody.set($any($event.target).value)"></textarea></label>
-            <label>公開範囲
+            <label>{{ copy.comment }} <textarea required [value]="noteBody()" (input)="noteBody.set($any($event.target).value)"></textarea></label>
+            <label>{{ copy.audience }}
               <select (change)="noteKind.set($any($event.target).value)">
-                @if (capabilities()?.privateNote) { <option value="private-notes">自分の非公開メモ</option> }
-                @if (capabilities()?.share) { <option value="shared-feedback">発表者に共有する講評</option> }
+                @if (capabilities()?.privateNote) { <option value="private-notes">{{ copy.privateNote }}</option> }
+                @if (capabilities()?.share) { <option value="shared-feedback">{{ copy.share }}</option> }
               </select>
             </label>
-            <button type="submit" [disabled]="actionBusy()">保存</button>
+            <button type="submit" [disabled]="actionBusy()">{{ copy.save }}</button>
           </form>
           @for (note of privateNotes(); track $index) { <p class="aq-panel">{{ note.body }}</p> }
         }
         @if (capabilities()?.exportAggregate || capabilities()?.exportDetail) {
-          <h2>CSV出力</h2>
-          @if (capabilities()?.exportAggregate) {
-            <button type="button" [disabled]="actionBusy()" (click)="requestCsv('aggregate')">集計CSVを準備</button>
-          }
-          @if (capabilities()?.exportDetail) {
-            <button type="button" [disabled]="actionBusy()" (click)="requestCsv('detail')">詳細CSVを準備</button>
-          }
-          @if (exportId()) {
-            <button type="button" [disabled]="actionBusy()" (click)="receiveCsv()">出力状況を確認・保存</button>
-          }
+          <div [attr.lang]="i18n.localeTag()">
+            <h2>{{ exportCopy.title }}</h2>
+            @if (capabilities()?.exportAggregate) {
+              <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
+            }
+            @if (capabilities()?.exportDetail) {
+              <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
+            }
+            @if (exportId() && durableStatus(); as status) {
+              <p role="status">
+                {{ exportCopy.execution[status.state] }}
+                @if (status.attemptCount !== undefined) { {{ exportCopy.attempts }} {{ status.attemptCount }} }
+              </p>
+              @if (exportPending()) {
+                <button type="button" [disabled]="actionBusy()" (click)="checkDurableExport()">{{ exportCopy.checkStatus }}</button>
+                @if (confirmExportCancel()) {
+                  <div role="group" [attr.aria-label]="exportCopy.cancelQuestion">
+                    <p>{{ exportCopy.cancelQuestion }}</p>
+                    <button type="button" [disabled]="actionBusy()" (click)="cancelDurableExport()">{{ exportCopy.confirmCancel }}</button>
+                    <button type="button" [disabled]="actionBusy()" (click)="confirmExportCancel.set(false)">{{ exportCopy.keepExport }}</button>
+                  </div>
+                } @else {
+                  <button type="button" [disabled]="actionBusy()" (click)="confirmExportCancel.set(true)">{{ exportCopy.cancel }}</button>
+                }
+              }
+            }
+            @if (exportId() && (!durableStatus() || durableStatus()?.state === 'ready')) {
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">{{ exportCopy.saveCsv }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">{{ exportCopy.saveJson }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">{{ exportCopy.saveXlsx }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="receiveExport('pdf')">{{ exportCopy.savePdf }}</button>
+            }
+          </div>
         }
         @if (shared().length) {
-          <h2>共有された講評</h2>
+          <h2>{{ copy.sharedFeedback }}</h2>
           @for (item of shared(); track $index) {
             <p class="aq-panel">{{ item.body }}</p>
           }
@@ -407,7 +513,18 @@ export class AqFeedbackHome {
 export class AqFeedbackDetail {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly i18n = inject(I18nService);
+  protected readonly dateOptions: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
+  protected get copy() { return AQ_FEEDBACK_DETAIL_COPY[this.i18n.locale()]; }
+  protected get followUpCopy() { return FOLLOW_UP_COPY[this.i18n.locale()]; }
+  protected get exportCopy() { return AQ_FEEDBACK_EXPORT_COPY[this.i18n.locale()]; }
+  protected get moderationCopy() { return AQ_FEEDBACK_MODERATION_COPY[this.i18n.locale()]; }
+  protected display(answer: FeedbackAnswer): string {
+    return displayFeedbackAnswer(answer, AQ_FEEDBACK_INBOX_COPY[this.i18n.locale()]);
+  }
   protected readonly summary = signal<Summary | null>(null);
+  protected readonly selectedQuestion = signal('');
+  protected readonly questionFilters = computed(() => this.summary()?.questions.filter(question => question.labels?.length) ?? []);
   protected readonly shared = signal<Note[]>([]);
   protected readonly rows = signal<FeedbackRow[]>([]);
   protected readonly more = signal('');
@@ -420,10 +537,17 @@ export class AqFeedbackDetail {
   protected readonly reportAnswer = signal('');
   protected readonly moderating = signal<FeedbackAnswer | null>(null);
   protected readonly moderationReason = signal('');
-  protected readonly hiddenBody = signal('');
+  protected readonly hiddenAnswer = signal<{ answerId: string; body: string } | null>(null);
   protected readonly reportQueue = signal<ReportQueueEntry[]>([]);
+  protected readonly reportQueueAvailable = signal(false);
+  protected readonly reportQueueMore = signal('');
+  protected readonly reportQueueLoading = signal(false);
+  protected readonly reportQueueFailed = signal(false);
+  private reportQueueGeneration = 0;
   protected readonly reportUnderReview = signal<ReportQueueEntry | null>(null);
   protected readonly reportOriginalReason = signal('');
+  protected readonly canCreateFollowUpTask = signal(false);
+  protected readonly followUpTask = signal<FollowUpTaskReference | null>(null);
   protected readonly resolutionReason = signal('');
   protected readonly resolution = signal<'resolve' | 'dismiss'>('resolve');
   protected readonly reason = signal('');
@@ -431,8 +555,29 @@ export class AqFeedbackDetail {
   protected readonly noteKind = signal('private-notes');
   protected readonly actionBusy = signal(false);
   protected readonly actionFailed = signal(false);
-  protected readonly actionMessage = signal('');
-  protected readonly exportId = signal('');
+  private readonly actionResult = signal<ActionMessage | null>(null);
+  protected readonly actionMessage = computed(() => {
+    const result = this.actionResult();
+    if (!result) return null;
+    const language = this.i18n.localeTag();
+    if ('detailStatus' in result) return { text: this.copy.status[result.detailStatus], language };
+    if ('moderationStatus' in result) return { text: this.moderationCopy.status[result.moderationStatus], language };
+    const text = 'exportStatus' in result ? this.exportCopy.status[result.exportStatus] : this.followUpCopy.created;
+    return { text, language };
+  });
+  private readonly preparedExport = signal<PreparedExport | null>(null);
+  protected readonly durableStatus = signal<ExportStatus | null>(null);
+  protected readonly confirmExportCancel = signal(false);
+  protected readonly exportPending = computed(() => {
+    const status = this.durableStatus();
+    return status !== null && isExportPending(status.state);
+  });
+  private exportPoll?: Subscription;
+  private pendingDurableGrantKey?: string;
+  protected readonly exportId = computed(() => {
+    const prepared = this.preparedExport();
+    return prepared && this.canExport(prepared.mode) ? prepared.id : '';
+  });
   private generation = 0;
   private id = '';
 
@@ -443,28 +588,44 @@ export class AqFeedbackDetail {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
-      this.exportId.set('');
+      this.selectedQuestion.set('');
+      this.clearExport();
       this.load();
     });
-    bindFeedbackRefresh(() => this.load(), () => this.id);
+    bindFeedbackRefresh(
+      () => this.load(undefined, { restoreReport: this.reportUnderReview() }),
+      () => this.id,
+      () => {
+        this.clearExport();
+        this.load();
+      },
+    );
   }
 
-  protected display(value: AnswerValue | undefined): string {
-    if (value === undefined) return '';
-    if (Array.isArray(value)) return value.join('、');
-    if (typeof value === 'boolean') return value ? 'はい' : 'いいえ';
-    return String(value);
+  protected filterQuestion(fieldKey: string): void {
+    if (fieldKey === this.selectedQuestion() ||
+        fieldKey && !this.questionFilters().some(question => question.fieldKey === fieldKey)) return;
+    this.selectedQuestion.set(fieldKey);
+    this.load(undefined, { keepSummary: true });
   }
 
-  protected load(cursor?: string): void {
-    if (!this.id) return;
+  protected load(cursor?: string, { keepSummary = false, revalidatingModeration = false, restoreReport }: {
+    keepSummary?: boolean;
+    revalidatingModeration?: boolean;
+    restoreReport?: ReportQueueEntry | null;
+  } = {}): void {
+    if (!this.id || (cursor && this.actionBusy())) return;
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
-    const rows = this.api.read<Page<FeedbackRow>>(path + '/feedback', cursor ? { cursor } : {});
+    const fieldKey = this.selectedQuestion();
+    const rows = this.api.read<Page<FeedbackRow>>(path + '/feedback', {
+      ...(fieldKey ? { fieldKey } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
     this.loading.set(true);
     this.failed.set(false);
     if (!cursor) {
-      this.clear();
+      this.clear(keepSummary);
       this.api.read<Page<Note>>(path + '/shared-feedback').pipe(
         catchError(() => EMPTY), takeUntilDestroyed(this.destroyRef),
       ).subscribe(page => {
@@ -475,27 +636,62 @@ export class AqFeedbackDetail {
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: data => {
           if (generation !== this.generation) return;
+          if (fieldKey && !data.summary.questions.some(question => question.fieldKey === fieldKey && question.labels?.length)) {
+            this.selectedQuestion.set('');
+            this.load();
+            return;
+          }
           this.rows.set(cursor ? [...this.rows(), ...data.rows.items] : data.rows.items);
           this.summary.set(data.summary);
           this.more.set(data.rows.nextCursor ?? '');
           this.loading.set(false);
           if (!cursor) {
             this.loadActions(generation);
-            if (data.rows.items.some(row => row.answers.some(answer => answer.visibilityVersionNo))) {
-              this.api.read<Page<ReportQueueEntry>>(path + '/feedback-reports', { state: 'open' })
-                .pipe(catchError(() => EMPTY), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
-                  if (this.generation === generation) this.reportQueue.set(result.items);
-                });
+            if (!revalidatingModeration) {
+              this.loadReportQueue();
+              if (restoreReport && this.generation === generation) this.reviewReport(restoreReport);
             }
           }
         },
         error: () => {
           if (generation !== this.generation) return;
           this.clear();
+          this.clearExport();
+          this.selectedQuestion.set('');
           this.loading.set(false);
           this.failed.set(true);
         },
       });
+  }
+
+  protected loadReportQueue(cursor?: string): void {
+    if (!this.id || this.reportQueueLoading() || (cursor && !this.reportQueueAvailable())) return;
+    const generation = this.reportQueueGeneration;
+    this.reportQueueLoading.set(true);
+    this.reportQueueFailed.set(false);
+    this.api.read<Page<ReportQueueEntry>>(this.presentationPath() + '/feedback-reports', {
+      state: 'open', ...(cursor ? { cursor } : {}),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: page => {
+        if (generation !== this.reportQueueGeneration) return;
+        const entries = new Map((cursor ? this.reportQueue() : []).map(entry => [entry.report.reportId, entry]));
+        for (const entry of page.items) entries.set(entry.report.reportId, entry);
+        this.reportQueue.set([...entries.values()]);
+        this.reportQueueMore.set(page.nextCursor ?? '');
+        this.reportQueueAvailable.set(true);
+        this.reportQueueLoading.set(false);
+      },
+      error: error => {
+        if (generation !== this.reportQueueGeneration) return;
+        const { httpStatus } = normalizeApiError(error);
+        if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.revalidateAfterModerationDenial();
+          return;
+        }
+        this.reportQueueFailed.set(true);
+        this.reportQueueLoading.set(false);
+      },
+    });
   }
 
   protected mayReport(): boolean {
@@ -507,10 +703,16 @@ export class AqFeedbackDetail {
     const reason = this.reason().trim();
     if (!reason || !this.reportAnswer()) return;
     this.perform(this.api.command('POST', 'feedback/answers/' + aqSegment(this.reportAnswer()) + '/reports', { reason }),
-      '通報を受け付けました。', () => {
+      { detailStatus: 'reportSubmitted' }, () => {
         this.reportAnswer.set('');
         this.reason.set('');
       });
+  }
+
+  protected beginModeration(answer: FeedbackAnswer): void {
+    if (this.moderating()?.id !== answer.id) this.moderationReason.set('');
+    if (this.hiddenAnswer()?.answerId !== answer.id) this.hiddenAnswer.set(null);
+    this.moderating.set(answer);
   }
 
   protected moderate(event: Event, answer: FeedbackAnswer): void {
@@ -521,35 +723,71 @@ export class AqFeedbackDetail {
       expectedVersionNo: answer.visibilityVersionNo,
       action: answer.visibility === 'visible' ? 'hide' : 'restore',
       reason,
-    }), '回答の表示設定を更新しました。', () => this.load());
+    }), { moderationStatus: 'updated' }, () => this.load(),
+    error => this.handleModerationError(error, () => this.load()));
   }
 
   protected readHidden(answer: FeedbackAnswer): void {
+    const generation = this.reportQueueGeneration;
     this.perform(this.api.read<{ body: string }>('feedback/answers/' + aqSegment(answer.id) + '/moderation-detail'),
-      '非表示の原文を確認しています。', value => this.hiddenBody.set(value.body));
+      { moderationStatus: 'originalShown' }, value => {
+        if (generation !== this.reportQueueGeneration) return;
+        const current = this.moderating();
+        if (current && current.id !== answer.id) {
+          this.moderating.set(null);
+          this.moderationReason.set('');
+        }
+        this.hiddenAnswer.set({ answerId: answer.id, body: value.body });
+      }, this.handleModerationError);
   }
 
   protected reviewReport(entry: ReportQueueEntry): void {
-    this.perform(this.api.read<{ reason: string }>('feedback/reports/' + aqSegment(entry.report.reportId)),
-      '通報の内容を表示しています。', detail => {
+    const generation = this.reportQueueGeneration;
+    this.perform(this.api.read<ReportDetail>(
+      'feedback/reports/' + aqSegment(entry.report.reportId)),
+      { detailStatus: 'reportShown' }, detail => {
+        if (generation !== this.reportQueueGeneration) return;
+        if (detail.report.state !== 'open') {
+          this.refreshReportQueue();
+          return;
+        }
+        if (this.reportUnderReview()?.report.reportId !== detail.report.reportId) {
+          this.resolutionReason.set('');
+          this.resolution.set('resolve');
+        }
         this.reportOriginalReason.set(detail.reason);
-        this.reportUnderReview.set(entry);
-      });
+        this.canCreateFollowUpTask.set(detail.canCreateFollowUpTask === true);
+        this.followUpTask.set(detail.followUpTask ?? null);
+        this.reportUnderReview.set({ ...entry, report: detail.report });
+      }, this.handleModerationError);
+  }
+
+  protected createFollowUpTask(entry: ReportQueueEntry): void {
+    if (!this.canCreateFollowUpTask() || entry.report.state !== 'open') return;
+    const generation = this.reportQueueGeneration;
+    this.perform(this.api.command<FollowUpTaskResult>(
+      'POST', 'feedback/reports/' + aqSegment(entry.report.reportId) + '/follow-up-task',
+      { expectedVersionNo: entry.report.versionNo }), { followUpTaskCreated: true }, result => {
+        if (generation !== this.reportQueueGeneration) return;
+        this.reportUnderReview.set({ ...entry, report: result.report });
+        this.canCreateFollowUpTask.set(false);
+        this.followUpTask.set(result.followUpTask);
+      }, this.handleModerationError);
   }
 
   protected resolveReport(event: Event, entry: ReportQueueEntry): void {
     event.preventDefault();
     const reason = this.resolutionReason().trim();
-    if (!reason) return;
+    if (!reason || entry.report.state !== 'open') return;
     this.perform(this.api.command('POST', 'feedback/reports/' + aqSegment(entry.report.reportId) + '/resolve', {
       expectedVersionNo: entry.report.versionNo, resolution: this.resolution(), reason,
-    }), '通報の処理結果を保存しました。', () => this.load());
+    }), { detailStatus: 'resolutionSaved' }, () => this.load(), this.handleModerationError);
   }
 
   protected invite(): void {
     if (!this.recipient()) return;
     this.perform(this.api.command('POST', this.presentationPath() + '/feedback-invitations', { recipientRef: this.recipient() }),
-      '承認待ちの招待を送信しました。', () => this.recipient.set(''));
+      { detailStatus: 'invitationSent' }, () => this.recipient.set(''));
   }
 
   protected writeNote(event: Event): void {
@@ -557,46 +795,133 @@ export class AqFeedbackDetail {
     const body = this.noteBody().trim();
     if (!body) return;
     this.perform(this.api.command('POST', this.presentationPath() + '/' + this.noteKind(), { body }),
-      'コメントを保存しました。', () => {
+      { detailStatus: 'noteSaved' }, () => {
         this.noteBody.set('');
         this.load();
       });
   }
 
-  protected requestCsv(mode: 'aggregate' | 'detail'): void {
+  protected requestExport(mode: ExportMode): void {
+    if (this.actionBusy() || !this.canExport(mode)) return;
+    this.clearExport();
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
+    if (mode === 'aggregate' && this.summary()?.questions.some(question => question.statistics)) {
+      columns.push('eligibleDenominator', 'numericMean', 'numericMedian', 'numericModes',
+        'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
+    }
     this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
       mode, columns,
-    }, createCryptographicUuid()), 'CSV出力を要求しました。', result => this.exportId.set(result.exportRequestId));
-  }
-
-  protected receiveCsv(): void {
-    const path = 'presentation-feedback-exports/' + aqSegment(this.exportId());
-    this.perform(this.api.read<ExportStatus>(path), 'CSVの出力状態を確認しました。', result => {
-      if (result.state !== 'ready') {
-        this.actionMessage.set(result.state === 'queued' || result.state === 'building'
-          ? 'CSVを準備中です。' : 'このCSVを保存できません。');
-        return;
+    }, createCryptographicUuid()), { exportStatus: 'requested' }, result => {
+      this.preparedExport.set({ id: result.exportRequestId, mode, execution: result.execution });
+      if (result.execution === 'durable') {
+        this.durableStatus.set({ state: 'queued', attemptCount: 0 });
+        this.checkDurableExport();
       }
-      this.perform(this.api.command<{ grantId: string }>('POST', path + '/download-grants', {}), '保存の準備ができました。', grant => {
-        this.perform(this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content'),
-          'CSVを保存しました。', blob => {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'presentation-feedback.csv';
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          });
-      });
     });
   }
+
+  protected checkDurableExport(): void {
+    const prepared = this.preparedExport();
+    if (prepared?.execution !== 'durable' || !this.exportId()) return;
+    const path = this.exportPath(prepared.id);
+    this.exportPoll?.unsubscribe();
+    this.exportPoll = this.api.read<ExportStatus>(path).pipe(
+      expand(status => isExportPending(status.state)
+        ? timer(2000).pipe(switchMap(() => this.api.read<ExportStatus>(path)))
+        : EMPTY),
+      take(12),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: status => {
+        if (this.preparedExport() !== prepared) return;
+        this.durableStatus.set(status);
+        if (!isExportPending(status.state)) this.confirmExportCancel.set(false);
+      },
+      error: error => {
+        if (this.preparedExport() !== prepared) return;
+        this.actionFailed.set(true);
+        this.handleExportError(error);
+      },
+    });
+  }
+
+  protected cancelDurableExport(): void {
+    const id = this.exportId();
+    if (!id || !this.exportPending() || !this.confirmExportCancel() || this.actionBusy()) return;
+    this.perform(this.api.command('POST', this.exportPath(id) + '/cancel', {}),
+      { exportStatus: 'cancelled' }, () => {
+        this.exportPoll?.unsubscribe();
+        this.confirmExportCancel.set(false);
+        this.durableStatus.update(status => ({ ...status, state: 'cancelled' }));
+      }, this.handleExportError);
+  }
+
+  private exportPath(id: string): string {
+    return 'presentation-feedback-exports/' + aqSegment(id);
+  }
+
+  protected receiveExport(format: ExportFormat): void {
+    const exportId = this.exportId();
+    if (!exportId || this.actionBusy()) return;
+    const path = this.exportPath(exportId);
+    this.perform(this.api.read<ExportStatus>(path), { exportStatus: 'checked' }, result => {
+      if (result.state !== 'ready') {
+        const preparing = isExportPending(result.state);
+        if (this.durableStatus()) this.durableStatus.set(result);
+        else if (!preparing) this.clearExport();
+        this.actionResult.set({ exportStatus: preparing ? 'preparing' : 'unavailable' });
+        return;
+      }
+      const durable = this.durableStatus() !== null;
+      const grantKey = durable ? this.pendingDurableGrantKey ??= createCryptographicUuid() : createCryptographicUuid();
+      this.perform(this.api.command<{ grantId: string; expiresAt?: string }>(
+        'POST', path + '/download-grants', {}, grantKey),
+        { exportStatus: 'saveReady' }, grant => {
+          this.pendingDurableGrantKey = undefined;
+          if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) {
+            this.actionResult.set({ exportStatus: 'grantExpired' });
+            return;
+          }
+          this.perform(this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content', { format }),
+            { exportStatus: 'saved' }, blob => {
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'presentation-feedback.' + format;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }, this.handleExportError);
+        }, this.handleExportError);
+    }, this.handleExportError);
+  }
+
+  private canExport(mode: ExportMode): boolean {
+    const capabilities = this.capabilities();
+    return mode === 'aggregate' ? capabilities?.exportAggregate === true : capabilities?.exportDetail === true;
+  }
+
+  private clearExport(): void {
+    this.exportPoll?.unsubscribe();
+    this.exportPoll = undefined;
+    this.durableStatus.set(null);
+    this.confirmExportCancel.set(false);
+    this.pendingDurableGrantKey = undefined;
+    this.preparedExport.set(null);
+    const result = this.actionResult();
+    if (result && 'exportStatus' in result) this.actionResult.set(null);
+  }
+
+  private readonly handleExportError = (error: unknown): void => {
+    const { httpStatus } = normalizeApiError(error);
+    if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404 || httpStatus === 410) this.clearExport();
+  };
 
   private presentationPath(): string {
     return 'presentations/' + aqSegment(this.id);
   }
 
-  private perform<T>(operation: Observable<T>, message: string, done: (data: T) => void): void {
+  private perform<T>(operation: Observable<T>, message: ActionMessage, done: (data: T) => void,
+    onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
     const generation = this.generation;
     this.actionBusy.set(true);
@@ -605,24 +930,29 @@ export class AqFeedbackDetail {
       next: data => {
         if (generation !== this.generation) return;
         this.actionBusy.set(false);
-        this.actionMessage.set(message);
+        this.actionResult.set(message);
         done(data);
       },
-      error: () => {
+      error: error => {
         if (generation !== this.generation) return;
         this.actionBusy.set(false);
         this.actionFailed.set(true);
+        onError?.(error);
       },
     });
   }
 
   private loadActions(generation: number): void {
     this.api.read<Page<Workspace>>('me/presentation-feedback', { pageSize: '100' }).pipe(
-      catchError(() => EMPTY), takeUntilDestroyed(this.destroyRef),
+      catchError(() => {
+        if (this.generation === generation && !this.failed()) this.clearExport();
+        return EMPTY;
+      }), takeUntilDestroyed(this.destroyRef),
     ).subscribe(page => {
       if (this.generation !== generation || this.failed()) return;
       const capabilities = page.items.find(item => item.presentation.id === this.id)?.capabilities;
       this.capabilities.set(capabilities);
+      if (this.preparedExport() && !this.exportId()) this.clearExport();
       this.noteKind.set(capabilities?.privateNote ? 'private-notes' : 'shared-feedback');
       if (capabilities?.invite) {
         this.api.read<Page<Recipient>>(this.presentationPath() + '/feedback-invitation-recipients')
@@ -639,35 +969,64 @@ export class AqFeedbackDetail {
     });
   }
 
-  private clear(): void {
+  private readonly handleModerationError = (error: unknown, onConflict = () => this.refreshReportQueue()): void => {
+    const { httpStatus } = normalizeApiError(error);
+    if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) this.revalidateAfterModerationDenial();
+    if (httpStatus === 409) onConflict();
+  };
+
+  private revalidateAfterModerationDenial(): void {
+    const hadModeration = this.reportQueueAvailable() || this.rows().some(row => row.answers.some(answer =>
+      answer.visibility === 'hidden' || answer.visibilityVersionNo !== undefined));
+    this.clearReportQueue();
+    if (hadModeration) this.load(undefined, { revalidatingModeration: true });
+  }
+
+  private refreshReportQueue(): void {
+    this.clearReportQueue();
+    this.loadReportQueue();
+  }
+
+  private clearReportQueue(): void {
+    ++this.reportQueueGeneration;
+    this.reportQueue.set([]);
+    this.reportQueueAvailable.set(false);
+    this.reportQueueMore.set('');
+    this.reportQueueLoading.set(false);
+    this.reportQueueFailed.set(false);
+    this.moderating.set(null);
+    this.moderationReason.set('');
+    this.hiddenAnswer.set(null);
+    this.reportUnderReview.set(null);
+    this.reportOriginalReason.set('');
+    this.canCreateFollowUpTask.set(false);
+    this.followUpTask.set(null);
+    this.resolutionReason.set('');
+    this.resolution.set('resolve');
+  }
+
+  private clear(keepSummary = false): void {
     this.capabilities.set(undefined);
     this.recipients.set([]);
     this.privateNotes.set([]);
     this.recipient.set('');
     this.reportAnswer.set('');
     this.reason.set('');
-    this.moderating.set(null);
-    this.moderationReason.set('');
-    this.hiddenBody.set('');
-    this.reportQueue.set([]);
-    this.reportUnderReview.set(null);
-    this.reportOriginalReason.set('');
-    this.resolutionReason.set('');
-    this.resolution.set('resolve');
+    this.clearReportQueue();
     this.noteBody.set('');
     this.actionBusy.set(false);
     this.rows.set([]);
-    this.summary.set(null);
+    if (!keepSummary) this.summary.set(null);
     this.shared.set([]);
     this.more.set('');
   }
 }
 
-export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string): void {
+export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string, clear = refresh): void {
   const realtime = inject(RealtimeFacade);
   const destroy = inject(DestroyRef);
   const key = createLocalOpaqueId('aq');
-  destroy.onDestroy(realtime.registerProtectedStateClearer(key, refresh));
+  destroy.onDestroy(realtime.registerProtectedStateClearer(key, clear));
   destroy.onDestroy(realtime.registerCatchUp(key, refresh));
   merge(fromEvent(document, 'visibilitychange'), interval(30_000)).pipe(
     filter(() => document.visibilityState === 'visible'),
@@ -679,7 +1038,7 @@ export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => 
     takeUntilDestroyed(destroy),
   ).subscribe(refresh);
   effect(() => {
-    if (realtime.initialSynchronizationSettled()) refresh();
+    if (realtime.initialSynchronizationSettled()) untracked(refresh);
   });
 }
 
@@ -691,47 +1050,55 @@ interface InboxEntry {
 interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedReportCount?: number }
 
 @Component({
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink],
   styleUrl: './aq-page.css',
   template: `
-    <section lang="ja" class="aq-page">
-      <a routerLink="/aq/feedback">発表一覧へ</a>
-      <h1>レビュー受信箱</h1>
+    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+      <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
+      <h1>{{ copy.title }}</h1>
       <div class="aq-actions">
-        <label>既読状態
+        <label>{{ copy.readStatus }}
           <select (change)="readFilter.set($any($event.target).value); load()">
-            <option value="">すべて</option>
-            <option value="unread">未読</option>
-            <option value="read">既読</option>
+            <option value="">{{ copy.all }}</option>
+            <option value="unread">{{ copy.unread }}</option>
+            <option value="read">{{ copy.read }}</option>
           </select>
         </label>
-        <label>通報
+        <label>{{ copy.reports }}
           <select (change)="reportFilter.set($any($event.target).value); load()">
-            <option value="">すべて</option>
-            <option value="open">未解決</option>
-            <option value="resolved">解決済み</option>
+            <option value="">{{ copy.all }}</option>
+            <option value="open">{{ copy.open }}</option>
+            <option value="resolved">{{ copy.resolved }}</option>
           </select>
         </label>
-        <button type="button" [disabled]="loading()" (click)="load()">更新</button>
+        <button type="button" [disabled]="loading()" (click)="load()">{{ copy.refresh }}</button>
       </div>
-      @if (loading()) { <p role="status">読み込み中…</p> }
-      @if (failed()) { <p role="alert">受信箱の操作を完了できませんでした。</p> }
+      @if (loading()) { <p role="status">{{ copy.loading }}</p> }
+      @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
       @if (inbox(); as data) {
-        <p>未読 {{ data.unreadCount }}件 @if (data.unresolvedReportCount !== undefined) { · 未解決の通報 {{ data.unresolvedReportCount }}件 }</p>
+        <p>
+          {{ copy.unreadCount(i18n.formatNumber(data.unreadCount)) }}
+          @if (data.unresolvedReportCount !== undefined) {
+            · {{ copy.unresolvedReportCount(i18n.formatNumber(data.unresolvedReportCount)) }}
+          }
+        </p>
         <ul class="aq-list">
           @for (entry of data.items; track entry.submission.id) {
             <li>
-              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">発表のフィードバック</a>
-              <p><time [attr.datetime]="entry.submission.submittedAt">{{ entry.submission.submittedAt | date:'medium' }}</time> · {{ entry.readerState.isRead ? '既読' : '未読' }}</p>
+              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">{{ copy.feedback }}</a>
+              <p>
+                <time [attr.datetime]="entry.submission.submittedAt">{{ i18n.formatDateTime(entry.submission.submittedAt, dateOptions) }}</time>
+                · {{ entry.readerState.isRead ? copy.read : copy.unread }}
+              </p>
               @for (answer of entry.submission.answers; track answer.id) {
-                @if (answer.visibility === 'visible') { <p>{{ answer.value }}</p> }
+                @if (answer.visibility === 'visible') { <p>{{ display(answer) }}</p> }
               }
-              <button type="button" [disabled]="busy()" (click)="toggle(entry)">{{ entry.readerState.isRead ? '未読にする' : '既読にする' }}</button>
+              <button type="button" [disabled]="busy()" (click)="toggle(entry)">{{ entry.readerState.isRead ? copy.markUnread : copy.markRead }}</button>
             </li>
-          } @empty { <li>表示できる回答はありません。</li> }
+          } @empty { <li>{{ copy.empty }}</li> }
         </ul>
         @if (data.nextCursor) {
-          <button type="button" [disabled]="loading()" (click)="load(data.nextCursor)">さらに表示</button>
+          <button type="button" [disabled]="loading()" (click)="load(data.nextCursor)">{{ copy.more }}</button>
         }
       }
     </section>
@@ -740,6 +1107,14 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
 export class AqFeedbackInbox {
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly i18n = inject(I18nService);
+  protected readonly dateOptions = { dateStyle: 'medium', timeStyle: 'medium' } as const;
+  protected get copy() { return AQ_FEEDBACK_INBOX_COPY[this.i18n.locale()]; }
+
+  protected display(answer: FeedbackAnswer): string {
+    return displayFeedbackAnswer(answer, this.copy);
+  }
+
   protected readonly inbox = signal<InboxPage | null>(null);
   protected readonly readFilter = signal('');
   protected readonly reportFilter = signal('');
