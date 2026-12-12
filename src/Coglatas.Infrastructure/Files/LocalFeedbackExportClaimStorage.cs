@@ -31,7 +31,7 @@ public sealed class LocalFeedbackExportClaimStorage(IOptions<FileStorageOptions>
         try
         {
             var claimDirectory = GetClaimDirectory(storageKey);
-            using var claimLock = OpenClaimLock(claimDirectory);
+            await using var claimLock = OpenClaimLock(claimDirectory);
             if (claimLock.Length != 0)
                 return Unavailable();
 
