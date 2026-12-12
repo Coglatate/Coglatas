@@ -35,6 +35,8 @@ internal sealed class StartupHook
         Listener.InstrumentPublished = (instrument, listener) =>
         {
             if (instrument.Meter.Name == "Coglatas.Aq" && instrument.Name == "coglatas.aq.admission.duration"
+                || instrument.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" && instrument.Name is
+                    "coglatas.aq.synthetic_submission.direct" or "coglatas.aq.synthetic_submission.queue_acquisition"
                 || instrument.Meter.Name == "Microsoft.AspNetCore.Hosting" && instrument.Name == "http.server.request.duration"
                 || instrument.Meter.Name == "Npgsql" && instrument.Name is
                     "db.client.connection.count" or "db.client.connection.max" or

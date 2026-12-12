@@ -18,3 +18,23 @@ launched binary, effective flags, observed admission route, fresh fixture,
 resource isolation, A/A repeatability, opposite-order arms and independent
 reconciliation evidence remain required by qualification.md.
 No measured improvement or production activation is claimed.
+
+## Route observation
+
+The independent AQ:SyntheticSubmissionRouteObservation flag registers an
+identity-free observer only with the existing explicit Test browser fixture.
+Keep this flag and observer settings identical in both comparison arms.
+It counts a scoped direct admission entry or the actual invocation of the
+queue acquisition path, including denied/cancelled acquisitions, not HTTP
+successes or committed submissions. Requests rejected before scoped
+resolution do not count. The existing guarded startup hook allows the two
+exact counter names and emits aggregate windows; the closed phase validator
+checks that each increment is exactly one and has no histogram. Neither
+counter exposes an identifier or arbitrary metric dimension.
+
+The meter and registration tests and the PostgreSQL route test are regression
+controls. The two-second host windows alone do not establish the exact timed
+offer/drain window. Independently verify the effective binary/flags, exclusive
+fixture, absence of other admissions, observer window and retained evidence
+before creating a comparison observation. No timed workload or qualification
+is performed by this change.

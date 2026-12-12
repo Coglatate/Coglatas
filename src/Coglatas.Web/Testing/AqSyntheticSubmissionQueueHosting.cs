@@ -14,12 +14,22 @@ public static class AqSyntheticSubmissionQueueHosting
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
-        if (services.Any(item => !item.IsKeyedService && item.ServiceType == typeof(IAqSyntheticSubmissionQueue)))
-            throw new InvalidOperationException("The synthetic submission queue must have one explicit host owner.");
+        if (services.Any(item => !item.IsKeyedService &&
+            (item.ServiceType == typeof(IAqSyntheticSubmissionQueue) ||
+             item.ServiceType == typeof(IAqSyntheticSubmissionRouteObserver))))
+            throw new InvalidOperationException("The synthetic submission diagnostics must have one explicit host owner.");
 
-        if (BrowserSmokeTestBoundary.IsEnabled(environmentName, browserSmokeSeedEnabled) &&
-            configuration.GetValue<bool>("AQ:SyntheticSubmissionQueue"))
+        if (!BrowserSmokeTestBoundary.IsEnabled(environmentName, browserSmokeSeedEnabled))
+            return services;
+
+        // Resolve both flags before changing DI. Observation is independent of
+        // the queue flag and can be identical in both comparison arms.
+        var queue = configuration.GetValue<bool>("AQ:SyntheticSubmissionQueue");
+        var observe = configuration.GetValue<bool>("AQ:SyntheticSubmissionRouteObservation");
+        if (queue)
             services.AddSingleton<IAqSyntheticSubmissionQueue, AqSyntheticSubmissionQueue>();
+        if (observe)
+            services.AddSingleton<IAqSyntheticSubmissionRouteObserver, AqSyntheticSubmissionRouteMetrics>();
 
         return services;
     }

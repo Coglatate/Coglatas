@@ -63,7 +63,7 @@ public sealed class FeedbackExportTestRuntimeRegistrationTests
 
         var runtime = Assert.Single(services, item => item.ServiceType == typeof(FeedbackExportRequestRuntime));
         Assert.Equal(ServiceLifetime.Scoped, runtime.Lifetime);
-        Assert.Equal(typeof(FeedbackExportRequestRuntime), runtime.ImplementationType);
+        Assert.NotNull(runtime.ImplementationFactory);
         var enrollment = Assert.Single(services, item => item.ServiceType == typeof(IFeedbackExportEnrollment));
         Assert.Equal(ServiceLifetime.Scoped, enrollment.Lifetime);
         Assert.Equal(typeof(EfFeedbackExportEnrollment), enrollment.ImplementationType);
@@ -74,6 +74,58 @@ public sealed class FeedbackExportTestRuntimeRegistrationTests
         Assert.Throws<InvalidOperationException>(() => FeedbackExportTestRuntime.Add(
             services, new TestEnvironment("Test"), Configuration(FixtureDatabase), FixtureRoot()));
         Assert.Equal(count, services.Count);
+    }
+
+    [Fact]
+    public void CompatibleLegacyCreationRegistersFacadeWithoutEnrollment()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var services = new ServiceCollection();
+        FeedbackExportTestRuntime.Add(services, new TestEnvironment("Test"), Configuration(FixtureDatabase),
+            FixtureRoot(), FeedbackExportCreationMode.Legacy);
+
+        var runtime = Assert.Single(services, item => item.ServiceType == typeof(FeedbackExportRequestRuntime));
+        Assert.Equal(ServiceLifetime.Scoped, runtime.Lifetime);
+        Assert.NotNull(runtime.ImplementationFactory);
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportEnrollment));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportMaintenanceAuthority));
+    }
+
+    [Fact]
+    public void RuntimeCompositionRejectsMissingUnexpectedAndAmbiguousEnrollment()
+    {
+        IServiceCollection services = new ServiceCollection();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FeedbackExportRequestHosting.AddRuntime(services, (FeedbackExportCreationMode)100));
+        Assert.Throws<InvalidOperationException>(() =>
+            FeedbackExportRequestHosting.AddRuntime(services, FeedbackExportCreationMode.Durable));
+        Assert.Empty(services);
+
+        services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
+        Assert.Throws<InvalidOperationException>(() =>
+            FeedbackExportRequestHosting.AddRuntime(services, FeedbackExportCreationMode.Legacy));
+        Assert.Single(services);
+
+        services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
+        Assert.Throws<InvalidOperationException>(() =>
+            FeedbackExportRequestHosting.AddRuntime(services, FeedbackExportCreationMode.Durable));
+        Assert.Equal(2, services.Count);
+    }
+
+    [Fact]
+    public void RuntimeCompositionCannotBeRepeatedOrSwitchCreationModeInPlace()
+    {
+        var services = new ServiceCollection();
+        Assert.Same(services, FeedbackExportRequestHosting.AddRuntime(services, FeedbackExportCreationMode.Legacy));
+        var existing = Assert.Single(services);
+        Assert.Throws<InvalidOperationException>(() =>
+            FeedbackExportRequestHosting.AddRuntime(services, FeedbackExportCreationMode.Legacy));
+        Assert.Throws<InvalidOperationException>(() =>
+            FeedbackExportRequestHosting.AddRuntime(services, FeedbackExportCreationMode.Durable));
+        Assert.Same(existing, Assert.Single(services));
     }
 
     private static IConfiguration Configuration(string database) => new ConfigurationBuilder()

@@ -88,6 +88,51 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
         });
 
+    [PostgreSqlFact]
+    public Task SyntheticRouteObservationCountsActualScopedPathAndNotMissingCode() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            using var queue = new AqSyntheticSubmissionQueue();
+            var observation = new SyntheticRouteObservation();
+            await CheckPathAsync(null, AqPublicSurveyService.Hash(survey.TargetCode), "ValidationFailed");
+            Assert.Equal(1, observation.Direct);
+            Assert.Equal(0, observation.Queue);
+            await CheckPathAsync(queue, AqPublicSurveyService.Hash(survey.TargetCode), "ValidationFailed");
+            Assert.Equal(1, observation.Direct);
+            Assert.Equal(1, observation.Queue);
+            await CheckPathAsync(null, AqPublicSurveyService.Hash(Guid.NewGuid().ToString("N")), "NotFound");
+            await CheckPathAsync(queue, AqPublicSurveyService.Hash(Guid.NewGuid().ToString("N")), "NotFound");
+            Assert.Equal(1, observation.Direct);
+            Assert.Equal(1, observation.Queue);
+
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.False(await db.Set<FormSubmission>().AnyAsync(row => row.SurveyTargetId == survey.TargetId));
+
+            async Task CheckPathAsync(IAqSyntheticSubmissionQueue? selectedQueue, string digest, string expected)
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                var store = new EfAqPublicSurveyStore(services.GetRequiredService<AppDbContext>(),
+                    services.GetRequiredService<ICurrentTenantAccessor>(),
+                    services.GetRequiredService<IAqPublicProjectionCodec>(), services.GetRequiredService<IClock>(),
+                    services.GetRequiredService<ISurveyFeedbackInvalidation>(), selectedQueue, observation);
+                var result = await store.SubmitAsync(digest, AqPublicSurveyService.Hash("synthetic-route-observation"),
+                    null, (_, _) => new AqPublicWriteDecision(AqPublicCommandResult.Reject("ValidationFailed")),
+                    CancellationToken.None);
+                Assert.Equal(expected, result.ErrorCode);
+                Assert.Null(result.Receipt);
+            }
+        });
+
+    private sealed class SyntheticRouteObservation : IAqSyntheticSubmissionRouteObserver
+    {
+        public int Direct { get; private set; }
+        public int Queue { get; private set; }
+        public void RecordDirectAdmission() => Direct++;
+        public void RecordQueueAcquisition() => Queue++;
+    }
+
     private sealed class SyntheticQueueScopeObservation(
         AqSyntheticSubmissionQueue queue, AppDbContext context) : IAqSyntheticSubmissionQueue
     {

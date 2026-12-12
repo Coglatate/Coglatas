@@ -18,7 +18,8 @@ public sealed class EfAqPublicSurveyStore(
     IAqPublicProjectionCodec codec,
     IClock clock,
     ISurveyFeedbackInvalidation invalidation,
-    IAqSyntheticSubmissionQueue? syntheticQueue = null) : IAqPublicSurveyStore
+    IAqSyntheticSubmissionQueue? syntheticQueue = null,
+    IAqSyntheticSubmissionRouteObserver? routeObserver = null) : IAqPublicSurveyStore
 {
     public Task<AqPublicProgram?> ReadProgramAsync(
         string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken, AqProgramFilters? filters = null) =>
@@ -189,6 +190,13 @@ public sealed class EfAqPublicSurveyStore(
                     if (campaignId is null)
                         return AqPublicCommandResult.Reject("NotFound");
                 }
+
+                // Count only the route actually reached after scoped resolution.
+                // No identity or request data is supplied to the Test observer.
+                if (syntheticQueue is null)
+                    routeObserver?.RecordDirectAdmission();
+                else
+                    routeObserver?.RecordQueueAcquisition();
 
                 using var permit = campaignId is { } id ? await syntheticQueue!.AcquireAsync(id, token) : null;
                 if (campaignId is not null && permit is null)
