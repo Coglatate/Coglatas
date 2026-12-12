@@ -36,6 +36,10 @@ TIMINGS = {
     *(f"ef.aq.transaction.{phase}.{value}" for phase in ("end", "occupied") for value in TRANSACTION_ENDS),
     *(f"ef.aq.lock.{kind}.held_until_end.{value}" for kind in ("campaign", "target") for value in TRANSACTION_ENDS),
 }
+ROUTE_COUNTERS = {
+    "coglatas.aq.synthetic_submission.direct",
+    "coglatas.aq.synthetic_submission.queue_acquisition",
+}
 GAUGES = {
     *(f"db.client.connection.count.{value}" for value in ("idle", "used", "other")),
     "db.client.connection.max",
@@ -57,7 +61,7 @@ def validate(window):
         raise ValueError("Invalid diagnostic duration bounds")
     counts = {}
     for name, row in window["metrics"].items():
-        if name not in TIMINGS and name not in GAUGES:
+        if name not in TIMINGS and name not in GAUGES and name not in ROUTE_COUNTERS:
             raise ValueError("Unexpected diagnostic metric name")
         if set(row) != {"Count", "Sum", "Max", "DurationBuckets"}:
             raise ValueError("Unexpected diagnostic metric fields")
@@ -67,6 +71,8 @@ def validate(window):
         if (len(histogram) != len(BUCKETS) + 1 or any(type(value) is not int or value < 0 for value in histogram)
                 or sum(histogram) != (row["Count"] if name in TIMINGS else 0)):
             raise ValueError("Invalid diagnostic metric histogram")
+        if name in ROUTE_COUNTERS and (row["Sum"] != row["Count"] or row["Max"] != 1):
+            raise ValueError("Invalid route invocation counter")
         counts[name] = row["Count"]
     return counts
 
@@ -76,6 +82,14 @@ def offline_contract():
     fixture = {"at": "2026-01-01T00:00:00+00:00", "elapsedMs": 2000, "durationBucketUpperSeconds": BUCKETS,
                "metrics": {metric: {"Count": 2, "Sum": .002, "Max": .001, "DurationBuckets": [2] + [0] * len(BUCKETS)}}}
     assert validate(fixture) == {metric: 2}
+    for name in ROUTE_COUNTERS:
+        route = deepcopy(fixture)
+        route["metrics"] = {name: {"Count": 2, "Sum": 2, "Max": 1, "DurationBuckets": [0] * (len(BUCKETS) + 1)}}
+        assert validate(route) == {name: 2}
+        for key, value in (("Sum", 1), ("Max", 2), ("Count", True), ("DurationBuckets", [1] + [0] * len(BUCKETS))):
+            invalid = deepcopy(route)
+            invalid["metrics"][name][key] = value
+            reject(invalid)
     for name in ("SELECT * FROM synthetic_private", "synthetic-tenant", "postgres://synthetic-secret", "ef.raw.command"):
         invalid = deepcopy(fixture)
         invalid["metrics"][name] = invalid["metrics"].pop(metric)
