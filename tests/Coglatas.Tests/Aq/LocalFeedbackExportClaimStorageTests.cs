@@ -91,6 +91,60 @@ public sealed class LocalFeedbackExportClaimStorageTests
         }
     }
 
+    [LinuxSharedMemoryFact]
+    public async Task StorageConfigurationMutationCannotRedirectExistingAdapterOrItsRetirementMarker()
+    {
+        var originalRoot = Directory.CreateDirectory(Path.Combine("/dev/shm", "aq-original-storage-" + Guid.NewGuid()));
+        var alternateRoot = Directory.CreateDirectory(Path.Combine("/dev/shm", "aq-alternate-storage-" + Guid.NewGuid()));
+        try
+        {
+            var settings = new FileStorageOptions { RootPath = originalRoot.FullName };
+            var storage = new LocalFeedbackExportClaimStorage(Options.Create(settings));
+            var alternate = new LocalFeedbackExportClaimStorage(Options.Create(new FileStorageOptions
+            {
+                RootPath = alternateRoot.FullName
+            }));
+            var (key, claim, manifests) = CreateClaim();
+            var artifactKey = FeedbackExportArtifactStorage.StorageKey(manifests[0]);
+            var token = CancellationToken.None;
+            using var originalBytes = new MemoryStream([42]);
+            using var alternateBytes = new MemoryStream([99]);
+
+            Assert.True((await alternate.SaveAsync(artifactKey, alternateBytes, "text/csv", token)).IsSuccess);
+            settings.RootPath = alternateRoot.FullName;
+            settings.Provider = "ObjectStorage";
+
+            Assert.True((await storage.SaveAsync(artifactKey, originalBytes, "text/csv", token)).IsSuccess);
+            Assert.Equal(new byte[] { 42 }, await File.ReadAllBytesAsync(
+                Path.Combine(originalRoot.FullName, artifactKey), token));
+            Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(
+                Path.Combine(alternateRoot.FullName, artifactKey), token));
+            Assert.True(await storage.ExistsAsync(artifactKey, token));
+            await using (var opened = await storage.OpenReadAsync(artifactKey, token))
+            {
+                Assert.Equal(42, opened.ReadByte());
+            }
+
+            Assert.True((await storage.SealAndDeleteAsync(key, claim, manifests, token)).IsSuccess);
+            Assert.False(await storage.ExistsAsync(artifactKey, token));
+            Assert.True(await alternate.ExistsAsync(artifactKey, token));
+            Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(
+                Path.Combine(alternateRoot.FullName, artifactKey), token));
+
+            var restarted = new LocalFeedbackExportClaimStorage(Options.Create(new FileStorageOptions
+            {
+                RootPath = originalRoot.FullName
+            }));
+            originalBytes.Position = 0;
+            Assert.False((await restarted.SaveAsync(artifactKey, originalBytes, "text/csv", token)).IsSuccess);
+        }
+        finally
+        {
+            originalRoot.Delete(recursive: true);
+            alternateRoot.Delete(recursive: true);
+        }
+    }
+
     private sealed class LinuxSharedMemoryFactAttribute : FactAttribute
     {
         public LinuxSharedMemoryFactAttribute()

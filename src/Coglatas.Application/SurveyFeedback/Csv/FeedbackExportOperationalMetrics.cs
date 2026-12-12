@@ -3,7 +3,7 @@ using System.Diagnostics.Metrics;
 namespace Coglatas.Application.SurveyFeedback.Csv;
 
 /// <summary>
-/// Explicit, inactive instrumentation of already returned export work and
+/// Explicit instrumentation of already returned export work and
 /// maintenance receipts. The caller owns this meter and separately establishes
 /// authority and telemetry access. No automatic collection, scheduling, alert
 /// policy, identity tags, timing or delivery evidence is introduced.
@@ -17,6 +17,9 @@ public sealed class FeedbackExportOperationalMetrics : IDisposable
     private readonly Counter<long> _reconciliations;
     private readonly Counter<long> _cleanups;
     private readonly Histogram<long> _queue;
+    private readonly Counter<long> _maintenancePages;
+    private readonly Counter<long> _maintenanceScopes;
+    private readonly Counter<long> _maintenanceCycles;
 
     public FeedbackExportOperationalMetrics()
     {
@@ -24,6 +27,9 @@ public sealed class FeedbackExportOperationalMetrics : IDisposable
         _reconciliations = _meter.CreateCounter<long>("coglatas.aq.export.reconciliation.observed");
         _cleanups = _meter.CreateCounter<long>("coglatas.aq.export.cleanup.observed");
         _queue = _meter.CreateHistogram<long>("coglatas.aq.export.queue.observed");
+        _maintenancePages = _meter.CreateCounter<long>("coglatas.aq.export.maintenance.page.observed");
+        _maintenanceScopes = _meter.CreateCounter<long>("coglatas.aq.export.maintenance.scope.observed");
+        _maintenanceCycles = _meter.CreateCounter<long>("coglatas.aq.export.maintenance.cycle.observed");
     }
 
     public void RecordWorkPage(FeedbackExportWorkPageResult result)
@@ -44,6 +50,47 @@ public sealed class FeedbackExportOperationalMetrics : IDisposable
 
     public void RecordMaintenance(FeedbackExportMaintenancePassResult result)
     {
+        ValidateMaintenance(result);
+        ObserveMaintenance(result);
+    }
+
+    // Only called after the cycle has validated and acknowledged a returned
+    // page. Validate every count partition before publishing any observation.
+    internal void RecordMaintenancePage(FeedbackExportMaintenanceDispatchResult page)
+    {
+        ValidateBound(page.Observations.Count);
+        foreach (var item in page.Observations)
+            if (item.Receipt is { } receipt)
+                ValidateMaintenance(receipt);
+
+        var unavailable = 0;
+        foreach (var item in page.Observations)
+        {
+            if (item.Receipt is { } receipt)
+                ObserveMaintenance(receipt);
+            else
+                unavailable++;
+        }
+
+        Add(_maintenancePages, 1, "completed");
+        Add(_maintenanceScopes, page.Observations.Count - unavailable, "completed");
+        Add(_maintenanceScopes, unavailable, "unavailable");
+    }
+
+    internal void RecordMaintenanceCycle(FeedbackExportMaintenanceCycleResult result)
+    {
+        if (result.CompletedPages is < 0 or > 100 || result.ObservedScopes < 0 ||
+            result.ObservedScopes > result.CompletedPages * 100 ||
+            result.UnavailableScopes < 0 || result.UnavailableScopes > result.ObservedScopes ||
+            (result.AuthorityUnavailable && result.SweepCompleted))
+            throw new ArgumentException("The maintenance cycle observation is invalid.");
+
+        Add(_maintenanceCycles, 1, result.AuthorityUnavailable ? "authority_unavailable" :
+            result.SweepCompleted ? "sweep_completed" : "page_budget_exhausted");
+    }
+
+    private static void ValidateMaintenance(FeedbackExportMaintenancePassResult result)
+    {
         var reconciliation = result.Reconciliation;
         var cleanup = result.Cleanup;
         var health = result.Health;
@@ -55,6 +102,14 @@ public sealed class FeedbackExportOperationalMetrics : IDisposable
         ValidatePartition(health.TotalCount, health.QueuedEligibleCount, health.RecoveryEligibleCount,
             health.LiveBuildingCount, health.ReadyCount, health.ExpiryDueCount, health.AttemptsExhaustedCount,
             health.FutureTransitionCount, health.TerminalCount);
+    }
+
+    private void ObserveMaintenance(FeedbackExportMaintenancePassResult result)
+    {
+        var reconciliation = result.Reconciliation;
+        var cleanup = result.Cleanup;
+        var health = result.Health;
+        var unchanged = (long)reconciliation.SelectedCount - reconciliation.ExpiredCount - reconciliation.ExhaustedCount;
 
         // No measurements are published until the entire receipt is validated.
         // A no-error cleanup includes an idempotent replay or no-op; it is not
