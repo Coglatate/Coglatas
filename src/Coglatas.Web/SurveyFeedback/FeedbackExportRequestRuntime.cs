@@ -5,17 +5,19 @@ using Coglatas.Domain.Entities;
 namespace Coglatas.Web.SurveyFeedback;
 
 /// <summary>
-/// Request-bound HTTP facade for explicitly enrolled durable exports.
-/// The host must separately register the approved enrollment and runtime;
+/// Request-bound HTTP facade for a compatible export host.
+/// An explicit creation mode controls new enrollment without changing stored routing;
 /// this class does not create a worker, principal, or source authority.
 /// </summary>
-public sealed class FeedbackExportRequestRuntime(FeedbackCsvService exports, IFeedbackExportEnrollment enrollment,
+public sealed class FeedbackExportRequestRuntime(FeedbackCsvService exports, IFeedbackExportEnrollment? enrollment,
     IFeedbackExportExecutionStore executions, FeedbackExportStoredGrantIssuer grants,
     FeedbackExportStoredDelivery delivery, IFeedbackExportStoredMutationBoundary mutations)
 {
     public Task<Result<FeedbackCsvRequestReceipt>> CreateAsync(Guid id, FeedbackCsvRequest request,
         string? key, string receiptId, CancellationToken token) =>
-        exports.RequestStoredAsync(id, request, key, receiptId, enrollment, token);
+        enrollment is null
+            ? exports.RequestAsync(id, request, key, receiptId, token)
+            : exports.RequestStoredAsync(id, request, key, receiptId, enrollment, token);
 
     public Task<Result<FeedbackCsvStatus>> StatusAsync(Guid id, CancellationToken token) =>
         RouteAsync(id, key => exports.StoredStatusAsync(key, executions, token), () => exports.StatusAsync(id, token), token);
