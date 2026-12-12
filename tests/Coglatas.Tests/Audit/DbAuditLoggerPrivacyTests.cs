@@ -55,8 +55,21 @@ public sealed class DbAuditLoggerPrivacyTests
     }
 
     [Theory]
+    [InlineData("aq.form.create")]
+    [InlineData("aq.form.duplicate")]
+    [InlineData("aq.form.template.instantiate")]
+    [InlineData("aq.form.version.publish-unlinked")]
+    [InlineData("aq.target.questions.publish-unlinked")]
+    [InlineData("aq.target.common-version.publish")]
+    [InlineData("aq.target.common-version.publish-unlinked")]
     [InlineData("TaskExecutionRunRequested")]
     [InlineData("RealtimeOutboxReplay")]
+    [InlineData("aq.form.draft.archive")]
+    [InlineData("aq.target.draft.archive")]
+    [InlineData("aq.form.draft.restore")]
+    [InlineData("aq.target.draft.restore")]
+    [InlineData("aq.distribution.qr.generate")]
+    [InlineData("aq.target.test-publication.repin")]
     [Trait("Scope", "Issue357")]
     public async Task RequiredMutationAuditActionsFailClosedWhenAuditStagingIsUnavailable(string action)
     {

@@ -29,6 +29,7 @@ keys=(
   security_migration
   security_image
   functional
+  aq_browser
 )
 
 write_output() {
@@ -96,6 +97,7 @@ security_migration=false
 security_image=false
 frontend_features=()
 functional=false
+aq_browser=false
 functional_reason="validated-documentation-only"
 
 # Only positively identified documentation is exempt from real-stack coverage.
@@ -110,9 +112,28 @@ while IFS= read -r -d '' functional_path; do
       ;;
     *) functional=true ;;
   esac
+  # Preserve the AQ suite owners and include shared runtime contracts that can
+  # invalidate browser evidence without editing an AQ feature file.
+  case "$functional_path" in
+    .github/workflows/ci.yml|tests/aq-acceptance/*|tests/Coglatas.Tests/Aq/*|frontend/src/app/features/aq/*|src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs) aq_browser=true ;;
+    src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Infrastructure/Persistence/SurveyFeedback/*|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/Feedback*.cs|src/Coglatas.Web/Controllers/FormsController.cs|src/Coglatas.Web/Controllers/PresentationFeedbackController.cs|infra/compose/test/aq-basic-browser.yml) aq_browser=true ;;
+    infra/compose/test/aq-cross-tenant-browser.yml|infra/compose/security/security.yml|infra/compose/test/real-backend-smoke.yml|scripts/ci/functional-compose-harness.sh|scripts/ci/package-pr-functional-runtime.sh|scripts/ci/restore-main-build-artifacts.sh|src/Coglatas.Domain/Entities/FormDesign*.cs|src/Coglatas.Domain/Entities/PublishedSurveyAppearance.cs) aq_browser=true ;;
+    src/Coglatas.Infrastructure/Persistence/FormRepository.cs|src/Coglatas.Infrastructure/Persistence/Configurations/Survey*.cs|src/Coglatas.Infrastructure/Persistence/Configurations/FormConfigurations.cs|src/Coglatas.Web/Controllers/SurveyFeedbackControllerBase.cs|scripts/ci/aq-basic-required-tests.txt|src/Coglatas.Web/SurveyFeedback/*|src/Coglatas.Application/Events/*|src/Coglatas.Application/Common/*) aq_browser=true ;;
+    src/Coglatas.Application/Security/*|src/Coglatas.Application/Tenancy/*|src/Coglatas.Domain/Common/*|src/Coglatas.Domain/Entities/IdentityEntities.cs|src/Coglatas.Infrastructure/Persistence/Migrations/*|src/Coglatas.Infrastructure/Migrations/*|src/Coglatas.Infrastructure/Persistence/AppDbContext.cs|src/Coglatas.Infrastructure/DependencyInjection.cs) aq_browser=true ;;
+    src/Coglatas.Web/Security/*|src/Coglatas.Web/Tenancy/*|src/Coglatas.Web/Program.cs|src/Coglatas.Web/Controllers/AuthController.cs|frontend/src/app/core/*|frontend/src/app/shared/*|frontend/src/app/app.routes.ts|global.json) aq_browser=true ;;
+    Directory.Build.*|Directory.Packages.*|NuGet.Config|nuget.config|package.json|package-lock.json|frontend/package*.json|governance/required-checks.json) aq_browser=true ;;
+    scripts/ci/route-main-ci-changes.sh|scripts/ci/test-route-main-ci-changes.sh|scripts/ci/test-required-pr-checks.py|scripts/ci/required_check_contract.py|scripts/ci/verify-trx-results.sh) aq_browser=true ;;
+  esac
 done < "$changed_file_list"
 if [[ "$functional" == "true" ]]; then
   functional_reason="runtime-or-unclassified-change"
+  base_ref="${BASE_REF:-}"
+  head_ref="${HEAD_REF:-}"
+  if [[ "${base_ref#refs/heads/}" == integration/aq-forms-expansion || "${head_ref#refs/heads/}" == integration/aq-forms-expansion ]]; then
+    aq_browser=true
+  fi
+else
+  aq_browser=false
 fi
 
 add_unique() {
@@ -562,6 +583,15 @@ while IFS= read -r -d '' path; do
       ;;
   esac
 
+  # AQ uses the shared Forms authority and its own native test namespace.
+  # Preserve every preexisting route and add the AQ regression owner for its
+  # product sources, UI changes and required-test manifest.
+  case "$path" in
+    src/Coglatas.Application/Forms/*|src/Coglatas.Application/SurveyFeedback/*|src/Coglatas.Domain/Entities/Survey*.cs|src/Coglatas.Domain/Entities/*FormEntities.cs|src/Coglatas.Domain/Entities/FormDesign*.cs|src/Coglatas.Domain/Entities/PublishedSurveyAppearance.cs|src/Coglatas.Infrastructure/Persistence/Aq*.cs|src/Coglatas.Infrastructure/Persistence/EfAq*.cs|src/Coglatas.Infrastructure/Persistence/FormRepository.cs|src/Coglatas.Infrastructure/Persistence/SurveyFeedback/*|src/Coglatas.Infrastructure/Persistence/Configurations/Survey*.cs|src/Coglatas.Infrastructure/Persistence/Configurations/FormConfigurations.cs|src/Coglatas.Web/Controllers/Aq*.cs|src/Coglatas.Web/Controllers/Feedback*.cs|src/Coglatas.Web/Controllers/PresentationFeedbackController.cs|src/Coglatas.Web/Controllers/SurveyFeedbackControllerBase.cs|src/Coglatas.Web/Controllers/FormsController.cs|frontend/src/app/features/aq/*|scripts/ci/aq-basic-required-tests.txt)
+      add_backend_scope "Aq"
+      ;;
+  esac
+
   # Frontend routing.
   case "$path" in
     frontend/package.json|frontend/package-lock.json|frontend/.npmrc|frontend/angular.json|frontend/tsconfig*.json)
@@ -753,6 +783,7 @@ if [[ -n "$summary_file" ]]; then
     echo "### CI routing"
     echo "- backend: $backend"
     echo "- Functional: $functional ($functional_reason)"
+    echo "- AQ browser regression: $aq_browser"
     echo "  - EF migration/model validation: $backend_ef"
     echo "  - main tests: $backend_tests ($backend_test_scope${backend_test_filter:+: $backend_test_filter})"
     echo "  - TASK-V1-PR07-B: $backend_pr07b"
