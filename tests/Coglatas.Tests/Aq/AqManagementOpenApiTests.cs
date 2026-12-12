@@ -170,7 +170,7 @@ public sealed class AqManagementOpenApiTests
         var appearanceResponses = pinnedAppearance.GetProperty("responses");
         Assert.True(appearanceResponses.TryGetProperty("409", out _));
         var pinnedAppearanceProperties = EnvelopeData(root, appearanceResponses, "200");
-        Assert.Equal(new[] { "targetVersionNo", "theme" },
+        Assert.Equal(["targetVersionNo", "theme"],
             pinnedAppearanceProperties.EnumerateObject().Select(item => item.Name).Order());
 
         var graphVersions = paths.GetProperty("/api/v1/core/forms/{formId}/versions/{versionId}/branch-graphs");
@@ -198,7 +198,7 @@ public sealed class AqManagementOpenApiTests
 
         var health = paths.GetProperty("/api/v1/core/events/{eventId}/survey-capacity-health")
             .GetProperty("get").GetProperty("responses");
-        Assert.Equal(new[] { "archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets" },
+        Assert.Equal(["archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets"],
             EnvelopeData(root, health, "200").EnumerateObject().Select(property => property.Name).Order());
         Assert.True(JsonSchema(root, health.GetProperty("404")).TryGetProperty("requestId", out _));
 

@@ -226,7 +226,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.All(audits, audit =>
             {
                 using var metadata = JsonDocument.Parse(audit.MetadataJson!);
-                Assert.Equal(new[] { "formDefinitionId", "sourceDraftRevision" },
+                Assert.Equal(["formDefinitionId", "sourceDraftRevision"],
                     metadata.RootElement.EnumerateObject().Select(property => property.Name).Order());
             });
             var currentPublic = await GetAsync(guest, publicRoute);

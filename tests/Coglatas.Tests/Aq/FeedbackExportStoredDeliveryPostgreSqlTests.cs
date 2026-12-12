@@ -98,11 +98,10 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 
             await using var fresh = CreateTenantContext(database, key.TenantId);
             var logs = await fresh.AuditLogs.AsNoTracking().Where(log => log.EntityId == grant.Id).OrderBy(log => log.Action).ToArrayAsync();
-            Assert.Equal(new[]
-            {
+            Assert.Equal([
                 "SurveyFeedbackCsvDeliveryAuthorized", "SurveyFeedbackJsonDeliveryAuthorized",
                 "SurveyFeedbackPdfDeliveryAuthorized", "SurveyFeedbackXlsxDeliveryAuthorized"
-            }, logs.Select(log => log.Action));
+            ], logs.Select(log => log.Action));
             Assert.All(logs, log =>
             {
                 Assert.Equal(key.RequesterId, log.ActorUserId);
