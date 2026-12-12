@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -81,6 +82,12 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var publicationEntry = Assert.Single(publication.GetProperty("items").EnumerateArray());
             Assert.Equal(versionId, publicationEntry.GetProperty("publicationId").GetGuid());
             Assert.Equal(revision, publicationEntry.GetProperty("draftRevision").GetInt64());
+            var typedPublication = Assert.IsType<AqFormHistoryItem>(
+                publicationEntry.Deserialize<AqFormHistoryItem>(JsonSerializerOptions.Web));
+            Assert.Equal(versionId, typedPublication.PublicationId);
+            Assert.Equal(revision, typedPublication.DraftRevision);
+            Assert.Equal("published", typedPublication.Kind);
+            Assert.Equal(host.Actor.Id, typedPublication.ActorRef);
             var detailRoute = $"{history}/publications/{versionId:D}";
             var immutable = await GetAsync(host.Client, detailRoute);
             var field = Assert.Single(immutable.GetProperty("fields").EnumerateArray());
