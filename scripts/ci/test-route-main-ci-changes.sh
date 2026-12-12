@@ -44,6 +44,8 @@ route_repo() {
     cd "$repo"
     BASE_SHA="$base" \
     HEAD_SHA="$head" \
+    BASE_REF="${5:-}" \
+    HEAD_REF="${6:-}" \
     GITHUB_SHA="$head" \
     GITHUB_EVENT_NAME="$event" \
     GITHUB_OUTPUT="$output" \
@@ -97,7 +99,7 @@ route_boolean_keys=(
   backend backend_ef backend_tests backend_pr07b backend_pr07c backend_pr07d
   frontend frontend_build frontend_unit frontend_architecture frontend_license_guard
   frontend_storybook frontend_playwright avmig_contract avmig_selftests security
-  security_dotnet security_compose security_migration security_image functional
+  security_dotnet security_compose security_migration security_image functional aq_browser
 )
 
 assert_output_contract() {
@@ -750,5 +752,96 @@ for feature_case in newline list-separator valid; do
     assert_routes "$output" "unsafe frontend feature $feature_case" frontend_unit_scope=full frontend_unit_features=
   fi
 done
+
+# Shared Forms changes retain the ordinary Forms namespace and add AQ. A
+# frontend-only change and a manifest-only change must not omit AQ evidence.
+# Content-based routing may select another owner for a survey controller or
+# entity; retain that owner as well as AQ.
+for aq_input in \
+  src/Coglatas.Application/Forms/SurveyManagement/Probe.cs \
+  src/Coglatas.Domain/Entities/SurveySubmissionEntities.cs \
+  src/Coglatas.Infrastructure/Persistence/AqSurveyManagementRepository.cs \
+  src/Coglatas.Web/Controllers/AqSurveyManagementController.cs \
+  frontend/src/app/features/aq/aq-management.ts \
+  scripts/ci/aq-basic-required-tests.txt; do
+  repo="$tmp_root/aq-routing-$(basename "$aq_input")"
+  init_repo "$repo" Aq Forms PostgreSql Workspaces
+  mkdir -p "$repo/$(dirname "$aq_input")"
+  printf 'WorkspaceProbe original\n' > "$repo/$aq_input"
+  base="$(commit_all "$repo" base)"
+  printf 'WorkspaceProbe changed\n' > "$repo/$aq_input"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head")"
+  assert_routes "$output" "AQ basic owner $aq_input" backend=true backend_tests=true backend_test_scope=scoped aq_browser=true
+  filter="$(value_of "$output" backend_test_filter)"
+  assert_contains "|$filter|" '|FullyQualifiedName~Coglatas.Tests.Aq|' "AQ native owner $aq_input"
+  case "$aq_input" in
+    src/Coglatas.Application/Forms/*)
+      assert_contains "|$filter|" '|FullyQualifiedName~Coglatas.Tests.Forms|' "shared Forms owner retained"
+      ;;
+    src/Coglatas.Domain/Entities/*|src/Coglatas.Infrastructure/Persistence/*)
+      assert_contains "|$filter|" '|FullyQualifiedName~Coglatas.Tests.PostgreSql|' "PostgreSQL owner retained"
+      ;;
+    frontend/*)
+      assert_routes "$output" "AQ frontend routing retained" frontend=true frontend_build=true frontend_playwright=true
+      ;;
+  esac
+done
+
+# Exercise browser-only owners, shared runtime inputs, and the current Web
+# SurveyFeedback composition root even outside the AQ integration branch.
+aq_case=0
+for aq_input in \
+  tests/aq-acceptance/run-basic-host.mjs \
+  tests/Coglatas.Tests/Aq/Probe.cs \
+  src/Coglatas.Web/SurveyFeedback/FeedbackExportSessionWorkRunner.cs \
+  src/Coglatas.Application/Events/Probe.cs \
+  src/Coglatas.Infrastructure/Persistence/Migrations/Probe.cs \
+  frontend/src/app/core/auth/probe.ts \
+  governance/required-checks.json \
+  scripts/ci/route-main-ci-changes.sh; do
+  aq_case=$((aq_case + 1))
+  repo="$tmp_root/aq-browser-$aq_case"
+  init_repo "$repo" Aq Forms
+  mkdir -p "$repo/$(dirname "$aq_input")"
+  printf 'Original\n' > "$repo/$aq_input"
+  base="$(commit_all "$repo" base)"
+  printf 'Changed\n' > "$repo/$aq_input"
+  head="$(commit_all "$repo" head)"
+  output="$(route_repo "$repo" "$base" "$head" merge_group)"
+  assert_routes "$output" "AQ browser owner $aq_input" functional=true aq_browser=true
+done
+
+repo="$tmp_root/aq-browser-scope"
+init_repo "$repo"
+mkdir -p "$repo/frontend/src/app/features/projects" "$repo/docs"
+printf 'Original\n' > "$repo/frontend/src/app/features/projects/probe.ts"
+printf 'Original\n' > "$repo/docs/plan.md"
+base="$(commit_all "$repo" base)"
+printf 'Changed\n' > "$repo/frontend/src/app/features/projects/probe.ts"
+head="$(commit_all "$repo" unrelated-runtime)"
+output="$(route_repo "$repo" "$base" "$head" pull_request main topic/project)"
+assert_routes "$output" "unrelated runtime" functional=true aq_browser=false
+output="$(route_repo "$repo" "$base" "$head" pull_request integration/aq-forms-expansion topic/project)"
+assert_routes "$output" "AQ integration target" functional=true aq_browser=true
+output="$(route_repo "$repo" "$base" "$head" pull_request main integration/aq-forms-expansion)"
+assert_routes "$output" "AQ integration source" functional=true aq_browser=true
+output="$(route_repo "$repo" "$base" "$head" merge_group refs/heads/integration/aq-forms-expansion refs/heads/gh-readonly-queue/test)"
+assert_routes "$output" "AQ integration merge group" functional=true aq_browser=true
+printf 'Changed\n' > "$repo/docs/plan.md"
+docs_head="$(commit_all "$repo" docs-only)"
+output="$(route_repo "$repo" "$head" "$docs_head" pull_request integration/aq-forms-expansion topic/docs)"
+assert_documentation_only "$output" "AQ integration documentation only"
+
+# A rename out of an AQ owner must still select the suite (both endpoints).
+repo="$tmp_root/aq-browser-rename"
+init_repo "$repo"
+mkdir -p "$repo/tests/aq-acceptance" "$repo/docs"
+printf 'Probe\n' > "$repo/tests/aq-acceptance/probe.txt"
+base="$(commit_all "$repo" base)"
+git -C "$repo" mv tests/aq-acceptance/probe.txt docs/probe.txt
+head="$(commit_all "$repo" rename)"
+output="$(route_repo "$repo" "$base" "$head" merge_group)"
+assert_routes "$output" "AQ browser rename out" functional=true aq_browser=true
 
 echo "route-main-ci-changes regression tests passed ($(wc -l < "$tmp_root/router-invocations.txt") route invocations)"
