@@ -94,7 +94,7 @@ public sealed partial class AqSurveyManagementService
             return Failure<CommonVersionRolloutPlan>(authorizedForm.ErrorDetail!);
 
         var targets = await store.PageAsync<SurveyTarget>(target => target.CampaignId == campaign.Id &&
-            target.TenantId == campaign.TenantId && target.EventId == campaign.EventId && targetIds.Contains(target.Id),
+            target.TenantId == campaign.TenantId && target.EventId == campaign.EventId && Enumerable.Contains(targetIds, target.Id),
             null, targetIds.Length, cancellationToken);
         var next = await store.FindCommonVersionAsync(campaign.FormDefinitionId, versionId, cancellationToken);
         if (targets.Count != targetIds.Length || next is null)
@@ -105,9 +105,9 @@ public sealed partial class AqSurveyManagementService
 
         var presentationIds = targets.Select(target => target.PresentationId).ToArray();
         var presentations = (await store.PageAsync<Presentation>(presentation => presentation.EventId == scope.Event.Id &&
-            presentationIds.Contains(presentation.Id), null, targetIds.Length, cancellationToken)).ToDictionary(item => item.Id);
+            Enumerable.Contains(presentationIds, presentation.Id), null, targetIds.Length, cancellationToken)).ToDictionary(item => item.Id);
         var schemaIds = targets.Select(target => target.PublishedSchemaId).OfType<Guid>().ToArray();
-        var currentSchemas = (await store.PageAsync<PublishedSurveySchema>(schema => schemaIds.Contains(schema.Id),
+        var currentSchemas = (await store.PageAsync<PublishedSurveySchema>(schema => Enumerable.Contains(schemaIds, schema.Id),
             null, targetIds.Length, cancellationToken)).ToDictionary(schema => schema.Id);
         var targetsById = targets.ToDictionary(target => target.Id);
         var previousVersions = new Dictionary<Guid, FormVersion?>();

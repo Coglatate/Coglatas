@@ -448,7 +448,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
 
             var disjoint = await AddTargetAsync("Disjoint presentation");
             var disjointIds = new[] { omitted.Id, disjoint.Id };
-            var disjointBindings = bindings.Where(row => disjointIds.Contains(row.Id));
+            var disjointBindings = bindings.Where(row => Enumerable.Contains(disjointIds, row.Id));
             var disjointBefore = await disjointBindings.ToListAsync();
             var disjointSchemasBefore = await db.Set<PublishedSurveySchema>().CountAsync();
             var disjointAuditsBefore = await db.AuditLogs.CountAsync();
