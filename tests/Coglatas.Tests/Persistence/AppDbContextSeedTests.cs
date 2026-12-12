@@ -33,6 +33,121 @@ public sealed class AppDbContextSeedTests
     }
 
     [Fact]
+    public async Task OnPremSeedRejectsMismatchedExistingTenantWithoutCreatingOrChangingRows()
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetPlatformScope();
+        await using var dbContext = CreateDbContext(currentTenant);
+        var existing = await AppDbContextSeed.SeedDefaultTenantAsync(
+            dbContext, new TenancyOptions { DefaultTenantSlug = "default" });
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions
+            {
+                AppMode = AppMode.OnPremSingleTenant,
+                DefaultTenantSlug = "aq"
+            }));
+
+        Assert.Equal("The configured on-prem tenant does not match the existing database.", failure.Message);
+        var remaining = Assert.Single(await dbContext.Tenants.AsNoTracking().ToListAsync());
+        Assert.Equal(existing.Id, remaining.Id);
+        Assert.Equal("default", remaining.Slug);
+        Assert.Equal(TenantStatus.Active, remaining.Status);
+        Assert.Empty(await dbContext.Users.ToListAsync());
+        Assert.Empty(await dbContext.TenantUsers.ToListAsync());
+        Assert.Empty(await dbContext.Plans.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(TenantStatus.Suspended, false)]
+    [InlineData(TenantStatus.Archived, false)]
+    [InlineData(TenantStatus.Deleted, false)]
+    [InlineData(TenantStatus.Active, true)]
+    public async Task OnPremSeedRejectsInactiveOrDeletedConfiguredTenant(TenantStatus status, bool deleted)
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetPlatformScope();
+        await using var dbContext = CreateDbContext(currentTenant);
+        var tenant = await AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions());
+        tenant.Status = status;
+        if (deleted)
+        {
+            tenant.MarkDeleted(DateTimeOffset.UtcNow);
+        }
+        await dbContext.SaveChangesAsync();
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions
+            {
+                AppMode = AppMode.OnPremSingleTenant,
+                DefaultTenantSlug = "default"
+            }));
+
+        Assert.Equal("The configured on-prem tenant is inactive or deleted.", failure.Message);
+        var remaining = Assert.Single(await dbContext.Tenants.AsNoTracking().ToListAsync());
+        Assert.Equal(tenant.Id, remaining.Id);
+        Assert.Equal(status, remaining.Status);
+        Assert.Equal(deleted, remaining.DeletedAt.HasValue);
+    }
+
+    [Fact]
+    public async Task OnPremSeedUsesExactNormalizedConfiguredTenantAndRemainsIdempotent()
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetPlatformScope();
+        await using var dbContext = CreateDbContext(currentTenant);
+        var options = new TenancyOptions
+        {
+            AppMode = AppMode.OnPremSingleTenant,
+            DefaultTenantSlug = " Restored-AQ "
+        };
+        var first = await AppDbContextSeed.SeedDefaultTenantAsync(dbContext, options);
+        var second = await AppDbContextSeed.SeedDefaultTenantAsync(dbContext, options);
+
+        Assert.Equal("restored-aq", first.Slug);
+        Assert.Equal(first.Id, second.Id);
+        Assert.Single(await dbContext.Tenants.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task OnPremSeedRejectsMissingSlugWithoutCreatingTenant(string slug)
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetPlatformScope();
+        await using var dbContext = CreateDbContext(currentTenant);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions
+            {
+                AppMode = AppMode.OnPremSingleTenant,
+                DefaultTenantSlug = slug
+            }));
+
+        Assert.Equal("On-prem tenant seeding requires a configured default tenant slug.", failure.Message);
+        Assert.Empty(await dbContext.Tenants.ToListAsync());
+    }
+
+    [Fact]
+    public async Task SaasSeedPreservesExistingFallbackContract()
+    {
+        var currentTenant = new CurrentTenantService();
+        currentTenant.SetPlatformScope();
+        await using var dbContext = CreateDbContext(currentTenant);
+        var first = await AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions());
+        var second = await AppDbContextSeed.SeedDefaultTenantAsync(dbContext, new TenancyOptions
+        {
+            AppMode = AppMode.SaaS,
+            DefaultTenantSlug = "another-slug"
+        });
+
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal("default", second.Slug);
+        Assert.Single(await dbContext.Tenants.ToListAsync());
+    }
+
+    [Fact]
     public async Task LocalAdminSeedCreatesMissingAdminAndDoesNotReconcileExistingAdmin()
     {
         var currentTenant = new CurrentTenantService();
