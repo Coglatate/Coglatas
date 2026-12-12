@@ -70,8 +70,10 @@ probe adaptation before enabling CD.
 After merging the deployment PR, configure the environment and VM. Confirm the
 current Main CI completed successfully and its main-build-artifacts artifact
 is available (currently retained seven days). Enable the repository variable
-and run AQ Azure CD manually from main, approving the environment job. Later
-successful Main CI pushes trigger it automatically. A failed CI, superseded
+and run AQ Azure CD manually from main, approving the environment job. Later Main pushes start a read-only gate that polls the exact push's Main CI
+run (up to three hours) and deploys only on success. A failed or superseded
+run does not deploy; if the failed CI is subsequently rerun successfully,
+manually dispatch AQ Azure CD from main. A failed CI, superseded
 Main, mismatched producer SHA, invalid transfer hash, mismatched Docker image
 ID, failed migration or failed readiness/security probe must not receive an
 AQ_DEPLOY_OK acknowledgement.
@@ -102,7 +104,8 @@ tenant isolation, AQ survey lifecycle, file storage and restart persistence,
 and recovery with synthetic data. A successful CD receipt alone is not an
 AQ release GO decision or evidence of production capacity. The existing
 Main CI, required checks, release supply-chain workflow, and held capabilities
-remain unchanged.
+remain unchanged. The governance registry explicitly scopes the new OIDC
+permission to the protected deploy job; this addition requires owner review.
 
 ## Static qualification
 
