@@ -166,9 +166,7 @@ jobs:
             --scripts @deploy/azure/receive.sh \
             --parameters "$AZURE_STORAGE_ACCOUNT" "$AZURE_STORAGE_CONTAINER" "$blob" "$digest" "$CANDIDATE_SHA" \
             --only-show-errors --output json)"
-          # Action Run Command may report an ARM success even if the script fails.
-          jq -er --arg marker "AQ_DEPLOY_OK $CANDIDATE_SHA $digest" \
-            '[.value[] | select(.code | ascii_downcase | endswith("/stdout/succeeded")) | .message | split("\n")[] | select(. == $marker)] | length == 1' \
-            <<<"$response" >/dev/null
+          # Require the exact receipt from stdout, not an ARM success alone.
+          printf '%s\n' "$response" | python3 deploy/azure/verify-run-command.py "$CANDIDATE_SHA" "$digest"
           printf 'Deployed qualified Main %s (CI run %s, attempt %s).\n' \
             "$CANDIDATE_SHA" "$SOURCE_RUN" "$SOURCE_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"

@@ -2,8 +2,8 @@
 
 This opt-in pipeline deploys the exact licensed runtime produced by a successful
 current Main CI push. It does not build the Angular or runtime image on the VM,
-publish the licensed image publicly, change any AQ feature flags or certify the
-release. It does not supersede the existing AQ acceptance decision. Keep
+publish the licensed image publicly, silently enable any AQ feature flags or
+certify the release. It does not supersede the existing AQ acceptance decision. Keep
 AQ_AZURE_CD_ENABLED unset until the owner approves the applicable deployment
 scope and verifies the target with synthetic data. This is a new single-tenant
 Coglatas deployment, not an AQ-only API or separate executable. It is not an
@@ -49,7 +49,18 @@ example in this directory, owned by root with mode 0600. Use a unique high
 entropy hexadecimal DB_PASSWORD and the real DNS hostname. Never source or
 commit the environment file. The database password must remain stable across
 deployments; change it only through a separately coordinated database operation.
-Keep the default tenant slug stable. The optional initial admin seed uses the
+For a new Azure database use AQ_TENANT_SLUG=default, the slug inserted by
+MultiTenantFoundation. For an existing database the configured slug must match
+an active, nondeleted tenant. The preflight checks the existing tenant before
+stopping the app; it does not rename or create an alternate tenant. The
+historical Azure example used aq, which is incompatible with a fresh migrated
+database. Correct that configuration only after checking the actual tenant.
+Keep the default tenant slug stable.
+AQ_ENABLE_PUBLIC_SURVEYS defaults to false and maps to the runtime setting
+AQ__EnablePublicSurveys. Only set it true after separate owner approval and
+the public-route checks in docs/verification/aq-restricted-pilot-admission.md.
+The deployment does not grant access to held features or imply release GO.
+The optional initial admin seed uses the
 existing supported bootstrap contract; set its three account fields and enable
 it for first startup only. Disable the seed and remove its password after
 provisioning; redeploy to remove the bootstrap settings from the container.
@@ -98,6 +109,14 @@ If an update fails, stop admission, inspect the VM and migration state, and
 perform an owner-approved compatible recovery. Never automatically roll back
 an image across an uncertain or changed database schema. A VM Run Command has
 a finite execution limit; investigate an uncertain timeout before retrying.
+The action can return either a combined Linux provisioning result with
+explicit stdout/stderr sections or separate component stdout/stderr results.
+The CI verifier requires a successful result, exactly one matching commit and
+bundle digest receipt in stdout, and no remote stderr; it rejects ambiguous,
+failed, or malformed responses without logging raw remote output. If the VM
+has the matching successful receipt and healthy containers but acknowledgement
+fails, investigate that boundary before triggering another deployment. Disable
+the CD opt-in before merging a repair if an automatic deployment is not desired.
 
 The first deployment must separately exercise public HTTPS sign-in, role and
 tenant isolation, AQ survey lifecycle, file storage and restart persistence,
