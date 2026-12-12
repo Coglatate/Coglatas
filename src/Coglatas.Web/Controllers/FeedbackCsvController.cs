@@ -20,7 +20,7 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
 [ProducesResponseType<RateLimitResponse>(StatusCodes.Status429TooManyRequests, "application/json")]
-public sealed class FeedbackCsvController(FeedbackCsvService exports, FeedbackExportTestRuntime? durable = null) : ControllerBase
+public sealed class FeedbackCsvController(FeedbackCsvService exports, FeedbackExportRequestRuntime? durable = null) : ControllerBase
 {
     internal const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
