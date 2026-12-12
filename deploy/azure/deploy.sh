@@ -37,6 +37,19 @@ rm "$release/runtime-image.tar.gz"
 existing="$("${compose[@]}" ps -a -q postgres)"
 "${compose[@]}" up -d --wait --wait-timeout 180 postgres
 "${compose[@]}" stop app
+# Failure after stopping the old app must not admit traffic to an unverified image.
+headers=""
+cleanup() {
+  status=$?
+  if [[ -n "$headers" ]]; then
+    rm -f "$headers"
+  fi
+  if (( status != 0 )); then
+    "${compose[@]}" stop app || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
 if [[ -n "$existing" ]]; then
   backup="$(mktemp -d "$root/backups/pre-$sha.XXXXXXXX")"
   "${compose[@]}" exec -T postgres pg_dump -U coglatas -d coglatas -Fc --no-owner >"$backup/database.dump"
@@ -51,12 +64,11 @@ fi
 container_id="$("${compose[@]}" ps -q app)"
 [[ -n "$container_id" && "$(docker inspect "$container_id" --format '{{.Image}}')" == "$image_id" ]]
 # Check the actual public tunnel, not just the in-container healthcheck.
-curl --proto '=https' --fail --silent --show-error --max-time 20 --retry 5 \
-  "https://$host/health/ready" >/dev/null
+[[ "$(curl --proto '=https' --fail --silent --show-error --max-time 20 --retry 5 \
+  -o /dev/null -w '%{http_code}' "https://$host/health/ready")" == 200 ]]
 headers="$(mktemp "$release/csrf-headers.XXXXXXXX")"
-trap 'rm -f "$headers"' EXIT
-curl --proto '=https' --fail --silent --show-error --max-time 20 \
-  -D "$headers" -o /dev/null "https://$host/api/security/csrf-token"
+[[ "$(curl --proto '=https' --fail --silent --show-error --max-time 20 \
+  -D "$headers" -o /dev/null -w '%{http_code}' "https://$host/api/security/csrf-token")" == 200 ]]
 grep -qi '^Strict-Transport-Security:' "$headers"
 grep -qiE '^Set-Cookie: .*;[[:space:]]*Secure([;[:space:]]|$)' "$headers"
 # The source directory stays available for audit and operator inspection.

@@ -68,7 +68,6 @@ jobs:
       actions: read
       id-token: write
     env:
-      GH_TOKEN: ${{ github.token }}
       CANDIDATE_SHA: ${{ needs.gate.outputs.sha }}
       SOURCE_RUN: ${{ needs.gate.outputs.run_id }}
       SOURCE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
@@ -118,6 +117,8 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Recheck admission and transfer private bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -132,6 +133,8 @@ jobs:
           printf '%s\n' "$blob" > "$RUNNER_TEMP/aq-blob"
 
       - name: Execute VM deployment and verify acknowledgement
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail

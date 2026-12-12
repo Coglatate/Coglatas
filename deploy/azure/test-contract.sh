@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-bash -n check-candidate.sh receive.sh deploy.sh
+for script in check-candidate.sh receive.sh deploy.sh test-contract.sh; do
+  bash -n "$script"
+done
 export AQ_RUNTIME_IMAGE=coglatas-main-runtime:0123456789012345678901234567890123456789
 export AQ_SOURCE_DIR="$PWD"
 export AQ_PUBLIC_HOST=aq.example.test

@@ -81,7 +81,8 @@ identity, verifies the SHA-256 bundle and image identity, pulls pinned
 prerequisites, stops the app, saves a database dump and upload/key archive for
 existing databases, migrates from the same Main source, and starts the exact
 image. No automatic volume deletion, prune, database downgrade or rollback
-is performed. It verifies the live container image ID, public readiness,
+is performed. A failed post-stop operation stops the unverified application and requires
+operator recovery. It verifies the live container image ID, public readiness,
 HSTS and Secure cookie issuance. State is under /srv/coglatas-aq; current and
 last-success refer to the last successful release, not necessarily the live
 container after a failed deployment. Inspect actual Docker state as well.
