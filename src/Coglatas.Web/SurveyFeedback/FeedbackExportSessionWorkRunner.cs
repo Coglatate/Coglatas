@@ -29,7 +29,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         return RunAuthorizedAsync(anchorId, (factory, key, token) =>
             new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory)
                 .RunPageAsync(key.TenantId, key.RequesterId, lease, maximumAttempts, after, limit, token),
-            cancellationToken, observations is null ? null : observations.RecordWorkPage);
+            cancellationToken, receipt => observations?.RecordWorkPage(receipt with { Continuation = null }));
     }
 
     /// <summary>

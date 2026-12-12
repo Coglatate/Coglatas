@@ -16,7 +16,8 @@ runner's final current-session/anchor check succeeds. Detached requests,
 denied anchors, cancelled/unknown executions and failed final authorization
 do not publish a receipt. An authorized replay can report no_eligible_work;
 an empty page emits no attempt increments. The single-attempt and page paths
-share the same seven fixed outcome labels and do not double count a page as
+share the same seven fixed outcome labels. The observation bridge receives
+only counts, with continuation removed, and does not double count a page as
 single attempts. No request, actor, tenant, claim, cursor, source or artifact
 identity is emitted by the bridge. These are returned observations, not
 distinct jobs, delivery evidence or proof of current authorization.

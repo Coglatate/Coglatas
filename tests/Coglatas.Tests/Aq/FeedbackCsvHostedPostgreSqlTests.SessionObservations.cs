@@ -72,7 +72,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 Assert.Equal(2, pages.Length);
                 Assert.Equal(1, pages[0].SelectedCount);
                 Assert.Equal(1, pages[0].ReadyCount);
-                Assert.NotNull(pages[0].Continuation);
+                Assert.Null(pages[0].Continuation);
                 Assert.Equal(default(FeedbackExportWorkPageResult), pages[1]);
                 await AssertExportStatusAsync(host.Client, $"/api/v1/core/presentation-feedback-exports/{firstId:D}", "ready", 1);
                 await AssertExportStatusAsync(host.Client, $"/api/v1/core/presentation-feedback-exports/{secondId:D}", "ready", 1);
