@@ -28,8 +28,8 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
     {
         var versions = Rows<FormVersion>().Where(version => version.FormDefinitionId == formId);
         var rows = Rows<AuditLog>().Where(entry => entry.EntityType == "AqSurveyManagement" &&
-            ((entry.EntityId == formId && formActions.Contains(entry.Action)) ||
-                (publicationActions.Contains(entry.Action) &&
+            ((entry.EntityId == formId && Enumerable.Contains(formActions, entry.Action)) ||
+                (Enumerable.Contains(publicationActions, entry.Action) &&
                     versions.Any(version => version.Id == entry.EntityId && version.TenantId == entry.TenantId))));
         if (after is { } id)
         {
@@ -129,7 +129,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
     public async Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken)
     {
         var ids = await Rows<PublishedSurveySchemaField>()
-            .Where(field => schemaIds.Contains(field.PublishedSurveySchemaId))
+            .Where(field => Enumerable.Contains(schemaIds, field.PublishedSurveySchemaId))
             .Select(field => field.PublishedSurveySchemaId)
             .Distinct()
             .ToArrayAsync(cancellationToken);
