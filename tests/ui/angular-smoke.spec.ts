@@ -2093,7 +2093,7 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
   });
 
   test('renders the mobile shell drawer without legacy route exposure', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 320, height: 700 });
     await page.goto('/app/workspaces');
 
     await waitForWorkspaceShellReady(page, { mobile: true });
@@ -2115,6 +2115,11 @@ test.describe('MVP-A P0 Angular frontend smoke', () => {
       await expect(page.locator(`a[href="${legacyRoute}"]`)).toHaveCount(0);
     }
 
+    const projectsLink = mobileNavigation.getByRole('link', { name: 'Projects', exact: true });
+    await expect(projectsLink).not.toBeInViewport();
+    await projectsLink.click();
+    await expect(page).toHaveURL(/\/app\/projects$/);
+    await expect(mobileNavigation).toHaveAttribute('aria-hidden', 'true');
     await expectHealthyAngularPage(page);
   });
 

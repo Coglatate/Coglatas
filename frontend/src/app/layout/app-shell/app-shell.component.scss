@@ -138,6 +138,10 @@
     transition: transform var(--coglatas-duration-normal) var(--coglatas-ease-standard);
   }
 
+  .app-shell__mobile-drawer > app-feature-menu {
+    height: 100%;
+  }
+
   .app-shell__mobile-drawer:focus {
     outline: none;
   }
