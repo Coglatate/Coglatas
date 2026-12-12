@@ -26,7 +26,7 @@ import { AqDesignImagePicker } from './aq-design-image-picker';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
-import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
+import { AqWorkspaceAccessPanel } from './aq-workspace-access-panel';
 import { aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
@@ -2411,15 +2411,14 @@ export class AqManagement {
 
 
 @Component({
-  imports: [RouterLink, DatePipe, AqWorkspaceSurveyLink],
+  imports: [RouterLink, DatePipe, AqWorkspaceAccessPanel],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" lang="ja">
       <a routerLink="/aq/feedback">発表一覧へ</a>
-      <h1>運営する発表イベント</h1>
-      @if (workspaceSelection().workspaceId; as workspaceId) {
-        <app-aq-workspace-survey-link [workspaceId]="workspaceId" />
-      }
+      <h1>Forms / AQ</h1>
+      <app-aq-workspace-access-panel [workspaceId]="workspaceSelection().workspaceId" />
+      <h2>運営する発表イベント</h2>
       @if (busy()) { <p role="status">読み込み中…</p> }
       @if (failed()) {
         <p role="alert">イベント一覧を読み込めませんでした。</p>
