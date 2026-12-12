@@ -178,7 +178,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             connection, transaction);
         call.Parameters.AddWithValue("tenant", tenantId);
         call.Parameters.AddWithValue("reference", historyReference);
-        var denied = await Assert.ThrowsAsync<PostgresException>(() => call.ExecuteScalarAsync());
+        var denied = await Assert.ThrowsAsync<PostgresException>(call.ExecuteScalarAsync);
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
         Assert.Contains("database owner role", denied.MessageText, StringComparison.Ordinal);
         await transaction.RollbackAsync();

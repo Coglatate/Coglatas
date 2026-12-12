@@ -190,7 +190,7 @@ public sealed class FeedbackExportArtifactStorage(IFileStorageService storage, I
             var bytes = item.Content.ToArray();
             if (!string.Equals(Digest(bytes), item.ContentSha256, StringComparison.Ordinal))
                 return Invalid<RenderedFeedbackExportArtifact[]>();
-            artifacts.Add(new RenderedFeedbackExportArtifact(item.Format, bytes, item.ContentSha256));
+            artifacts.Add(item with { Content = bytes });
         }
 
         return artifacts.Count == 4
