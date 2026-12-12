@@ -52,6 +52,76 @@ public sealed class FeedbackExportOperationalMetricsTests
             ("ready", 0), ("expiry_due", 0), ("attempts_exhausted", 0), ("future_transition", 0), ("terminal", 0));
     }
 
+    [Fact]
+    public async Task MaintenanceCycleObservesOnlyAcknowledgedPagesAndFixedOutcomes()
+    {
+        var observed = new List<Measurement>();
+        using var listener = Listen(observed);
+        using var metrics = new FeedbackExportOperationalMetrics();
+        var tenant = Guid.NewGuid();
+        var first = new FeedbackExportMaintenanceScopePosition(
+            tenant, new Guid("10000000-0000-0000-0000-000000000001"), 3);
+        var second = new FeedbackExportMaintenanceScopePosition(
+            tenant, new Guid("20000000-0000-0000-0000-000000000001"), 3);
+        var firstEnd = new FeedbackExportMaintenanceDispatchPosition(first, null);
+        var secondEnd = new FeedbackExportMaintenanceDispatchPosition(second, null);
+        var receipt = new FeedbackExportMaintenancePassResult(new(2, 1, 1), default,
+            new(2, 0, 0, 0, 0, 0, 0, 0, 2));
+        var invalid = new FeedbackExportMaintenancePassResult(default, default,
+            new(1, 0, 0, 0, 0, 0, 0, 0, 0));
+        var pages = new MetricPages();
+        pages.Results.Enqueue(new FeedbackExportMaintenanceDispatchResult([new(first, receipt)], firstEnd));
+        pages.Results.Enqueue(new FeedbackExportMaintenanceDispatchResult([new(second, invalid)], secondEnd));
+        pages.Results.Enqueue(null);
+        pages.Results.Enqueue(new FeedbackExportMaintenanceDispatchResult([new(second, null)], secondEnd));
+        pages.Results.Enqueue(new FeedbackExportMaintenanceDispatchResult([], null));
+        var cycle = new FeedbackExportMaintenanceCycle(new(tenant, 3, 1, 2, 1, 1), pages, metrics);
+
+        Assert.Equal(new FeedbackExportMaintenanceCycleResult(1, 1, 0, false, false),
+            await cycle.RunAsync(CancellationToken.None));
+        var acknowledgedCount = observed.Count;
+        Assert.True(acknowledgedCount > 0);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(CancellationToken.None));
+        Assert.Equal(acknowledgedCount, observed.Count);
+        Assert.Equal(new FeedbackExportMaintenanceCycleResult(0, 0, 0, false, true),
+            await cycle.RunAsync(CancellationToken.None));
+        Assert.Equal(new FeedbackExportMaintenanceCycleResult(1, 1, 1, false, false),
+            await cycle.RunAsync(CancellationToken.None));
+        Assert.Equal(new FeedbackExportMaintenanceCycleResult(1, 0, 0, true, false),
+            await cycle.RunAsync(CancellationToken.None));
+        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition?[] { null, firstEnd, firstEnd, firstEnd, secondEnd },
+            pages.Cursors.ToArray());
+
+        AssertMeasurements(observed, "coglatas.aq.export.reconciliation.observed", "outcome",
+            ("expired", 1), ("exhausted", 1));
+        AssertMeasurements(observed, "coglatas.aq.export.queue.observed", "state",
+            ("total", 2), ("queued_eligible", 0), ("recovery_eligible", 0), ("live_building", 0),
+            ("ready", 0), ("expiry_due", 0), ("attempts_exhausted", 0), ("future_transition", 0), ("terminal", 2));
+        AssertMeasurements(observed, "coglatas.aq.export.maintenance.page.observed", "outcome",
+            ("completed", 1), ("completed", 1), ("completed", 1));
+        AssertMeasurements(observed, "coglatas.aq.export.maintenance.scope.observed", "outcome",
+            ("completed", 1), ("unavailable", 1));
+        AssertMeasurements(observed, "coglatas.aq.export.maintenance.cycle.observed", "outcome",
+            ("page_budget_exhausted", 1), ("authority_unavailable", 1),
+            ("page_budget_exhausted", 1), ("sweep_completed", 1));
+        Assert.Equal(20, observed.Count);
+    }
+
+    private sealed class MetricPages : IFeedbackExportMaintenanceTenantPageRunner
+    {
+        public Queue<FeedbackExportMaintenanceDispatchResult?> Results { get; } = new();
+        public List<FeedbackExportMaintenanceDispatchPosition?> Cursors { get; } = [];
+
+        public Task<FeedbackExportMaintenanceDispatchResult?> TryRunPageAsync(
+            FeedbackExportMaintenanceCyclePolicy policy, FeedbackExportMaintenanceDispatchPosition? after,
+            CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Cursors.Add(after);
+            return Task.FromResult(Results.Dequeue());
+        }
+    }
+
     private static void AssertInvalidReceipts(FeedbackExportOperationalMetrics metrics)
     {
         Assert.Throws<ArgumentException>(() => metrics.RecordWorkPage(

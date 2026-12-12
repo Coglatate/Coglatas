@@ -101,6 +101,7 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
     normalized_application = (["COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish ."],
                               ["COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./", "RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot",
                                "COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/"])
+    static_directory_check = "RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +"
     normalized = application in normalized_application
     if not normalized and application not in legacy_application:
         raise PerformanceContractError("production application layer boundary is not supported")
@@ -109,8 +110,21 @@ def production_runtime_identity(image: dict, dockerfile: str, packages: str) -> 
                        or "USER $APP_UID" not in tail
                        or tail.index(permission_check) <= tail.index("USER $APP_UID")):
         raise PerformanceContractError("production application permission check is missing or misplaced")
+    # Permit only the exact, root-owned static-directory repair, before USER.
+    # The repair and its non-root probe form one contract and affect the fingerprint.
+    if static_directory_check in tail and (not normalized or tail.count(static_directory_check) != 1
+            or tail.index(static_directory_check) >= tail.index("USER $APP_UID")):
+        raise PerformanceContractError("production static-directory normalization is misplaced")
+    # The reviewed theme check only reads the final application payload.
+    # Keep it exact, ordered, and part of the runtime recipe fingerprint.
+    theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
+    if (static_directory_check in tail) != (theme_check in tail):
+        raise PerformanceContractError("production static-directory normalization and theme check must be paired")
+    if theme_check in tail and (not normalized or tail.count(theme_check) != 1
+                                or tail.index(theme_check) <= tail.index(permission_check)):
+        raise PerformanceContractError("production theme permission check is misplaced")
     if any(line.split()[0].upper() not in {"ENV", "EXPOSE", "ENTRYPOINT", "CMD", "USER", "LABEL", "STOPSIGNAL"}
-           and not (normalized and line == permission_check) for line in tail):
+           and not (normalized and line in {permission_check, static_directory_check, theme_check}) for line in tail):
         raise PerformanceContractError("filesystem instruction after application layer")
     layers = image.get("RootFS", {}).get("Layers")
     if (not isinstance(layers, list) or len(layers) < 2
