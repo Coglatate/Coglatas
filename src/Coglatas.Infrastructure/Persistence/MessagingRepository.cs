@@ -1118,7 +1118,7 @@ public sealed class MessagingRepository(AppDbContext dbContext) : IMessagingRepo
 
     private sealed class ThreadParticipantRow
     {
-        public Guid ThreadRootMessageId { get; set; }
-        public string DisplayName { get; set; } = string.Empty;
+        public Guid ThreadRootMessageId { get; init; }
+        public string DisplayName { get; init; } = string.Empty;
     }
 }

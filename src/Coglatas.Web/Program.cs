@@ -88,6 +88,7 @@ builder.Services.AddScoped<IHubSubscriptionAuthorizer, HubSubscriptionAuthorizer
 builder.Services.AddScoped<IRealtimeDispatchAuthorizer, RealtimeDispatchAuthorizer>();
 builder.Services.AddHostedService<OutboxDispatcher>();
 builder.Services.AddHostedService<TaskDeadlineDigestWorker>();
+builder.Services.AddHostedService<AqReceptionStopNoticeWorker>();
 builder.Services.AddHostedService<AnnouncementPublisherWorker>();
 builder.Services.AddRateLimiter(HttpSecurityPolicy.ConfigureRateLimiting);
 
@@ -321,6 +322,7 @@ if (browserSmokeResponseGateEnabled)
 app.MapGet("/api/ui/runtime-config.js", async (
     HttpContext context,
     IFeatureFlagService featureFlags,
+    Coglatas.Application.Forms.PublicSurveys.AqPublicAttemptPolicy attemptPolicy,
     ICurrentTenant tenant,
     IFederatedIdentityRepository identities,
     IUnitOfWork unitOfWork,
@@ -334,6 +336,8 @@ app.MapGet("/api/ui/runtime-config.js", async (
         ["authentication.google"] = await GoogleOidcHost.IsAvailableAsync(
             context, googleOidc, tenant, identities, unitOfWork, cancellationToken)
     };
+    if (attemptPolicy.Enabled)
+        flags["aq.syntheticAttemptReferences"] = true;
     // This presentation hint is tenant- and session-dependent.
     context.Response.Headers.CacheControl = "no-store";
     return Results.Text(

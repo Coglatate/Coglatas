@@ -1,4 +1,5 @@
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Notifications;
 using Coglatas.Application.Realtime;
 using Coglatas.Domain.Entities;
@@ -16,7 +17,8 @@ namespace Coglatas.Infrastructure.Persistence;
 public sealed class CurrentAuthorizationTargetResolver(
     AppDbContext dbContext,
     ICurrentTenant currentTenant,
-    IMessagingRepository? messaging = null) : INotificationTargetResolver, IRealtimeEventTargetResolver
+    IMessagingRepository? messaging = null,
+    AqReceptionNoticeAuthorization? receptionNotices = null) : INotificationTargetResolver, IRealtimeEventTargetResolver
 {
     private static readonly HashSet<string> TaskEventTypes = new(StringComparer.Ordinal)
     {
@@ -135,6 +137,17 @@ public sealed class CurrentAuthorizationTargetResolver(
                     $"/messages/{target.MessageId}",
                     notification.StateVersion,
                     target.WorkspaceId);
+        }
+
+        if (notification.RelatedEntityType == AqReceptionNotice.RelatedEntityType)
+        {
+            if (receptionNotices is null || notification.RelatedEntityId is not { } targetId)
+                return Unavailable(notification.StateVersion);
+
+            var scope = await receptionNotices.ResolveAsync(targetId, userId, notification.LogicalKey, cancellationToken);
+            return scope is { } allowed
+                ? new NotificationTargetResolution(true, true, $"/aq/manage/{allowed.EventId}", notification.StateVersion, allowed.WorkspaceId)
+                : Unavailable(notification.StateVersion);
         }
 
         // This endpoint is intentionally narrow.  Legacy and unknown targets
