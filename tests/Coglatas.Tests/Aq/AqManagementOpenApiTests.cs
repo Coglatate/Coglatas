@@ -203,7 +203,7 @@ public sealed class AqManagementOpenApiTests
         var previewSchema = Resolve(root, multipart.GetProperty("schema"));
         Assert.False(previewSchema.GetProperty("additionalProperties").GetBoolean());
         var fileProperty = Assert.Single(previewSchema.GetProperty("properties").EnumerateObject());
-        Assert.True(string.Equals("file", fileProperty.Name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("file", fileProperty.Name, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(fileProperty.Name, previewSchema.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
         Assert.True(EnvelopeData(root, preview.GetProperty("responses"), "200").TryGetProperty("proposedAssignments", out _));
         var commit = paths.GetProperty(presentations + "/import-commit").GetProperty("post").GetProperty("responses");
