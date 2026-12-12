@@ -61,7 +61,7 @@ public sealed class SurveyBranchSnapshot
         var appended = additional.Select(field => new Question(
             field.FieldKey, field.Constraints?.Section?.SectionKey, [], null));
         var combined = _fields.Concat(additional).ToArray();
-        var layout = definition with { Questions = questions.Concat(appended).ToArray() };
+        var layout = definition with { Questions = [.. questions, .. appended] };
         RequireInputBounds(Json, combined);
         return CompileLayout(layout, combined, requireMatchingSections: true, nameof(additional));
     }

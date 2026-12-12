@@ -77,7 +77,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var health = await GetDataAsync(host.Client, healthPath))
             {
                 var rollup = health.RootElement.GetProperty("data");
-                Assert.Equal(new[] { "archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets" },
+                Assert.Equal(["archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets"],
                     rollup.EnumerateObject().Select(property => property.Name).Order());
                 Assert.False(rollup.GetProperty("archived").GetBoolean());
                 Assert.Equal("2", rollup.GetProperty("cumulativeAcceptedCount").GetString());

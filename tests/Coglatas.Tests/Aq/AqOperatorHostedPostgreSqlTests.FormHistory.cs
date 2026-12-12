@@ -71,7 +71,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var next = await GetAsync(host.Client, history + "?category=draft&pageSize=2&cursor=" + cursor);
             entries.AddRange(next.GetProperty("items").EnumerateArray());
             Assert.Equal(4, entries.Select(entry => entry.GetProperty("id").GetGuid()).Distinct().Count());
-            Assert.Equal(new[] { "draft-archived", "draft-restored", "draft-saved", "draft-saved" },
+            Assert.Equal(["draft-archived", "draft-restored", "draft-saved", "draft-saved"],
                 entries.Select(entry => entry.GetProperty("kind").GetString()!).Order(StringComparer.Ordinal));
             Assert.All(entries, entry => Assert.True(entry.GetProperty("draftRevision").GetInt64() > 0));
             var timestamps = entries.Select(entry => entry.GetProperty("recordedAtUtc").GetDateTimeOffset()).ToArray();

@@ -95,7 +95,7 @@ public sealed class FeedbackExportMaintenanceDispatch(IFeedbackExportMaintenance
             previous = candidate;
         }
 
-        var positions = resume ? new[] { after!.Value.Scope }.Concat(page).ToArray() : page;
+        FeedbackExportMaintenanceScopePosition[] positions = resume ? [after!.Value.Scope, .. page] : page;
         var observations = new List<FeedbackExportMaintenanceObservation>(positions.Length);
         foreach (var candidate in positions)
         {

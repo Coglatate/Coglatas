@@ -157,7 +157,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
         var second = await GetDataAsync(client, route + newFilter + $"&pageSize=1&cursor={cursor}");
         var currentAnswers = first.GetProperty("items").EnumerateArray().Concat(second.GetProperty("items").EnumerateArray())
             .Select(row => Assert.Single(row.GetProperty("answers").EnumerateArray())).ToArray();
-        Assert.Equal(new[] { 4, 6 }, currentAnswers.Select(answer => answer.GetProperty("value").GetInt32()).Order());
+        Assert.Equal([4, 6], currentAnswers.Select(answer => answer.GetProperty("value").GetInt32()).Order());
         Assert.All(currentAnswers, answer => Assert.Equal("Rating", answer.GetProperty("label").GetString()));
 
         foreach (var filter in new[] { oldFilter, "?fieldKey=rating" })
@@ -173,7 +173,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var question = Assert.Single(summary.GetProperty("questions").EnumerateArray());
             Assert.Equal(count, question.GetProperty("denominator").GetInt64());
             Assert.Equal(mean, question.GetProperty("mean").GetDecimal());
-            Assert.Equal(new[] { label }, Labels(question, "labels"));
+            Assert.Equal([label], Labels(question, "labels"));
         }
 
         using var blank = await client.GetAsync(route + "?versionRef=");
