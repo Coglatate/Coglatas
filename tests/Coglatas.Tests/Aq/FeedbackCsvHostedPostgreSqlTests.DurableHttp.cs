@@ -4,6 +4,7 @@ using System.Text.Json;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Tests.PostgreSql;
+using Coglatas.Web.SurveyFeedback;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -178,15 +179,14 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             });
 
     private static void MapExportAttempt(WebApplication host) =>
-        host.MapPost("/fixture/feedback-exports/{id:guid}/attempt", async (Guid id, FeedbackCsvService exports,
-            FeedbackExportWorkExecutor worker, CancellationToken token) =>
+        host.MapPost("/fixture/feedback-exports/{id:guid}/attempt", async (Guid id,
+            FeedbackExportSessionWorkRunner worker, CancellationToken token) =>
         {
-            var key = await exports.FindStoredKeyAsync(id, token);
-            if (!key.IsSuccess || key.Value is null)
+            var result = await worker.RunSingleAsync(id, TimeSpan.FromMinutes(2), 3, token);
+            if (!result.IsSuccess)
                 return Results.NotFound();
 
-            var result = await worker.RunOnceAsync(key.Value, TimeSpan.FromMinutes(2), 3, token);
-            return result == FeedbackExportAttemptOutcome.Ready ? Results.NoContent() : Results.Conflict();
+            return result.Value == FeedbackExportAttemptOutcome.Ready ? Results.NoContent() : Results.Conflict();
         }).RequireAuthorization();
 
     private static async Task<JsonElement> ReadExportDataAsync(HttpResponseMessage response)
