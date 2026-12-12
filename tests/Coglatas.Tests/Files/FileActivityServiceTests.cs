@@ -194,8 +194,7 @@ public sealed class FileActivityServiceTests
     [InlineData(10)]
     public async Task DesignCandidateRejectsWrongSignatureAndMismatchedStreamLength(int size)
     {
-        var fixture = new Fixture();
-        fixture.Storage.Content = "not-image"u8.ToArray();
+        var fixture = new Fixture { Storage = { Content = "not-image"u8.ToArray() } };
         var version = new FileVersionRecord(Guid.NewGuid(), fixture.File.Id, 1, "logo.png",
             "tenant/private/version-1", "image/png", size, null, fixture.ActorUserId, "Owner", DateTimeOffset.UtcNow);
         fixture.Files.Versions.Add(version);
