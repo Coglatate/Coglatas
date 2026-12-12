@@ -183,10 +183,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 else if (format == "xlsx")
                 {
                     using var bytes = new MemoryStream(await result.Content.ReadAsByteArrayAsync());
-                    using var workbook = new ZipArchive(bytes);
-                    using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+                    await using var workbook = new ZipArchive(bytes);
+                    await using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
                     XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-                    var cells = XDocument.Load(sheet).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+                    var cells = (await XDocument.LoadAsync(sheet, LoadOptions.None, CancellationToken.None)).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
                     Assert.Equal("2", cells["C2"].Element(x + "v")?.Value);
                     Assert.Equal("3", cells["E2"].Element(x + "v")?.Value);
                 }
