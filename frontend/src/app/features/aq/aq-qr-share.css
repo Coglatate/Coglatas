@@ -17,7 +17,7 @@
 .qr-share button { min-height: 2.75rem; padding: .4rem .8rem; font: inherit; border-radius: .4rem; }
 .qr-share button:not(:disabled) { cursor: pointer; }
 .qr-share :focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
-.qr-share [role=alert] { color: var(--coglatas-color-danger); overflow-wrap: anywhere; }
+.qr-share [role="alert"] { color: var(--coglatas-color-danger); overflow-wrap: anywhere; }
 .qr-poster { display: grid; gap: .7rem; min-width: 0; border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; }
 .qr-logo { max-width: min(100%, 16rem); max-height: 7rem; object-fit: contain; background: white; }
 .qr-hint { color: var(--coglatas-color-text-secondary); font-size: .9rem; }

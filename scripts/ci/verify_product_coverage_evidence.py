@@ -31,9 +31,9 @@ def angular_counts(text: str) -> dict:
         if len(rows) != 1 or int(rows[0][0]) != int(rows[0][1]) or int(rows[0][0]) < 1:
             raise ValueError("Missing or incomplete Angular test execution: " + label)
         counts[key] = int(rows[0][0])
-    # This temporary candidate has unchanged test sources relative to the
-    # independently verified ordinary full-suite execution.
-    if counts != {"passedFiles": 176, "passedTests": 2361}:
+    # Exact ordinary full-suite execution on 72bce0ef (run 48970715231)
+    # verified 196 files and 2650 tests; this frozen cohort fails on drift.
+    if counts != {"passedFiles": 196, "passedTests": 2650}:
         raise ValueError("Angular cohort differs from audited unchanged suite")
     return counts
 

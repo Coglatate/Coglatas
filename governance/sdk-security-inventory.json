@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "status": "INVENTORY_ONLY",
-  "sdkVersion": "11.0.100",
+  "sdkVersion": "11.0.101",
   "analysisProperties": {
     "EnableNETAnalyzers": "true",
     "AnalysisModeSecurity": "All",
@@ -17,11 +17,11 @@
     "src/Coglatas.UI.Core/Coglatas.UI.Core.csproj"
   ],
   "syntheticControl": {
-    "sourceSha": "baefa0d06085ef82d3d2d030983aebd6523bc395",
-    "runId": "47644919402",
+    "sourceSha": "72bce0ef9b9473eed5e17493237a69bbd6e89cf1",
+    "runId": "48970715231",
     "attempt": "1",
-    "artifactId": 15985717481,
-    "archiveSha256": "66fb263450eb7b6d1a5a610454aa1e56249390a87d29aef0fbc20ecfe450e8e1",
+    "artifactId": 16615003495,
+    "archiveSha256": "e88e3dba515dc123f6329df13527c69e6fcbf888ab717e74e5138158115bcd19",
     "rule": "CA5394",
     "status": "SYNTHETIC_CONTROL_PASS",
     "distributionNotices": {
@@ -31,11 +31,11 @@
     "evaluatedSdkAnalyzers": {
       "Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll": {
         "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll",
-        "sha256": "f701295f0cadee1115b8c07b95ebbc46873b7de1e6a874e81d333f01f4993a0f"
+        "sha256": "ae57d61f225cea4c6bdb7472be6d5ff2fe265daae7b80ddbcf66d1794dc75949"
       },
       "Microsoft.CodeAnalysis.NetAnalyzers.dll": {
         "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.NetAnalyzers.dll",
-        "sha256": "523c6649fe7548a49259e3a277a05fa73e2f9339a7de697a14fc52a195faa538"
+        "sha256": "f14315afebd0bee22df451a2db2b494c8b9e3d590b241bc3a5cdb2876c2ac82c"
       }
     }
   },
@@ -45,5 +45,31 @@
     "The solution source-project scope does not assert complete repository coverage.",
     "Do not publish raw diagnostics or locations from this temporary inventory.",
     "No CodeQL equivalence or release/merge approval."
+  ],
+  "historicalSyntheticControls": [
+    {
+      "sdkVersion": "11.0.100",
+      "sourceSha": "baefa0d06085ef82d3d2d030983aebd6523bc395",
+      "runId": "47644919402",
+      "attempt": "1",
+      "artifactId": 15985717481,
+      "archiveSha256": "66fb263450eb7b6d1a5a610454aa1e56249390a87d29aef0fbc20ecfe450e8e1",
+      "rule": "CA5394",
+      "status": "SYNTHETIC_CONTROL_PASS",
+      "distributionNotices": {
+        "LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+        "ThirdPartyNotices.txt": "fb47c97d2919d9584f25564058f973de424da8b500d51b46e406391c6e9adca6"
+      },
+      "evaluatedSdkAnalyzers": {
+        "Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll": {
+          "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll",
+          "sha256": "f701295f0cadee1115b8c07b95ebbc46873b7de1e6a874e81d333f01f4993a0f"
+        },
+        "Microsoft.CodeAnalysis.NetAnalyzers.dll": {
+          "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.NetAnalyzers.dll",
+          "sha256": "523c6649fe7548a49259e3a277a05fa73e2f9339a7de697a14fc52a195faa538"
+        }
+      }
+    }
   ]
 }

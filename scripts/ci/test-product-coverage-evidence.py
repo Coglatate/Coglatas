@@ -33,12 +33,15 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
             self.assertNotIn(forbidden, source)
 
     def test_audited_angular_cohort(self):
-        log = "\x1b[32m Test Files  176 passed (176)\x1b[0m\n      Tests  2361 passed (2361)\n"
-        self.assertEqual(angular_counts(log), {"passedFiles": 176, "passedTests": 2361})
+        log = "\x1b[32m Test Files  196 passed (196)\x1b[0m\n      Tests  2650 passed (2650)\n"
+        self.assertEqual(angular_counts(log), {"passedFiles": 196, "passedTests": 2650})
 
     def test_refuse_empty_skipped_or_wrong_cohort(self):
-        for log in ("", "Test Files 176 passed (176)\nTests 2360 passed | 1 skipped (2361)\n",
-                    "Test Files 1 passed (1)\nTests 1 passed (1)\n"):
+        for log in ("", "Test Files 196 passed (196)\nTests 2649 passed | 1 skipped (2650)\n",
+                    "Test Files 1 passed (1)\nTests 1 passed (1)\n",
+                    "Test Files 176 passed (176)\nTests 2361 passed (2361)\n",
+                    "Test Files 196 passed (196)\nTests 2648 passed (2648)\n",
+                    "Test Files 196 passed (196)\nTests 2651 passed (2651)\n"):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 angular_counts(log)
 

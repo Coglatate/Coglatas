@@ -79,26 +79,34 @@
         "missingLockLicenseEntries": 1,
         "changedDependencyEntries": 11,
         "change": "typescript-eslint and ten @typescript-eslint components: 8.74.0 to 8.75.0; same MIT metadata declarations. svg-tags and jschardet exact archive coordinates, integrity and direct parent declarations unchanged.",
-        "status": "METADATA_OBSERVED_HOSTED_NOTICE_REPLAY_PENDING",
-        "licenseApproval": "NOT_EVALUATED"
+        "status": "HOSTED_NOTICE_RECEIPT_VERIFIED_REVIEW_PENDING",
+        "licenseApproval": "NOT_EVALUATED",
+        "sourceSha": "72bce0ef9b9473eed5e17493237a69bbd6e89cf1",
+        "runId": "48970715231",
+        "artifactId": 16614923951,
+        "archiveSha256": "d29a0152cd573c3ada704caa8944a8b7d50b8ea875b819376692ba9d7b05a757",
+        "receiptSha256": "102a28e65b691d7a35f4e960664775a8cc57690148b64ed00ff2e416e43d7145",
+        "archiveDigestVerified": true,
+        "bothSourceNoticesMatched": true
       }
     },
     {
       "id": "dotnet-sdk-analyzers",
       "purpose": "C# security and quality analysis using existing SDK",
       "state": "candidate-review-pending",
-      "version": "11.0.100",
+      "version": "11.0.101",
       "source": "https://learn.microsoft.com/dotnet/fundamentals/code-analysis/overview",
       "ruleSource": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings",
       "pending": "Review effective suppressions, rule applicability, product diagnostic disposition, full notice/dependency review, compensating controls and owner acceptance. No CodeQL equivalence.",
       "engineSource": "https://github.com/dotnet/sdk/blob/main/LICENSE.TXT",
-      "licenseEvidence": "Artifact 15985717481 archive digest and internal notices/build-log/analyzer-item digests independently checked; installed LICENSE.txt is MIT. ThirdPartyNotices.txt was retrieved; full component-by-component licensing review remains pending. Use only the existing SDK for isolated repository CI analysis.",
-      "qualification": "CA5394 native SARIF controls, eight identity tests, 24 inventory parser tests and five source-project product inventory passed on b2a14ba2. Receipt archive independently verified. Product diagnostics remain untriaged; no SAST equivalence or admission.",
+      "licenseEvidence": "SDK 11.0.101 artifact 16615003495 archive SHA-256 and all eleven receipt-linked file hashes independently verified. Installed MIT LICENSE.txt and ThirdPartyNotices.txt digests match the historical SDK evidence; individual analyzer binary hashes are hosted observations, rechecked by each subsequent inventory run, not independently downloaded binaries. Full component and rule review pending.",
+      "qualification": "CA5394 positive, negative, and source-suppression native SARIF controls passed on 72bce0ef; 22 synthetic identity controls and 44 product-inventory parser controls passed. Current-version product inventory pending. Not analyzer adoption or SAST equivalence.",
       "evidenceUrls": [
         "https://github.com/Coglatate/Coglatas/actions/runs/47643590172/artifacts/15984958223",
         "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets",
         "https://github.com/Coglatate/Coglatas/actions/runs/47644919402/artifacts/15985717481",
-        "https://github.com/Coglatate/Coglatas/actions/runs/47656772548/artifacts/15990188744"
+        "https://github.com/Coglatate/Coglatas/actions/runs/47656772548/artifacts/15990188744",
+        "https://github.com/Coglatate/Coglatas/actions/runs/48970715231/artifacts/16615003495"
       ],
       "latestProductInventory": {
         "sourceSha": "a593b957e18e2ba4d0f549ab7dfa606e00a9003d",
@@ -143,11 +151,24 @@
       "currentSdkObservation": {
         "observedMainSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
         "version": "11.0.101",
-        "status": "SYNTHETIC_CONTROL_AND_DISTRIBUTION_REVIEW_PENDING",
+        "status": "SYNTHETIC_RECEIPT_VERIFIED_PRODUCT_INVENTORY_PENDING",
         "historicalReviewedVersion": "11.0.100",
         "activationAllowed": false,
         "licenseApproval": "NOT_EVALUATED",
-        "releaseAdmission": "NOT_EVALUATED"
+        "releaseAdmission": "NOT_EVALUATED",
+        "sourceSha": "72bce0ef9b9473eed5e17493237a69bbd6e89cf1",
+        "artifactId": 16615003495,
+        "archiveBytes": 128767,
+        "archiveSha256": "e88e3dba515dc123f6329df13527c69e6fcbf888ab717e74e5138158115bcd19",
+        "receiptSha256": "204a2531ece35a6b415ffcf195c360f51a9156885dc9ad1d61da96f23c939376",
+        "archiveDigestVerified": true,
+        "receiptLinkedFileHashesVerified": 11,
+        "analyzerBinaryBytesIndependentlyVerified": false
+      },
+      "historicalQualification": {
+        "sdkVersion": "11.0.100",
+        "licenseEvidence": "Artifact 15985717481 archive digest and internal notices/build-log/analyzer-item digests independently checked; installed LICENSE.txt is MIT. ThirdPartyNotices.txt was retrieved; full component-by-component licensing review remains pending. Use only the existing SDK for isolated repository CI analysis.",
+        "qualification": "CA5394 native SARIF controls, eight identity tests, 24 inventory parser tests and five source-project product inventory passed on b2a14ba2. Receipt archive independently verified. Product diagnostics remain untriaged; no SAST equivalence or admission."
       }
     },
     {

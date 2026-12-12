@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_CURRENT_MAIN_CONTROL_VERIFIED_NEW_HEAD_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "72bce0ef9b9473eed5e17493237a69bbd6e89cf1",
+  "treeSha": "d0fc144e9d2c8164248235011c46b9c331cb97d7",
+  "controlSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+  "observedOn": "2026-12-12",
+  "sdk": {
+    "version": "11.0.101",
+    "jobId": 150620661771,
+    "sourceSha": "72bce0ef9b9473eed5e17493237a69bbd6e89cf1",
+    "runId": "48970715231",
+    "attempt": "1",
+    "artifactId": 16615003495,
+    "archiveSha256": "e88e3dba515dc123f6329df13527c69e6fcbf888ab717e74e5138158115bcd19",
+    "rule": "CA5394",
+    "status": "SYNTHETIC_CONTROL_PASS",
+    "distributionNotices": {
+      "LICENSE.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+      "ThirdPartyNotices.txt": "fb47c97d2919d9584f25564058f973de424da8b500d51b46e406391c6e9adca6"
+    },
+    "evaluatedSdkAnalyzers": {
+      "Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll": {
+        "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll",
+        "sha256": "ae57d61f225cea4c6bdb7472be6d5ff2fe265daae7b80ddbcf66d1794dc75949"
+      },
+      "Microsoft.CodeAnalysis.NetAnalyzers.dll": {
+        "path": "Sdks/Microsoft.NET.Sdk/analyzers/Microsoft.CodeAnalysis.NetAnalyzers.dll",
+        "sha256": "f14315afebd0bee22df451a2db2b494c8b9e3d590b241bc3a5cdb2876c2ac82c"
+      }
+    },
+    "archiveBytes": 128767,
+    "receiptSha256": "204a2531ece35a6b415ffcf195c360f51a9156885dc9ad1d61da96f23c939376",
+    "archiveDigestVerified": true,
+    "receiptLinkedFileHashesVerified": 11,
+    "nativeSarifControls": {
+      "positiveUnsuppressed": 1,
+      "negative": 0,
+      "sourceSuppressed": 1
+    },
+    "identityTests": 22,
+    "inventoryParserTests": 44,
+    "noticeHashesMatchHistoricalVersion": true,
+    "analyzerBytesNotIndependentlyDownloaded": true,
+    "productInventory": "NOT_EVALUATED_VERSION_PIN_MISMATCH"
+  },
+  "angular": {
+    "jobId": 150620661872,
+    "passedFiles": 196,
+    "passedTests": 2650,
+    "ordinaryFullSuite": true,
+    "coverage": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidate": {
+      "runId": 48970715224,
+      "jobId": 150620661550,
+      "artifactId": 16615516201,
+      "archiveBytes": 2553454,
+      "archiveSha256": "b323a46d7150f414fc3063d3ce11a0320960d0ca3f477ced1bc53cfc5f6669e5",
+      "eslintFindings": 95035,
+      "stylelintFindings": 3042,
+      "eslintRegressions": 140,
+      "stylelintRegressions": 3
+    },
+    "control": {
+      "runId": 48970715231,
+      "jobId": 150620661753,
+      "artifactId": 16615003801,
+      "archiveBytes": 2566122,
+      "archiveSha256": "edf8a8ddfe523eebdf2e2d92ff7f3bb3e62251370082872df904b1117b23c814",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "eslintRegressions": 158,
+      "stylelintRegressions": 12
+    },
+    "bothArchiveDigestsVerified": true,
+    "nativeCountsAndRuleDebtReconciled": true,
+    "increases": [],
+    "sharedCeilingMismatches": [],
+    "unionRuleCount": 200,
+    "plannedCorrection": {
+      "rule": "selector-attribute-quotes",
+      "locations": 6,
+      "projectedCurrent": 0,
+      "measured": "NOT_EVALUATED"
+    }
+  },
+  "frontendNotices": {
+    "artifactId": 16614923951,
+    "archiveBytes": 1294,
+    "archiveSha256": "d29a0152cd573c3ada704caa8944a8b7d50b8ea875b819376692ba9d7b05a757",
+    "receiptSha256": "102a28e65b691d7a35f4e960664775a8cc57690148b64ed00ff2e416e43d7145",
+    "archiveDigestVerified": true,
+    "sourceNoticeMatches": 2,
+    "licenseApproval": "NOT_EVALUATED"
+  },
+  "pythonBuildTools": {
+    "artifactId": 16615490697,
+    "archiveBytes": 23522,
+    "archiveSha256": "1bbfef2ddddda9bb69678e1d92da1959761456292ec20f659787b07e2b1f1b19",
+    "componentReceiptSha256": "722771f001f90cd5814b243a7247abe538793c01b80dfb6f3f3fb65f778fd819",
+    "archiveDigestVerified": true,
+    "componentReceiptLinksVerified": 3,
+    "cythonCompleteNoticeMatches": 0,
+    "setuptoolsLauncherMatches": 8,
+    "setuptoolsCompleteNoticeMatches": 3,
+    "vendoredCoordinatesQueried": 12,
+    "matchedAdvisories": 0,
+    "activationAllowed": false,
+    "built": false,
+    "installed": false,
+    "executed": false,
+    "licenseApproval": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

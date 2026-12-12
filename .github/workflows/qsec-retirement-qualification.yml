@@ -204,9 +204,8 @@ jobs:
       - name: Test SDK product inventory parser
         run: python3 -B scripts/ci/test-inventory-sdk-security.py
 
-      # Keep the previous reviewed SDK policy immutable until current-distribution
-      # notice/analyzer evidence has been independently verified. This step
-      # deliberately fails closed when global.json selects an unreviewed SDK.
+      # Inventory requires current-run synthetic controls and the reviewed exact
+      # distribution pins; SDK version or hash drift still fails closed.
       - name: Inventory the existing SDK analysis profile on product projects
         env:
           CI: "true"
