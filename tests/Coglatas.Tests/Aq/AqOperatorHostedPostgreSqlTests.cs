@@ -1606,6 +1606,23 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
             var header = "presentationId,role,personRef,pendingRosterRef\n";
             var row = $"{presentationId:D},reviewer,{host.Actor.Id:D},\n";
+            foreach (var shape in new[] { "missing-file", "extra-field", "duplicate-file" })
+            {
+                using var malformed = new MultipartFormDataContent();
+                if (shape != "missing-file")
+                    malformed.Add(new StringContent(header + row, Encoding.UTF8, "text/csv"), "file", "synthetic-roster.csv");
+                if (shape == "duplicate-file")
+                    malformed.Add(new StringContent(header + row, Encoding.UTF8, "text/csv"), "file", "duplicate.csv");
+                else
+                    malformed.Add(new StringContent("synthetic"), "unexpected");
+                using var request = new HttpRequestMessage(HttpMethod.Post, eventRoute + "/presentations/import-preview");
+                request.Content = malformed;
+                request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(host.Client));
+                using var response = await host.Client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                using var errorDocument = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.Equal("ValidationFailed", errorDocument.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
             var duplicates = await PreviewAsync(host.Client, eventRoute, header + row + row);
             Assert.Equal(JsonValueKind.Null, duplicates.GetProperty("previewRef").ValueKind);
             Assert.Equal("DuplicateAssignment", Assert.Single(duplicates.GetProperty("diagnostics").EnumerateArray())

@@ -251,8 +251,8 @@ public sealed class InviteTokenUrlExposureSecurityTests
         public bool AcceptInviteAsyncCalled { get; private set; }
         public string? LastTokenValidated { get; private set; }
         public string? LastTokenAccepted { get; private set; }
-        public Result<InviteValidationResponse>? ValidateResult { get; set; }
-        public Result<LoginResponse>? AcceptResult { get; set; }
+        public Result<InviteValidationResponse>? ValidateResult { get; init; }
+        public Result<LoginResponse>? AcceptResult { get; init; }
 
         public Task<Result<LoginResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
         {

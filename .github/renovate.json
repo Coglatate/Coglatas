@@ -110,7 +110,7 @@
       "matchPackageNames": [
         "dotnet-sdk"
       ],
-      "allowedVersions": "11.0.100"
+      "allowedVersions": "11.0.101"
     },
     {
       "description": "Regenerate npm lockfiles with full installation on every update",
@@ -316,7 +316,7 @@
   },
   "constraints": {
     "npm": "11.17.0",
-    "dotnet": "11.0.100"
+    "dotnet": "11.0.101"
   },
   "statusCheckWhen": {
     "artifactError": "always"
