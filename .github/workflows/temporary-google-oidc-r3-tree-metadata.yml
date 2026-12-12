@@ -1,0 +1,165 @@
+name: OIDC R3 candidate tree materialization metadata (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-r3-tree-materialization-20261212']
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reconstruct exact two-parent candidate with explicit resolutions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          checkpoint='5fb6f2ffa14e556f0bd53426a2b61759fa0ea4c8'
+          upstream='a84edc9174300b1880b90af8765a36bac9dd89fb'
+          carrier='37605cf5452ae368f8b1cec9d3e21945dc6b2b0b'
+          prior_carrier='66ef8fcda3f83e76e2e7bba91a79a07577f23084'
+          bootstrap='tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.Bootstrap.cs'
+          previous_upstream='dc075c6dfb434b785a28ef939b1198209990d7ce'
+          prior_repairs={'docs/security/google-oidc-pilot-runbook.md','tests/Coglatas.Tests/Aq/AqVersionCompatibilityHostedPostgreSqlTests.cs'}
+          repairs=prior_repairs|{bootstrap}
+          workflow='.github/workflows/temporary-google-oidc-r3-tree-metadata.yml'
+          resolutions=["Dockerfile","infra/docker/runtime-prebuilt.Dockerfile","scripts/performance/collect-environment.py","src/Coglatas.Web/Program.cs","tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRelationCatalogue.cs","tests/ci/test_performance_runtime_compatibility.py"]
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          def changed(a,b):
+              return set(git('diff','--name-only',a,b).splitlines())
+          def blob(ref,path):
+              return git('rev-parse',ref+':'+path)
+          assert changed(carrier,'HEAD') == {workflow}
+          assert changed(checkpoint,carrier) == set(resolutions)|repairs
+          assert changed('9be1059495e2a376eebea5373f8ab1bb61894c26',prior_carrier)==prior_repairs
+          assert changed(prior_carrier,carrier)=={bootstrap}
+          upstream_delta=changed(previous_upstream,upstream)
+          assert upstream_delta.isdisjoint(set(resolutions)|prior_repairs)
+          assert bootstrap in upstream_delta
+          original=subprocess.check_output(['git','show',upstream+':'+bootstrap])
+          expected=original
+          for key in (b'survey.questions.edit',b'survey.manage'):
+              old=b'Assert.Single(stored.Where(row => row.CapabilityKey == "'+key+b'"))'
+              new=b'Assert.Single(stored, row => row.CapabilityKey == "'+key+b'")'
+              assert expected.count(old)==1
+              expected=expected.replace(old,new)
+          assert subprocess.check_output(['git','show',carrier+':'+bootstrap])==expected
+          assert git('merge-base',previous_upstream,upstream)==previous_upstream
+          base=git('merge-base',checkpoint,upstream)
+          assert base=='bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
+          left=changed(base,checkpoint)
+          right=changed(base,upstream)
+          assert changed(previous_upstream,upstream).isdisjoint(left)
+          print('RECONCILE_SCOPE '+json.dumps({'upstreamCommits':int(git('rev-list','--count',base+'..'+upstream)),'upstreamFiles':len(right),'oidcFiles':len(left),'overlap':sorted(left&right)},sort_keys=True))
+          git('switch','--detach',checkpoint)
+          p=subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',upstream],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          conflicts=set(git('diff','--name-only','--diff-filter=U').splitlines())
+          print('RECONCILE_CONFLICTS '+json.dumps(sorted(conflicts)))
+          assert p.returncode==1 and conflicts==set(resolutions),(p.returncode,sorted(conflicts))
+          assert git('rev-parse','MERGE_HEAD')==upstream
+          for path in sorted(set(resolutions)|repairs):
+              git('checkout',carrier,'--',path)
+          assert not git('ls-files','-u')
+          git('diff','--cached','--check')
+          git('-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','-c','commit.gpgsign=false','commit','-m','Reconcile exact Main and OIDC candidate locally')
+          assert git('rev-parse','HEAD^1')==checkpoint
+          assert git('rev-parse','HEAD^2')==upstream
+          for path in right-left-repairs:
+              assert blob('HEAD',path)==blob(upstream,path),path
+          for path in left-right-repairs:
+              assert blob('HEAD',path)==blob(checkpoint,path),path
+          for path in set(resolutions)|repairs:
+              assert blob('HEAD',path)==blob(carrier,path),path
+          assert not changed(checkpoint,'HEAD')-right-repairs
+          assert not changed(upstream,'HEAD')-left-repairs
+          assert not git('status','--porcelain')
+          tree=git('rev-parse','HEAD^{tree}')
+          receipt={'schemaVersion':1,'checkpoint':checkpoint,'upstream':upstream,'resolutionCarrier':carrier,'tree':tree,'overlap':sorted(left&right),'resolutions':{path:blob('HEAD',path) for path in resolutions},'repairs':{path:blob('HEAD',path) for path in sorted(repairs)},'upstreamDisjointFiles':len(right-left),'oidcDisjointFiles':len(left-right),'mergedLocallyOnly':True}
+          print('OIDC_RECONCILED_TREE '+json.dumps(receipt,sort_keys=True))
+          out=pathlib.Path('artifacts/oidc-upstream-sync/merge-receipt.json')
+          out.parent.mkdir(parents=True,exist_ok=True)
+          out.write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          PY
+      - name: Export exact candidate delta against pinned Main, without publishing a merge
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, pathlib, re, subprocess
+          expected='75ecbb89d89bd940b2c7f49f95b780916d7e05b9'
+          upstream='a84edc9174300b1880b90af8765a36bac9dd89fb'
+          checkpoint='5fb6f2ffa14e556f0bd53426a2b61759fa0ea4c8'
+          carrier='37605cf5452ae368f8b1cec9d3e21945dc6b2b0b'
+          product='047ec898a2b8376cade5904dd8048be8273dcaa7'
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          def ref(*args):
+              return git(*args).decode().strip()
+          def entry(tree,path):
+              raw=git('ls-tree','-z','--full-tree',tree,'--',path)
+              if not raw:
+                  return None
+              assert raw.count(b'\x00')==1 and raw.endswith(b'\x00')
+              metadata,name=raw[:-1].split(b'\t',1)
+              mode,kind,sha=metadata.decode().split()
+              assert name.decode()==path and kind=='blob' and mode in ('100644','100755','120000')
+              assert re.fullmatch('[a-f0-9]{40}',sha)
+              return {'path':path,'mode':mode,'type':kind,'sha':sha}
+          assert ref('rev-parse','HEAD^{tree}')==expected
+          assert ref('rev-parse','HEAD^1')==checkpoint
+          assert ref('rev-parse','HEAD^2')==upstream
+          subprocess.run(['git','merge-base','--is-ancestor',product,checkpoint],check=True)
+          paths=[p.decode() for p in git('diff','--no-renames','--name-only','-z',upstream,'HEAD').split(b'\x00') if p]
+          assert 1<=len(paths)<=100 and len(paths)==len(set(paths))
+          assert not any(p.startswith('.github/workflows/') for p in paths)
+          automatic_overlap={
+              'frontend/src/app/core/feature-flags/frontend-feature-flags.service.ts',
+              'src/Coglatas.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs',
+              'tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRowFixtures.cs',
+          }
+          entries=[]
+          novel={}
+          for path in sorted(paths):
+              before=entry(upstream,path)
+              after=entry('HEAD',path)
+              if after is None:
+                  assert before is not None
+                  entries.append(dict(before,sha=None))
+                  continue
+              entries.append(after)
+              source_entries=[entry(source,path) for source in (upstream,checkpoint,carrier)]
+              if not any(e and e['sha']==after['sha'] for e in source_entries):
+                  assert path in automatic_overlap,path
+                  novel[after['sha']]=path
+          data={'schemaVersion':1,'baseTree':ref('rev-parse',upstream+'^{tree}'),'expectedTree':expected,
+                'productHead':product,'checkpoint':checkpoint,'upstream':upstream,'carrier':carrier,
+                'entries':entries,'novelBlobs':novel,'qualificationClaim':False}
+          out=pathlib.Path('artifacts/oidc-upstream-sync/tree-metadata.json')
+          out.write_text(json.dumps(data,sort_keys=True)+'\n')
+          print('R3_TREE_METADATA '+json.dumps(data,sort_keys=True))
+          total=sum(int(ref('cat-file','-s',sha)) for sha in novel)
+          assert total<=4*1024*1024,total
+          for sha,path in sorted(novel.items()):
+              raw=git('cat-file','blob',sha)
+              assert b'\x00' not in raw
+              encoded=base64.b64encode(raw).decode()
+              chunks=[encoded[i:i+12000] for i in range(0,len(encoded),12000)]
+              assert chunks
+              for i,chunk in enumerate(chunks):
+                  print('R3_NOVEL_BLOB '+json.dumps({'sha':sha,'index':i,'count':len(chunks),'base64':chunk},separators=(',',':')))
+          print('R3_TREE_METADATA_SUMMARY '+json.dumps({'entries':len(entries),'novelBlobs':len(novel),'novelBytes':total,'tree':expected},sort_keys=True))
+          PY
+      - name: Upload candidate tree metadata
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-r3-tree-metadata
+          path: artifacts/oidc-upstream-sync/*.json
+          if-no-files-found: error
+          retention-days: 7
