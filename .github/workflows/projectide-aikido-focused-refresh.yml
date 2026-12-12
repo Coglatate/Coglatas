@@ -1,0 +1,231 @@
+name: ProjectIDE Aikido focused current-source qualification (NO MERGE)
+on:
+  push:
+    branches:
+      - 'verification/projectide-aikido-focused-refresh-20261212'
+permissions:
+  contents: read
+jobs:
+  development-compose:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        identity: [default, host]
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '41109010301281f2be9e9bbef0c98abf71f1fbbf'
+          persist-credentials: false
+      - name: Exercise cold and warm Compose and incompatible synthetic data refusal
+        shell: bash
+        env:
+          IDENTITY: ${{ matrix.identity }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = '41109010301281f2be9e9bbef0c98abf71f1fbbf'
+          test "$(git rev-parse HEAD^{tree})" = 'd1679aa9115751fd6b8280a22dfa8d1d4b36c6e6'
+          git diff --exit-code HEAD --
+          evidence="$(mktemp -d "$RUNNER_TEMP/q2550-evidence.XXXXXXXX")"
+          receipt="$evidence/receipt.txt"
+          printf 'QUALIFICATION_RECEIPT=%s\n' "$receipt" >> "$GITHUB_ENV"
+          printf 'candidate=%s\ntree=%s\nlane=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$IDENTITY" > "$receipt"
+          work="$(mktemp -d "$RUNNER_TEMP/q2550-checkout.XXXXXXXX")"
+          cp -a "$GITHUB_WORKSPACE/." "$work/"
+          chmod 0755 "$work"
+          uid="$(id -u)"
+          gid="$(id -g)"
+          if [[ "$IDENTITY" == default ]]; then
+            uid=1000
+            gid=1000
+          fi
+          test "$uid" -gt 0
+          test "$gid" -gt 0
+          if [[ "$uid:$gid" != "$(id -u):$(id -g)" ]]; then
+            # Only the fresh disposable checkout copy is adjusted.
+            sudo chown -R -- "$uid:$gid" "$work"
+          fi
+          export COGLATAS_DEV_UID="$uid" COGLATAS_DEV_GID="$gid"
+          export COMPOSE_PROJECT_NAME="coglatas-q2550-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$IDENTITY"
+          export COGLATAS_PORT=127.0.0.1:18080 FRONTEND_PORT=127.0.0.1:14200 POSTGRES_DEV_HOST_PORT=127.0.0.1:15433
+          export COGLATAS_SEED_ADMIN_ENABLED=false LOCAL_ADMIN_SEED_ON_STARTUP=false
+          cd "$work"
+          compose=(docker compose --env-file /dev/null -p "$COMPOSE_PROJECT_NAME" -f infra/compose/dev/full.yml)
+          test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+          test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+          "${compose[@]}" config --format json | python3 -c 'import json,os,sys; v=json.load(sys.stdin)["volumes"]; p=os.environ["COMPOSE_PROJECT_NAME"]+"_"; assert v and all(x["name"].startswith(p) and not x.get("external") for x in v.values())'
+          phase=cold
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if (( status != 0 )); then
+              printf 'failed_phase=%s\n' "$phase" >> "$receipt"
+              "${compose[@]}" ps -a || true
+            fi
+            if "${compose[@]}" down --volumes --remove-orphans &&
+               [[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ]]; then
+              printf 'cleanup=PASS\n' >> "$receipt"
+            else
+              printf 'cleanup=FAIL\n' >> "$receipt"
+              status=1
+            fi
+            if (( status == 0 )); then printf 'qualification=PASS\n' >> "$receipt"; else printf 'qualification=FAIL\n' >> "$receipt"; fi
+            cat "$receipt"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          wait_frontend() {
+            for attempt in $(seq 1 180); do
+              if curl --fail --silent --max-time 5 http://127.0.0.1:14200/ >/dev/null &&
+                 curl --fail --silent --max-time 5 http://127.0.0.1:14200/api/auth/status |
+                   python3 -c 'import json,sys; assert json.load(sys.stdin)["isAuthenticated"] is False' 2>/dev/null; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+          check_identity() {
+            for service in backend frontend; do
+              test "$("${compose[@]}" exec -T "$service" id -u)" = "$uid"
+              test "$("${compose[@]}" exec -T "$service" id -g)" = "$gid"
+            done
+            "${compose[@]}" exec -T backend sh -ec 'test "$NUGET_PACKAGES" = /home/coglatas-dev/.nuget/packages; test -w "$NUGET_PACKAGES"; test -w /workspace/src/Coglatas.Web/data'
+            "${compose[@]}" exec -T frontend sh -ec 'test "$(npm config get cache)" = /home/coglatas-dev/.npm; test -w /home/coglatas-dev/.npm; test -w /workspace/frontend/node_modules'
+          }
+          "${compose[@]}" up -d --build --wait --wait-timeout 600
+          curl --fail --silent --show-error http://127.0.0.1:18080/health/ready >/dev/null
+          wait_frontend
+          check_identity
+          "${compose[@]}" exec -T backend sh -ec 'printf owned > "$NUGET_PACKAGES/.qualification-2550"; printf owned > /workspace/src/Coglatas.Web/data/.qualification-2550'
+          "${compose[@]}" exec -T frontend sh -ec 'printf owned > /home/coglatas-dev/.npm/.qualification-2550; printf owned > /workspace/frontend/node_modules/.qualification-2550'
+          printf 'cold=PASS\nuid=%s\ngid=%s\n' "$uid" "$gid" >> "$receipt"
+          phase=warm
+          "${compose[@]}" down
+          "${compose[@]}" up -d --no-build --wait --wait-timeout 600
+          wait_frontend
+          check_identity
+          "${compose[@]}" exec -T backend sh -ec 'test "$(cat "$NUGET_PACKAGES/.qualification-2550")" = owned; test "$(cat /workspace/src/Coglatas.Web/data/.qualification-2550)" = owned'
+          "${compose[@]}" exec -T frontend sh -ec 'test "$(cat /home/coglatas-dev/.npm/.qualification-2550)" = owned; test "$(cat /workspace/frontend/node_modules/.qualification-2550)" = owned'
+          printf 'warm=PASS\n' >> "$receipt"
+          phase=incompatible-data
+          "${compose[@]}" stop backend frontend
+          # Modify only the run-owned synthetic volume. No real data migration.
+          "${compose[@]}" run --rm --no-deps --user 0:0 --entrypoint /bin/sh backend -ec 'chown 0:0 /workspace/src/Coglatas.Web/data; chmod 0750 /workspace/src/Coglatas.Web/data'
+          set +e
+          timeout 60s "${compose[@]}" run --rm --no-deps backend > "$evidence/refusal.log" 2>&1
+          refused=$?
+          set -e
+          test "$refused" -eq 1
+          grep -Fq 'Development path is not writable by the configured non-root identity: /workspace/src/Coglatas.Web/data' "$evidence/refusal.log"
+          "${compose[@]}" run --rm --no-deps --user 0:0 --entrypoint /bin/sh backend -ec 'test "$(cat /workspace/src/Coglatas.Web/data/.qualification-2550)" = owned; test "$(stat -c %u:%g /workspace/src/Coglatas.Web/data)" = 0:0'
+          printf 'incompatible_data_refused=PASS\n' >> "$receipt"
+      - name: Retain bounded qualification result
+        if: ${{ !cancelled() && env.QUALIFICATION_RECEIPT != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: qualification-2550-compose-${{ matrix.identity }}
+          path: ${{ env.QUALIFICATION_RECEIPT }}
+          if-no-files-found: error
+          retention-days: 14
+  prebuilt-security-runtime:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '41109010301281f2be9e9bbef0c98abf71f1fbbf'
+          persist-credentials: false
+      - name: Set up exact .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Build staged security context and exercise existing runtime admission
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = '41109010301281f2be9e9bbef0c98abf71f1fbbf'
+          test "$(git rev-parse HEAD^{tree})" = 'd1679aa9115751fd6b8280a22dfa8d1d4b36c6e6'
+          git diff --exit-code HEAD --
+          evidence="$(mktemp -d "$RUNNER_TEMP/q2550-prebuilt.XXXXXXXX")"
+          receipt="$evidence/receipt.txt"
+          printf 'QUALIFICATION_RECEIPT=%s\n' "$receipt" >> "$GITHUB_ENV"
+          printf 'candidate=%s\ntree=%s\nlane=prebuilt-security\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" > "$receipt"
+          phase=build
+          stack_started=false
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if (( status != 0 )); then printf 'failed_phase=%s\n' "$phase" >> "$receipt"; fi
+            if [[ "$stack_started" == true ]]; then
+              if bash scripts/ci/run-security-runtime-smoke.sh cleanup; then printf 'cleanup=PASS\n' >> "$receipt"; else printf 'cleanup=FAIL\n' >> "$receipt"; status=1; fi
+            else
+              printf 'cleanup=NO_STACK\n' >> "$receipt"
+            fi
+            if (( status == 0 )); then printf 'qualification=PASS\n' >> "$receipt"; else printf 'qualification=FAIL\n' >> "$receipt"; fi
+            cat "$receipt"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --locked-mode --disable-parallel /p:RestoreFallbackFolders=
+          dotnet build src/Coglatas.Web/Coglatas.Web.csproj --configuration Release --no-restore --disable-build-servers -m:1
+          context="$(mktemp -d "$RUNNER_TEMP/security-runtime-context.XXXXXXXX")"
+          cp -a src "$context/src"
+          cp -a .config "$context/.config"
+          cp global.json Coglatas.slnx "$context/"
+          for candidate in NuGet.config Directory.Build.props Directory.Build.targets Directory.Packages.props; do
+            if [[ -e "$candidate" ]]; then cp "$candidate" "$context/"; fi
+          done
+          export COGLATAS_SECURITY_RUNTIME_IMAGE="coglatas-q2550-prebuilt:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker build --file "$GITHUB_WORKSPACE/infra/docker/security-runtime-prebuilt.Dockerfile" --tag "$COGLATAS_SECURITY_RUNTIME_IMAGE" "$context"
+          docker run --rm --entrypoint /bin/sh "$COGLATAS_SECURITY_RUNTIME_IMAGE" -ec 'test "$(id -u)" -gt 0; test -w /app/storage/uploads; test -w /app/data/protection-keys'
+          printf 'prebuilt_image_nonroot=PASS\n' >> "$receipt"
+          phase=runtime
+          export COGLATAS_SECURITY_CI_PROJECT="coglatas-q2550-security-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export COGLATAS_SECURITY_RUNTIME_STATE_DIR="$RUNNER_TEMP/$COGLATAS_SECURITY_CI_PROJECT"
+          export SYNCFUSION_LICENSE=compose-config-validation-placeholder
+          export COGLATAS_SECURITY_CI_PASSWORD="Q2550!$(openssl rand -hex 24)"
+          echo "::add-mask::$COGLATAS_SECURITY_CI_PASSWORD"
+          stack_started=true
+          bash scripts/ci/run-security-runtime-smoke.sh prepare
+          printf 'migration_and_ready=PASS\n' >> "$receipt"
+          bash scripts/ci/run-security-runtime-smoke.sh sec03
+          printf 'sec03=PASS\n' >> "$receipt"
+      - name: Retain bounded qualification result
+        if: ${{ !cancelled() && env.QUALIFICATION_RECEIPT != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: qualification-2550-prebuilt
+          path: ${{ env.QUALIFICATION_RECEIPT }}
+          if-no-files-found: error
+          retention-days: 14
+  optimized-controls:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact assertion-hardening source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '265cc669d0b72b663c94d1a1cc172ed338746984'
+          persist-credentials: false
+      - name: Run existing synthetic regression suites in normal and optimized Python
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '265cc669d0b72b663c94d1a1cc172ed338746984'
+          test "$(git rev-parse HEAD^{tree})" = 'b317bbe31d9533a4538f25b7c1efb0edf32424e4'
+          for suite in scripts/ci/test-coglatas-rename.py scripts/ci/test-nuget-lock-policy.py scripts/ci/test-postgres-log-privacy.py tests/ci/test_performance_db_assignment_transition.py; do
+            echo "Normal: $suite"
+            python3 -B "$suite" -v
+            echo "Optimized: $suite"
+            python3 -B -O "$suite" -v
+          done
+          git diff --exit-code HEAD --
