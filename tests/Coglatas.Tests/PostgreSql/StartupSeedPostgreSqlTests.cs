@@ -45,6 +45,41 @@ public sealed class StartupSeedPostgreSqlTests
     public Task LocalAdminFlagDoesNotExpandDevelopmentSaaSBootstrap() =>
         VerifyStartupAsync(seedEnabled: false, existingTenant: false, development: true, localAdmin: true, mode: AppMode.SaaS);
 
+    [PostgreSqlFact]
+    public Task MismatchedOnPremStartupSeedDoesNotProvisionAgainstMigrationTenant() =>
+        PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+                Guid tenantId;
+                await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                {
+                    var tenant = Assert.Single(await db.Tenants.AsNoTracking().ToListAsync());
+                    Assert.Equal("default", tenant.Slug);
+                    tenantId = tenant.Id;
+                    Assert.Empty(await db.Plans.ToListAsync());
+                    Assert.Empty(await db.Users.ToListAsync());
+                }
+
+                var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                {
+                    await using var host = await StartupHost.StartAsync(
+                        database, "synthetic-mismatched-tenant", seedEnabled: true,
+                        development: true, localAdmin: true, mode: AppMode.OnPremSingleTenant);
+                });
+                Assert.Contains("Synthetic startup process exited", failure.Message, StringComparison.Ordinal);
+
+                await using var restored = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var remaining = Assert.Single(await restored.Tenants.AsNoTracking().ToListAsync());
+                Assert.Equal(tenantId, remaining.Id);
+                Assert.Equal("default", remaining.Slug);
+                Assert.Equal(TenantStatus.Active, remaining.Status);
+                Assert.Empty(await restored.Plans.ToListAsync());
+                Assert.Empty(await restored.Users.ToListAsync());
+                Assert.Empty(await restored.TenantUsers.ToListAsync());
+                Assert.Empty(await restored.Workspaces.ToListAsync());
+            });
+
     private static Task VerifyStartupAsync(bool seedEnabled, bool existingTenant, bool existingPlan = false,
         bool development = false, bool localAdmin = false, AppMode mode = AppMode.OnPremSingleTenant) =>
         PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(
