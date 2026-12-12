@@ -390,12 +390,19 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                             AND mode = 'RowExclusiveLock' AND NOT granted
                         """, gate, gateTransaction);
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                    while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                    try
                     {
-                        bothWriting = (long)(await waitingWriters.ExecuteScalarAsync())! == 2;
-                        if (bothWriting)
-                            break;
-                        await Task.Delay(20);
+                        while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                        {
+                            bothWriting = (long)(await waitingWriters.ExecuteScalarAsync(deadline.Token))! == 2;
+                            if (bothWriting)
+                                break;
+                            await Task.Delay(20, deadline.Token);
+                        }
+                    }
+                    catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                    {
+                        // Preserve the failed overlap assertion after releasing the gate and joining both requests.
                     }
                 }
                 finally
