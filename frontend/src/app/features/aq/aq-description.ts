@@ -56,7 +56,7 @@ function parseInline(line: string): readonly DescriptionInline[] {
     return [{ kind: 'text', text: line }];
   }
 
-  const pattern = /\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\[\]]+)\]\(([^()\s]+)\)/gu;
+  const pattern = /\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^[\]]+)\]\(([^()\s]+)\)/gu;
   let offset = 0;
   for (const match of line.matchAll(pattern)) {
     const index = match.index;

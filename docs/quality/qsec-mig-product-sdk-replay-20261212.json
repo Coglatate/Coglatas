@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "status": "HISTORICAL_EXACT_HEAD_VERIFIED_NEW_REPLAY_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "4c75e098ef6babdbfa78e67a94be23a2aae71fde",
+  "treeSha": "a704e2a84e31cea9144543c0f19976ab5e8ea66f",
+  "baseSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+  "observedOn": "2026-12-12",
+  "sdk": {
+    "sdkVersion": "11.0.101",
+    "sourceSha": "4c75e098ef6babdbfa78e67a94be23a2aae71fde",
+    "treeSha": "a704e2a84e31cea9144543c0f19976ab5e8ea66f",
+    "runId": "48972254839",
+    "attempt": "1",
+    "jobId": 150625514541,
+    "artifactId": 16615848473,
+    "archiveSha256": "45bfe91661fcaf129d3df06ccbeb638e70a29817f4b9d9753626814c7c16e486",
+    "archiveBytes": 2000,
+    "archiveDigestVerified": true,
+    "receiptSha256": "627102df2ea3ebff844c7079615483d05c6eadf452232bfae54cf9dae976de88",
+    "sourceProjects": 5,
+    "trackedSourceCsFiles": 930,
+    "trackedCompiledCsFiles": 930,
+    "trackedCsFilesNotInCompileInputs": 0,
+    "diagnosticCount": 674,
+    "securityDescriptorInstances": 475,
+    "securityDescriptorInstancesReportedSuppressed": 0,
+    "reportedSecurityDiagnostics": 8,
+    "reportedSuppressedSecurityDiagnostics": 0,
+    "qualityStatus": "NOT_EVALUATED",
+    "releaseAdmission": "NOT_EVALUATED",
+    "limitation": "Compiler participation and descriptor counts do not establish rule execution coverage; eight warnings require disposition. Not SAST adoption or license clearance."
+  },
+  "syntheticControl": {
+    "artifactId": 16615808674,
+    "archiveBytes": 128841,
+    "archiveSha256": "d48907d07d00a53be1df4e1b290048e74176b7cb2389d416151c968f7667849f",
+    "receiptSha256": "33444734fff270576a93ecd3dffe631e70a28ec1ed0269b05d640039d63e5f88",
+    "archiveDigestVerified": true,
+    "receiptLinkedFileHashesVerified": 11,
+    "identityTests": 22,
+    "inventoryParserTests": 44
+  },
+  "angular": {
+    "files": 196,
+    "tests": 2650,
+    "jobId": 150625514708,
+    "coverage": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidate": {
+      "artifactId": 16615988051,
+      "runId": 48972254847,
+      "archiveBytes": 2553273,
+      "archiveSha256": "391aec151096ac03d306897ddc61e212133faf37308eb579f18fa3bd0ef44668",
+      "eslintFindings": 95035,
+      "stylelintFindings": 3036,
+      "eslintRegressions": 140,
+      "stylelintRegressions": 2
+    },
+    "control": {
+      "artifactId": 16616176974,
+      "runId": 48972254839,
+      "archiveBytes": 2565979,
+      "archiveSha256": "ebce06f7684ca4eabc6a516559ab6ccaf006e430f718cc4856c3169c7c969da8",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "eslintRegressions": 158,
+      "stylelintRegressions": 12
+    },
+    "bothArchiveDigestsVerified": true,
+    "nativeCountReconciliation": true,
+    "observedRuleUnion": 200,
+    "increases": [],
+    "previousCandidateCssAttributeFindingsRemoved": 6
+  },
+  "replay": {
+    "workflow": ".github/workflows/qsec-product-coverage-requalification.yml",
+    "branch": "migration/qsec-mig-main-reconciliation-20261212",
+    "baseSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+    "manualWorkflowUnchanged": true,
+    "trigger": "push on exact branch and exact workflow path only",
+    "status": "NOT_EVALUATED",
+    "cleanupRequiredBeforeMerge": true
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

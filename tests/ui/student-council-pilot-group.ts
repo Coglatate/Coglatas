@@ -217,13 +217,11 @@ async function command(result: Response, expected: Record<string, unknown> | nul
   assert(result.status() === 200, 'confirmed Angular Group command');
   const actual = result.request().postDataJSON();
   if (expected === null) expect(actual).toBeNull();
-  else {
-    if (expected.memberUserIds) {
-      expect(actual.memberUserIds.slice().sort((left: string, right: string) => left.localeCompare(right, 'en')))
-        .toEqual((expected.memberUserIds as string[]).slice().sort((left, right) => left.localeCompare(right, 'en')));
-      expect({ ...actual, memberUserIds: undefined }).toEqual({ ...expected, memberUserIds: undefined });
-    } else expect(actual).toEqual(expected);
-  }
+  else if (expected.memberUserIds) {
+    expect(actual.memberUserIds.slice().sort((left: string, right: string) => left.localeCompare(right, 'en')))
+      .toEqual((expected.memberUserIds as string[]).slice().sort((left, right) => left.localeCompare(right, 'en')));
+    expect({ ...actual, memberUserIds: undefined }).toEqual({ ...expected, memberUserIds: undefined });
+  } else expect(actual).toEqual(expected);
   assert(Boolean((await result.request().allHeaders())['x-csrf-token']), 'actual Angular CSRF header presence');
 }
 function items(value: any): Record<string, any>[] { return Array.isArray(value?.items) ? value.items : []; }

@@ -32,6 +32,24 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
                           "github/codeql-action/autobuild", "dotnet-sonarscanner"):
             self.assertNotIn(forbidden, source)
 
+    def test_temporary_product_replay_preserves_manual_workflow(self):
+        root = Path(__file__).resolve().parents[2]
+        canonical = (root / ".github/workflows/product-coverage-quality.yml").read_text(encoding="utf-8")
+        replay = (root / ".github/workflows/qsec-product-coverage-requalification.yml").read_text(encoding="utf-8")
+        substitutions = (
+            ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
+            ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"", 1),
+            ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
+            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"bdfdbc76e19a2095568ed13b4db0320494c85567\"", 1),
+            ("# Product-only evidence; not a required gate or release authorization.",
+             "# Temporary exact-branch, path-triggered replay; remove before Main merge.\n"
+             "# Product-only evidence; not a required gate or release authorization.", 1),
+        )
+        for before, after, count in substitutions:
+            self.assertEqual(canonical.count(before), count)
+            canonical = canonical.replace(before, after)
+        self.assertEqual(replay, canonical)
+
     def test_audited_angular_cohort(self):
         log = "\x1b[32m Test Files  196 passed (196)\x1b[0m\n      Tests  2650 passed (2650)\n"
         self.assertEqual(angular_counts(log), {"passedFiles": 196, "passedTests": 2650})
