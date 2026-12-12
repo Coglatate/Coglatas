@@ -138,9 +138,9 @@ public sealed class FeedbackExportMaintenanceCycleTests
         var cycle = new FeedbackExportMaintenanceCycle(Policy, pages);
         using var cancellation = new CancellationTokenSource();
         var active = cycle.RunAsync(cancellation.Token);
-        await pages.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         try
         {
+            await pages.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation.Token);
             await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(Token));
         }
         finally
