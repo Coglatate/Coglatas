@@ -6,9 +6,10 @@ require_relative 'check-workflow-trust-boundaries-upper-bound'
 
 class WorkflowTrustBoundaryTests
   # Reuse the full GOV-04 fixture suite with the self-contained v2 trust registry.
-  def validate(*fixtures, allowlist: [])
+  def validate(*fixtures, allowlist: [], relative_root: false, literal_root: false)
     Dir.mktmpdir('gov-04-fixture') do |dir|
       root = Pathname.new(dir)
+      root = root.join('checkout..[fixture]') if literal_root
       FileUtils.mkdir_p(root.join('.github/workflows'))
       FileUtils.mkdir_p(root.join('governance'))
       root.join('governance/policy.json').write(JSON.pretty_generate(policy(allowlist)) + "\n")
@@ -27,6 +28,10 @@ class WorkflowTrustBoundaryTests
       root.join(TRUST_REGISTRY_PATH).write(JSON.pretty_generate(registry) + "\n")
       fixtures.each do |fixture|
         FileUtils.cp(FIXTURE_DIR.join(fixture), root.join('.github/workflows', fixture))
+      end
+      yield root if block_given?
+      if relative_root
+        return Dir.chdir(root.parent) { WorkflowTrustValidator.new(root.basename).validate }
       end
       return WorkflowTrustValidator.new(root).validate
     end
