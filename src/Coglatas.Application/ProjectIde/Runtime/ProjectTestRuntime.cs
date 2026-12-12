@@ -196,7 +196,25 @@ public sealed class ProjectTestRuntime(ProjectIdeOperationAccess access, IProjec
         binding.RequestedByUserId != Guid.Empty &&
         source.TenantId == key.Branch.TenantId.Value && source.ProjectId == key.Branch.ProjectId.Value &&
         source.BranchId == key.Branch.BranchId.Value &&
-        job.RetainedResultState != ProjectTestRetainedResultState.Mismatch;
+        MatchesLifecycle(job);
+
+    // Mirror the existing persisted lifecycle contract, including the explicitly
+    // supported historical summary-only completion. Do not infer a missing body.
+    private static bool MatchesLifecycle(ProjectTestJob job) =>
+        job.State switch
+        {
+            ProjectTestJobState.Pending => job.TerminalAtUtc is null && job.Result is null &&
+                job.RetainedResultState == ProjectTestRetainedResultState.Unavailable,
+            ProjectTestJobState.Cancelled => job.TerminalAtUtc is { } cancelledAt &&
+                cancelledAt >= job.CreatedAtUtc && job.Result is null &&
+                job.RetainedResultState == ProjectTestRetainedResultState.Unavailable,
+            ProjectTestJobState.Completed => job.TerminalAtUtc is { } completedAt &&
+                completedAt >= job.CreatedAtUtc && job.Result is { } summary &&
+                (job.RetainedResultState == ProjectTestRetainedResultState.Unavailable ||
+                    job.RetainedResult is { State: ProjectTestRetainedResultState.Available } retained &&
+                    retained.Matches(job.Binding, summary)),
+            _ => false
+        };
 
     private static bool MatchesOriginal(ProjectTestJob observed, ProjectTestJob original) =>
         MatchesKey(observed, original.Key) && observed.Binding == original.Binding;

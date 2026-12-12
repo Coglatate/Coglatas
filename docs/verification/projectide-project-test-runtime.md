@@ -42,6 +42,11 @@ the exact requested Job key and Source scope before authorizing a read. Create
 and transition responses must preserve the original immutable binding; a
 transition must return a terminal outcome with the original creation time.
 Either valid terminal winner remains admissible in a concurrent transition.
+The coordinator also checks the existing persisted lifecycle shape: Pending
+has no terminal timestamp or result; Cancelled has a terminal timestamp and
+no result; Completed has a terminal timestamp and a summary. A present
+retained body must match the immutable binding and summary. Historical
+summary-only completion remains readable without inventing a missing body.
 This is a provider-contract consistency check, not a replacement for the
 PostgreSQL store's own transaction, current authority or retention checks.
 

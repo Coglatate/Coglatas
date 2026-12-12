@@ -405,6 +405,29 @@ public sealed class ProjectTestRuntimePostgreSqlTests
             Assert.Equal(completed.Result, Assert.IsType<ProjectTestJobView>(await exactCompleted.FindAsync(fixture.Key)).Result);
             Assert.NotNull(await exactCompleted.ExportAsync(fixture.Key));
 
+            var exactResult = completed with { Key = pending.Key };
+            var historical = fixture.Runtime(context, new StorageResponseDouble(exactResult with { RetainedResult = null }));
+            Assert.Equal(exactResult.Result, Assert.IsType<ProjectTestJobView>(await historical.FindAsync(fixture.Key)).Result);
+            Assert.NotNull(await historical.ExportAsync(fixture.Key));
+
+            ProjectTestJob[] inconsistentLifecycle =
+            [
+                pending with { Result = exactResult.Result },
+                pending with { TerminalAtUtc = Now.AddTicks(1) },
+                pending with { State = (ProjectTestJobState)99 },
+                exactResult with { TerminalAtUtc = null },
+                exactResult with { TerminalAtUtc = exactResult.CreatedAtUtc.AddSeconds(-1) },
+                exactResult with { Result = null },
+                exactResult with { Result = exactResult.Result! with { ResultDigest = fixture.Request.SourceDigest.Value } },
+                exactResult with { State = ProjectTestJobState.Cancelled }
+            ];
+            foreach (var inconsistent in inconsistentLifecycle)
+            {
+                var invalid = fixture.Runtime(context, new StorageResponseDouble(inconsistent));
+                Assert.Null(await invalid.FindAsync(fixture.Key));
+                Assert.Null(await invalid.ExportAsync(fixture.Key));
+            }
+
             var otherBranch = new BranchRef(pending.Key.Branch.TenantId, pending.Key.Branch.ProjectId, BranchId.New());
             var inconsistentScope = pending with { Key = new(otherBranch, pending.Key.JobId) };
             var scopedLookup = fixture.Runtime(context, new StorageResponseDouble(inconsistentScope));
@@ -430,6 +453,9 @@ public sealed class ProjectTestRuntimePostgreSqlTests
             var nonterminal = fixture.Runtime(context, new StorageResponseDouble(pending,
                 transition: _ => pending));
             Assert.Null(await nonterminal.CancelAsync(fixture.Key));
+            var invalidTerminal = fixture.Runtime(context, new StorageResponseDouble(pending,
+                transition: job => job with { TerminalAtUtc = null }));
+            Assert.Null(await invalidTerminal.CancelAsync(fixture.Key));
 
             // A valid response remains visible, and no synthetic response can
             // modify the real pending row.
