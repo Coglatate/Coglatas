@@ -1,0 +1,47 @@
+name: ProjectIDE Aikido current Entry archive audit (NO MERGE)
+on:
+  push:
+    branches:
+      - 'verification/projectide-aikido-entry-audit-20261212'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [2546-entry, 2552-entry]
+    steps:
+      - name: Checkout diagnostic verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: verifier
+      - name: Checkout landed canonical validators
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '959d6775fe847aa574d2b205dcddc0a456b37553'
+          persist-credentials: false
+          path: canonical
+      - name: Verify original retained archives without modifying candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          test "$(git -C canonical rev-parse HEAD)" = '959d6775fe847aa574d2b205dcddc0a456b37553'
+          python3 -B verifier/scripts/ci/test-diagnostic-projectide-retained-evidence-20261212.py -v
+          python3 -B verifier/scripts/ci/diagnostic-projectide-retained-evidence-20261212.py "$CASE" canonical "$RUNNER_TEMP/receipt.json"
+          git -C canonical diff --exit-code HEAD --
+      - name: Retain only bounded audit receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: retained-evidence-${{ matrix.case }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
