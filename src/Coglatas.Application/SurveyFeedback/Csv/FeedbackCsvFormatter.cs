@@ -39,8 +39,30 @@ public static class FeedbackCsvFormatter
     public static Result<FeedbackCsvFile> Format(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
         IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat format = FeedbackExportFormat.Csv)
     {
+        var result = Project(request, source, redaction, context, format);
+        return result.IsSuccess
+            ? Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(result.Value!.Content!, result.Value.SourceDigest))
+            : Result<FeedbackCsvFile>.Failure(result.ErrorDetail!);
+    }
+
+    /// <summary>
+    /// Compute the existing v1 source fingerprint using the same bounded,
+    /// authorized CSV projection without materializing a downloadable file.
+    /// </summary>
+    public static Result<string> ComputeSourceDigest(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
+        IRedactionService redaction, AuthorizationContext context)
+    {
+        var result = Project(request, source, redaction, context, null);
+        return result.IsSuccess
+            ? Result<string>.Success(result.Value!.SourceDigest)
+            : Result<string>.Failure(result.ErrorDetail!);
+    }
+
+    private static Result<ProjectionResult> Project(FeedbackCsvRequest request, FeedbackCsvSnapshot source,
+        IRedactionService redaction, AuthorizationContext context, FeedbackExportFormat? format)
+    {
         if (!IsValidRequest(request))
-            return SurveyFeedbackService.Invalid<FeedbackCsvFile>();
+            return SurveyFeedbackService.Invalid<ProjectionResult>();
 
         var columns = request.Columns!;
         if (context.AuthorizationState != RedactionAuthorizationState.Allowed ||
@@ -59,18 +81,17 @@ public static class FeedbackCsvFormatter
             ? AggregateRows(source.Submissions.Count, answers, columns)
             : DetailRows(source.Submissions, answers, columns);
 
-        using var output = new MemoryStream();
-        using var alternate = format == FeedbackExportFormat.Csv ? null : new MemoryStream();
+        using var output = new CanonicalCsvWriter(format == FeedbackExportFormat.Csv);
+        using var alternate = format is null or FeedbackExportFormat.Csv ? null : new MemoryStream();
         using var attachment = format switch
         {
             FeedbackExportFormat.Json => (IFeedbackExportAttachment)new FeedbackJsonAttachment(alternate!, request.Mode!, columns),
             FeedbackExportFormat.Xlsx => new FeedbackXlsxAttachment(alternate!, columns),
             FeedbackExportFormat.Pdf => new FeedbackPdfAttachment(alternate!, request.Mode!, columns),
-            FeedbackExportFormat.Csv => null,
+            null or FeedbackExportFormat.Csv => null,
             _ => throw new ArgumentOutOfRangeException(nameof(format))
         };
-        output.Write(CsvEncoding.GetPreamble());
-        if (!TryWrite(output, columns))
+        if (!output.TryWriteRow(columns))
             return Failure(TooLarge());
 
         var rejected = WriteAuthorizedRows(rows, columns, redaction, context, output, attachment);
@@ -80,12 +101,13 @@ public static class FeedbackCsvFormatter
             return Failure(TooLarge());
 
         // The original CSV fingerprint remains the format-independent grant boundary.
-        var csv = output.ToArray();
-        return Result<FeedbackCsvFile>.Success(new FeedbackCsvFile(alternate?.ToArray() ?? csv, DescribeSource(source, csv)));
+        // Only an actual CSV download needs the complete canonical byte buffer.
+        return Result<ProjectionResult>.Success(new ProjectionResult(
+            alternate?.ToArray() ?? output.GetContent(), DescribeSource(source, output.CompleteHash())));
     }
 
     private static ApplicationErrorDetail? WriteAuthorizedRows(IEnumerable<IEnumerable<FeedbackExportCell>> rows,
-        IReadOnlyList<string> columns, IRedactionService redaction, AuthorizationContext context, MemoryStream output,
+        IReadOnlyList<string> columns, IRedactionService redaction, AuthorizationContext context, CanonicalCsvWriter output,
         IFeedbackExportAttachment? attachment)
     {
         var count = 0;
@@ -105,7 +127,7 @@ public static class FeedbackCsvFormatter
                 return RestrictedField();
 
             var authorized = columns.Select(column => safe[RedactionField(column)]).ToArray();
-            if (!TryWrite(output, authorized.Select((value, index) => ToCsv(cells[index], value))))
+            if (!output.TryWriteRow(authorized.Select((value, index) => ToCsv(cells[index], value))))
                 return TooLarge();
             if (attachment?.TryWriteRow(cells, authorized) == false)
                 return TooLarge();
@@ -120,8 +142,8 @@ public static class FeedbackCsvFormatter
             column is "answerValue" ? CanonicalDataClassification.Confidential : CanonicalDataClassification.Internal,
             column);
 
-    private static Result<FeedbackCsvFile> Failure(ApplicationErrorDetail detail) =>
-        Result<FeedbackCsvFile>.Failure(detail);
+    private static Result<ProjectionResult> Failure(ApplicationErrorDetail detail) =>
+        Result<ProjectionResult>.Failure(detail);
 
     private static ApplicationErrorDetail RestrictedField() =>
         new("RestrictedFieldDenied", "This export field is unavailable.");
@@ -248,18 +270,50 @@ public static class FeedbackCsvFormatter
         return value;
     }
 
-    private static bool TryWrite(MemoryStream output, IEnumerable<string> cells)
-    {
-        var row = string.Join(',', cells.Select(cell => "\"" + cell.Replace("\"", "\"\"") + "\"")) + "\r\n";
-        var required = CsvEncoding.GetByteCount(row);
-        if (output.Length + required > MaxBytes)
-            return false;
+    private sealed record ProjectionResult(byte[]? Content, string SourceDigest);
 
-        output.Write(CsvEncoding.GetBytes(row));
-        return true;
+    private sealed class CanonicalCsvWriter : IDisposable
+    {
+        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        private readonly MemoryStream? _content;
+        private int _length;
+
+        public CanonicalCsvWriter(bool retainContent)
+        {
+            _content = retainContent ? new MemoryStream() : null;
+            Append(CsvEncoding.GetPreamble());
+        }
+
+        public bool TryWriteRow(IEnumerable<string> cells)
+        {
+            var row = string.Join(',', cells.Select(cell => "\"" + cell.Replace("\"", "\"\"") + "\"")) + "\r\n";
+            var required = CsvEncoding.GetByteCount(row);
+            if (required > MaxBytes - _length)
+                return false;
+
+            Append(CsvEncoding.GetBytes(row));
+            return true;
+        }
+
+        private void Append(byte[] bytes)
+        {
+            _hash.AppendData(bytes);
+            _content?.Write(bytes);
+            _length += bytes.Length;
+        }
+
+        public byte[] CompleteHash() => _hash.GetHashAndReset();
+
+        public byte[]? GetContent() => _content?.ToArray();
+
+        public void Dispose()
+        {
+            _content?.Dispose();
+            _hash.Dispose();
+        }
     }
 
-    private static string DescribeSource(FeedbackCsvSnapshot source, byte[] content)
+    private static string DescribeSource(FeedbackCsvSnapshot source, byte[] contentHash)
     {
         using var version = new MemoryStream();
         using var writer = new BinaryWriter(version, Encoding.UTF8, leaveOpen: true);
@@ -290,7 +344,7 @@ public static class FeedbackCsvFormatter
             writer.Write(answer.IsHidden);
         }
 
-        writer.Write(SHA256.HashData(content));
+        writer.Write(contentHash);
         writer.Flush();
         return Convert.ToHexString(SHA256.HashData(version.GetBuffer().AsSpan(0, (int)version.Length)));
     }

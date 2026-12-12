@@ -65,12 +65,12 @@ public sealed class FeedbackCsvService(
         {
             var outcome = await idempotency.ExecuteAsync(intent, async token =>
             {
-                var built = await BuildAsync(actor, presentationId, request, FeedbackExportFormat.Csv, token);
+                var built = await BuildFingerprintAsync(actor, presentationId, request, token);
                 if (!built.IsSuccess)
                     throw new FeedbackCsvRejectedException(built.ErrorDetail!);
 
                 var entity = SurveyFeedbackExportRequest.Prepare(newId, actor.TenantId, presentationId, actor.UserId,
-                    request.Mode!, JsonSerializer.Serialize(request.Columns), built.Value!.SourceDigest,
+                    request.Mode!, JsonSerializer.Serialize(request.Columns), built.Value!,
                     requestId, clock.UtcNow.Add(PackageLifetime));
                 if (enrollment is null)
                 {
@@ -177,14 +177,14 @@ public sealed class FeedbackCsvService(
             return Forward<FeedbackCsvStatus, AuthorizedExport>(access);
 
         var export = access.Value!;
-        var prepared = await RevalidatePackageAsync(export, FeedbackExportFormat.Csv, cancellationToken);
+        var prepared = await RevalidateFingerprintAsync(export, cancellationToken);
         if (clock.UtcNow < export.Request.ExpiresAtUtc &&
             prepared.ErrorDetail?.Code is "ExportExpired" or "ConcurrentModification" or "ExportTooLarge")
             return Result<FeedbackCsvStatus>.Success(new FeedbackCsvStatus(id, "revoked", null));
 
         return prepared.IsSuccess
             ? Result<FeedbackCsvStatus>.Success(new FeedbackCsvStatus(id, "ready", export.Request.ExpiresAtUtc))
-            : Forward<FeedbackCsvStatus, FeedbackCsvFile>(prepared);
+            : Forward<FeedbackCsvStatus, string>(prepared);
     }
 
     public async Task<Result<FeedbackCsvGrantResponse>> GrantAsync(
@@ -207,7 +207,7 @@ public sealed class FeedbackCsvService(
         {
             var outcome = await idempotency.ExecuteAsync(intent, async token =>
             {
-                var prepared = await RevalidatePackageAsync(export, FeedbackExportFormat.Csv, token);
+                var prepared = await RevalidateFingerprintAsync(export, token);
                 if (!prepared.IsSuccess)
                     throw new FeedbackCsvRejectedException(GrantFailure(prepared.ErrorDetail!));
 
@@ -229,7 +229,7 @@ public sealed class FeedbackCsvService(
             // Replay must pass the package checks again. The receipt is no proof of current authority.
             if (outcome.Disposition == IdempotentCreateDisposition.Replayed)
             {
-                var current = await RevalidatePackageAsync(export, FeedbackExportFormat.Csv, cancellationToken);
+                var current = await RevalidateFingerprintAsync(export, cancellationToken);
                 if (!current.IsSuccess)
                     return Result<FeedbackCsvGrantResponse>.Failure(GrantFailure(current.ErrorDetail!));
             }
@@ -353,46 +353,65 @@ public sealed class FeedbackCsvService(
     private Task<bool> IsLegacyRequestAsync(AuthorizedExport export, CancellationToken cancellationToken) =>
         repository.IsLegacyRequestAsync(export.Actor.TenantId, export.Actor.UserId, export.Request.Id, cancellationToken);
 
-    private async Task<Result<FeedbackCsvFile>> RevalidatePackageAsync(
-        AuthorizedExport export, FeedbackExportFormat format, CancellationToken cancellationToken)
+    private Task<Result<FeedbackCsvFile>> RevalidatePackageAsync(
+        AuthorizedExport export, FeedbackExportFormat format, CancellationToken cancellationToken) =>
+        RevalidateProjectionAsync<FeedbackCsvFile>(export,
+            (request, source, context) => FeedbackCsvFormatter.Format(request, source, redaction, context, format),
+            static file => file.SourceDigest, cancellationToken);
+
+    private Task<Result<string>> RevalidateFingerprintAsync(AuthorizedExport export, CancellationToken cancellationToken) =>
+        RevalidateProjectionAsync<string>(export,
+            (request, source, context) => FeedbackCsvFormatter.ComputeSourceDigest(request, source, redaction, context),
+            static digest => digest, cancellationToken);
+
+    private async Task<Result<T>> RevalidateProjectionAsync<T>(AuthorizedExport export,
+        Func<FeedbackCsvRequest, FeedbackCsvSnapshot, AuthorizationContext, Result<T>> project,
+        Func<T, string> fingerprint, CancellationToken cancellationToken)
     {
         if (!await IsLegacyRequestAsync(export, cancellationToken))
-            return SurveyFeedbackService.NotFound<FeedbackCsvFile>();
+            return SurveyFeedbackService.NotFound<T>();
 
         if (clock.UtcNow >= export.Request.ExpiresAtUtc)
-            return Expired<FeedbackCsvFile>();
+            return Expired<T>();
 
         var columns = JsonSerializer.Deserialize<string[]>(export.Request.ColumnsJson);
         var request = new FeedbackCsvRequest(export.Request.Mode, columns);
-        var built = await BuildAsync(export.Actor, export.Request.PresentationId, request, format, cancellationToken);
+        var built = await BuildProjectionAsync(export.Actor, export.Request.PresentationId, request, project, cancellationToken);
         if (!built.IsSuccess)
             return built;
 
         if (!await IsLegacyRequestAsync(export, cancellationToken))
-            return SurveyFeedbackService.NotFound<FeedbackCsvFile>();
+            return SurveyFeedbackService.NotFound<T>();
 
         return clock.UtcNow < export.Request.ExpiresAtUtc &&
-            string.Equals(export.Request.SourceDigest, built.Value!.SourceDigest, StringComparison.Ordinal)
+            string.Equals(export.Request.SourceDigest, fingerprint(built.Value!), StringComparison.Ordinal)
             ? built
-            : Expired<FeedbackCsvFile>();
+            : Expired<T>();
     }
 
-    private async Task<Result<FeedbackCsvFile>> BuildAsync(
-        FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request, FeedbackExportFormat format,
+    private Task<Result<string>> BuildFingerprintAsync(
+        FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request, CancellationToken cancellationToken) =>
+        BuildProjectionAsync<string>(actor, presentationId, request,
+            (selection, source, context) => FeedbackCsvFormatter.ComputeSourceDigest(selection, source, redaction, context),
+            cancellationToken);
+
+    private async Task<Result<T>> BuildProjectionAsync<T>(
+        FeedbackActor actor, Guid presentationId, FeedbackCsvRequest request,
+        Func<FeedbackCsvRequest, FeedbackCsvSnapshot, AuthorizationContext, Result<T>> project,
         CancellationToken cancellationToken)
     {
         var access = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         if (!access.IsSuccess)
-            return Forward<FeedbackCsvFile, PresentationFeedbackScope>(access);
+            return Forward<T, PresentationFeedbackScope>(access);
 
         var source = await repository.ReadVisibleAsync(access.Value!, FeedbackCsvFormatter.MaxRows, cancellationToken);
         if (!source.IsSuccess)
-            return Forward<FeedbackCsvFile, FeedbackCsvSnapshot>(source);
+            return Forward<T, FeedbackCsvSnapshot>(source);
 
         var context = ExportContext(actor, presentationId, request.Mode);
-        var result = FeedbackCsvFormatter.Format(request, source.Value!, redaction, context, format);
+        var result = project(request, source.Value!, context);
         var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
-        return current.IsSuccess ? result : Forward<FeedbackCsvFile, PresentationFeedbackScope>(current);
+        return current.IsSuccess ? result : Forward<T, PresentationFeedbackScope>(current);
     }
 
     // Inactive execution adapter. It deliberately reuses the real current
@@ -454,10 +473,10 @@ public sealed class FeedbackCsvService(
             Answers = Array.AsReadOnly(projection.Answers.ToArray())
         };
         var context = ExportContext(actor, request.PresentationId, request.Mode);
-        var prepared = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context);
+        var prepared = FeedbackCsvFormatter.ComputeSourceDigest(selection, snapshot, redaction, context);
         if (!prepared.IsSuccess)
-            return Forward<FeedbackExportWorkInput, FeedbackCsvFile>(prepared);
-        if (!string.Equals(prepared.Value!.SourceDigest, request.SourceDigest, StringComparison.Ordinal))
+            return Forward<FeedbackExportWorkInput, string>(prepared);
+        if (!string.Equals(prepared.Value, request.SourceDigest, StringComparison.Ordinal))
             return Expired<FeedbackExportWorkInput>();
 
         // Recheck actual session and authority after the potentially long read.

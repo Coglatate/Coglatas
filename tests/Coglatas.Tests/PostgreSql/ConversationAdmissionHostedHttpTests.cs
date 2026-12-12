@@ -151,7 +151,7 @@ public sealed class ConversationAdmissionHostedHttpTests
                 FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, temporaryRoot,
                     feedbackExportCreationMode);
                 if (feedbackExportObservations is not null)
-                    builder.Services.AddSingleton<IFeedbackExportRequestObservations>(feedbackExportObservations);
+                    builder.Services.AddSingleton(feedbackExportObservations);
             }
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
