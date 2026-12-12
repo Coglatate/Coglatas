@@ -32,6 +32,7 @@ public sealed class AqResponseOpenApiTests
             options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
             options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqPublicOpenApiOperationTransformer>();
+            options.AddOperationTransformer<FeedbackExportOpenApiOperationTransformer>();
         });
         await using var host = builder.Build();
         host.MapControllers();
@@ -47,6 +48,7 @@ public sealed class AqResponseOpenApiTests
             "title", "startAt", "endAt", "venue", "presenterDisplayNames");
         AssertOptionalFields(schemas, "AqPublicField", "fieldKey", "options", "constraints");
         AssertOptionalFields(schemas, "AqEventSettings", "startAt", "invitationPolicy");
+        AssertOptionalFields(schemas, "AqPublicForm", "title", "descriptionMarkdown", "theme");
         AssertOptionalFields(schemas, "AqChangedCode", "versionNo", "entryRef");
         AssertOptionalFields(schemas, "FeedbackInboxPage", "items", "nextCursor", "unresolvedReportCount");
         AssertOptionalFields(schemas, "FeedbackInboxRow", "submission", "reportStatus");
@@ -54,14 +56,71 @@ public sealed class AqResponseOpenApiTests
         AssertOptionalFields(schemas, "FeedbackInvitationApprovalRow", "invitation", "inviterLabel", "recipientLabel");
         AssertOptionalFields(schemas, "FeedbackInvitationSummary", "status", "expiresAt");
         AssertOptionalFields(schemas, "FeedbackInvitationDto", "status", "expiresAt");
-        AssertOptionalFields(schemas, "FeedbackReportDetail", "reason", "visibility", "dispositionReason", "disposedAtUtc");
-        AssertOptionalFields(schemas, "FeedbackAnswer", "visibility", "value", "visibilityVersionNo", "label");
-        AssertOptionalFields(schemas, "FeedbackQuestionSummary", "denominator", "distribution", "mean");
+        AssertOptionalFields(schemas, "FeedbackReportDetail", "reason",
+            "visibility", "dispositionReason", "disposedAtUtc", "canCreateFollowUpTask", "followUpTask");
+        AssertOptionalFields(schemas, "FeedbackAnswer", "visibility", "value", "visibilityVersionNo", "label", "choiceLabels");
+        AssertOptionalFields(schemas, "FeedbackQuestionSummary", "denominator", "distribution", "mean", "labels");
+        AssertOptionalFields(schemas, "FeedbackOptionCount", "optionKey", "labels");
 
         Assert.Equal(["items", "unreadCount"], schemas.GetProperty("FeedbackInboxPage")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(["readerState", "submission"], schemas.GetProperty("FeedbackInboxRow")
             .GetProperty("required").EnumerateArray().Select(name => name.GetString()).Order(StringComparer.Ordinal));
+
+        var paths = document.RootElement.GetProperty("paths");
+        foreach (var route in new[] { "feedback", "feedback-summary" })
+        {
+            var operation = paths.GetProperty($"/api/v1/core/presentations/{{id}}/{route}").GetProperty("get");
+            var publication = Assert.Single(operation.GetProperty("parameters").EnumerateArray(),
+                parameter => parameter.GetProperty("name").GetString() == "versionRef");
+            Assert.Equal("query", publication.GetProperty("in").GetString());
+            Assert.False(publication.TryGetProperty("required", out var required) && required.GetBoolean());
+            Assert.True(operation.GetProperty("responses").GetProperty("400").GetProperty("content")
+                .TryGetProperty("application/json", out _));
+        }
+
+        var followUp = document.RootElement.GetProperty("paths")
+            .GetProperty("/api/v1/core/feedback/reports/{id}/follow-up-task").GetProperty("post");
+        var followUpRequest = followUp.GetProperty("requestBody").GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema");
+        if (followUpRequest.TryGetProperty("$ref", out var followUpRequestRef))
+            followUpRequest = schemas.GetProperty(followUpRequestRef.GetString()!.Split('/')[^1]);
+        Assert.Equal("expectedVersionNo", Assert.Single(followUpRequest.GetProperty("required")
+            .EnumerateArray()).GetString());
+        Assert.True(followUp.GetProperty("responses").GetProperty("200").GetProperty("content")
+            .TryGetProperty("application/json", out _));
+
+        const string targetReportCountPath =
+            "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count";
+        var reportCount = document.RootElement.GetProperty("paths").GetProperty(targetReportCountPath).GetProperty("get");
+        Assert.Equal(new[] { "presentationId", "targetId" }, reportCount.GetProperty("parameters").EnumerateArray()
+            .Where(parameter => parameter.GetProperty("in").GetString() == "path" &&
+                parameter.GetProperty("required").GetBoolean())
+            .Select(parameter => parameter.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+        var reportCountResponses = reportCount.GetProperty("responses");
+        Assert.True(reportCountResponses.GetProperty("404").GetProperty("content").TryGetProperty("application/json", out _));
+        var countSchema = schemas.GetProperty("TargetFeedbackReportCount");
+        Assert.Equal("unresolvedReportCount", Assert.Single(countSchema.GetProperty("required").EnumerateArray()).GetString());
+        Assert.Equal("int64", countSchema.GetProperty("properties").GetProperty("unresolvedReportCount")
+            .GetProperty("format").GetString());
+
+        var export = document.RootElement.GetProperty("paths")
+            .GetProperty("/api/v1/core/presentation-feedback-exports/{id}/download-grants/{grantId}/content").GetProperty("get");
+        var exportContent = export.GetProperty("responses").GetProperty("200").GetProperty("content");
+        Assert.Equal("string", exportContent.GetProperty("text/csv").GetProperty("schema").GetProperty("type").GetString());
+        var jsonSchema = exportContent.GetProperty("application/json").GetProperty("schema");
+        Assert.Equal("object", jsonSchema.GetProperty("type").GetString());
+        var workbook = exportContent.GetProperty("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        Assert.Equal("binary", workbook.GetProperty("schema").GetProperty("format").GetString());
+        Assert.Equal("binary", exportContent.GetProperty("application/pdf").GetProperty("schema").GetProperty("format").GetString());
+        Assert.Equal(["columns", "mode", "rows", "schemaVersion", "timeZone"],
+            jsonSchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()).Order(StringComparer.Ordinal));
+        var format = Assert.Single(export.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "format");
+        Assert.Equal("query", format.GetProperty("in").GetString());
+        Assert.Equal(["csv", "json", "xlsx", "pdf"], format.GetProperty("schema").GetProperty("enum")
+            .EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal("csv", format.GetProperty("schema").GetProperty("default").GetString());
 
         var publicSubmission = document.RootElement.GetProperty("paths")
             .GetProperty("/api/v1/public/surveys/{code}/submissions").GetProperty("post")
