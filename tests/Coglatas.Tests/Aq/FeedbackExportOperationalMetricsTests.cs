@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Coglatas.Application.SurveyFeedback.Csv;
+using Coglatas.Web.SurveyFeedback;
 
 namespace Coglatas.Tests.Aq;
 
@@ -32,6 +33,26 @@ public sealed class FeedbackExportOperationalMetricsTests
             ("total", 10), ("queued_eligible", 1), ("recovery_eligible", 2), ("live_building", 1),
             ("ready", 1), ("expiry_due", 1), ("attempts_exhausted", 1), ("future_transition", 1), ("terminal", 2));
         Assert.Equal(21, observed.Count);
+    }
+
+    [Fact]
+    public void ExplicitRequestObservationUsesTheSameFixedOutcomeCounterForSingleAndPageReceipts()
+    {
+        var observed = new List<Measurement>();
+        using var listener = Listen(observed);
+        using var metrics = new FeedbackExportOperationalMetrics();
+        var request = new FeedbackExportRequestObservations(metrics);
+
+        foreach (var outcome in Enum.GetValues<FeedbackExportAttemptOutcome>())
+            request.RecordAttempt(outcome);
+        request.RecordWorkPage(new FeedbackExportWorkPageResult(2, 0, 0, 0, 0, 2, 0, 0, null));
+        request.RecordWorkPage(default);
+        Assert.Throws<ArgumentOutOfRangeException>(() => request.RecordAttempt((FeedbackExportAttemptOutcome)int.MaxValue));
+
+        AssertMeasurements(observed, "coglatas.aq.export.attempt.observed", "outcome",
+            ("no_eligible_work", 1), ("unavailable", 1), ("contended", 1), ("attempt_limit_reached", 1),
+            ("ready", 1), ("retry_queued", 1), ("failed", 1), ("ready", 2));
+        Assert.Equal(8, observed.Count);
     }
 
     [Fact]
