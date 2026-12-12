@@ -191,6 +191,12 @@ operator incident/recovery procedure; do not re-enable the connection to
 recover capacity. Confirm the monitoring state and health on all replicas.
 
 Leave additive database migrations in place during a safe feature rollback.
+A failed multi-migration downgrade can leave later migrations already removed even
+when a retained-data guard rejects an earlier step. Do not serve traffic against
+that partially downgraded schema using the current application binary. Keep the
+service stopped, inspect the migration history and data-preservation evidence,
+and use an explicitly approved recovery or forward-migration plan before
+restarting. Never bypass a populated-schema downgrade guard.
 The populated-schema down migration is deliberately blocked; destructive
 migration reversal, account-link correction or recovery from a backup
 requires a separately authorized recovery plan.
