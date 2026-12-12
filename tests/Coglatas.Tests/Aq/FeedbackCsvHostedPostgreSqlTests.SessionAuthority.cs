@@ -50,7 +50,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
                 Assert.Equal(HttpStatusCode.NotFound, grant.StatusCode);
                 Assert.Equal(HttpStatusCode.NotFound, current.StatusCode);
-                Assert.Equal(before, await ReadExecutionCheckpointAsync(database, id));
+                AssertExecutionCheckpointUnchanged(before, await ReadExecutionCheckpointAsync(database, id));
                 await AssertNoExecutionArtifactsOrGrantsAsync(database);
             });
 
@@ -92,7 +92,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 await AssertExportStatusAsync(host.Client, status, "revoked", 0);
                 using var grant = await PostAsync(host.Client, status + "/download-grants", "session-source-grant");
                 Assert.Equal(HttpStatusCode.NotFound, grant.StatusCode);
-                Assert.Equal(before, await ReadExecutionCheckpointAsync(database, id));
+                AssertExecutionCheckpointUnchanged(before, await ReadExecutionCheckpointAsync(database, id));
                 await AssertNoExecutionArtifactsOrGrantsAsync(database);
             });
 
@@ -109,6 +109,17 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 EF.Property<DateTimeOffset?>(row, "ExecutionClaimExpiresAtUtc"),
                 EF.Property<Guid?>(row, "ExecutionCompletedClaimToken")))
             .SingleAsync();
+    }
+
+    private static void AssertExecutionCheckpointUnchanged(SessionExecutionCheckpoint before,
+        SessionExecutionCheckpoint after)
+    {
+        Assert.Equal(before.State, after.State);
+        Assert.Equal(before.Version, after.Version);
+        Assert.Equal(before.Attempts, after.Attempts);
+        Assert.Equal(before.Claim, after.Claim);
+        Assert.Equal(before.Lease, after.Lease);
+        Assert.Equal(before.CompletedClaim, after.CompletedClaim);
     }
 
     private static async Task AssertNoExecutionArtifactsOrGrantsAsync(string database)
