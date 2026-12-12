@@ -100,7 +100,7 @@
       "pending": "Review effective suppressions, rule applicability, product diagnostic disposition, full notice/dependency review, compensating controls and owner acceptance. No CodeQL equivalence.",
       "engineSource": "https://github.com/dotnet/sdk/blob/main/LICENSE.TXT",
       "licenseEvidence": "SDK 11.0.101 artifact 16615003495 archive SHA-256 and all eleven receipt-linked file hashes independently verified. Installed MIT LICENSE.txt and ThirdPartyNotices.txt digests match the historical SDK evidence; individual analyzer binary hashes are hosted observations, rechecked by each subsequent inventory run, not independently downloaded binaries. Full component and rule review pending.",
-      "qualification": "SDK 11.0.101 product inventory passed on dda85681; 930/930 tracked C# inputs, five projects and eight Security warnings. Disposition and adoption pending.",
+      "qualification": "SDK 11.0.101 inventory passed on e1c4aa7a; 930/930 tracked C# inputs, five projects and eight Security warnings. Disposition and adoption pending.",
       "evidenceUrls": [
         "https://github.com/Coglatate/Coglatas/actions/runs/47643590172/artifacts/15984958223",
         "https://github.com/dotnet/sdk/blob/main/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.Analyzers.targets",
@@ -110,19 +110,20 @@
         "https://github.com/Coglatate/Coglatas/actions/runs/48972254839/artifacts/16615848473",
         "https://github.com/Coglatate/Coglatas/actions/runs/48972254839/artifacts/16615808674",
         "https://github.com/Coglatate/Coglatas/actions/runs/48987243878/artifacts/16622213441",
-        "https://github.com/Coglatate/Coglatas/actions/runs/48992703961/artifacts/16625110145"
+        "https://github.com/Coglatate/Coglatas/actions/runs/48992703961/artifacts/16625110145",
+        "https://github.com/Coglatate/Coglatas/actions/runs/48993826198/artifacts/16625191694"
       ],
       "latestProductInventory": {
         "sdkVersion": "11.0.101",
-        "sourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
-        "treeSha": "7c4d10d465d7d71a8a2382320cad59f3333a44e5",
-        "runId": "48992703961",
+        "sourceSha": "e1c4aa7a5a740fc31b7517f41cfe055811813b2c",
+        "treeSha": "a12a637a1eab2a62341dbb401a53521b6eebdcfe",
+        "runId": "48993826198",
         "attempt": "1",
-        "jobId": 150690687581,
-        "artifactId": 16625110145,
-        "archiveBytes": 1995,
-        "archiveSha256": "ba033d85105cccfccbad768c790faab87be29deda2e0330c2d7e81c4f4bc4518",
-        "receiptSha256": "681421e806e3e3787b17cf81a98cde8ecb3ee4427e3da5d31a3f9db7c473b6ff",
+        "jobId": 150694246330,
+        "artifactId": 16625191694,
+        "archiveBytes": 2001,
+        "archiveSha256": "f9d5578f7cd0b0b963a700910a4a7046a24c704a06f8d9d6152594de81b3e9ed",
+        "receiptSha256": "af185791f78f20c44219d897f385619dfc7e68581a38782e2fe6f0a754036e06",
         "archiveDigestVerified": true,
         "sourceProjects": 5,
         "trackedSourceCsFiles": 930,
@@ -135,19 +136,19 @@
         "reportedSuppressedSecurityDiagnostics": 0,
         "qualityStatus": "NOT_EVALUATED",
         "releaseAdmission": "NOT_EVALUATED",
-        "limitation": "Verified aggregate receipt; no source-level disposition, per-rule execution assurance, licensing approval or SAST equivalence."
+        "limitation": "Aggregate receipt only; no per-rule execution assurance, individual warning disposition or license clearance."
       },
       "securityCategoryObservation": {
         "sdkVersion": "11.0.101",
-        "sourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
-        "treeSha": "7c4d10d465d7d71a8a2382320cad59f3333a44e5",
-        "runId": "48992703961",
+        "sourceSha": "e1c4aa7a5a740fc31b7517f41cfe055811813b2c",
+        "treeSha": "a12a637a1eab2a62341dbb401a53521b6eebdcfe",
+        "runId": "48993826198",
         "attempt": "1",
-        "jobId": 150690687581,
-        "artifactId": 16625110145,
-        "archiveBytes": 1995,
-        "archiveSha256": "ba033d85105cccfccbad768c790faab87be29deda2e0330c2d7e81c4f4bc4518",
-        "receiptSha256": "681421e806e3e3787b17cf81a98cde8ecb3ee4427e3da5d31a3f9db7c473b6ff",
+        "jobId": 150694246330,
+        "artifactId": 16625191694,
+        "archiveBytes": 2001,
+        "archiveSha256": "f9d5578f7cd0b0b963a700910a4a7046a24c704a06f8d9d6152594de81b3e9ed",
+        "receiptSha256": "af185791f78f20c44219d897f385619dfc7e68581a38782e2fe6f0a754036e06",
         "archiveDigestVerified": true,
         "sourceProjects": 5,
         "trackedSourceCsFiles": 930,
@@ -160,7 +161,7 @@
         "reportedSuppressedSecurityDiagnostics": 0,
         "qualityStatus": "NOT_EVALUATED",
         "releaseAdmission": "NOT_EVALUATED",
-        "limitation": "Verified aggregate receipt; no source-level disposition, per-rule execution assurance, licensing approval or SAST equivalence."
+        "limitation": "Aggregate receipt only; no per-rule execution assurance, individual warning disposition or license clearance."
       },
       "currentSdkObservation": {
         "observedMainSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
@@ -178,8 +179,8 @@
         "archiveDigestVerified": true,
         "receiptLinkedFileHashesVerified": 11,
         "analyzerBinaryBytesIndependentlyVerified": false,
-        "productInventorySourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
-        "productInventoryArtifactId": 16625110145
+        "productInventorySourceSha": "e1c4aa7a5a740fc31b7517f41cfe055811813b2c",
+        "productInventoryArtifactId": 16625191694
       },
       "historicalQualification": {
         "sdkVersion": "11.0.100",
@@ -334,6 +335,59 @@
             "qualityStatus": "NOT_EVALUATED",
             "releaseAdmission": "NOT_EVALUATED",
             "limitation": "Verified aggregate receipt, not per-rule coverage, source disposition, or licensing approval."
+          }
+        },
+        {
+          "sdkVersion": "11.0.101",
+          "latestProductInventory": {
+            "sdkVersion": "11.0.101",
+            "sourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
+            "treeSha": "7c4d10d465d7d71a8a2382320cad59f3333a44e5",
+            "runId": "48992703961",
+            "attempt": "1",
+            "jobId": 150690687581,
+            "artifactId": 16625110145,
+            "archiveBytes": 1995,
+            "archiveSha256": "ba033d85105cccfccbad768c790faab87be29deda2e0330c2d7e81c4f4bc4518",
+            "receiptSha256": "681421e806e3e3787b17cf81a98cde8ecb3ee4427e3da5d31a3f9db7c473b6ff",
+            "archiveDigestVerified": true,
+            "sourceProjects": 5,
+            "trackedSourceCsFiles": 930,
+            "trackedCompiledCsFiles": 930,
+            "trackedCsFilesNotInCompileInputs": 0,
+            "diagnosticCount": 674,
+            "securityDescriptorInstances": 475,
+            "securityDescriptorInstancesReportedSuppressed": 0,
+            "reportedSecurityDiagnostics": 8,
+            "reportedSuppressedSecurityDiagnostics": 0,
+            "qualityStatus": "NOT_EVALUATED",
+            "releaseAdmission": "NOT_EVALUATED",
+            "limitation": "Verified aggregate receipt; no source-level disposition, per-rule execution assurance, licensing approval or SAST equivalence."
+          },
+          "securityCategoryObservation": {
+            "sdkVersion": "11.0.101",
+            "sourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
+            "treeSha": "7c4d10d465d7d71a8a2382320cad59f3333a44e5",
+            "runId": "48992703961",
+            "attempt": "1",
+            "jobId": 150690687581,
+            "artifactId": 16625110145,
+            "archiveBytes": 1995,
+            "archiveSha256": "ba033d85105cccfccbad768c790faab87be29deda2e0330c2d7e81c4f4bc4518",
+            "receiptSha256": "681421e806e3e3787b17cf81a98cde8ecb3ee4427e3da5d31a3f9db7c473b6ff",
+            "archiveDigestVerified": true,
+            "sourceProjects": 5,
+            "trackedSourceCsFiles": 930,
+            "trackedCompiledCsFiles": 930,
+            "trackedCsFilesNotInCompileInputs": 0,
+            "diagnosticCount": 674,
+            "securityDescriptorInstances": 475,
+            "securityDescriptorInstancesReportedSuppressed": 0,
+            "reportedSecurityDiagnostics": 8,
+            "reportedSuppressedSecurityDiagnostics": 0,
+            "qualityStatus": "NOT_EVALUATED",
+            "releaseAdmission": "NOT_EVALUATED",
+            "limitation": "Verified aggregate receipt; no source-level disposition, per-rule execution assurance, licensing approval or SAST equivalence."
           }
         }
       ]

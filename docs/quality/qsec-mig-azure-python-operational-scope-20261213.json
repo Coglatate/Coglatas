@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "status": "OPERATIONAL_SCOPE_REVIEW_IMPLEMENTED_HOSTED_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "e1c4aa7a5a740fc31b7517f41cfe055811813b2c",
+  "treeSha": "a12a637a1eab2a62341dbb401a53521b6eebdcfe",
+  "baseSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+  "observedOn": "2026-12-13",
+  "pythonScope": {
+    "trackedFiles": 270,
+    "previouslyReviewedRoots": 266,
+    "byRoot": {
+      "deploy/azure": 4,
+      "deploy/gcp": 1,
+      "deploy/sakura": 2,
+      "scripts/ci": 170,
+      "scripts/performance": 36,
+      "scripts/quality": 7,
+      "scripts/security": 13,
+      "tests/ci": 37
+    },
+    "reviewedAzurePaths": [
+      {
+        "path": "deploy/azure/validate-config.py",
+        "role": "deployment-configuration-validator",
+        "blobSha": "01c422bf707fa42c098c9c1914a36fc865bc6891"
+      },
+      {
+        "path": "deploy/azure/verify-run-command.py",
+        "role": "deployment-receipt-verifier",
+        "blobSha": "76dbd0b010f825fdd938290318bcf6219f065cde"
+      },
+      {
+        "path": "deploy/azure/test-deploy-config.py",
+        "role": "deployment-configuration-tests",
+        "blobSha": "bc4b7bbb060110f13021400e3704e04ea16179fc"
+      },
+      {
+        "path": "deploy/azure/test-run-command.py",
+        "role": "deployment-receipt-tests",
+        "blobSha": "3356a12c0abe72a4ff41395eb6dd84b0aa1baa14"
+      }
+    ],
+    "observedAzureContractJob": 150694246231,
+    "observedAzureContractStatus": "SUCCESS",
+    "productCoverageContribution": "NONE",
+    "numericCoverageTarget": "NOT_APPLICABLE",
+    "newControls": "NOT_EVALUATED"
+  },
+  "sdk": {
+    "sdkVersion": "11.0.101",
+    "sourceSha": "e1c4aa7a5a740fc31b7517f41cfe055811813b2c",
+    "treeSha": "a12a637a1eab2a62341dbb401a53521b6eebdcfe",
+    "runId": "48993826198",
+    "attempt": "1",
+    "jobId": 150694246330,
+    "artifactId": 16625191694,
+    "archiveBytes": 2001,
+    "archiveSha256": "f9d5578f7cd0b0b963a700910a4a7046a24c704a06f8d9d6152594de81b3e9ed",
+    "receiptSha256": "af185791f78f20c44219d897f385619dfc7e68581a38782e2fe6f0a754036e06",
+    "archiveDigestVerified": true,
+    "sourceProjects": 5,
+    "trackedSourceCsFiles": 930,
+    "trackedCompiledCsFiles": 930,
+    "trackedCsFilesNotInCompileInputs": 0,
+    "diagnosticCount": 674,
+    "securityDescriptorInstances": 475,
+    "securityDescriptorInstancesReportedSuppressed": 0,
+    "reportedSecurityDiagnostics": 8,
+    "reportedSuppressedSecurityDiagnostics": 0,
+    "qualityStatus": "NOT_EVALUATED",
+    "releaseAdmission": "NOT_EVALUATED",
+    "limitation": "Aggregate receipt only; no per-rule execution assurance, individual warning disposition or license clearance."
+  },
+  "lint": {
+    "candidate": {
+      "runId": 48993826187,
+      "artifactId": 16625415891,
+      "archiveBytes": 2552326,
+      "archiveSha256": "5810f72e10035bd22f61634470ed08120ae21922d16e1d76c83dced4f4f32166",
+      "eslintFindings": 95016,
+      "stylelintFindings": 3036,
+      "eslintRegressions": 133,
+      "stylelintRegressions": 2
+    },
+    "control": {
+      "runId": 48993826198,
+      "artifactId": 16625046287,
+      "archiveBytes": 2565997,
+      "archiveSha256": "b2ff910eeff5ef82665f54ba94df8ca885186bf161a233b89b216623b25b68ff",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "eslintRegressions": 158,
+      "stylelintRegressions": 12
+    },
+    "bothArchiveDigestsVerified": true,
+    "nativeCountsAndRuleDebtReconciled": true,
+    "observedRuleUnion": 200,
+    "increases": [],
+    "sharedCeilingMismatches": []
+  },
+  "coverage": {
+    "runId": 48992703963,
+    "sourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
+    "windowsStatus": "SUCCESS",
+    "linuxStatus": "IN_PROGRESS_AT_OBSERVATION",
+    "integratedReceipt": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

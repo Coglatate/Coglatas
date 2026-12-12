@@ -11,7 +11,8 @@ from inventory_changed_native_lines import (
     inventory, relative_source, summarize, compare_operational,
     validate_runner_cohort, RUNNER_SUBJECT, proven_noncode_rows, python_gap_diagnostic,
     bind_manifest, validate_sources, reconcile_python_parser_gaps, product_web_path,
-    ANGULAR_TEST_DATA_SUBJECTS, language,
+    ANGULAR_TEST_DATA_SUBJECTS, language, AZURE_OPERATIONAL_PYTHON,
+    python_operational_path, python_scope_inventory,
 )
 from inventory_changed_csharp_coverage import MANIFEST
 from verify_native_coverage_evidence import digest
@@ -241,6 +242,52 @@ class NativeLinesTests(unittest.TestCase):
                      "scripts/ci/helper.mjs", "coglatas-frontend/src/main.ts"):
             with self.subTest(name=name):
                 self.assertFalse(product_web_path(name))
+
+    def test_azure_python_scope_is_exact_and_diagnostic_only(self):
+        known = {
+            "deploy/azure/validate-config.py", "deploy/azure/verify-run-command.py",
+            "deploy/azure/test-deploy-config.py", "deploy/azure/test-run-command.py",
+        }
+        self.assertEqual(set(AZURE_OPERATIONAL_PYTHON), known)
+        cohorts = {name: ({}, 0) for name in COHORTS}
+        changes = {name: {1} for name in known}
+        result = inventory(changes, cohorts, [])
+        self.assertEqual(result["families"]["python"]["unclassifiedChangedLines"], 4)
+        self.assertEqual(result["coverageScopes"]["productWeb"]["changedLines"], 0)
+        self.assertIsNone(result["families"]["python"]["visitedLineRatio"])
+        for name in known:
+            self.assertTrue(python_operational_path(name))
+        for name in ("deploy/azure/new_runtime.py", "deploy/azure/test-unreviewed.py",
+                     "src/runtime.py"):
+            with self.subTest(name=name):
+                self.assertFalse(python_operational_path(name))
+                with self.assertRaisesRegex(ValueError, "requires scope review"):
+                    inventory({name: {1}}, cohorts, [])
+                with self.assertRaisesRegex(ValueError, "requires scope review"):
+                    python_scope_inventory(known | {name})
+
+    def test_python_scope_inventory_reconciles_without_numeric_target(self):
+        paths = set(AZURE_OPERATIONAL_PYTHON) | {
+            "scripts/ci/known.py", "tests/ci/known.py", "frontend/src/main.ts",
+        }
+        row = python_scope_inventory(paths)
+        self.assertEqual(row["trackedPythonFiles"], 6)
+        self.assertEqual(row["operationalPythonFiles"], 6)
+        self.assertEqual(row["unclassifiedPythonFiles"], 0)
+        self.assertEqual(row["reviewedAzureFiles"], AZURE_OPERATIONAL_PYTHON)
+        self.assertEqual(sum(row["historicalRootCounts"].values()), 2)
+        self.assertEqual(row["productCoverageContribution"], "NONE")
+        self.assertEqual(row["numericCoverageTarget"], "NOT_APPLICABLE")
+
+    def test_current_committed_python_tree_has_no_unknown_scope(self):
+        root = Path(__file__).resolve().parents[2]
+        names = subprocess.check_output(
+            ["git", "ls-tree", "-r", "--name-only", "-z", "HEAD"], cwd=root
+        ).decode("utf-8").split("\0")
+        row = python_scope_inventory(names)
+        self.assertGreater(row["trackedPythonFiles"], 0)
+        self.assertEqual(row["operationalPythonFiles"], row["trackedPythonFiles"])
+        self.assertEqual(row["reviewedAzureFiles"], AZURE_OPERATIONAL_PYTHON)
 
     def test_unclassified_python_root_requires_review(self):
         cohorts = {name: ({}, 0) for name in COHORTS}

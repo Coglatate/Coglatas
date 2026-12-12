@@ -71,10 +71,44 @@ def product_web_path(name: str) -> bool:
             and not re.search(r"\.(?:spec|test|stories|story|mock|fixture|d)\.(?:[cm]?js|[cm]?ts|jsx|tsx|html)$", parts[-1]))
 
 
+PYTHON_OPERATIONAL_ROOTS = (
+    "scripts/ci/", "scripts/performance/", "scripts/quality/", "scripts/security/",
+    "tests/ci/", "deploy/gcp/", "deploy/sakura/",
+)
+# Review new Azure paths individually rather than exempting the whole directory.
+AZURE_OPERATIONAL_PYTHON = {
+    "deploy/azure/validate-config.py": "deployment-configuration-validator",
+    "deploy/azure/verify-run-command.py": "deployment-receipt-verifier",
+    "deploy/azure/test-deploy-config.py": "deployment-configuration-tests",
+    "deploy/azure/test-run-command.py": "deployment-receipt-tests",
+}
+
+
 def python_operational_path(name: str) -> bool:
-    """Only the audited Python roots are classified as operational."""
-    return name.startswith(("scripts/ci/", "scripts/performance/", "scripts/quality/",
-                            "scripts/security/", "tests/ci/", "deploy/gcp/", "deploy/sakura/"))
+    """Classify audited operational Python without broadening product coverage."""
+    relative_source(name)
+    return language(name) == "python" and (
+        name in AZURE_OPERATIONAL_PYTHON or name.startswith(PYTHON_OPERATIONAL_ROOTS)
+    )
+
+
+def python_scope_inventory(paths) -> dict:
+    """Audit the complete tracked Python scope, even outside the changed-line diff."""
+    subjects = {relative_source(name) for name in paths if language(name) == "python"}
+    unknown = sorted(name for name in subjects if not python_operational_path(name))
+    if unknown:
+        raise ValueError("Python outside audited operational roots requires scope review: "
+                         + ", ".join(unknown))
+    roots = {prefix: sum(name.startswith(prefix) for name in subjects)
+             for prefix in PYTHON_OPERATIONAL_ROOTS}
+    azure = {name: role for name, role in AZURE_OPERATIONAL_PYTHON.items()
+             if name in subjects}
+    if sum(roots.values()) + len(azure) != len(subjects):
+        raise ValueError("Python operational scope does not reconcile")
+    return {"status": "OPERATIONAL_SCOPE_ONLY", "trackedPythonFiles": len(subjects),
+            "operationalPythonFiles": len(subjects), "unclassifiedPythonFiles": 0,
+            "historicalRootCounts": roots, "reviewedAzureFiles": azure,
+            "productCoverageContribution": "NONE", "numericCoverageTarget": "NOT_APPLICABLE"}
 
 
 def compile_pattern(pattern: str) -> re.Pattern:
@@ -463,6 +497,8 @@ def main() -> None:
     sha, run, attempt = (os.environ[key] for key in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
     tree = git(root, "rev-parse", "HEAD^{tree}").decode().strip()
     reports = bind_manifest(root, sha, tree, run, attempt)
+    python_scope = python_scope_inventory(git(root, "ls-tree", "-r", "--name-only", "-z", sha)
+                                          .decode("utf-8").split("\0"))
     scope = owned_file(root, SCOPE)
     if scope.read_bytes() != git(root, "show", sha + ":" + SCOPE):
         raise ValueError("Scope differs from committed policy")
@@ -498,6 +534,7 @@ def main() -> None:
             != gap["nativeUnclassifiedLines"]):
         raise ValueError("Python gap diagnostic differs from native inventory")
     result["pythonGapDiagnostic"] = gap
+    result["operationalPythonScope"] = python_scope
     result.update({"schemaVersion": 1, "metric": "NATIVE_CHANGED_LINE_INVENTORY",
                    "baseSha": args.base, "sourceSha": sha, "treeSha": tree,
                    "runId": run, "attempt": attempt, "scopeSha256": digest(scope),
