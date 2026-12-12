@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 
-from verify_product_coverage_evidence import angular_counts, require_binding, web_metrics, windows_metrics
+from verify_product_coverage_evidence import angular_counts, require_binding, trx_counts, web_metrics, windows_metrics
 
 
 class ProductCoverageEvidenceTests(unittest.TestCase):
@@ -62,6 +63,62 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
                     "Test Files 196 passed (196)\nTests 2651 passed (2651)\n"):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 angular_counts(log)
+
+    def test_angular_duplicate_or_nonpassing_summary_refused(self):
+        log = "Test Files 196 passed (196)\nTests 2650 passed (2650)\n"
+        for extra in ("Tests 1 failed (1)\n", "Test Files 1 passed (1)\n",
+                      "Tests 2650 passed (2650)\n", "Tests 2649 passed | 1 skipped (2650)\n"):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                angular_counts(log + extra)
+
+    @staticmethod
+    def native_trx():
+        ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"
+        document = ET.Element("{" + ns + "}TestRun")
+        results = ET.SubElement(document, "{" + ns + "}Results")
+        for number in ("1", "2"):
+            ET.SubElement(results, "{" + ns + "}UnitTestResult",
+                          {"executionId": "execution-" + number, "testId": "test-" + number,
+                           "outcome": "Passed"})
+        summary = ET.SubElement(document, "{" + ns + "}ResultSummary", {"outcome": "Completed"})
+        counters = {key: "2" for key in ("total", "executed", "passed")}
+        counters.update({key: "0" for key in (
+            "failed", "error", "timeout", "aborted", "inconclusive", "notRunnable",
+            "notExecuted", "disconnected", "warning", "completed", "inProgress",
+            "pending", "passedButRunAborted",
+        )})
+        counter = ET.SubElement(summary, "{" + ns + "}Counters", counters)
+        return document, results, summary, counter
+
+    def test_native_trx_all_passed_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "backend-tests.trx"
+            document, _, _, _ = self.native_trx()
+            ET.ElementTree(document).write(path, encoding="utf-8")
+            self.assertEqual(trx_counts(path), {"totalTests": 2, "executedTests": 2, "passedTests": 2})
+
+    def test_native_trx_refuses_partial_duplicate_or_inconsistent_execution(self):
+        edits = (
+            lambda d, r, s, c: r[0].set("outcome", "Failed"),
+            lambda d, r, s, c: c.set("notExecuted", "1"),
+            lambda d, r, s, c: c.set("passed", "1"),
+            lambda d, r, s, c: c.attrib.pop("failed"),
+            lambda d, r, s, c: r[1].set("executionId", r[0].get("executionId")),
+            lambda d, r, s, c: r[0].attrib.pop("testId"),
+            lambda d, r, s, c: d.append(ET.Element(r.tag)),
+            lambda d, r, s, c: s.set("outcome", "Failed"),
+            lambda d, r, s, c: s.append(ET.Element(c.tag, c.attrib)),
+            lambda d, r, s, c: r.clear(),
+            lambda d, r, s, c: c.set("executed", "-2"),
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "backend-tests.trx"
+            for index, edit in enumerate(edits):
+                document, results, summary, counter = self.native_trx()
+                edit(document, results, summary, counter)
+                ET.ElementTree(document).write(path, encoding="utf-8")
+                with self.subTest(index=index), self.assertRaises(ValueError):
+                    trx_counts(path)
 
     def test_operational_and_test_lines_do_not_credit_product(self):
         source = "frontend/src/app/product.ts"

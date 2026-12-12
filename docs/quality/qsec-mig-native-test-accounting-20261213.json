@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "status": "NATIVE_TEST_ACCOUNTING_STRENGTHENED_HOSTED_REPLAY_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "1eda96568a52aa36c5ba075bc1372dac9cd03177",
+  "treeSha": "a946d3f18fb97259f549613e1f7482b460482d92",
+  "baseSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+  "observedOn": "2026-12-13",
+  "lint": {
+    "candidate": {
+      "runId": 48989145140,
+      "jobId": 150679400105,
+      "artifactId": 16622891906,
+      "archiveBytes": 2552607,
+      "archiveSha256": "75cc8458a41868d1f23c19c26d77fd600b7df63a8cac86ea89b61c58ced3a446",
+      "eslintFindings": 95021,
+      "stylelintFindings": 3036,
+      "eslintRegressions": 135,
+      "stylelintRegressions": 2
+    },
+    "control": {
+      "runId": 48989145102,
+      "jobId": 150679400338,
+      "artifactId": 16622868394,
+      "archiveBytes": 2566160,
+      "archiveSha256": "c49c15405a13ccd5e6f978fe54ad6ec866d5a787b41ea546d2331399072d6120",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "eslintRegressions": 158,
+      "stylelintRegressions": 12
+    },
+    "bothArchiveDigestsVerified": true,
+    "nativeCountsAndRuleDebtReconciled": true,
+    "ruleUnion": 200,
+    "increases": [],
+    "sharedCeilingMismatches": [],
+    "previousCandidateFindingsReduction": 12,
+    "previousCandidateOverCeilingReduction": 3
+  },
+  "sdk": {
+    "artifactId": 16622912891,
+    "archiveBytes": 1999,
+    "archiveSha256": "15ec5a96fed456ff21c61e839a260f1c4a972c83e76e3b7bff7e5f9d89e2b8e7",
+    "receiptSha256": "362c3bd8941a3846c6bb3a83a3ef82f280f2757f3a6effca3cb5e80ebd887635",
+    "archiveDigestVerified": true,
+    "sourceProjects": 5,
+    "trackedCompiledCsFiles": 930,
+    "trackedSourceCsFiles": 930,
+    "diagnostics": 674,
+    "securityDiagnostics": 8,
+    "securityDescriptors": 475,
+    "reportedSecuritySuppressions": 0,
+    "licenseApproval": "NOT_EVALUATED",
+    "qualityStatus": "NOT_EVALUATED"
+  },
+  "coverage": {
+    "historicalRunId": 48987243938,
+    "sourceSha": "f3e3a616827245eae9462ccf0307e4afb9414540",
+    "windowsPassedTests": 161,
+    "linuxStatus": "IN_PROGRESS_AT_OBSERVATION",
+    "newReceiptAccounting": "Require exact native row/counter agreement and unique execution IDs; preserve existing per-run report, TRX and binary hashes and add native counts to both platform cohorts.",
+    "angularSummary": "Reject mixed, repeated or partial summaries while preserving the fixed 196-file/2650-test cohort.",
+    "localFixtureHarness": "15 positive/refusal checks, including independently verified historical Windows TRX, using ElementTree in local fixture harness; full repository DTD-safe parser and tests require hosted execution.",
+    "currentHeadCoverage": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

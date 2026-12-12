@@ -1503,7 +1503,8 @@ describe('AqManagement workspace navigation', () => {
     expect(panel.textContent).toContain('coglatas · Default');
 
     const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
-      ?.querySelector('select')!;
+      ?.querySelector('select');
+    if (!font) throw new Error('Expected Font selection control');
     font.value = 'systemSerif';
     font.dispatchEvent(new Event('change'));
     harness.detectChanges();

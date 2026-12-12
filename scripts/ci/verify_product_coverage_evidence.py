@@ -27,15 +27,47 @@ def angular_counts(text: str) -> dict:
     clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
     counts = {}
     for label, key in (("Test Files", "passedFiles"), ("Tests", "passedTests")):
-        rows = re.findall(r"(?m)^\s*" + label + r"\s+(\d+) passed \((\d+)\)\s*$", clean)
-        if len(rows) != 1 or int(rows[0][0]) != int(rows[0][1]) or int(rows[0][0]) < 1:
+        rows = re.findall(r"(?m)^[ \t]*" + label + r"[ \t]+([^\r\n]+)", clean)
+        match = re.fullmatch(r"(\d+) passed \((\d+)\)[ \t]*", rows[0]) if len(rows) == 1 else None
+        if match is None or int(match[1]) != int(match[2]) or int(match[1]) < 1:
             raise ValueError("Missing or incomplete Angular test execution: " + label)
-        counts[key] = int(rows[0][0])
+        counts[key] = int(match[1])
     # Exact ordinary full-suite execution on 72bce0ef (run 48970715231)
     # verified 196 files and 2650 tests; this frozen cohort fails on drift.
     if counts != {"passedFiles": 196, "passedTests": 2650}:
         raise ValueError("Angular cohort differs from audited unchanged suite")
     return counts
+
+
+def trx_counts(path: Path) -> dict:
+    """Reconcile all-passed native test rows with the existing TRX counter contract."""
+    document = parse_xml_file(path)
+    ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+    summaries = document.findall("./t:ResultSummary", ns)
+    results = document.findall("./t:Results", ns)
+    if (document.tag != "{" + ns["t"] + "}TestRun" or len(summaries) != 1
+            or len(results) != 1 or summaries[0].get("outcome") not in {"Completed", "Passed"}):
+        raise ValueError("Unexpected or incomplete native TRX execution")
+    counters = summaries[0].findall("./t:Counters", ns)
+    cases = results[0].findall("./t:UnitTestResult", ns)
+    if len(counters) != 1 or not cases:
+        raise ValueError("Missing or ambiguous native TRX accounting")
+    count = len(cases)
+    executions = [case.get("executionId", "") for case in cases]
+    if (any(case.get("outcome") != "Passed" or not case.get("testId") for case in cases)
+            or not all(executions) or len(set(executions)) != count):
+        raise ValueError("Non-passing, unidentified or duplicate native TRX execution")
+    required = {key: count for key in ("total", "executed", "passed")}
+    required.update({key: 0 for key in (
+        "failed", "error", "timeout", "aborted", "inconclusive", "notRunnable",
+        "notExecuted", "disconnected", "warning", "completed", "inProgress",
+        "pending", "passedButRunAborted",
+    )})
+    for key, expected in required.items():
+        value = counters[0].get(key, "")
+        if not re.fullmatch(r"[0-9]+", value) or int(value) != expected:
+            raise ValueError("Native TRX counter differs from actual all-passed results: " + key)
+    return {"totalTests": count, "executedTests": count, "passedTests": count}
 
 
 def web_metrics(files: dict, changes: dict, tracked: set[str]) -> dict:
@@ -109,13 +141,14 @@ def collect(root: Path, base: str, identity: dict, log: str) -> dict:
     linux = owned_file(root, LINUX)
     native_path = owned_file(root, "artifacts/sonar-dotnet/receipt.json")
     binary_path = owned_file(root, "artifacts/sonar-dotnet/binary-provenance.json")
+    linux_trx = owned_file(root, "artifacts/sonar-dotnet/backend-tests.trx")
     native, binary = load_json(native_path), load_json(binary_path)
     require_binding(native, identity, ("sourceSha", "treeSha"))
     require_binding(binary, identity, ("sourceSha", "runId", "attempt"))
     if (native.get("scope") != "DOTNET_COVERAGE_IMPORT_ONLY_NOT_RELEASE_ACCEPTANCE"
             or native.get("reportSha256") != digest(linux)
             or binary.get("productionBinariesUnchanged") is not True
-            or binary.get("trxSha256") != digest(owned_file(root, "artifacts/sonar-dotnet/backend-tests.trx"))
+            or binary.get("trxSha256") != digest(linux_trx)
             or binary.get("sourceMappingSha256") != digest(owned_file(
                 root, "artifacts/sonar-dotnet/deterministic-source-roots.original"))):
         raise ValueError("Linux report or executed-binary binding mismatch")
@@ -126,19 +159,26 @@ def collect(root: Path, base: str, identity: dict, log: str) -> dict:
     linux_metrics = {"unit": "product-sequence-points", "points": linux_counts[0],
                      "visited": linux_counts[1], "reportSha256": digest(linux),
                      "reportReceiptSha256": digest(native_path), "binaryReceiptSha256": digest(binary_path),
-                     "changedProductStartLines": changed}
+                     "changedProductStartLines": changed, "trxSha256": digest(linux_trx),
+                     **trx_counts(linux_trx)}
 
     windows = owned_file(root, WINDOWS)
     windows_receipt_path = owned_file(root, "artifacts/sonar-windows/receipt.json")
     windows_receipt = load_json(windows_receipt_path)
+    windows_trx = owned_file(root, "artifacts/sonar-windows/windows-tests.trx")
     require_binding(windows_receipt, identity, ("sourceSha", "treeSha", "runId", "attempt"))
     if (windows_receipt.get("platform") != "Windows"
             or windows_receipt.get("filter") != "Portability=CrossPlatform"
             or windows_receipt.get("reportSha256") != digest(windows)
-            or windows_receipt.get("trxSha256") != digest(owned_file(root, "artifacts/sonar-windows/windows-tests.trx"))):
+            or windows_receipt.get("trxSha256") != digest(windows_trx)):
         raise ValueError("Windows native report identity mismatch")
+    windows_counts = trx_counts(windows_trx)
+    if (type(windows_receipt.get("passedTests")) is not int
+            or windows_receipt["passedTests"] != windows_counts["passedTests"]):
+        raise ValueError("Windows receipt count differs from native TRX")
     win_metrics = windows_metrics(windows, windows_receipt)
-    win_metrics.update({"reportSha256": digest(windows), "receiptSha256": digest(windows_receipt_path)})
+    win_metrics.update({"reportSha256": digest(windows), "receiptSha256": digest(windows_receipt_path),
+                        "trxSha256": digest(windows_trx), **windows_counts})
     return {"schemaVersion": 1, **identity, "baseSha": base,
             "status": "PRODUCT_NATIVE_EVIDENCE_COLLECTED",
             "cohorts": {"angular": web, "dotnet-linux": linux_metrics, "dotnet-windows": win_metrics},
