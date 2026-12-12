@@ -8,6 +8,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
+import { requireFontSelection } from './testing/appearance-controls';
 
 describe('AQ workspace survey forms', () => {
   const auth = { currentUser: () => ({ userId: 'person' }), currentTenant: () => ({ tenantId: 'tenant' }) };
@@ -52,11 +53,7 @@ describe('AQ workspace survey forms', () => {
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith(path);
     expect(panel.textContent).toContain('systemSerif · Workspace');
-    const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
-      ?.querySelector('select');
-    if (!font) {
-      throw new Error('Expected Font selection control');
-    }
+    const font = requireFontSelection(panel);
     font.value = '';
     font.dispatchEvent(new Event('change'));
     fixture.detectChanges();

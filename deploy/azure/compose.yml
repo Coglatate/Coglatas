@@ -10,10 +10,11 @@ services:
       AllowedHosts: localhost;${AQ_PUBLIC_HOST:?set AQ_PUBLIC_HOST}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=coglatas;Username=coglatas;Password=${DB_PASSWORD:?set DB_PASSWORD}
       Tenancy__AppMode: OnPremSingleTenant
-      Tenancy__DefaultTenantSlug: ${AQ_TENANT_SLUG:-aq}
+      Tenancy__DefaultTenantSlug: ${AQ_TENANT_SLUG:-default}
       Tenancy__TenantResolutionStrategy: ConfigDefault
       Tenancy__AllowTenantSwitching: "false"
       Tenancy__SeedOnStartup: "true"
+      AQ__EnablePublicSurveys: ${AQ_ENABLE_PUBLIC_SURVEYS:-false}
       FileStorage__Provider: LocalFileSystem
       FileStorage__RootPath: /app/storage/uploads
       DataProtection__KeysPath: /app/data/protection-keys

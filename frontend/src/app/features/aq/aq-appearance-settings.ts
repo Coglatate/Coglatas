@@ -91,19 +91,21 @@ const copy = {
           }
         </dl>
         @for (setting of settings; track setting; let index = $index) {
-          <label>{{ labels.fields[index] }}
-            @if (options[setting]; as values) {
+          @if (options[setting]; as values) {
+            <label>{{ labels.fields[index] }}
               <select [disabled]="busy() || failed()" [value]="draft()[setting] ?? ''"
                 #selection (change)="edit(setting, selection.value)">
                 <option value="">{{ labels.inherit }}</option>
                 @for (value of values; track value) { <option [value]="value">{{ value }}</option> }
               </select>
-            } @else {
+            </label>
+          } @else {
+            <label>{{ labels.fields[index] }}
               <input [disabled]="busy() || failed()" [value]="draft()[setting] ?? ''"
                 [placeholder]="labels.inherit" maxlength="7" #color
                 (input)="edit(setting, color.value)">
-            }
-          </label>
+            </label>
+          }
         }
         @if (!valid()) { <p role="status">{{ labels.invalid }}</p> }
         <button type="button" [disabled]="busy() || failed() || !valid()" (click)="save()">{{ workspaceId() ? labels.workspaceSave : labels.save }}</button>

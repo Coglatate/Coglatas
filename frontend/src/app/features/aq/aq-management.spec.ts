@@ -12,6 +12,7 @@ import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-g
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
 import { AqQrHistory } from './aq-qr-history';
+import { requireFontSelection } from './testing/appearance-controls';
 
 describe('AqManagement workspace navigation', () => {
   const fields: SurveyField[] = [
@@ -1502,11 +1503,7 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith(targetPath, { expectedVersionNo: '3' });
     expect(panel.textContent).toContain('coglatas · Default');
 
-    const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
-      ?.querySelector('select');
-    if (!font) {
-      throw new Error('Expected Font selection control');
-    }
+    const font = requireFontSelection(panel);
     font.value = 'systemSerif';
     font.dispatchEvent(new Event('change'));
     harness.detectChanges();
