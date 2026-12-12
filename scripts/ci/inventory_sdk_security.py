@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 
@@ -269,13 +270,7 @@ def source_projects() -> list[str]:
                   if node.attrib.get("Path", "").startswith("src/"))
 
 
-def qualify(policy: dict, control: dict) -> dict:
-    sha, run, attempt = (os.environ[key] for key in
-                         ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
-    if git("rev-parse", "HEAD") != sha or not re.fullmatch(r"[a-f0-9]{40}", sha):
-        raise ValueError("Wrong source revision")
-    if not all(re.fullmatch(r"[1-9][0-9]*", x) for x in (run, attempt)):
-        raise ValueError("Invalid run identity")
+def policy_pin(policy: dict) -> str:
     if policy["status"] != "INVENTORY_ONLY" or policy["schemaVersion"] != 1:
         raise ValueError("Invalid inventory policy")
     if sorted(policy["projects"]) != source_projects() or len(policy["projects"]) != 5:
@@ -285,15 +280,11 @@ def qualify(policy: dict, control: dict) -> dict:
     pin = load_json(ROOT / "global.json")["sdk"]["version"]
     if pin != policy["sdkVersion"]:
         raise ValueError("Repository SDK changed")
-    if any(control.get(key) != value for key, value in {
-        "sourceSha": sha, "runId": run, "attempt": attempt, "sdkVersion": pin,
-        "status": "SYNTHETIC_CONTROL_PASS", "rule": policy["syntheticControl"]["rule"],
-    }.items()):
-        raise ValueError("Current-run synthetic control not established")
+    return pin
+
+
+def sdk_profile(policy: dict, pin: str) -> tuple[Path, dict]:
     expected = policy["syntheticControl"]
-    for key in ("distributionNotices", "evaluatedSdkAnalyzers"):
-        if control[key] != expected[key]:
-            raise ValueError("Installed SDK differs from qualified distribution")
     sdk = installed_sdk(pin)
     for name, value in expected["distributionNotices"].items():
         if digest(sdk.parent.parent / name) != value:
@@ -304,6 +295,12 @@ def qualify(policy: dict, control: dict) -> dict:
         "RunAnalyzers": "true", "RunAnalyzersDuringBuild": "true",
     }:
         raise ValueError("Unexpected analysis profile")
+    return sdk, props
+
+
+def collect_product(policy: dict, sdk: Path, props: dict, *,
+                    private_review_rows: list | None = None) -> dict:
+    expected = policy["syntheticControl"]
     tracked = set(subprocess.check_output(
         ["git", "ls-files", "-z", "--", "src"], cwd=ROOT
     ).decode("utf-8").split("\0"))
@@ -349,13 +346,21 @@ def qualify(policy: dict, control: dict) -> dict:
             if not matched:
                 raise ValueError("No tracked C# sources compiled for project")
             covered |= matched
+            document = load_json(sarif)
+            summary = aggregate_sarif(document)
+            if private_review_rows is not None:
+                rows = local_security_rows(document)
+                if len(rows) != summary["securityDiagnosticInventory"]["reported"]:
+                    raise ValueError("Local security row accounting differs")
+                private_review_rows.append({"project": relative, "sarifSha256": digest(sarif),
+                                            "diagnostics": rows})
             reports.append({
                 "project": relative, "trackedCompiledFiles": len(matched),
                 "otherCompileInputs": len(files - matched),
                 "analyzerCount": len(analyzer_lines),
                 "inputListSha256": digest(sources), "analyzerListSha256": digest(analyzers),
                 "profileSha256": digest(profile), "sarifSha256": digest(sarif),
-                **aggregate_sarif(load_json(sarif)),
+                **summary,
             })
         build_digest = digest(build_log)
         restore_digest = digest(restore_log)
@@ -363,9 +368,7 @@ def qualify(policy: dict, control: dict) -> dict:
     if git("status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Build modified tracked sources or dependency manifests")
     return {
-        "schemaVersion": 1, "status": "INVENTORY_COMPLETE",
-        "sourceSha": sha, "treeSha": git("rev-parse", "HEAD^{tree}"),
-        "runId": run, "attempt": attempt, "sdkVersion": pin,
+        "sdkVersion": policy["sdkVersion"],
         "analysisProperties": props, "projects": reports,
         "trackedSourceCsFiles": len(tracked_cs),
         "trackedCompiledCsFiles": len(covered),
@@ -376,11 +379,139 @@ def qualify(policy: dict, control: dict) -> dict:
     }
 
 
+
+def local_security_rows(document: dict) -> list[dict]:
+    """Extract private location references only; never expose messages or other SARIF data."""
+    aggregate_sarif(document)
+    run = document["runs"][0]
+    descriptors = run["tool"]["driver"].get("rules", [])
+    by_id = {}
+    for index, descriptor in enumerate(descriptors):
+        by_id.setdefault(descriptor["id"], []).append(index)
+    rows = []
+    for item in run.get("results", []):
+        rule, descriptor = resolve_descriptor(item, descriptors, by_id)
+        if descriptor.get("properties", {}).get("category") != "Security":
+            continue
+        locations = item.get("locations", [])
+        if not isinstance(locations, list) or any(not isinstance(loc, dict) for loc in locations):
+            raise ValueError("Invalid local diagnostic locations")
+        references = []
+        for loc in locations:
+            physical = loc.get("physicalLocation", {})
+            if not isinstance(physical, dict):
+                raise ValueError("Invalid local physical location")
+            artifact, region = physical.get("artifactLocation", {}), physical.get("region", {})
+            if not isinstance(artifact, dict) or not isinstance(region, dict):
+                raise ValueError("Invalid local location reference")
+            reference = {}
+            for key in ("uri", "uriBaseId"):
+                if key in artifact:
+                    if not isinstance(artifact[key], str):
+                        raise ValueError("Invalid local artifact reference")
+                    reference[key] = artifact[key]
+            for key in ("startLine", "startColumn", "endLine", "endColumn"):
+                if key in region:
+                    if type(region[key]) is not int or region[key] < 1:
+                        raise ValueError("Invalid local diagnostic line reference")
+                    reference[key] = region[key]
+            if reference:
+                references.append(reference)
+        rows.append({"ruleId": rule, "level": item.get("level", "warning"),
+                     "suppressed": bool(item.get("suppressions", [])), "locations": references})
+    return rows
+
+
+LOCAL_CI_MARKERS = ("CI", "GITHUB_ACTIONS", "GITHUB_SHA", "GITHUB_RUN_ID",
+                    "GITHUB_RUN_ATTEMPT", "RUNNER_TEMP", "TF_BUILD", "GITLAB_CI",
+                    "JENKINS_URL", "BUILDKITE", "TEAMCITY_VERSION")
+
+
+def local_review_parent(parent: Path) -> Path:
+    if any(key in os.environ for key in LOCAL_CI_MARKERS):
+        raise ValueError("Private SDK review is refused in CI")
+    if os.name != "posix":
+        raise ValueError("Private SDK review requires POSIX permission enforcement")
+    path = parent.expanduser().absolute()
+    resolved = path.resolve(strict=True)
+    if path != resolved or not resolved.is_dir() or resolved.is_relative_to(ROOT.resolve()):
+        raise ValueError("Private SDK review requires a real directory outside the repository")
+    info = resolved.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError("Private SDK review parent must be owner-only (0700)")
+    return resolved
+
+
+def review_local(policy: dict, parent: Path) -> Path:
+    """Local diagnosis only, intentionally not a hosted qualification receipt."""
+    parent = local_review_parent(parent)
+    sha, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+    if not all(re.fullmatch(r"[a-f0-9]{40}", value) for value in (sha, tree)):
+        raise ValueError("Invalid local checkout identity")
+    pin = policy_pin(policy)
+    sdk, props = sdk_profile(policy, pin)
+    private_rows = []
+    summary = collect_product(policy, sdk, props, private_review_rows=private_rows)
+    if git("rev-parse", "HEAD") != sha or git("rev-parse", "HEAD^{tree}") != tree:
+        raise ValueError("Local checkout changed during review")
+    # Recheck the destination after the potentially long build, before writing.
+    parent = local_review_parent(parent)
+    output_dir = Path(tempfile.mkdtemp(prefix="qsec-private-sdk-review-", dir=parent))
+    if stat.S_IMODE(output_dir.stat().st_mode) != 0o700:
+        raise ValueError("Private review directory permissions differ")
+    output = output_dir / "security-review.json"
+    payload = {"schemaVersion": 1, "status": "LOCAL_PRIVATE_DIAGNOSTIC_REVIEW_ONLY",
+               "sourceSha": sha, "treeSha": tree, "sdkVersion": pin,
+               "syntheticControlStatus": "NOT_EXECUTED_IN_LOCAL_REVIEW",
+               "qualityStatus": "NOT_EVALUATED", "releaseAdmission": "NOT_EVALUATED",
+               "projects": private_rows, "aggregate": summary}
+    descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    return output
+
+
+def qualify(policy: dict, control: dict) -> dict:
+    sha, run, attempt = (os.environ[key] for key in
+                         ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+    if git("rev-parse", "HEAD") != sha or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError("Wrong source revision")
+    if not all(re.fullmatch(r"[1-9][0-9]*", x) for x in (run, attempt)):
+        raise ValueError("Invalid run identity")
+    pin = policy_pin(policy)
+    if any(control.get(key) != value for key, value in {
+        "sourceSha": sha, "runId": run, "attempt": attempt, "sdkVersion": pin,
+        "status": "SYNTHETIC_CONTROL_PASS", "rule": policy["syntheticControl"]["rule"],
+    }.items()):
+        raise ValueError("Current-run synthetic control not established")
+    expected = policy["syntheticControl"]
+    for key in ("distributionNotices", "evaluatedSdkAnalyzers"):
+        if control[key] != expected[key]:
+            raise ValueError("Installed SDK differs from qualified distribution")
+    sdk, props = sdk_profile(policy, pin)
+    tree = git("rev-parse", "HEAD^{tree}")
+    summary = collect_product(policy, sdk, props)
+    if git("rev-parse", "HEAD") != sha or git("rev-parse", "HEAD^{tree}") != tree:
+        raise ValueError("Checkout changed during hosted inventory")
+    return {"schemaVersion": 1, "status": "INVENTORY_COMPLETE",
+            "sourceSha": sha, "treeSha": tree, "runId": run, "attempt": attempt, **summary}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--control", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--control", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--local-review-parent", type=Path)
     args = parser.parse_args()
+    if args.local_review_parent is not None:
+        if args.control is not None or args.output is not None:
+            parser.error("Local private review cannot be combined with hosted receipt arguments")
+        path = review_local(load_json(ROOT / POLICY), args.local_review_parent)
+        print(f"Private local review created at {path}; not a qualification receipt")
+        return
+    if args.control is None or args.output is None:
+        parser.error("Hosted inventory requires --control and --output")
     result = qualify(load_json(ROOT / POLICY), load_json(args.control))
     output = args.output.resolve()
     output.relative_to(ROOT / "artifacts")

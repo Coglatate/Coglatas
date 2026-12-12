@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "status": "LOCAL_PRIVATE_TRIAGE_IMPLEMENTED_HOSTED_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "d7fc0e7ad655b7aa91f09b7d0ca50186f3248945",
+  "treeSha": "679ce9cefe9a840c8081740ca109dbef92a10468",
+  "baseSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+  "observedOn": "2026-12-13",
+  "sdk": {
+    "sdkVersion": "11.0.101",
+    "sourceSha": "d7fc0e7ad655b7aa91f09b7d0ca50186f3248945",
+    "treeSha": "679ce9cefe9a840c8081740ca109dbef92a10468",
+    "runId": "48994749620",
+    "attempt": "1",
+    "jobId": 150697216742,
+    "artifactId": 16626105478,
+    "archiveBytes": 1995,
+    "archiveSha256": "d6d600ba141c47e21d05d0dacb5850636f6a57fe8e53a087825df9b1ec7eb5d2",
+    "receiptSha256": "47da11fdf60806a3391e8b643d0dcb2ab7eb4052f7616fb20646324bf86f1b1b",
+    "archiveDigestVerified": true,
+    "sourceProjects": 5,
+    "trackedSourceCsFiles": 930,
+    "trackedCompiledCsFiles": 930,
+    "trackedCsFilesNotInCompileInputs": 0,
+    "diagnosticCount": 674,
+    "securityDescriptorInstances": 475,
+    "securityDescriptorInstancesReportedSuppressed": 0,
+    "reportedSecurityDiagnostics": 8,
+    "reportedSuppressedSecurityDiagnostics": 0,
+    "qualityStatus": "NOT_EVALUATED",
+    "releaseAdmission": "NOT_EVALUATED",
+    "limitation": "Aggregate receipt only; no per-rule execution, individual warning disposition or license clearance."
+  },
+  "pythonScope": {
+    "runId": 48994749620,
+    "jobId": 150697216790,
+    "nativeChangedLineTests": 51,
+    "productEvidenceTests": 12,
+    "status": "SUCCESS"
+  },
+  "lint": {
+    "candidate": {
+      "runId": 48994749514,
+      "artifactId": 16625387653,
+      "archiveSha256": "324ab00f79f5edee2d457c4b0c098f5c38ab6ddbff23df247f196a483be1fe94",
+      "eslintFindings": 95016,
+      "stylelintFindings": 3036,
+      "overCeiling": 135
+    },
+    "main": {
+      "runId": 48994749620,
+      "artifactId": 16624409432,
+      "archiveSha256": "1cf23cb5d35678c12aaea7ea2d8909540d9f993213465bfe79642e07ece9882d",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "overCeiling": 170
+    },
+    "archiveHashesVerified": true,
+    "nativeRuleRowsReconciled": true,
+    "observedRuleUnion": 200,
+    "increases": [],
+    "plannedCorrections": [
+      {
+        "rule": "@typescript-eslint/prefer-regexp-exec",
+        "count": 3
+      },
+      {
+        "rule": "no-redeclare",
+        "count": 1
+      }
+    ],
+    "newHeadMeasured": "NOT_EVALUATED"
+  },
+  "localReview": {
+    "mode": "LOCAL_PRIVATE_DIAGNOSTIC_REVIEW_ONLY",
+    "productRuleIdsPublished": false,
+    "syntheticControlStatus": "NOT_EXECUTED_IN_LOCAL_REVIEW",
+    "actualLocalProductReview": "NOT_EVALUATED",
+    "hostedReceiptSchemaUnchanged": true
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}

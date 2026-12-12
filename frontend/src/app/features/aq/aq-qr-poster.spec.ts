@@ -56,7 +56,7 @@ describe('AQ poster browser boundary and rendering', () => {
     drawImage: vi.fn(),
     fillText: vi.fn(),
     measureText: vi.fn((value: string): { width: number } => ({ width: Array.from(value).length *
-      Number(context.font.match(/(\d+)px/u)?.[1] ?? 40) * (context.font.endsWith('monospace') ? 0.6 : 1) })),
+      Number(/(\d+)px/u.exec(context.font)?.[1] ?? 40) * (context.font.endsWith('monospace') ? 0.6 : 1) })),
     getImageData: vi.fn(),
   };
 

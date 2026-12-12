@@ -1,4 +1,4 @@
-/* global Java, module */
+/* global Java */
 // Only schema locations and finite categories leave the ephemeral scanner JVM.
 const bodyLimit = 2097152, depthLimit = 32, depthStep = 1, highRisk = 3,
   initialDepth = 0, instanceLimit = 500, locationLimit = 16, piiRule = 10062,

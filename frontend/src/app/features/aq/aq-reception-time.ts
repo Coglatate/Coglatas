@@ -2,7 +2,7 @@ const zonedTimestamp = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?)(\.\d{1,7})?(
 
 export function formatReceptionTime(value: string | null | undefined, timeZone: string): string {
   if (!value) return '';
-  const match = value.match(zonedTimestamp);
+  const match = zonedTimestamp.exec(value);
   const instant = new Date(value);
   if (!match || !Number.isFinite(instant.getTime())) return '';
   const fraction = match[2] ?? '';
@@ -25,7 +25,7 @@ function formatInZone(instant: Date, timeZone: string, fraction: string): string
 }
 
 export function receptionInstant(value: string, timeZone: string): bigint | null {
-  const match = value.match(zonedTimestamp);
+  const match = zonedTimestamp.exec(value);
   const instant = new Date(value);
   const zone = /(?:Z|[+-]00:00)$/.test(value) ? 'UTC' : timeZone;
   if (!match || !Number.isFinite(instant.getTime()) || !formatInZone(instant, zone, match[2] ?? '').startsWith(match[1])) return null;

@@ -66,6 +66,26 @@ class InventoryTests(unittest.TestCase):
         for private in ("CA5394", "CA0001", "CA0002", "private"):
             self.assertNotIn(private, json.dumps(row))
 
+    def test_local_rows_resolve_security_only_without_messages(self):
+        document = copy.deepcopy(GOOD)
+        run = document["runs"][0]
+        run["tool"]["driver"]["rules"].append({"id": "CA5394", "properties": {"category": "Design"}})
+        run["results"][0]["ruleIndex"] = 0
+        run["results"][0]["locations"][0]["physicalLocation"]["region"] = {"startLine": 4}
+        run["results"].append({"ruleId": "CA5394", "ruleIndex": 1, "level": "note"})
+        self.assertEqual(inventory.local_security_rows(document), [
+            {"ruleId": "CA5394", "level": "warning", "suppressed": False,
+             "locations": [{"uri": "private.cs", "startLine": 4}]},
+        ])
+        self.assertNotIn("private example", json.dumps(inventory.local_security_rows(document)))
+        self.assertNotIn("CA5394", json.dumps(aggregate_sarif(document)))
+
+    def test_local_rows_refuse_malformed_location(self):
+        document = copy.deepcopy(GOOD)
+        document["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"] = {"startLine": 0}
+        with self.assertRaisesRegex(ValueError, "line reference"):
+            inventory.local_security_rows(document)
+
     def test_no_security_descriptors_or_results_is_not_evidence_of_execution(self):
         document = copy.deepcopy(GOOD)
         run = document["runs"][0]
@@ -380,6 +400,50 @@ class InventoryExecutionTests(unittest.TestCase):
         self.assertEqual(result["releaseAdmission"], "NOT_EVALUATED")
         self.assertNotIn("private example", json.dumps(result))
         self.assertNotIn(str(self.home), json.dumps(result))
+
+    @unittest.skipUnless(os.name == "posix", "Local review requires POSIX permissions")
+    def test_local_review_is_private_and_not_a_hosted_receipt(self):
+        parent = self.home / "review"
+        parent.mkdir(mode=0o700)
+        clean_env = {key: value for key, value in os.environ.items()
+                     if key not in inventory.LOCAL_CI_MARKERS}
+        with patch.dict(os.environ, clean_env, clear=True):
+            output = inventory.review_local(self.policy, parent)
+        self.assertTrue(output.is_relative_to(parent))
+        self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(output.parent.stat().st_mode & 0o777, 0o700)
+        row = json.loads(output.read_bytes())
+        self.assertEqual(row["status"], "LOCAL_PRIVATE_DIAGNOSTIC_REVIEW_ONLY")
+        self.assertEqual(row["sourceSha"], self.sha)
+        self.assertEqual(row["syntheticControlStatus"], "NOT_EXECUTED_IN_LOCAL_REVIEW")
+        self.assertEqual(row["releaseAdmission"], "NOT_EVALUATED")
+        self.assertNotIn("runId", row)
+        self.assertEqual(len(row["projects"]), 5)
+        self.assertTrue(all(p["diagnostics"][0]["ruleId"] == "CA5394" for p in row["projects"]))
+        self.assertNotIn("private example", json.dumps(row))
+        self.assertNotIn("CA5394", json.dumps(row["aggregate"]))
+
+    @unittest.skipUnless(os.name == "posix", "Local review requires POSIX permissions")
+    def test_local_review_refuses_ci_and_unsafe_destinations_before_build(self):
+        parent = self.home / "review"
+        parent.mkdir(mode=0o700)
+        with self.assertRaisesRegex(ValueError, "refused in CI"):
+            inventory.review_local(self.policy, parent)
+        clean_env = {key: value for key, value in os.environ.items()
+                     if key not in inventory.LOCAL_CI_MARKERS}
+        with patch.dict(os.environ, clean_env, clear=True):
+            for path in (self.root, self.root / "src"):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "outside the repository"):
+                    inventory.review_local(self.policy, path)
+            parent.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "owner-only"):
+                inventory.review_local(self.policy, parent)
+            parent.chmod(0o700)
+            alias = self.home / "alias"
+            alias.symlink_to(parent, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "real directory"):
+                inventory.review_local(self.policy, alias)
+        self.assertEqual(self.calls, [])
 
     def test_wrong_source_and_run_refused_before_build(self):
         for env, message in (({"GITHUB_SHA": "a" * 40}, "Wrong source"),
