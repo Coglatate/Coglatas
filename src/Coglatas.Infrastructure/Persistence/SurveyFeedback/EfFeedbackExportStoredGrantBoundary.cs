@@ -55,7 +55,7 @@ public sealed class EfFeedbackExportStoredGrantBoundary(AppDbContext dbContext, 
                     grant.Id, WorkspaceId: scope.WorkspaceId, ProjectId: scope.ProjectId, TenantId: key.TenantId), cancellation);
                 if (dbContext.ChangeTracker.Entries<AuditLog>().Count(entry => entry.State == EntityState.Added &&
                     entry.Entity.TenantId == key.TenantId && entry.Entity.ActorUserId == key.RequesterId &&
-                    entry.Entity.Action == AuditAction && entry.Entity.EntityType == nameof(SurveyFeedbackExportStoredGrant) &&
+                    entry.Entity is { Action: AuditAction, EntityType: nameof(SurveyFeedbackExportStoredGrant) } &&
                     entry.Entity.EntityId == grant.Id && entry.Entity.WorkspaceId == scope.WorkspaceId &&
                     entry.Entity.ProjectId == scope.ProjectId) != 1)
                     throw new InvalidOperationException("Expected one required stored export grant audit.");

@@ -129,7 +129,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
                 clock.UtcNow = Now;
                 var key = await SeedAsync(database, host, activity, Now.AddMinutes(1));
                 await using var db = GrantContext(database, key.TenantId, out var tenant, out var options);
-                var store = new EfFeedbackExportExecutionStore(db, clock);
+                IFeedbackExportExecutionStore store = new EfFeedbackExportExecutionStore(db, clock);
                 var request = await db.Set<SurveyFeedbackExportRequest>().AsNoTracking().SingleAsync(row => row.Id == key.ExportRequestId);
                 var scope = CancellationScope(SurveyFeedbackExportExecution.Queue(request, Now), project, activity);
                 if (state is null)

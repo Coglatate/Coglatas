@@ -74,9 +74,9 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             Assert.Equal("presentation-feedback.xlsx", spreadsheet.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
             Assert.True(spreadsheet.Headers.CacheControl!.NoStore);
             using var spreadsheetBytes = new MemoryStream(await spreadsheet.Content.ReadAsByteArrayAsync());
-            using var workbook = new ZipArchive(spreadsheetBytes);
-            using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
-            var document = XDocument.Load(sheet);
+            await using var workbook = new ZipArchive(spreadsheetBytes);
+            await using var sheet = await workbook.GetEntry("xl/worksheets/sheet1.xml")!.OpenAsync(CancellationToken.None);
+            var document = await XDocument.LoadAsync(sheet, LoadOptions.None, CancellationToken.None);
             XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
             Assert.Empty(document.Descendants(x + "f"));
             Assert.Contains(document.Descendants(x + "t"), value => value.Value == "=fictional input");
@@ -190,10 +190,10 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.OK, downloaded.StatusCode);
                 Assert.Equal(XlsxMediaType, downloaded.Content.Headers.ContentType!.MediaType);
                 using var content = new MemoryStream(await downloaded.Content.ReadAsByteArrayAsync());
-                using var workbook = new ZipArchive(content);
-                using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+                await using var workbook = new ZipArchive(content);
+                await using var sheet = await workbook.GetEntry("xl/worksheets/sheet1.xml")!.OpenAsync(CancellationToken.None);
                 XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-                var cells = XDocument.Load(sheet).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+                var cells = (await XDocument.LoadAsync(sheet, LoadOptions.None, CancellationToken.None)).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
                 Assert.Equal("numericMedian", cells["I1"].Value);
                 Assert.Equal(statistics.GetProperty("median").GetString(), cells["I2"].Element(x + "v")?.Value);
             }

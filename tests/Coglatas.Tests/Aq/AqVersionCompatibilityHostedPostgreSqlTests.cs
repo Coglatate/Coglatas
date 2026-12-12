@@ -157,7 +157,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
         var second = await GetDataAsync(client, route + newFilter + $"&pageSize=1&cursor={cursor}");
         var currentAnswers = first.GetProperty("items").EnumerateArray().Concat(second.GetProperty("items").EnumerateArray())
             .Select(row => Assert.Single(row.GetProperty("answers").EnumerateArray())).ToArray();
-        Assert.Equal(new[] { 4, 6 }, currentAnswers.Select(answer => answer.GetProperty("value").GetInt32()).Order());
+        Assert.Equal([4, 6], currentAnswers.Select(answer => answer.GetProperty("value").GetInt32()).Order());
         Assert.All(currentAnswers, answer => Assert.Equal("Rating", answer.GetProperty("label").GetString()));
 
         foreach (var filter in new[] { oldFilter, "?fieldKey=rating" })
@@ -173,7 +173,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
             var question = Assert.Single(summary.GetProperty("questions").EnumerateArray());
             Assert.Equal(count, question.GetProperty("denominator").GetInt64());
             Assert.Equal(mean, question.GetProperty("mean").GetDecimal());
-            Assert.Equal(new[] { label }, Labels(question, "labels"));
+            Assert.Equal([label], Labels(question, "labels"));
         }
 
         using var blank = await client.GetAsync(route + "?versionRef=");
@@ -390,12 +390,19 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                             AND mode = 'RowExclusiveLock' AND NOT granted
                         """, gate, gateTransaction);
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                    while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                    try
                     {
-                        bothWriting = (long)(await waitingWriters.ExecuteScalarAsync())! == 2;
-                        if (bothWriting)
-                            break;
-                        await Task.Delay(20);
+                        while (!deadline.IsCancellationRequested && !first.IsCompleted && !second.IsCompleted)
+                        {
+                            bothWriting = (long)(await waitingWriters.ExecuteScalarAsync(deadline.Token))! == 2;
+                            if (bothWriting)
+                                break;
+                            await Task.Delay(20, deadline.Token);
+                        }
+                    }
+                    catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                    {
+                        // Preserve the failed overlap assertion after releasing the gate and joining both requests.
                     }
                 }
                 finally
@@ -448,7 +455,7 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
 
             var disjoint = await AddTargetAsync("Disjoint presentation");
             var disjointIds = new[] { omitted.Id, disjoint.Id };
-            var disjointBindings = bindings.Where(row => disjointIds.Contains(row.Id));
+            var disjointBindings = bindings.Where(row => Enumerable.Contains(disjointIds, row.Id));
             var disjointBefore = await disjointBindings.ToListAsync();
             var disjointSchemasBefore = await db.Set<PublishedSurveySchema>().CountAsync();
             var disjointAuditsBefore = await db.AuditLogs.CountAsync();

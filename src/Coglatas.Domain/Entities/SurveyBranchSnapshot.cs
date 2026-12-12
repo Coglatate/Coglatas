@@ -61,7 +61,7 @@ public sealed class SurveyBranchSnapshot
         var appended = additional.Select(field => new Question(
             field.FieldKey, field.Constraints?.Section?.SectionKey, [], null));
         var combined = _fields.Concat(additional).ToArray();
-        var layout = definition with { Questions = questions.Concat(appended).ToArray() };
+        var layout = definition with { Questions = [.. questions, .. appended] };
         RequireInputBounds(Json, combined);
         return CompileLayout(layout, combined, requireMatchingSections: true, nameof(additional));
     }
@@ -199,8 +199,8 @@ public sealed class SurveyBranchSnapshot
             throw new ArgumentException("The branch condition is missing or exceeds the publication limit.");
         }
 
-        if (condition.Kind == ConditionKind.Comparison && condition.Children is null &&
-            condition.FieldKey is { } fieldKey && fields.TryGetValue(fieldKey, out var field) &&
+        if (condition is { Kind: ConditionKind.Comparison, Children: null, FieldKey: { } fieldKey } &&
+            fields.TryGetValue(fieldKey, out var field) &&
             condition.Comparison is { } comparison)
         {
             if (condition.Operand is { ValueKind: JsonValueKind.Number } number && number.TryGetDecimal(out var numeric))
@@ -236,14 +236,18 @@ public sealed class SurveyBranchSnapshot
     private enum ConditionKind { Comparison, All, Any }
 
     private sealed record Definition([property: JsonRequired] int Version, [property: JsonRequired] Question?[]? Questions);
+    [method: JsonConstructor]
     private sealed record DraftRule([property: JsonRequired] string FieldKey,
         [property: JsonRequired] Transition?[]? Transitions, Destination? Fallback);
     private sealed record Question([property: JsonRequired] string FieldKey, string? SectionKey,
         [property: JsonRequired] Transition?[]? Transitions, Destination? Fallback);
+    [method: JsonConstructor]
     private sealed record Transition([property: JsonRequired] Condition? Condition,
         [property: JsonRequired] Destination? Destination);
+    [method: JsonConstructor]
     private sealed record Destination([property: JsonRequired] SurveyBranchDestinationKind Kind, string? Key);
 
+    [method: JsonConstructor]
     private sealed record Condition([property: JsonRequired] ConditionKind Kind, string? FieldKey,
         SurveyBranchComparison? Comparison, Condition?[]? Children)
     {

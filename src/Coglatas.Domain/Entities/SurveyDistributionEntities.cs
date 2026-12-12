@@ -490,12 +490,12 @@ public sealed record SurveyResponseLimitChange(long? Limit)
     // The wire representation must be exact in JavaScript clients.
     public const long MaximumLimit = 9_007_199_254_740_991;
 
-    internal long? Validate(bool historyReconciled)
+    internal long? Validate(bool historyReconciled) => (Limit, historyReconciled) switch
     {
-        if (Limit is < 0 or > MaximumLimit || Limit is not null && !historyReconciled)
-            throw new ArgumentException("A response limit must be in range and requires reconciled acceptance history.", nameof(Limit));
-        return Limit;
-    }
+        (null, _) => null,
+        (>= 0 and <= MaximumLimit, true) => Limit,
+        _ => throw new ArgumentException("A response limit must be in range and requires reconciled acceptance history.", nameof(Limit))
+    };
 }
 
 public sealed class SurveyProgramEntry : AuditableEntity, ITenantEntity

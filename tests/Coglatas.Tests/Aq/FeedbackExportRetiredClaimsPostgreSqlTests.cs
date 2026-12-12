@@ -91,6 +91,6 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
                 selector.ListAsync(key.TenantId, key.RequesterId, null, 10, new CancellationToken(true)));
 
             // Discovery and inventory reads retain every reservation, including the completed package.
-            Assert.Equal(16, await db.Set<SurveyFeedbackExportArtifactReservation>().CountAsync());
+            Assert.Equal(16, await db.Set<SurveyFeedbackExportArtifactReservation>().CountAsync(token));
         });
 }
