@@ -1,0 +1,93 @@
+name: coglatas-aq
+
+services:
+  app:
+    image: ${{AQ_RUNTIME_IMAGE:?set AQ_RUNTIME_IMAGE}}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      AllowedHosts: localhost;${{AQ_PUBLIC_HOST:?set AQ_PUBLIC_HOST}}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=coglatas;Username=coglatas;Password=${{DB_PASSWORD:?set DB_PASSWORD}}
+      Tenancy__AppMode: OnPremSingleTenant
+      Tenancy__DefaultTenantSlug: ${{AQ_TENANT_SLUG:-aq}}
+      Tenancy__TenantResolutionStrategy: ConfigDefault
+      Tenancy__AllowTenantSwitching: "false"
+      Tenancy__SeedOnStartup: "true"
+      FileStorage__Provider: LocalFileSystem
+      FileStorage__RootPath: /app/storage/uploads
+      DataProtection__KeysPath: /app/data/protection-keys
+      Security__CookieSecurePolicy: Always
+      Security__RequireHttps: "true"
+      Security__EnableHsts: "true"
+      Security__EnableCsrfProtection: "true"
+      Security__EnableRateLimiting: "true"
+      ReverseProxy__TrustForwardedHeaders: "true"
+      ReverseProxy__RequireHeaderSymmetry: "false"
+      ReverseProxy__TrustedProxies__0: 172.30.51.1
+      Platform__PlatformAdminSetupMode: "false"
+      COGLATAS_SEED_ADMIN_ENABLED: ${{COGLATAS_SEED_ADMIN_ENABLED:-false}}
+      COGLATAS_SEED_ADMIN_EMAIL: ${{COGLATAS_SEED_ADMIN_EMAIL:-}}
+      COGLATAS_SEED_ADMIN_USERNAME: ${{COGLATAS_SEED_ADMIN_USERNAME:-}}
+      COGLATAS_SEED_ADMIN_PASSWORD: ${{COGLATAS_SEED_ADMIN_PASSWORD:-}}
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - uploads:/app/storage/uploads
+      - protection:/app/data/protection-keys
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "-H", "X-Forwarded-For: 127.0.0.1", "-H", "X-Forwarded-Proto: https", "-H", "X-Forwarded-Host: localhost", "http://localhost:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  migrate:
+    image: mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d
+    profiles: [migration]
+    restart: "no"
+    working_dir: /src
+    volumes:
+      - ${{AQ_SOURCE_DIR:?set AQ_SOURCE_DIR}}:/src
+      - nuget:/root/.nuget/packages
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=coglatas;Username=coglatas;Password=${{DB_PASSWORD:?set DB_PASSWORD}}
+      Tenancy__SeedOnStartup: "false"
+    command: >
+      bash -ec "mkdir -p src/Coglatas.Web/wwwroot &&
+      dotnet tool restore &&
+      dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --locked-mode &&
+      dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release"
+
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: coglatas
+      POSTGRES_USER: coglatas
+      POSTGRES_PASSWORD: ${{DB_PASSWORD:?set DB_PASSWORD}}
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "coglatas", "-d", "coglatas"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.51.0/24
+          gateway: 172.30.51.1
+
+volumes:
+  pgdata:
+  uploads:
+  protection:
+  nuget:

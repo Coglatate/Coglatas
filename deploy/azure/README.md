@@ -1,0 +1,117 @@
+# AQ Azure VM continuous deployment
+
+This opt-in pipeline deploys the exact licensed runtime produced by a successful
+current Main CI push. It does not build the Angular or runtime image on the VM,
+publish the licensed image publicly, change any AQ feature flags or certify the
+release. It does not supersede the existing AQ acceptance decision. Keep
+AQ_AZURE_CD_ENABLED unset until the owner approves the applicable deployment
+scope and verifies the target with synthetic data. This is a new single-tenant
+Coglatas deployment, not an AQ-only API or separate executable. It is not an
+in-place migration of existing Sakura or GCP volumes.
+
+## Prerequisites
+
+- A dedicated x86-64 Ubuntu Azure VM with Docker Engine, Compose v2, Azure CLI,
+  Git, Python 3, curl, tar, flock and the Azure VM agent. Allow outbound HTTPS,
+  DNS and Cloudflare Tunnel connectivity. Use a persistent disk with space for
+  the loaded images, incoming bundles, PostgreSQL, uploads and backups.
+- No inbound public HTTP, PostgreSQL or SSH is required by the CD. Use Azure
+  administrative access to configure the host. The origin is bound only to
+  127.0.0.1:18080. Reserve Docker subnet 172.30.51.0/24 on this dedicated host;
+  the trusted immediate proxy is its gateway, not an entire private CIDR.
+- A private Azure Blob container. The GitHub OIDC identity gets Storage Blob
+  Data Contributor on this container and Run Command permission on the exact VM
+  (Virtual Machine Contributor on that VM is a broader built-in alternative).
+  The VM's system-assigned identity gets Storage Blob Data Reader on this
+  container only. Do not use storage account keys or SSH secrets. Keep anonymous
+  access disabled; public network access to the authenticated storage endpoint
+  must be available from the hosted runner and VM. Configure an artifact
+  retention lifecycle and a separate encrypted, access-controlled backup target.
+- A GitHub environment named aq-azure-production with deployment branches
+  restricted to main and owner-required review, including prevention of
+  self-review where available. Configure the Azure federation subject for the
+  actual GitHub OIDC subject format and this exact environment, audience
+  api://AzureADTokenExchange, issuer https://token.actions.githubusercontent.com.
+  Name-based subject: repo:Coglatate/Coglatas:environment:aq-azure-production.
+  For an immutable or customized subject, use the exact configured claim instead.
+- Environment secrets AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID;
+  environment variables AZURE_RESOURCE_GROUP, AZURE_VM_NAME,
+  AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_CONTAINER. The existing protected
+  syncfusion-licensed-build environment remains responsible for Main CI.
+- Repository variable AQ_AZURE_CD_ENABLED=true is the explicit CD opt-in.
+  Unset it to stop new automatic and manual deployment jobs. This does not
+  cancel an already running VM operation or withdraw the existing route.
+
+## Host configuration
+
+Create /srv/coglatas-aq as root with mode 0700. Create deploy.env from the
+example in this directory, owned by root with mode 0600. Use a unique high
+entropy hexadecimal DB_PASSWORD and the real DNS hostname. Never source or
+commit the environment file. The database password must remain stable across
+deployments; change it only through a separately coordinated database operation.
+Keep the default tenant slug stable. The optional initial admin seed uses the
+existing supported bootstrap contract; set its three account fields and enable
+it for first startup only. Disable the seed and remove its password after
+provisioning; redeploy to remove the bootstrap settings from the container.
+
+Install cloudflared using its official package and install a named,
+remotely-managed Cloudflare Tunnel as a host system service. Keep the token
+on the VM, not in GitHub. Configure the DNS hostname in AQ_PUBLIC_HOST to
+route to http://127.0.0.1:18080 (not HTTPS to the origin); preserve the public
+Host and HTTPS forwarded scheme, redirect HTTP to HTTPS at Cloudflare, and
+bypass caching for authenticated and API traffic. Do not use a Quick Tunnel.
+Do not admit real users until the applicable owner and release gates are met.
+This CD checks the public HTTPS readiness and CSRF endpoint without a Cloudflare
+Access service token; an Access-protected route needs a separately approved
+probe adaptation before enabling CD.
+
+## First deployment and updates
+
+After merging the deployment PR, configure the environment and VM. Confirm the
+current Main CI completed successfully and its main-build-artifacts artifact
+is available (currently retained seven days). Enable the repository variable
+and run AQ Azure CD manually from main, approving the environment job. Later
+successful Main CI pushes trigger it automatically. A failed CI, superseded
+Main, mismatched producer SHA, invalid transfer hash, mismatched Docker image
+ID, failed migration or failed readiness/security probe must not receive an
+AQ_DEPLOY_OK acknowledgement.
+
+The VM serializes deployments, downloads the private bundle using its managed
+identity, verifies the SHA-256 bundle and image identity, pulls pinned
+prerequisites, stops the app, saves a database dump and upload/key archive for
+existing databases, migrates from the same Main source, and starts the exact
+image. No automatic volume deletion, prune, database downgrade or rollback
+is performed. It verifies the live container image ID, public readiness,
+HSTS and Secure cookie issuance. State is under /srv/coglatas-aq; current and
+last-success refer to the last successful release, not necessarily the live
+container after a failed deployment. Inspect actual Docker state as well.
+
+Check the dedicated project's containers with docker ps --filter
+label=com.docker.compose.project=coglatas-aq. Inspect root-only receive.log
+under releases/ and pre-deployment archives under backups/. The local
+backups and archive-list checks are not a restore drill. Establish off-host
+backup retention, tested restoration, and recovery procedures before real data.
+If an update fails, stop admission, inspect the VM and migration state, and
+perform an owner-approved compatible recovery. Never automatically roll back
+an image across an uncertain or changed database schema. A VM Run Command has
+a finite execution limit; investigate an uncertain timeout before retrying.
+
+The first deployment must separately exercise public HTTPS sign-in, role and
+tenant isolation, AQ survey lifecycle, file storage and restart persistence,
+and recovery with synthetic data. A successful CD receipt alone is not an
+AQ release GO decision or evidence of production capacity. The existing
+Main CI, required checks, release supply-chain workflow, and held capabilities
+remain unchanged.
+
+## Static qualification
+
+Run bash deploy/azure/test-contract.sh on a Docker Compose v2 host. The
+independent unprivileged contract workflow does not contact Azure or request
+secrets. It checks shell syntax and the rendered Compose boundary; live
+Azure, Cloudflare, migration and authenticated browser verification are
+separate.
+
+References:
+- https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect
+- https://learn.microsoft.com/azure/virtual-machines/linux/run-command
+- https://developers.cloudflare.com/tunnel/get-started/
