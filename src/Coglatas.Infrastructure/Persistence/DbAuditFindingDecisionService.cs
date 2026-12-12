@@ -220,7 +220,7 @@ public sealed class DbAuditFindingDecisionService(
             .Select(entry => new AuditFindingDecisionHistoryResponse(
                 entry.Id,
                 entry.Decision.ToString(),
-                entry.PreviousDecision.HasValue ? entry.PreviousDecision.Value.ToString() : null,
+                entry.PreviousDecision?.ToString(),
                 entry.Rationale,
                 canViewReviewerIdentity ? entry.ReviewerUserId : Guid.Empty,
                 canViewReviewerIdentity ? entry.ReviewerDisplayName : RedactedReviewerDisplayName,
