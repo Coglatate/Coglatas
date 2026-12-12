@@ -115,7 +115,7 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
         FeedbackExportExecutionKey key, PresentationFeedbackScope scope, CancellationToken token)
     {
         var input = await source.ReadAsync(key, token);
-        return input.IsSuccess && input.Value is { } current && current.Scope == scope &&
+        return input is { IsSuccess: true, Value: { } current } && current.Scope == scope &&
             current.Request.Id == key.ExportRequestId && current.Request.TenantId == key.TenantId &&
             current.Request.RequesterId == key.RequesterId && current.Request.PresentationId == execution.PresentationId &&
             current.Request.Mode == execution.Mode && current.Request.ExpiresAtUtc == execution.ExpiresAtUtc &&

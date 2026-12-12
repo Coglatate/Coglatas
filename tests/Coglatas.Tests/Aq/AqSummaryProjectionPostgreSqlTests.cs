@@ -112,7 +112,7 @@ public sealed class AqSummaryProjectionPostgreSqlTests
             Assert.Contains(detail.SelectMany(row => row.Answers), answer =>
                 answer.FieldKey == "text" && answer.ValueJson == JsonSerializer.Serialize(longText));
             Assert.Contains(detail.SelectMany(row => row.Answers), answer =>
-                answer.FieldKey == "boolean" && answer.ValueJson == "false");
+                answer is { FieldKey: "boolean", ValueJson: "false" });
             var summary = SurveyFeedbackAggregation.Summarize(input);
             Assert.Equal(JsonSerializer.Serialize(SurveyFeedbackAggregation.Summarize(new FeedbackSummaryInput(
                 detail.Count, detail.SelectMany(row => row.Answers).ToArray()))), JsonSerializer.Serialize(summary));
