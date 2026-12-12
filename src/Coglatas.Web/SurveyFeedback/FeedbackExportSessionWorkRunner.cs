@@ -14,7 +14,8 @@ namespace Coglatas.Web.SurveyFeedback;
 /// </summary>
 public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
     AppDbContext discoveryContext, CurrentTenantService tenant, ICurrentUser caller,
-    IHttpContextAccessor http, IServiceScopeFactory scopes, IClock clock)
+    IHttpContextAccessor http, IServiceScopeFactory scopes, IClock clock,
+    IFeedbackExportRequestObservations? observations = null)
 {
     private int _running;
 
@@ -28,7 +29,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         return RunAuthorizedAsync(anchorId, (factory, key, token) =>
             new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory)
                 .RunPageAsync(key.TenantId, key.RequesterId, lease, maximumAttempts, after, limit, token),
-            cancellationToken);
+            cancellationToken, observations is null ? null : observations.RecordWorkPage);
     }
 
     /// <summary>
@@ -41,7 +42,8 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
     {
         ValidatePolicy(lease, maximumAttempts);
         return RunAuthorizedAsync(id, (factory, key, token) =>
-            RunSingleAttemptAsync(factory, key, lease, maximumAttempts, token), cancellationToken);
+            RunSingleAttemptAsync(factory, key, lease, maximumAttempts, token),
+            cancellationToken, observations is null ? null : observations.RecordAttempt);
     }
 
     private static void ValidatePolicy(TimeSpan lease, int maximumAttempts)
@@ -70,7 +72,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
 
     private async Task<Result<T>> RunAuthorizedAsync<T>(Guid anchorId,
         Func<SessionAttemptFactory, FeedbackExportExecutionKey, CancellationToken, Task<T>> execute,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action<T>? observe)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -114,9 +116,14 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
             // the host receives a receipt. Earlier durable work is not undone.
             var final = await exports.FindStoredKeyAsync(anchorId, token);
             token.ThrowIfCancellationRequested();
-            return IsBound() && final.IsSuccess && final.Value == key
-                ? Result<T>.Success(receipt)
-                : Unavailable<T>();
+            if (!IsBound() || !final.IsSuccess || final.Value != key)
+                return Unavailable<T>();
+
+            // Record the acknowledged receipt only, never a denied anchor,
+            // detached scope, cancelled page or unknown execution outcome.
+            // Instrumentation cannot undo previously committed attempts.
+            observe?.Invoke(receipt);
+            return Result<T>.Success(receipt);
         }
         finally
         {

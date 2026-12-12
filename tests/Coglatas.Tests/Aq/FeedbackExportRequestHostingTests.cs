@@ -41,6 +41,8 @@ public sealed class FeedbackExportRequestHostingTests
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(FeedbackExportRequestRuntime));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportMaintenanceAuthority));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportRequestObservations));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(FeedbackExportOperationalMetrics));
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFileStorageService));
     }
 
@@ -56,6 +58,7 @@ public sealed class FeedbackExportRequestHostingTests
     [InlineData(typeof(FeedbackExportArtifactRenderer))]
     [InlineData(typeof(FeedbackExportWorkExecutor))]
     [InlineData(typeof(FeedbackExportSessionWorkRunner))]
+    [InlineData(typeof(IFeedbackExportRequestObservations))]
     [InlineData(typeof(IFeedbackExportClaimStorage))]
     [InlineData(typeof(FeedbackExportArtifactStorage))]
     [InlineData(typeof(LocalFeedbackExportClaimStorage))]
@@ -80,6 +83,54 @@ public sealed class FeedbackExportRequestHostingTests
         var count = services.Count;
         Assert.Throws<InvalidOperationException>(() => FeedbackExportRequestHosting.Add(services, DedicatedRoot()));
         Assert.Equal(count, services.Count);
+    }
+
+    [Fact]
+    public void RequestObservationRequiresAnExplicitSingletonMeterAndDoesNotCreateAWorker()
+    {
+        var services = new ServiceCollection();
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportRequestHosting.AddObservations(services));
+        Assert.Empty(services);
+
+        FeedbackExportRequestHosting.Add(services, DedicatedRoot());
+        var count = services.Count;
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportRequestHosting.AddObservations(services));
+        Assert.Equal(count, services.Count);
+
+        services.AddSingleton<FeedbackExportOperationalMetrics>();
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportRequestObservations));
+        Assert.Same(services, FeedbackExportRequestHosting.AddObservations(services));
+        Assert.Equal(count + 2, services.Count);
+        var observer = Assert.Single(services, item => item.ServiceType == typeof(IFeedbackExportRequestObservations));
+        Assert.Equal(ServiceLifetime.Singleton, observer.Lifetime);
+        Assert.NotNull(observer.ImplementationFactory);
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportRequestHosting.AddObservations(services));
+        Assert.Equal(count + 2, services.Count);
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportEnrollment));
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+        var instance = Assert.IsType<FeedbackExportRequestObservations>(
+            first.ServiceProvider.GetRequiredService<IFeedbackExportRequestObservations>());
+        Assert.Same(instance, second.ServiceProvider.GetRequiredService<IFeedbackExportRequestObservations>());
+    }
+
+    [Fact]
+    public void ScopedOrAmbiguousMeterCannotBecomeARequestObserver()
+    {
+        var services = new ServiceCollection();
+        FeedbackExportRequestHosting.Add(services, DedicatedRoot());
+        var count = services.Count;
+        services.AddScoped<FeedbackExportOperationalMetrics>();
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportRequestHosting.AddObservations(services));
+        Assert.Equal(count + 1, services.Count);
+
+        services.AddSingleton<FeedbackExportOperationalMetrics>();
+        Assert.Throws<InvalidOperationException>(() => FeedbackExportRequestHosting.AddObservations(services));
+        Assert.Equal(count + 2, services.Count);
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IFeedbackExportRequestObservations));
     }
 
     private static void AssertScoped<TService, TImplementation>(IServiceCollection services)

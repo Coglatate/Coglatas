@@ -32,6 +32,22 @@ public sealed class FeedbackExportOperationalMetrics : IDisposable
         _maintenanceCycles = _meter.CreateCounter<long>("coglatas.aq.export.maintenance.cycle.observed");
     }
 
+    public void RecordAttempt(FeedbackExportAttemptOutcome outcome)
+    {
+        var label = outcome switch
+        {
+            FeedbackExportAttemptOutcome.NoEligibleWork => "no_eligible_work",
+            FeedbackExportAttemptOutcome.Unavailable => "unavailable",
+            FeedbackExportAttemptOutcome.Contended => "contended",
+            FeedbackExportAttemptOutcome.AttemptLimitReached => "attempt_limit_reached",
+            FeedbackExportAttemptOutcome.Ready => "ready",
+            FeedbackExportAttemptOutcome.RetryQueued => "retry_queued",
+            FeedbackExportAttemptOutcome.Failed => "failed",
+            _ => throw new ArgumentOutOfRangeException(nameof(outcome))
+        };
+        Add(_attempts, 1, label);
+    }
+
     public void RecordWorkPage(FeedbackExportWorkPageResult result)
     {
         ValidateBound(result.SelectedCount);
