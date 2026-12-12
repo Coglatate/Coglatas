@@ -1,0 +1,345 @@
+name: Google OIDC latest Main reconciliation R1 (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-reconcile-main-20261212-r1']
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_DB: coglatas_ci
+          POSTGRES_USER: coglatas_ci
+          POSTGRES_PASSWORD: coglatas_ci_password
+          POSTGRES_INITDB_ARGS: >-
+            --set=log_error_verbosity=terse
+            --set=log_min_error_statement=panic
+            --set=log_parameter_max_length=0
+            --set=log_parameter_max_length_on_error=0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coglatas_ci -d coglatas_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASPNETCORE_ENVIRONMENT: Test
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      COGLATAS_TEST_USE_MIGRATED_TEMPLATE: "true"
+      POSTGRES_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+      ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=coglatas_ci;Username=coglatas_ci;Password=coglatas_ci_password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reconstruct exact two-parent candidate with explicit resolutions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          checkpoint='5fb6f2ffa14e556f0bd53426a2b61759fa0ea4c8'
+          upstream='dc075c6dfb434b785a28ef939b1198209990d7ce'
+          carrier='9be1059495e2a376eebea5373f8ab1bb61894c26'
+          workflow='.github/workflows/temporary-google-oidc-reconcile-main-r1.yml'
+          resolutions=["Dockerfile","infra/docker/runtime-prebuilt.Dockerfile","scripts/performance/collect-environment.py","src/Coglatas.Web/Program.cs","tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRelationCatalogue.cs","tests/ci/test_performance_runtime_compatibility.py"]
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          def changed(a,b):
+              return set(git('diff','--name-only',a,b).splitlines())
+          def blob(ref,path):
+              return git('rev-parse',ref+':'+path)
+          assert changed(carrier,'HEAD') == {workflow}
+          assert changed(checkpoint,carrier) == set(resolutions)
+          base=git('merge-base',checkpoint,upstream)
+          assert base=='bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
+          left=changed(base,checkpoint)
+          right=changed(base,upstream)
+          print('RECONCILE_SCOPE '+json.dumps({'upstreamCommits':int(git('rev-list','--count',base+'..'+upstream)),'upstreamFiles':len(right),'oidcFiles':len(left),'overlap':sorted(left&right)},sort_keys=True))
+          git('switch','--detach',checkpoint)
+          p=subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',upstream],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          conflicts=set(git('diff','--name-only','--diff-filter=U').splitlines())
+          print('RECONCILE_CONFLICTS '+json.dumps(sorted(conflicts)))
+          assert p.returncode==1 and conflicts==set(resolutions),(p.returncode,sorted(conflicts))
+          assert git('rev-parse','MERGE_HEAD')==upstream
+          for path in resolutions:
+              git('checkout',carrier,'--',path)
+          assert not git('ls-files','-u')
+          git('diff','--cached','--check')
+          git('-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','-c','commit.gpgsign=false','commit','-m','Reconcile exact Main and OIDC candidate locally')
+          assert git('rev-parse','HEAD^1')==checkpoint
+          assert git('rev-parse','HEAD^2')==upstream
+          for path in right-left:
+              assert blob('HEAD',path)==blob(upstream,path),path
+          for path in left-right:
+              assert blob('HEAD',path)==blob(checkpoint,path),path
+          for path in resolutions:
+              assert blob('HEAD',path)==blob(carrier,path),path
+          assert not changed(checkpoint,'HEAD')-right
+          assert not changed(upstream,'HEAD')-left
+          assert not git('status','--porcelain')
+          tree=git('rev-parse','HEAD^{tree}')
+          receipt={'schemaVersion':1,'checkpoint':checkpoint,'upstream':upstream,'resolutionCarrier':carrier,'tree':tree,'overlap':sorted(left&right),'resolutions':{path:blob('HEAD',path) for path in resolutions},'upstreamDisjointFiles':len(right-left),'oidcDisjointFiles':len(left-right),'mergedLocallyOnly':True}
+          print('OIDC_RECONCILED_TREE '+json.dumps(receipt,sort_keys=True))
+          out=pathlib.Path('artifacts/oidc-upstream-sync/merge-receipt.json')
+          out.parent.mkdir(parents=True,exist_ok=True)
+          out.write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          PY
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Bind isolated candidate and verify diagnostic privacy
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          test "$(dotnet --version)" = "11.0.101"
+          test "$(git rev-parse HEAD^1)" = "5fb6f2ffa14e556f0bd53426a2b61759fa0ea4c8"
+          test "$(git rev-parse HEAD^2)" = "dc075c6dfb434b785a28ef939b1198209990d7ce"
+          python3 -B scripts/ci/verify-postgres-log-privacy.py --container "$POSTGRES_CONTAINER"
+      - name: Restore exact artifact-verified dependency locks
+        run: |
+          dotnet restore Coglatas.slnx --locked-mode --disable-parallel --verbosity minimal
+          git diff --exit-code -- '*packages.lock.json'
+      - name: Build exact host qualification candidate
+        run: |
+          dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m:1 -warnaserror
+      - name: Apply migrations and verify EF model snapshot
+        run: |
+          dotnet tool restore
+          dotnet ef database update --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+          dotnet ef migrations has-pending-model-changes --project src/Coglatas.Infrastructure --startup-project src/Coglatas.Web --configuration Release --no-build
+      - name: Execute architecture boundaries
+        run: >-
+          dotnet test tests/Coglatas.Architecture.Tests/Coglatas.Architecture.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --logger "trx;LogFileName=architecture.trx"
+          --results-directory artifacts/federation-host
+      - name: Execute complete backend suite
+        run: >-
+          dotnet test tests/Coglatas.Tests/Coglatas.Tests.csproj
+          --configuration Release --no-build --no-restore --disable-build-servers -m:1
+          --logger "trx;LogFileName=federation-host.trx"
+          --results-directory artifacts/federation-host
+      - name: Reject false-green or absent test execution
+        run: |
+          bash scripts/ci/verify-trx-results.sh artifacts/federation-host/federation-host.trx --minimum-total 4824 --label "complete backend regression"
+          bash scripts/ci/verify-trx-results.sh artifacts/federation-host/architecture.trx --minimum-total 12 --label "complete architecture regression"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('artifacts/federation-host/federation-host.trx').getroot()
+          methods = {}
+          for t in root.findall('.//{*}UnitTest'):
+              method = t.find('{*}TestMethod')
+              if method is not None:
+                  methods[t.attrib['id']] = (method.attrib.get('className',''), method.attrib.get('name',''))
+          rows = root.findall('.//{*}UnitTestResult')
+          def selected(name):
+              return [r for r in rows if name in methods.get(r.attrib.get('testId'), ('',''))[0]]
+          assert len(selected('.AuthServiceTests')) == 48
+          assert len(selected('.FederatedIdentityPostgreSqlTests')) == 18
+          assert len(selected('.GoogleOidcClientSecretTests')) == 16
+          assert len(selected('.DataProtectionCertificateConfigurationTests')) == 22
+          assert len(selected('.GoogleOidcClaimProjectionTests')) == 11
+          assert len(selected('.GoogleSignedIdTokenHandlerTests')) == 4
+          assert len(selected('.RealtimeWebSocketCsrfBoundaryTests')) == 15
+          assert len(selected('.FederatedRealtimeSessionMonitorTests')) == 13
+          expected = [
+              'ReadOnlyAuthorityObservesFederatedAndLocalSessionsWithoutRecordingActivity',
+              'ReadOnlyAuthorityRejectsExpiredAndRevisionInvalidatedSessionsWithoutRecordingDenialAudits',
+              'ReadOnlyAuthorityRequiresExactOwnerActiveTenantAndFederationAuthority',
+              'DisabledMonitorDoesNotReadOrTrackAuthority',
+              'ValidLocalSessionIsNotPeriodicallyMonitored',
+              'ExpiryClosesWithoutAdditionalReadAndDoesNotRepeatAbort',
+              'RevisionInvalidationIsObservedAndClosesTheCurrentConnection',
+              'ObservationLeaseExpiresEvenWhenApplicationClockDoesNotAdvance',
+              'CapacityAndDisconnectCleanupAreBounded',
+              'SweepUsesBoundedOldestFirstBatchesAndFreshScopes',
+              'UnknownAuthorityFailsClosedWithoutChangingTheUnderlyingSession',
+              'FailedExpiryAbortRemainsTrackedAndRetriesOnlyAtBoundedInterval',
+              'FailedInvalidAuthorityAbortNeverRenewsAndRemainsWithinCapacity',
+              'DisconnectCleanupPreventsRetryAgainstReplacementConnection',
+              'FullCapacitySweepCoversAllConnectionsAndDrainsInvalidation',
+              'ConcurrentAdmissionAndSweepShareTheSameReadLimit',
+              'FederationDeniesUnownedTransactionBeforeChangingAnyIdentityOrInvite',
+              'FederationRejectsExternalTransactionsAndPendingWritesWithoutConsumingInvite',
+              'RealtimeAuthorityRejectsExpiredAndRevisionInvalidatedFederatedSessions',
+              'FederatedSessionExpiresWithoutExtendingOnActivityAndCanBeReauthorized',
+              'HostedOidcCodeFlowIssuesCanonicalCookieAndRejectsReplayAndRevokedSession',
+              'HostedOidcCodeFlowUsesProtectedFileClientSecret',
+              'HostedOidcSecretRotationRequiresHostRestartAndExplicitConnectionRevision',
+              'PlaintextRingIsRejectedWithoutModification',
+              'EncryptedRingSupportsRotationAndRejectsMissingPreviousCertificate',
+              'UnixGroupReadableCredentialIsRejected',
+              'FileSourcePreservesExactSecretAndIsReadOnly',
+              'InvalidFileSourcesFailClosedWithoutSensitiveDiagnostics',
+              'LegacyDirectSourceRemainsCompatible',
+              'DisabledHostDoesNotResolveOrRequireSecretAndPreservesRepository',
+              'HostedOidcRejectsInvalidProtocolAndAdmissionWithoutProvisioning',
+              'LiveRecoveryGuardsDetectMissingPoliciesBroadGrantsBypassAndPolicyWeakening',
+              'CommittedIncompleteRecoveryAndChangedRowsCannotMatchTheOriginalIdentity',
+              'FailedAllTablePreparationRollsBackEveryRowGuardPolicyGrantAndRole',
+              'SuccessfulPreparationAndFailedThenSuccessfulRecoveryPreserveAllMigratedDataAndNativeGuards',
+              'MigratedSourceRowsRequireRealPositiveControlsBeforeEveryDraftPolicyDenial',
+              'FreshMigratedCatalogueIndependentlyBindsEveryNativeSourceAndUnavailableDirectOperation',
+          ]
+          names = {methods.get(r.attrib.get('testId'), ('',''))[1] for r in rows}
+          for name in expected:
+              assert name in names, name
+          assert all(r.attrib.get('outcome') == 'Passed' for r in rows)
+          assert len(rows) >= 4824
+          print(f'All {len(rows)} backend tests passed with no skipped cases; required federation controls present')
+          PY
+      - name: Upload synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-upstream-sync-backend
+          path: |
+            artifacts/federation-host/*.trx
+            artifacts/oidc-upstream-sync/merge-receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+
+  frontend-and-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CI: "true"
+      DB_PASSWORD: synthetic_ci_password
+      LOCAL_ADMIN_PASSWORD: synthetic_ci_admin
+      SYNCFUSION_LICENSE: synthetic_ci_license
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reconstruct exact two-parent candidate with explicit resolutions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          checkpoint='5fb6f2ffa14e556f0bd53426a2b61759fa0ea4c8'
+          upstream='dc075c6dfb434b785a28ef939b1198209990d7ce'
+          carrier='9be1059495e2a376eebea5373f8ab1bb61894c26'
+          workflow='.github/workflows/temporary-google-oidc-reconcile-main-r1.yml'
+          resolutions=["Dockerfile","infra/docker/runtime-prebuilt.Dockerfile","scripts/performance/collect-environment.py","src/Coglatas.Web/Program.cs","tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRelationCatalogue.cs","tests/ci/test_performance_runtime_compatibility.py"]
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          def changed(a,b):
+              return set(git('diff','--name-only',a,b).splitlines())
+          def blob(ref,path):
+              return git('rev-parse',ref+':'+path)
+          assert changed(carrier,'HEAD') == {workflow}
+          assert changed(checkpoint,carrier) == set(resolutions)
+          base=git('merge-base',checkpoint,upstream)
+          assert base=='bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
+          left=changed(base,checkpoint)
+          right=changed(base,upstream)
+          print('RECONCILE_SCOPE '+json.dumps({'upstreamCommits':int(git('rev-list','--count',base+'..'+upstream)),'upstreamFiles':len(right),'oidcFiles':len(left),'overlap':sorted(left&right)},sort_keys=True))
+          git('switch','--detach',checkpoint)
+          p=subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',upstream],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          conflicts=set(git('diff','--name-only','--diff-filter=U').splitlines())
+          print('RECONCILE_CONFLICTS '+json.dumps(sorted(conflicts)))
+          assert p.returncode==1 and conflicts==set(resolutions),(p.returncode,sorted(conflicts))
+          assert git('rev-parse','MERGE_HEAD')==upstream
+          for path in resolutions:
+              git('checkout',carrier,'--',path)
+          assert not git('ls-files','-u')
+          git('diff','--cached','--check')
+          git('-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','-c','commit.gpgsign=false','commit','-m','Reconcile exact Main and OIDC candidate locally')
+          assert git('rev-parse','HEAD^1')==checkpoint
+          assert git('rev-parse','HEAD^2')==upstream
+          for path in right-left:
+              assert blob('HEAD',path)==blob(upstream,path),path
+          for path in left-right:
+              assert blob('HEAD',path)==blob(checkpoint,path),path
+          for path in resolutions:
+              assert blob('HEAD',path)==blob(carrier,path),path
+          assert not changed(checkpoint,'HEAD')-right
+          assert not changed(upstream,'HEAD')-left
+          assert not git('status','--porcelain')
+          tree=git('rev-parse','HEAD^{tree}')
+          receipt={'schemaVersion':1,'checkpoint':checkpoint,'upstream':upstream,'resolutionCarrier':carrier,'tree':tree,'overlap':sorted(left&right),'resolutions':{path:blob('HEAD',path) for path in resolutions},'upstreamDisjointFiles':len(right-left),'oidcDisjointFiles':len(left-right),'mergedLocallyOnly':True}
+          print('OIDC_RECONCILED_TREE '+json.dumps(receipt,sort_keys=True))
+          out=pathlib.Path('artifacts/oidc-upstream-sync/merge-receipt.json')
+          out.parent.mkdir(parents=True,exist_ok=True)
+          out.write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          PY
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "26"
+      - name: Validate SDK and existing deployment and performance contracts
+        run: |
+          set -euo pipefail
+          node --test scripts/ci/dotnet-sdk-policy.node-test.mjs
+          python3 -B deploy/common/test_data_protection_compose.py
+          bash -n deploy/sakura/deploy.sh
+          license="$(mktemp)"
+          trap 'rm -f "$license"' EXIT
+          chmod 600 "$license"
+          printf '%s\n' synthetic_ci_license > "$license"
+          SYNCFUSION_LICENSE_FILE="$license" bash scripts/ci/verify-onprem-proxy-topology.sh
+          python3 -m unittest discover -s tests/ci -p 'test_performance*.py'
+          python3 scripts/ci/verify-performance-contract.py
+          python3 scripts/ci/verify-performance-environment.py
+      - name: Restore exact frontend locks and execute complete unit and architecture checks
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.17.0 --ignore-scripts --no-audit --no-fund
+          bash scripts/ci/npm-ci-retry.sh frontend
+          npm --prefix frontend run check:architecture
+          npm --prefix frontend run test:architecture
+          npm --prefix frontend run test:syncfusion-license
+          npm --prefix frontend run test
+          npm --prefix frontend run build
+          git diff --exit-code -- '*package-lock.json'
+      - name: Build full application Dockerfile derivative with unchanged permission gates
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          git archive HEAD | tar -xf - -C "$context"
+          python3 - "$context" <<'PY'
+          import pathlib
+          import sys
+          context = pathlib.Path(sys.argv[1])
+          original = (context / 'Dockerfile').read_text()
+          old = 'COPY --from=frontend-build /src/frontend/dist/coglatas-web/ src/Coglatas.Web/wwwroot/'
+          new = 'COPY --from=frontend-unlicensed-smoke /src/frontend/dist/coglatas-web/ src/Coglatas.Web/wwwroot/'
+          assert original.count(old) == 1
+          assert 'FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:' in original
+          assert 'FROM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:' in original
+          (context / 'Dockerfile.oidc-verification').write_text(original.replace(old, new))
+          PY
+          docker build --file "$context/Dockerfile.oidc-verification" \
+            --build-arg PR_FUNCTIONAL_APT_FALLBACK=1 \
+            --tag "coglatas-oidc-upstream-sync:$GITHUB_RUN_ID" "$context"
+          image="coglatas-oidc-upstream-sync:$GITHUB_RUN_ID"
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec '
+            test "$(id -u)" != 0
+            test -r /app/wwwroot/index.html
+            test -x /app/wwwroot
+            test ! -w /app/wwwroot
+            test ! -w /app/wwwroot/index.html
+            test ! -w /app
+            test -w /app/storage/uploads
+            test -w /app/data/protection-keys
+            dotnet --list-runtimes | grep -F "Microsoft.AspNetCore.App 11.0.1 "
+          '
+      - name: Upload local merge identity
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-upstream-sync-frontend-runtime
+          path: artifacts/oidc-upstream-sync/merge-receipt.json
+          if-no-files-found: error
+          retention-days: 7
