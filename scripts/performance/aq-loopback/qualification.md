@@ -161,6 +161,15 @@ invalidation and recovery evidence remain required. #2435 is not supported by
 this evaluator: the separate same-binary, flag and route evidence contract
 must be established first.
 
+## Separate #2435 same-binary evidence consistency
+
+The additive [queue comparison contract](queue-comparison.md) provides an
+offline evaluator for this distinct treatment. It preserves the original
+workload and arithmetic and requires explicit per-arm flag and independently
+collected route evidence. It does not implement the evidence collector,
+authorize timed execution, or make a qualification decision. The existing
+three-treatment evaluator still rejects #2435.
+
 [bounded]: https://github.com/Coglatate/Coglatas/pull/2637#issuecomment-7454821479
 [2394]: https://github.com/Coglatate/Coglatas/pull/2394
 [2525]: https://github.com/Coglatate/Coglatas/pull/2525
