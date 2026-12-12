@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(77, operations.Length);
+        Assert.Equal(78, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -83,6 +83,11 @@ public sealed class AqManagementOpenApiTests
         Assert.True(JsonSchema(root, create.GetProperty("413")).TryGetProperty("code", out _));
         Assert.True(create.GetProperty("415").GetProperty("content").TryGetProperty("application/problem+json", out _));
         Assert.True(EnvelopeData(root, forms.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
+        var workspaceAccess = paths.GetProperty("/api/v1/core/forms/workspace-access")
+            .GetProperty("get").GetProperty("responses");
+        var accessProperty = Assert.Single(EnvelopeData(root, workspaceAccess, "200").EnumerateObject());
+        Assert.Equal("canOpenCatalogue", accessProperty.Name);
+        Assert.Equal("boolean", accessProperty.Value.GetProperty("type").GetString());
         var workspaceForms = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms")
             .GetProperty("get").GetProperty("responses");
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
@@ -203,7 +208,7 @@ public sealed class AqManagementOpenApiTests
         var previewSchema = Resolve(root, multipart.GetProperty("schema"));
         Assert.False(previewSchema.GetProperty("additionalProperties").GetBoolean());
         var fileProperty = Assert.Single(previewSchema.GetProperty("properties").EnumerateObject());
-        Assert.True(string.Equals("file", fileProperty.Name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("file", fileProperty.Name, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(fileProperty.Name, previewSchema.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
         Assert.True(EnvelopeData(root, preview.GetProperty("responses"), "200").TryGetProperty("proposedAssignments", out _));
         var commit = paths.GetProperty(presentations + "/import-commit").GetProperty("post").GetProperty("responses");

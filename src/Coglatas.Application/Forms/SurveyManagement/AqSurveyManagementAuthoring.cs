@@ -9,14 +9,27 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed partial class AqSurveyManagementService
 {
+    public async Task<Result<AqWorkspaceSurveyAccess>> GetWorkspaceSurveyAccessAsync(
+        Guid workspaceId, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqWorkspaceSurveyAccess>(new("AuthenticationRequired", "Sign in to continue."));
+
+        // Navigation must reveal neither workspace existence nor which check denied access.
+        return Success(new AqWorkspaceSurveyAccess(await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token)));
+    }
+
+    private async Task<bool> CanOpenWorkspaceCatalogueAsync(Guid actor, Guid workspaceId, CancellationToken token) =>
+        workspaceId != Guid.Empty && currentTenant is { IsAvailable: true, IsPlatformScope: false }
+        && await forms.CanCreateForm(actor, workspaceId, null, null, token)
+        && await HasAsync(actor, workspaceId, EditQuestions, token);
+
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
         Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
-        if (workspaceId == Guid.Empty || currentTenant is not { IsAvailable: true, IsPlatformScope: false }
-            || !await forms.CanCreateForm(actor, workspaceId, null, null, token)
-            || !await HasAsync(actor, workspaceId, EditQuestions, token))
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);

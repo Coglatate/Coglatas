@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AqApi, aqSegment } from './aq-api';
+import { AqApi } from './aq-api';
 
 @Component({
   selector: 'app-aq-workspace-survey-link',
@@ -30,8 +30,10 @@ export class AqWorkspaceSurveyLink {
   });
   protected readonly authorizedWorkspaceId = toSignal(toObservable(this.scope).pipe(
     switchMap(workspaceId => workspaceId
-      ? this.api.read('workspaces/' + aqSegment(workspaceId) + '/survey-forms', { pageSize: '1' }).pipe(
-          map(() => workspaceId), catchError(() => of(null)), startWith(null))
+      ? this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId }).pipe(
+          map(access => access?.canOpenCatalogue === true ? workspaceId : null),
+          catchError(() => of(null)),
+          startWith(null))
       : of(null)),
   ), { initialValue: null });
 }
