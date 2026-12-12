@@ -29,7 +29,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             var key = await SeedAsync(database, host, activity, Now.AddMinutes(5));
             var clock = new TestClock();
             await using var db = CreateTenantContext(database, key.TenantId);
-            var store = new EfFeedbackExportExecutionStore(db, clock);
+            IFeedbackExportExecutionStore store = new EfFeedbackExportExecutionStore(db, clock);
             var prepared = await PrepareCompletionAsync(db, key, clock);
             await using var contenderDb = CreateTenantContext(database, key.TenantId);
             var contender = new EfFeedbackExportExecutionStore(contenderDb, clock);
@@ -50,7 +50,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
                 prepared.Verified, CancellationToken.None));
 
             await using var fresh = CreateTenantContext(database, key.TenantId);
-            var restoredStore = new EfFeedbackExportExecutionStore(fresh, clock);
+            IFeedbackExportExecutionStore restoredStore = new EfFeedbackExportExecutionStore(fresh, clock);
             var restored = Assert.IsType<SurveyFeedbackExportExecution>(await restoredStore.ReadAsync(key, CancellationToken.None));
             Assert.Equal(ready.Artifacts.ToArray(), restored.Artifacts.ToArray());
             Assert.Equal(ready.CompletedClaimToken, restored.CompletedClaimToken);

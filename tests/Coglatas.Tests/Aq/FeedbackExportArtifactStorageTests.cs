@@ -192,7 +192,7 @@ public sealed class FeedbackExportArtifactStorageTests
         var fixture = new Fixture();
         var reservations = fixture.Reserve();
         using var before = new CancellationTokenSource();
-        before.Cancel();
+        await before.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => fixture.Stage(reservations, token: before.Token));
         Assert.Equal(0, fixture.Storage.Checks);
 

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
@@ -170,6 +172,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal(format, item.GetProperty("format").GetString());
                 Assert.Equal("generated", item.GetProperty("outcome").GetString());
                 Assert.Equal(reference, Assert.Single(item.GetProperty("codeGenerationRefs").EnumerateArray()).GetGuid());
+                var typedHistory = Assert.IsType<AqQrGenerationHistoryItem>(
+                    item.Deserialize<AqQrGenerationHistoryItem>(JsonSerializerOptions.Web));
+                Assert.Equal(host.Actor.Id, typedHistory.ActorRef);
+                Assert.Equal(format, typedHistory.Format);
+                Assert.Equal("generated", typedHistory.Outcome);
+                Assert.Equal(reference, Assert.Single(typedHistory.CodeGenerationRefs));
+                Assert.Equal(item.GetProperty("generatedAtUtc").GetDateTimeOffset(), typedHistory.GeneratedAtUtc);
                 Assert.DoesNotContain(programCode, item.GetRawText(), StringComparison.Ordinal);
                 Assert.DoesNotContain(targetCode, item.GetRawText(), StringComparison.Ordinal);
                 using var anonymous = await guest.GetAsync(route);

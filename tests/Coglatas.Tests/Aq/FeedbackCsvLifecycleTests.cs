@@ -315,7 +315,7 @@ public sealed class FeedbackCsvLifecycleTests
         Assert.Equal("ExportExpired", (await source.ReadAsync(key, CancellationToken.None)).ErrorDetail!.Code);
         Assert.Equal(reads, fixture.SourceReads);
         using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
+        await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ReadAsync(key, cancelled.Token));
         Assert.Equal(reads, fixture.SourceReads);
         Assert.Empty(fixture.Grants);

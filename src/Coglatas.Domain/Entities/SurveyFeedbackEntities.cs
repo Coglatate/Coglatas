@@ -197,7 +197,7 @@ public sealed class FeedbackReportCase : AuditableEntity, ITenantEntity
         }
 
         FollowUpTaskId = taskId;
-        VersionNo++;
+        VersionNo = expectedVersionNo + 1;
     }
 
     public void Dispose(bool dismiss, Guid actorId, string reason, long expectedVersionNo, DateTimeOffset utcNow)

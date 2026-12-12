@@ -183,10 +183,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 else if (format == "xlsx")
                 {
                     using var bytes = new MemoryStream(await result.Content.ReadAsByteArrayAsync());
-                    using var workbook = new ZipArchive(bytes);
-                    using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+                    await using var workbook = new ZipArchive(bytes);
+                    await using var sheet = await workbook.GetEntry("xl/worksheets/sheet1.xml")!.OpenAsync(CancellationToken.None);
                     XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-                    var cells = XDocument.Load(sheet).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
+                    var cells = (await XDocument.LoadAsync(sheet, LoadOptions.None, CancellationToken.None)).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
                     Assert.Equal("2", cells["C2"].Element(x + "v")?.Value);
                     Assert.Equal("3", cells["E2"].Element(x + "v")?.Value);
                 }
@@ -222,10 +222,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(2, submissions.Length);
             Assert.All(submissions, row => Assert.Null(row.RespondentUserId));
             var submissionIds = submissions.Select(row => row.Id).ToArray();
-            Assert.Equal(2, await db.Set<FormSubmissionValue>().CountAsync(row => submissionIds.Contains(row.FormSubmissionId)));
+            Assert.Equal(2, await db.Set<FormSubmissionValue>().CountAsync(row => Enumerable.Contains(submissionIds, row.FormSubmissionId)));
             Assert.Equal(2, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == targetId));
             Assert.Equal(2, await db.AuditLogs.CountAsync(row => row.EntityId.HasValue &&
-                submissionIds.Contains(row.EntityId.Value) && row.Action == "AqPublicSurveySubmitted"));
+                Enumerable.Contains(submissionIds, row.EntityId.Value) && row.Action == "AqPublicSurveySubmitted"));
             var persistedTarget = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == targetId);
             Assert.Equal(2L, persistedTarget.AcceptedResponseCount);
         });

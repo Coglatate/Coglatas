@@ -131,5 +131,15 @@ public sealed class SurveyBranchConditionTests
         return document.RootElement.Clone();
     }
 
-    private static HashSet<string> Reached(params string[] keys) => new(keys, StringComparer.Ordinal);
+    [Fact]
+    public void ReachedFieldsRemainOrdinalAndDistinct()
+    {
+        var reached = Reached("rating", "rating", "Rating");
+        Assert.Equal(2, reached.Count);
+        Assert.Contains("rating", reached);
+        Assert.Contains("Rating", reached);
+        Assert.DoesNotContain("RATING", reached, reached.Comparer);
+    }
+
+    private static HashSet<string> Reached(params string[] keys) => [.. keys];
 }

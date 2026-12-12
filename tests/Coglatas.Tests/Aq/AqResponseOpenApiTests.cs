@@ -93,7 +93,7 @@ public sealed class AqResponseOpenApiTests
         const string targetReportCountPath =
             "/api/v1/core/presentations/{presentationId}/survey-targets/{targetId}/feedback-report-count";
         var reportCount = document.RootElement.GetProperty("paths").GetProperty(targetReportCountPath).GetProperty("get");
-        Assert.Equal(new[] { "presentationId", "targetId" }, reportCount.GetProperty("parameters").EnumerateArray()
+        Assert.Equal(["presentationId", "targetId"], reportCount.GetProperty("parameters").EnumerateArray()
             .Where(parameter => parameter.GetProperty("in").GetString() == "path" &&
                 parameter.GetProperty("required").GetBoolean())
             .Select(parameter => parameter.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
