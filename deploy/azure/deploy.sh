@@ -18,14 +18,9 @@ image_id="$(cat "$release/runtime-image-id")"
 [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
 compose=(docker compose --project-name coglatas-aq --env-file "$config" -f "$AQ_SOURCE_DIR/deploy/azure/compose.yml")
 "${compose[@]}" --profile migration config --quiet
-host="$("${compose[@]}" config --format json | python3 -c '
-import json, re, sys
-env = json.load(sys.stdin)["services"]["app"]["environment"]
-host = env["AllowedHosts"].removeprefix("localhost;")
-if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", host) or "." not in host:
-    sys.exit("AQ_PUBLIC_HOST must be a bare DNS hostname")
-print(host)
-')"
+validated_config="$("${compose[@]}" --profile migration config --format json | \
+  python3 "$AQ_SOURCE_DIR/deploy/azure/validate-config.py")"
+read -r host tenant_slug <<<"$validated_config"
 docker load --input "$release/runtime-image.tar.gz"
 [[ "$(docker image inspect "$AQ_RUNTIME_IMAGE" --format '{{.Id}}')" == "$image_id" ]]
 [[ "$(docker image inspect "$AQ_RUNTIME_IMAGE" --format '{{.Architecture}}')" == amd64 ]]
@@ -36,6 +31,9 @@ rm "$release/runtime-image.tar.gz"
 [[ "$(git ls-remote --exit-code https://github.com/Coglatate/Coglatas.git refs/heads/main | cut -f 1)" == "$sha" ]]
 existing="$("${compose[@]}" ps -a -q postgres)"
 "${compose[@]}" up -d --wait --wait-timeout 180 postgres
+# Check the configured tenant against existing data before stopping the app.
+# An empty initial schema receives the migration-created default tenant.
+bash "$AQ_SOURCE_DIR/deploy/azure/check-tenant.sh" "$tenant_slug" "${compose[@]}"
 "${compose[@]}" stop app
 # Failure after stopping the old app must not admit traffic to an unverified image.
 headers=""
