@@ -591,6 +591,87 @@ public sealed class FeedbackCsvFormatterTests
         Assert.Null(oversized.Value);
     }
 
+    [Fact]
+    public void DigestOnlyPreservesIndependentV1GoldenAndAllAttachmentFingerprints()
+    {
+        static Guid Id(int value) => Guid.Parse("00000000-0000-0000-0000-" + value.ToString("D12", CultureInfo.InvariantCulture));
+        var submission = new FeedbackCsvSubmission(Id(2), DateTimeOffset.UnixEpoch, 19);
+        var visible = new FeedbackCsvAnswer(Id(4), submission.Id, Id(5), "comment", "題名",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(" =\"例\""), 23, false, Id(6));
+        var hidden = visible with { Id = Id(7), IsHidden = true, VisibilityVersionNo = 29, CompatibilityRootFieldId = null };
+        var snapshot = new FeedbackCsvSnapshot(7, 11, 13,
+            [new FeedbackCsvTarget(Id(1), 17, false)], [submission], [visible, hidden]);
+        var request = new FeedbackCsvRequest("detail", ["questionKey", "questionLabel", "answerValue"]);
+        const string expectedDigest = "AA5F18D802F253957556F862EBBA781EB9ED7093368068976A6167E443A26293";
+        const string expectedCsv = "\uFEFF\"questionKey\",\"questionLabel\",\"answerValue\"\r\n\"comment\",\"題名\",\"' =\"\"例\"\"\"\r\n";
+
+        var digest = DigestOnly(request, snapshot);
+        Assert.True(digest.IsSuccess);
+        Assert.Equal(expectedDigest, digest.Value);
+        var csv = Format(request, snapshot);
+        Assert.True(csv.IsSuccess);
+        Assert.Equal(expectedCsv, Encoding.UTF8.GetString(csv.Value!.Content));
+        foreach (var format in Enum.GetValues<FeedbackExportFormat>())
+        {
+            var file = Format(request, snapshot, format);
+            Assert.True(file.IsSuccess);
+            Assert.Equal(expectedDigest, file.Value!.SourceDigest);
+        }
+
+        var changed = snapshot with { Answers = [visible, hidden with { VisibilityVersionNo = 30 }] };
+        Assert.NotEqual(expectedDigest, DigestOnly(request, changed).Value);
+    }
+
+    [Theory]
+    [InlineData("detail", "respondentName", "RestrictedFieldDenied")]
+    [InlineData("detail", "nonexistent", "ValidationFailed")]
+    public void DigestOnlyPreservesRequestDenial(string mode, string column, string code)
+    {
+        var request = new FeedbackCsvRequest(mode, [column]);
+        var snapshot = Snapshot([], []);
+        var digest = DigestOnly(request, snapshot);
+        var file = Format(request, snapshot);
+        Assert.False(digest.IsSuccess);
+        Assert.Null(digest.Value);
+        Assert.Equal(code, digest.ErrorDetail!.Code);
+        Assert.Equal(file.ErrorDetail, digest.ErrorDetail);
+    }
+
+    [Fact]
+    public void DigestOnlyEnforcesExactCanonicalByteLimitAndMetadataRowLimit()
+    {
+        var request = new FeedbackCsvRequest("detail", ["answerValue"]);
+        var submission = Submission();
+        const int limit = 2 * 1024 * 1024;
+        var overhead = Encoding.UTF8.GetByteCount("\uFEFF\"answerValue\"\r\n\"\"\r\n");
+        var answer = new FeedbackCsvAnswer(Guid.NewGuid(), submission.Id, Guid.NewGuid(), "comment", "Text",
+            SurveyFieldType.Text, "[]", JsonSerializer.Serialize(new string('x', limit - overhead)), 1, false);
+        var source = Snapshot([submission], [answer]);
+        var exact = Format(request, source);
+        Assert.True(exact.IsSuccess);
+        Assert.Equal(limit, exact.Value!.Content.Length);
+        Assert.Equal(exact.Value.SourceDigest, DigestOnly(request, source).Value);
+
+        var larger = source with
+        {
+            Answers = [answer with { ValueJson = JsonSerializer.Serialize(new string('x', limit - overhead + 1)) }]
+        };
+        var tooMany = source with { Submissions = Enumerable.Range(0, 5001).Select(_ => Submission()).ToArray() };
+        foreach (var rejected in new[] { larger, tooMany })
+        {
+            var result = DigestOnly(request, rejected);
+            Assert.False(result.IsSuccess);
+            Assert.Null(result.Value);
+            Assert.Equal("ExportTooLarge", result.ErrorDetail!.Code);
+            Assert.Equal(Format(request, rejected).ErrorDetail, result.ErrorDetail);
+        }
+    }
+
+    private static Result<string> DigestOnly(FeedbackCsvRequest request, FeedbackCsvSnapshot source) =>
+        FeedbackCsvFormatter.ComputeSourceDigest(request, source, new CanonicalRedactionService(),
+            new AuthorizationContext(Guid.NewGuid(), Guid.NewGuid(), "SurveyFeedback", RedactionPurpose.ExportBuild,
+                "request-test", RedactionAuthorizationState.Allowed, FieldAccessPolicySnapshot.ThroughConfidential));
+
     private static IEnumerable<string> PdfText(string document) =>
         Regex.Matches(document, "<([0-9A-F]*)> Tj")
             .Select(match => Encoding.BigEndianUnicode.GetString(Convert.FromHexString(match.Groups[1].Value)));
