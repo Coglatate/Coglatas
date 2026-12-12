@@ -224,8 +224,8 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
             throw new FeedbackExportCheckpointInvalidException();
 
         SurveyFeedbackExportExecution? restored;
-        if (row.CompletedClaimToken is { } completedClaim && row.CompletedAtUtc is { } completedAt &&
-            row.ClaimToken is null && row.ClaimExpiresAtUtc is null &&
+        if (row is { CompletedClaimToken: { } completedClaim, CompletedAtUtc: { } completedAt,
+            ClaimToken: null, ClaimExpiresAtUtc: null } &&
             row.Reservations.All(item => item.ContentLength is > 0 and <= 2 * 1024 * 1024))
             restored = SurveyFeedbackExportExecution.RestoreCompleted(row.Request,
                 (SurveyFeedbackExportExecutionState)state, version, attempts, completedClaim, completedAt,

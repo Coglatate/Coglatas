@@ -102,8 +102,8 @@ public sealed class PublishedSurveyAppearance
 
         var validFormat = stored.FormatVersion switch
         {
-            ThemeFormatVersion => !stored.RenderTheme && stored.DescriptionMarkdown is null,
-            DescriptionFormatVersion => !stored.RenderTheme && stored.DescriptionMarkdown is { } description &&
+            ThemeFormatVersion => stored is { RenderTheme: false, DescriptionMarkdown: null },
+            DescriptionFormatVersion => stored is { RenderTheme: false, DescriptionMarkdown: { } description } &&
                 string.Equals(NormalizeDescription(description), description, StringComparison.Ordinal),
             PublicThemeFormatVersion => stored.RenderTheme &&
                 string.Equals(NormalizeDescription(stored.DescriptionMarkdown), stored.DescriptionMarkdown, StringComparison.Ordinal),

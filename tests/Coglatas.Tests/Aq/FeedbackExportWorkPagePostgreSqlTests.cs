@@ -34,9 +34,9 @@ public sealed partial class FeedbackExportWorkExecutorPostgreSqlTests
             var storage = new FeedbackExportArtifactStorageTests.TestStorage { FailSaveNumber = 5 };
             var sources = new Dictionary<FeedbackExportExecutionKey, SyntheticSource>
             {
-                [deniedKey] = new SyntheticSource(denied) { Allow = () => false },
-                [allowedKey] = new SyntheticSource(allowed),
-                [retryKey] = new SyntheticSource(retry)
+                [deniedKey] = new(denied) { Allow = () => false },
+                [allowedKey] = new(allowed),
+                [retryKey] = new(retry)
             };
             var factory = new NativePageScopeFactory(database, sources, storage, clock);
             await using var reader = CreateTenantContext(database, tenant);

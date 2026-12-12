@@ -49,7 +49,7 @@ public sealed class LocalFeedbackExportClaimStorage : IFileStorageService, IFeed
         try
         {
             var claimDirectory = GetClaimDirectory(storageKey);
-            using var claimLock = OpenClaimLock(claimDirectory);
+            await using var claimLock = OpenClaimLock(claimDirectory);
             if (claimLock.Length != 0)
                 return Unavailable();
 
@@ -224,7 +224,7 @@ public sealed class LocalFeedbackExportClaimStorage : IFileStorageService, IFeed
     private static bool IsArtifactKey(string storageKey)
     {
         var parts = storageKey.Split('/');
-        return parts.Length == 5 && parts[0] == DirectoryName &&
+        return parts is [DirectoryName, _, _, _, _] &&
             IsIdentity(parts[1]) && IsIdentity(parts[2]) && IsIdentity(parts[3]) &&
             parts[4].Length > 32 && IsIdentity(parts[4].AsSpan(0, 32)) &&
             parts[4][32..] is ".csv" or ".json" or ".xlsx" or ".pdf";

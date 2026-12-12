@@ -60,7 +60,7 @@ public sealed class LocalFeedbackExportClaimStorageTests
             using var writer = Process.Start(start)!;
             try
             {
-                Assert.Equal("locked", await writer.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+                Assert.Equal("locked", await writer.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(10), token));
                 Assert.False((await storage.SealAndDeleteAsync(key, claim, manifests, token)).IsSuccess);
                 Assert.True(File.Exists(path));
                 Assert.True(File.Exists(interrupted));
@@ -68,7 +68,7 @@ public sealed class LocalFeedbackExportClaimStorageTests
             finally
             {
                 await writer.StandardInput.DisposeAsync();
-                await writer.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(10));
+                await writer.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token);
             }
 
             Assert.True((await storage.SealAndDeleteAsync(key, claim, manifests, token)).IsSuccess);

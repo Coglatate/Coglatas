@@ -619,7 +619,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var targets = await db.Set<SurveyTarget>()
-            .Where(row => targetIds.Contains(row.Id)).OrderBy(row => row.Id)
+            .Where(row => Enumerable.Contains(targetIds, row.Id)).OrderBy(row => row.Id)
             .Select(row => new { row.Id, row.CampaignId, row.AcceptedResponseCount }).ToArrayAsync();
         Assert.Equal(targetIds.Length, targets.Length);
         var campaignId = Assert.Single(targets.Select(target => target.CampaignId).Distinct());
@@ -629,7 +629,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         Assert.Equal(acceptedCount, targets.Sum(target => target.AcceptedResponseCount));
 
         var submissions = await db.Set<FormSubmission>()
-            .Where(row => row.SurveyTargetId.HasValue && targetIds.Contains(row.SurveyTargetId.Value))
+            .Where(row => row.SurveyTargetId.HasValue && Enumerable.Contains(targetIds, row.SurveyTargetId.Value))
             .OrderBy(row => row.Id)
             .Select(row => new
             {
@@ -640,7 +640,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         Assert.All(submissions, row => Assert.True(row.ResponseCapacityAccounted));
         var submissionIds = submissions.Select(row => row.Id).ToArray();
         var values = await db.Set<FormSubmissionValue>()
-            .Where(row => submissionIds.Contains(row.FormSubmissionId)).OrderBy(row => row.Id)
+            .Where(row => Enumerable.Contains(submissionIds, row.FormSubmissionId)).OrderBy(row => row.Id)
             .Select(row => new { row.Id, row.FormSubmissionId, row.PublishedSurveySchemaId, row.FormFieldDefinitionId, row.ValueJson })
             .ToArrayAsync();
 
@@ -649,7 +649,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             values.Select(row => row.FormSubmissionId).Order());
 
         var receipts = await db.Set<SubmissionIdempotency>()
-            .Where(row => targetIds.Contains(row.SurveyTargetId)).OrderBy(row => row.FormSubmissionId)
+            .Where(row => Enumerable.Contains(targetIds, row.SurveyTargetId)).OrderBy(row => row.FormSubmissionId)
             .Select(row => new
             {
                 row.Id, row.FormSubmissionId, row.SurveyTargetId, row.KeyDigest, row.IntentDigest,
