@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = "tools/frontend-inspections/package-lock.json"
-LOCK_BLOB = "747797ca0ec19ebda39b58f3364f5efd0c7eefc8"
+LOCK_BLOB = "a7bcd06d45ee5efe8377b52637d03df639b02e76"
 LIMIT = 5 * 1024 * 1024
 TARGETS = {
     "svg-tags": ("1.0.0",

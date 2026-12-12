@@ -25,7 +25,7 @@ on:
     branches:
       - main
       # Temporary exact-branch qualification for #2633; remove before merge.
-      - migration/qsec-mig-retire-sonarcloud-codeql
+      - migration/qsec-mig-main-reconciliation-20261212
 
 concurrency:
   group: frontend-static-${{ github.event.pull_request.number || github.ref }}
@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The retirement-only runner coverage diagnostic needs its audited ancestor.
-          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212' && '0' || '1' }}
           persist-credentials: false
 
       - name: Set up repository frontend Node toolchain
@@ -68,7 +68,7 @@ jobs:
       - name: Execute ESLint, Angular ESLint and Stylelint against the existing debt ceilings
         env:
           # Temporary exact-branch qualification only. Keep raw V8 private.
-          QSEC_CAPTURE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' }}
+          QSEC_CAPTURE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212' }}
         run: |
           set -euo pipefail
           if [[ "$QSEC_CAPTURE" != true ]]; then
@@ -89,7 +89,7 @@ jobs:
         run: python3 scripts/ci/report-frontend-lint-counts.py artifacts/frontend-inspections tools/frontend-inspections/baseline.json
 
       - name: Qualify actual lint-runner native coverage
-        if: ${{ !cancelled() && steps.native-inventory.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' }}
+        if: ${{ !cancelled() && steps.native-inventory.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212' }}
         run: |
           set -euo pipefail
           python3 -B scripts/ci/test-frontend-runner-coverage.py
@@ -98,12 +98,12 @@ jobs:
             --config=scripts/ci/frontend-runner-c8.json \
             --temp-directory="$RUNNER_TEMP/qsec-lint-v8" \
             --reports-dir=artifacts/frontend-runner-coverage
-          python3 -B scripts/ci/qualify_frontend_runner_coverage.py --base 393669485fa9c90855882c250579aecb3c927219 \
+          python3 -B scripts/ci/qualify_frontend_runner_coverage.py --base bdfdbc76e19a2095568ed13b4db0320494c85567 \
             --raw "$RUNNER_TEMP/qsec-lint-v8" --exit-file "$RUNNER_TEMP/qsec-lint-exit" \
             --output artifacts/frontend-runner-coverage/receipt.json
 
       - name: Retain bounded runner coverage evidence
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-retire-sonarcloud-codeql' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: frontend-runner-coverage

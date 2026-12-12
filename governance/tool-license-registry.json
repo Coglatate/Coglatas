@@ -71,6 +71,16 @@
         "archiveReview": "HOSTED_NOTICE_MATCH_VERIFIED_REVIEW_PENDING",
         "verifiedArchiveEvidence": "docs/quality/qsec-mig-frontend-archive-and-lint-evidence-20261210.json",
         "licenseApproval": "NOT_EVALUATED"
+      },
+      "currentLockObservation": {
+        "observedMainSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+        "lockBlobSha1": "a7bcd06d45ee5efe8377b52637d03df639b02e76",
+        "dependencyEntries": 299,
+        "missingLockLicenseEntries": 1,
+        "changedDependencyEntries": 11,
+        "change": "typescript-eslint and ten @typescript-eslint components: 8.74.0 to 8.75.0; same MIT metadata declarations. svg-tags and jschardet exact archive coordinates, integrity and direct parent declarations unchanged.",
+        "status": "METADATA_OBSERVED_HOSTED_NOTICE_REPLAY_PENDING",
+        "licenseApproval": "NOT_EVALUATED"
       }
     },
     {
@@ -129,6 +139,15 @@
         "qualityStatus": "NOT_EVALUATED",
         "releaseAdmission": "NOT_EVALUATED",
         "limitation": "Project-instance counts, not distinct-rule execution coverage. Five reported diagnostics require disposition; no CodeQL equivalence or clearance."
+      },
+      "currentSdkObservation": {
+        "observedMainSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+        "version": "11.0.101",
+        "status": "SYNTHETIC_CONTROL_AND_DISTRIBUTION_REVIEW_PENDING",
+        "historicalReviewedVersion": "11.0.100",
+        "activationAllowed": false,
+        "licenseApproval": "NOT_EVALUATED",
+        "releaseAdmission": "NOT_EVALUATED"
       }
     },
     {
