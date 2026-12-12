@@ -239,6 +239,26 @@ def update_errors(config)
     pinned_third_party['groupSlug'] == 'ang22-third-party-reviewed' &&
     !pinned_third_party.key?('enabled') && rules.index(pinned_third_party) > rules.index(npm_updates)
 
+  # Apply a seven-day cooldown to the four Semgrep findings. MCR does not
+  # expose Renovate-supported Docker release timestamps; keep that narrow
+  # exception owner-approved rather than permanently blocking SDK/image parity.
+  [playwright, postgres, toolchain, pinned_third_party].each do |rule|
+    errors << 'Reviewed dependency rules must enforce a seven-day release age' unless
+      rule.is_a?(Hash) && rule['minimumReleaseAge'] == '7 days' &&
+      rule['minimumReleaseAgeBehaviour'] == 'timestamp-required'
+  end
+
+  mcr_age = find_rule.call('Keep timestamp-less Microsoft .NET container updates owner-reviewed')
+  errors << 'Only owner-reviewed Microsoft .NET Docker updates may lack a release timestamp' unless
+    mcr_age.is_a?(Hash) && mcr_age['matchDatasources'] == ['docker'] &&
+    mcr_age['matchPackageNames'] == ['mcr.microsoft.com/dotnet/sdk', 'mcr.microsoft.com/dotnet/aspnet'] &&
+    mcr_age['matchUpdateTypes'] == ['minor', 'patch'] &&
+    mcr_age['dependencyDashboardApproval'] == true &&
+    mcr_age['minimumReleaseAge'] == '7 days' &&
+    mcr_age['minimumReleaseAgeBehaviour'] == 'timestamp-optional' &&
+    !mcr_age.key?('enabled') && !mcr_age.key?('matchManagers') &&
+    toolchain.is_a?(Hash) && rules.index(mcr_age) > rules.index(toolchain)
+
   alerts = config.fetch('vulnerabilityAlerts', {})
   errors << 'Renovate vulnerability alert remediation must remain enabled' unless
     alerts.is_a?(Hash) && alerts.fetch('labels', []).include?('security') &&
@@ -397,6 +417,16 @@ errors = update_errors(config) + storybook_alignment_errors + image_errors({}, s
 abort(errors.join("\n")) unless errors.empty?
 
 mutations = {
+  'remove Playwright release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }.delete('minimumReleaseAge') },
+  'remove PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }.delete('minimumReleaseAge') },
+  'remove coordinated toolchain release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }.delete('minimumReleaseAge') },
+  'remove Angular third-party release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }.delete('minimumReleaseAge') },
+  'shorten PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }['minimumReleaseAge'] = '1 day' },
+  'allow timestamp-less Angular releases' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Separate exact-pinned Angular third-party dependencies from routine npm updates' }['minimumReleaseAgeBehaviour'] = 'timestamp-optional' },
+  'broaden timestamp-less MCR exception' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['matchPackageNames'] << 'postgres' },
+  'bypass MCR owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['dependencyDashboardApproval'] = false },
+  'remove MCR release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }.delete('minimumReleaseAge') },
+  'block timestamp-less MCR candidates' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep timestamp-less Microsoft .NET container updates owner-reviewed' }['minimumReleaseAgeBehaviour'] = 'timestamp-required' },
   'allow PostgreSQL 19 in routine CI' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }['allowedVersions'] = '/^19/' },
   'split the coordinated SDK group' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['matchPackageNames'].delete('dotnet-sdk') },
   'bypass toolchain owner approval' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }['dependencyDashboardApproval'] = false },

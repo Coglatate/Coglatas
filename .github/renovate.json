@@ -304,7 +304,9 @@
       "matchPackageNames": [
         "mcr.microsoft.com/playwright"
       ],
-      "enabled": false
+      "enabled": false,
+      "minimumReleaseAge": "7 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required"
     },
     {
       "description": "Keep PostgreSQL images on the qualified 18.x major",
@@ -316,7 +318,9 @@
         "library/postgres",
         "docker.io/library/postgres"
       ],
-      "allowedVersions": "/^18([.-]|$)/"
+      "allowedVersions": "/^18([.-]|$)/",
+      "minimumReleaseAge": "7 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required"
     },
     {
       "description": "Coordinate SDK, runtime and Renovate tool constraints behind owner approval",
@@ -332,7 +336,9 @@
       ],
       "dependencyDashboardApproval": true,
       "groupName": "Coordinated .NET toolchain candidates",
-      "groupSlug": "dotnet-toolchain-coordinated"
+      "groupSlug": "dotnet-toolchain-coordinated",
+      "minimumReleaseAge": "7 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required"
     },
     {
       "description": "Separate exact-pinned Angular third-party dependencies from routine npm updates",
@@ -358,7 +364,26 @@
       ],
       "dependencyDashboardApproval": true,
       "groupName": "ANG22 third-party reviewed candidates",
-      "groupSlug": "ang22-third-party-reviewed"
+      "groupSlug": "ang22-third-party-reviewed",
+      "minimumReleaseAge": "7 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required"
+    },
+    {
+      "description": "Keep timestamp-less Microsoft .NET container updates owner-reviewed",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mcr.microsoft.com/dotnet/sdk",
+        "mcr.microsoft.com/dotnet/aspnet"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "7 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     }
   ],
   "vulnerabilityAlerts": {
