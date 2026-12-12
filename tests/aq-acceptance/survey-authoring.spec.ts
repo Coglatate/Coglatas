@@ -470,14 +470,46 @@ test('renders pinned public sections and distributes the authorized target QR', 
   }
 });
 
-test('authors and publishes all seven Workspace survey question types', async ({ page }) => {
+test('authors and publishes all seven Workspace survey question types', async ({ page }, testInfo) => {
   test.setTimeout(75_000);
-  const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
   const title = `Synthetic Workspace types ${randomUUID()}`;
-  await loginViaApi(page.request, credentials('SYNTHETIC'));
-  await page.goto('/app/aq/manage');
-  await page.getByTestId('aq-forms-workspace').selectOption(workspaceId);
+  const firstUse = testInfo.project.name === 'chromium-mobile-viewport';
+  if (firstUse) {
+    // The isolated basic profile provisions this owner through application startup.
+    // The other browser retains coverage for the separately provisioned operator.
+    const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
+    const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
+    if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+    await page.goto('/app/login');
+    await page.getByTestId('login-email').fill(email);
+    await page.getByTestId('login-password').fill(password);
+    await page.getByTestId('login-submit').click();
+  } else {
+    await loginViaApi(page.request, credentials('SYNTHETIC'));
+    await page.goto('/app/workspaces');
+  }
+  await page.getByTestId('mobile-nav-toggle').click();
+  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
+
+  const workspace = page.getByTestId('aq-forms-workspace');
+  const [workspaceId] = await workspace.selectOption(firstUse ? { label: 'Default Workspace' } : fixture('WORKSPACE_ID'));
+  expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/i);
   const catalogue = page.getByTestId('aq-open-catalogue');
+  if (firstUse) {
+    for (const capability of ['survey.questions.edit', 'survey.manage']) {
+      const grant = page.getByTestId('aq-grant-' + capability);
+      await expect(grant).toBeEnabled();
+      if (capability === 'survey.questions.edit') await expect(catalogue).toHaveCount(0);
+      const granting = observe(page, 'POST', '/api/tenant/capability-grants');
+      await grant.click();
+      const response = await granting;
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({
+        capabilityKey: capability, scopeType: 1, scopeId: workspaceId, expiresAt: null,
+      });
+      await expect(grant).toHaveCount(0);
+    }
+  }
   await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspaceId}/survey-forms`);
   await catalogue.click();
   await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);

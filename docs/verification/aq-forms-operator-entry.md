@@ -30,11 +30,12 @@ target configuration. No production account or grant was modified by the PR.
 
 Regression scope: component tests cover explicit grants, non-manager denial,
 malformed inventory, existing slots and stale access responses. The existing
-seven-question-type real-backend browser journey now enters through the Forms
-management landing and authorized Workspace catalogue rather than assuming
-the direct URL is known. The actual grant commands in that browser fixture
-remain API-provisioned; a fresh production bootstrap end-to-end grant and
-sign-in rehearsal remains target qualification work.
+seven-question-type real-backend browser journey opens Forms through the
+mobile navigation. Chromium starts with the synthetic bootstrap owner,
+selects the default Workspace, confirms the catalogue is initially
+unavailable, explicitly obtains each grant through the page, and publishes a
+version. WebKit exercises the separately provisioned operator. The isolated
+browser run must qualify independently of any production rehearsal.
 
 The failed browser run for this change exposed only the authoring suite phase.
 Incomplete runs now carry a bounded diagnostic consisting of fixed test titles,
