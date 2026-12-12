@@ -34,7 +34,7 @@
   outline-offset: 2px;
 }
 
-.files-page__header, .files-page__panel-header, .files-page__preview-header, .files-page__search-heading {
+.files-page__header, .files-page__panel-head, .files-page__preview-head, .files-page__search-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -55,7 +55,7 @@
   line-height: 1.5;
 }
 
-.files-page .files-page__upload-unavailable {
+.files-page .files-page__upload-disabled {
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -103,23 +103,23 @@
   gap: 12px;
   min-width: 0;
 }
-.files-page__search-heading h2 { font-size: 13px; }
+.files-page__search-head h2 { font-size: 13px; }
 
-.files-page__search-heading p {
+.files-page__search-head p {
   margin-top: 4px;
   color: var(--coglatas-color-text-secondary);
   font-size: 11px;
   line-height: 1.5;
 }
 
-.files-page__search-controls {
+.files-page__filters {
   display: flex;
   align-items: end;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.files-page__search-controls label {
+.files-page__filters label {
   display: grid;
   gap: 5px;
   min-width: 0;
@@ -127,7 +127,7 @@
   color: var(--coglatas-color-text-secondary);
   font-size: 11px;
 }
-.files-page__search-controls .files-page__search-query { flex-basis: 190px; }
+.files-page__filters .files-page__search-query { flex-basis: 190px; }
 .files-page__search input::placeholder { color: var(--coglatas-color-text-muted); }
 
 .files-page__search-status {
@@ -143,12 +143,12 @@
   gap: 8px;
 }
 
-.files-page__panel-header p {
+.files-page__panel-head p {
   font-size: 16px;
   font-weight: 700;
 }
 
-.files-page__panel-header strong, .files-page__selection-help, .files-page__no-actions, .files-page__delete-status {
+.files-page__panel-head strong, .files-page__selection-help, .files-page__no-actions, .files-page__delete-status {
   color: var(--coglatas-color-text-secondary);
   font-size: 11px;
   font-weight: 400;
@@ -172,7 +172,7 @@
 .files-page__view-settings summary { list-style: none; }
 .files-page__view-settings summary::-webkit-details-marker { display: none; }
 
-.files-page__view-settings-menu {
+.files-page__view-menu {
   position: absolute;
   z-index: 4;
   inset-block-start: calc(100% + 6px);
@@ -246,22 +246,22 @@
   color: var(--coglatas-color-text-secondary);
   font-size: 12px;
 }
-.files-page__preview-header { align-items: start; }
+.files-page__preview-head { align-items: start; }
 
-.files-page__preview-header h2 {
+.files-page__preview-head h2 {
   color: var(--coglatas-color-text-heading);
   font-size: 16px;
   line-height: 1.5;
 }
-.files-page__preview-header p { font-size: 11px; }
+.files-page__preview-head p { font-size: 11px; }
 
-.files-page__inspector-tabs {
+.files-page__tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: 1px solid var(--coglatas-color-border-default);
 }
 
-.files-page .files-page__inspector-tabs button {
+.files-page .files-page__tabs button {
   min-height: 44px;
   border: 0;
   border-bottom: 3px solid transparent;
@@ -271,7 +271,7 @@
   color: var(--coglatas-color-text-secondary);
 }
 
-.files-page .files-page__inspector-tabs button[aria-selected='true'] {
+.files-page .files-page__tabs button[aria-selected='true'] {
   border-bottom-color: var(--coglatas-color-action-primary);
   color: var(--coglatas-color-action-primary);
 }
@@ -331,12 +331,12 @@
   background: var(--coglatas-color-overlay);
 }
 
-.files-page__preview-window-actions {
+.files-page__preview-controls {
   display: flex;
   gap: 6px;
 }
 
-.files-page__preview-window-actions button {
+.files-page__preview-controls button {
   display: grid;
   place-items: center;
   min-width: 44px;
@@ -397,7 +397,7 @@
   .files-page__header { align-items: start; }
   .files-page__header h1 { font-size: 24px; }
   .files-page__panel { padding: 10px; }
-  .files-page__search-controls label { flex-basis: 120px; }
+  .files-page__filters label { flex-basis: 120px; }
   .files-page :is(button, input, select) { min-height: 44px; }
   .files-page__side--open { grid-column: 1; }
 
@@ -433,5 +433,5 @@
     border-radius: 0;
     padding: 12px;
   }
-  .files-page__preview-header { flex-wrap: wrap; }
+  .files-page__preview-head { flex-wrap: wrap; }
 }

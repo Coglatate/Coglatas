@@ -80,6 +80,12 @@
       "version": "v6",
       "purpose": "Approved Python bootstrap for explicitly opted-in Main-only Socket SCA",
       "privilegedAllowed": true
+    },
+    "azure/login": {
+      "sha": "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906",
+      "version": "v3.1.0",
+      "purpose": "OIDC authentication in the explicitly opted-in and protected Main AQ Azure CD deploy job; no persistent client secret",
+      "privilegedAllowed": true
     }
   }
 }

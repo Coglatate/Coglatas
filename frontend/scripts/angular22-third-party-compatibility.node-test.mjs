@@ -11,21 +11,21 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
-    '@syncfusion/ej2-angular-grids': '35.2.15',
-    '@syncfusion/ej2-angular-inputs': '35.2.15',
-    '@syncfusion/ej2-angular-popups': '35.2.12',
+    '@syncfusion/ej2-angular-grids': '35.2.17',
+    '@syncfusion/ej2-angular-inputs': '35.2.17',
+    '@syncfusion/ej2-angular-popups': '35.2.17',
     'ag-grid-angular': '36.3.0',
     'ag-grid-community': '36.3.0',
     rxjs: '7.8.2',
     tslib: '2.9.1',
-    'zone.js': '0.16.3',
+    'zone.js': '0.16.4',
   },
-  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0' }),
+  qualifiedJsdomRanges = Object.freeze({ '30.1.3': '^30.1.3', '31.0.0': '^31.0.0', '31.0.1': '^31.0.0', '31.2.0': '^31.0.0' }),
   expectedDevDependencies = {
     '@angular-devkit/build-angular': '22.3.0',
-    '@storybook/angular': '11.0.2',
+    '@storybook/angular': '11.0.4',
     jsdom: '30.1.3',
-    storybook: '11.0.2',
+    storybook: '11.0.4',
     vitest: '5.1.2',
   },
   packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -75,8 +75,8 @@ void test('keeps the reviewed Angular 22 third-party versions pinned in manifest
 });
 
 
-test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both workspaces', () => {
-  const version = '11.0.2';
+test('keeps the coordinated Storybook 11.0.4 dependency graph pinned in both workspaces', () => {
+  const version = '11.0.4';
   const core = ['storybook', '@storybook/angular'];
   const addons = ['@storybook/addon-a11y', '@storybook/addon-docs', '@storybook/addon-onboarding'];
   for (const [workspace, manifest, lockfile, direct] of [
@@ -114,7 +114,7 @@ test('keeps the coordinated Storybook 11.0.2 dependency graph pinned in both wor
   assert.match(reactDom?.integrity ?? '', /^sha512-/u);
 });
 
-test('keeps the approved Angular 22.3.2 runtime and compiler patches pinned in both workspaces', () => {
+test('keeps the approved Angular 22.3.3 runtime and compiler patches pinned in both workspaces', () => {
   const runtime = ['@angular/animations', '@angular/common', '@angular/compiler', '@angular/core',
     '@angular/forms', '@angular/platform-browser', '@angular/router'];
   for (const [workspace, manifest, lockfile] of [
@@ -123,10 +123,10 @@ test('keeps the approved Angular 22.3.2 runtime and compiler patches pinned in b
   ]) {
     for (const name of [...runtime, '@angular/platform-browser-dynamic', '@angular/compiler-cli']) {
       const section = Object.hasOwn(manifest.dependencies ?? {}, name) ? 'dependencies' : 'devDependencies';
-      assert.equal(manifest[section][name], '22.3.2', `${workspace}: ${name} manifest`);
-      assert.equal(lockfile.packages[''][section][name], '22.3.2', `${workspace}: ${name} lock root`);
+      assert.equal(manifest[section][name], '22.3.3', `${workspace}: ${name} manifest`);
+      assert.equal(lockfile.packages[''][section][name], '22.3.3', `${workspace}: ${name} lock root`);
       const installed = lockfile.packages[`node_modules/${name}`];
-      assert.equal(installed?.version, '22.3.2', `${workspace}: ${name} installed version`);
+      assert.equal(installed?.version, '22.3.3', `${workspace}: ${name} installed version`);
       assert.match(installed?.integrity ?? '', /^sha512-/u, `${workspace}: ${name} integrity`);
     }
     assert.equal(lockfile.packages['node_modules/vitest']?.version, '5.1.2', `${workspace}: Vitest`);
@@ -171,9 +171,9 @@ void test('denies unreviewed nested Syncfusion 35.2.12 installers with a package
 });
 
 void test('pins the qualified Angular 22 CDK and sibling CLI/DevKit package integrity', () => {
-  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.2');
-  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.2');
-  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.2');
+  assert.equal(packageJson.dependencies['@angular/cdk'], '22.3.3');
+  assert.equal(frontendPackageLock.packages[''].dependencies['@angular/cdk'], '22.3.3');
+  assert.equal(frontendPackageLock.packages['node_modules/@angular/cdk'].version, '22.3.3');
   assert.match(frontendPackageLock.packages['node_modules/@angular/cdk'].integrity ?? '', /^sha512-/u);
   for (const [name, version] of Object.entries({
     '@angular-devkit/architect': '0.2203.0',
@@ -248,4 +248,22 @@ test('keeps the Angular 22 Vitest runner contract on the reviewed jsdom toolchai
 
   assert.equal(testTarget.builder, '@angular/build:unit-test');
   assert.equal(testTarget.options.runnerConfig, 'vitest.config.ts');
+});
+
+test('retains the reviewed Storybook type-checker graph without introducing minimatch 9.0.9', () => {
+  for (const [workspace, manifest, lockfile] of [
+    ['frontend', packageJson, frontendPackageLock],
+    ['coglatas-frontend', coglatasPackageJson, coglatasPackageLock],
+  ]) {
+    assert.equal(manifest.overrides['@storybook/builder-webpack5']['fork-ts-checker-webpack-plugin'], '9.1.0', workspace);
+    const checker = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin'];
+    assert.equal(checker?.version, '9.1.0', workspace);
+    assert.match(checker?.integrity ?? '', /^sha512-/u, workspace);
+    const minimatch = lockfile.packages['node_modules/fork-ts-checker-webpack-plugin/node_modules/minimatch']
+      ?? lockfile.packages['node_modules/minimatch'];
+    assert.equal(minimatch?.version, '3.1.5', workspace);
+    assert.match(minimatch?.integrity ?? '', /^sha512-/u, workspace);
+    assert.equal(Object.entries(lockfile.packages).some(([name, entry]) =>
+      name.endsWith('/minimatch') && entry.version === '9.0.9'), false, workspace);
+  }
 });

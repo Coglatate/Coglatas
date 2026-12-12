@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Coglatas.Web.Controllers;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
@@ -194,6 +196,19 @@ public sealed class SecurityOpenApiOperationTransformer : IOpenApiOperationTrans
             multipart.Schema is not OpenApiSchema formSchema)
         {
             return;
+        }
+
+        // Roster preview admits exactly one named file and no scalar parts.
+        if (context.Description.ActionDescriptor is ControllerActionDescriptor action &&
+            action.ControllerTypeInfo.AsType() == typeof(AqRosterImportController) &&
+            action.MethodInfo.Name == nameof(AqRosterImportController.Preview))
+        {
+            formSchema.AdditionalPropertiesAllowed = false;
+            var fileProperty = formSchema.Properties?.Keys.SingleOrDefault(
+                name => string.Equals(name, "file", StringComparison.OrdinalIgnoreCase));
+            if (fileProperty is null)
+                throw new InvalidOperationException("Roster preview OpenAPI file property is missing.");
+            (formSchema.Required ??= new HashSet<string>()).Add(fileProperty);
         }
 
         foreach (var parameter in context.Description.ActionDescriptor.Parameters)

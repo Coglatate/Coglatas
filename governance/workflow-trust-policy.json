@@ -117,6 +117,20 @@
         "packages:write"
       ],
       "reason": "Mint a short-lived GitHub Actions OIDC identity and publish Cosign signatures and attestations for the immutable release subject."
+    },
+    {
+      "workflow": ".github/workflows/aq-azure-cd.yml",
+      "jobs": [
+        "deploy"
+      ],
+      "events": [
+        "push",
+        "workflow_dispatch"
+      ],
+      "permissions": [
+        "id-token:write"
+      ],
+      "reason": "Permit only the protected Main AQ Azure deployment job to acquire a short-lived Azure OIDC token after exact-commit Main CI qualification. The read-only gate and PR workflows have no deployment authority."
     }
   ]
 }
