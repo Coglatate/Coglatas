@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [2228-current-entry, 2228-current-parity, 2228-current-messaging]
+        case: [2827-current-entry]
     steps:
       - name: Checkout diagnostic verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

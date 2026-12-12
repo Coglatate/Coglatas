@@ -9,7 +9,7 @@ SPEC.loader.exec_module(audit)
 
 class ProducerSourceTests(unittest.TestCase):
     def test_supplemental_producers_require_exact_head_not_merge(self):
-        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity"):
+        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["head"], candidate)
@@ -32,7 +32,7 @@ class ProducerSourceTests(unittest.TestCase):
 
     def test_historical_and_current_bases_remain_distinct(self):
         self.assertEqual(audit.BASE, audit.case_base(audit.CASES["2228-entry"]))
-        for case in ("2228-current-entry", "2228-current-parity", "2228-current-messaging"):
+        for case in ("2228-current-entry", "2228-current-parity", "2228-current-messaging", "2827-current-entry"):
             self.assertEqual("959d6775fe847aa574d2b205dcddc0a456b37553",
                              audit.case_base(audit.CASES[case]))
             self.assertNotEqual(audit.BASE, audit.case_base(audit.CASES[case]))
