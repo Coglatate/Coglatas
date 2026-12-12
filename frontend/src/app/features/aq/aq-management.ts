@@ -27,6 +27,7 @@ import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceSurveyLink } from './aq-workspace-survey-link';
+import { AqEventCreatePanel } from './aq-event-create-panel';
 import { aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
@@ -2411,7 +2412,7 @@ export class AqManagement {
 
 
 @Component({
-  imports: [RouterLink, DatePipe, AqWorkspaceSurveyLink],
+  imports: [RouterLink, DatePipe, AqWorkspaceSurveyLink, AqEventCreatePanel],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" lang="ja">
@@ -2441,6 +2442,7 @@ export class AqManagement {
       @if (next()) {
         <button type="button" [disabled]="busy()" (click)="load(page() + 1)">次のページ</button>
       }
+      <app-aq-event-create-panel />
     </section>
   `,
 })
