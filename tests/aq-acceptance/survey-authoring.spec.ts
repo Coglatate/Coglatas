@@ -475,7 +475,17 @@ test('authors and publishes all seven Workspace survey question types', async ({
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
   const title = `Synthetic Workspace types ${randomUUID()}`;
   await loginViaApi(page.request, credentials('SYNTHETIC'));
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.goto('/app/aq/manage');
+  await page.getByTestId('aq-forms-workspace').selectOption(workspaceId);
+  const catalogue = page.getByTestId('aq-open-catalogue');
+  await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspaceId}/survey-forms`);
+  await catalogue.click();
+  await expect(page).toHaveURL(new RegExp(`/app/workspaces/${workspaceId}/survey-formstest('authors and publishes all seven Workspace survey question types', async ({ page }) => {
+  test.setTimeout(75_000);
+  const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
+  const title = `Synthetic Workspace types ${randomUUID()}`;
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+));
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
   const creating = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();

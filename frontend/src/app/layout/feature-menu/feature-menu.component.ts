@@ -210,9 +210,9 @@ export class FeatureMenuComponent {
 
   isActive(item: NavigationItem): boolean {
     const path = this.currentUrl().split(/[?#]/, 1)[0];
-    const scopedArea = /^\/workspaces\/[^/]+\/(channels|files|projects)(?:\/|$)/.exec(path)?.[1];
+    const scopedArea = /^\/workspaces\/[^/]+\/(channels|files|projects|survey-forms)(?:\/|$)/.exec(path)?.[1];
     if (scopedArea) {
-      const destination = scopedArea === 'channels' ? 'teams' : scopedArea;
+      const destination = scopedArea === 'channels' ? 'teams' : scopedArea === 'survey-forms' ? 'forms' : scopedArea;
       return item.id === destination;
     }
     return path === item.route || path.startsWith(`${item.route}/`);
