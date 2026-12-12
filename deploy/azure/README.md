@@ -98,6 +98,14 @@ If an update fails, stop admission, inspect the VM and migration state, and
 perform an owner-approved compatible recovery. Never automatically roll back
 an image across an uncertain or changed database schema. A VM Run Command has
 a finite execution limit; investigate an uncertain timeout before retrying.
+The action can return either a combined Linux provisioning result with
+explicit stdout/stderr sections or separate component stdout/stderr results.
+The CI verifier requires a successful result, exactly one matching commit and
+bundle digest receipt in stdout, and no remote stderr; it rejects ambiguous,
+failed, or malformed responses without logging raw remote output. If the VM
+has the matching successful receipt and healthy containers but acknowledgement
+fails, investigate that boundary before triggering another deployment. Disable
+the CD opt-in before merging a repair if an automatic deployment is not desired.
 
 The first deployment must separately exercise public HTTPS sign-in, role and
 tenant isolation, AQ survey lifecycle, file storage and restart persistence,
