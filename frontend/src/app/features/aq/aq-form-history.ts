@@ -54,11 +54,11 @@ const historyCopy = {
 @Component({
   selector: 'app-aq-form-history',
   host: { '[attr.lang]': 'i18n.localeTag()' },
-  styles: [`
+  styles: `
     :host { min-inline-size: 0; max-inline-size: 100%; }
     button, select { min-block-size: 2.75rem; max-inline-size: 100%; }
     .actor-ref { overflow-wrap: anywhere; }
-  `],
+  `,
   template: `
     <button type="button" [attr.aria-expanded]="open()" [attr.aria-label]="copy.history + ' · ' + title()"
       (click)="toggle()">{{ copy.history }}</button>

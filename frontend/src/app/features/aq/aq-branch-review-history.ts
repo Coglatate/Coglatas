@@ -112,8 +112,7 @@ const copy = {
           <button type="button" [disabled]="pending()"
             (click)="freeze(revision)">{{ labels().freeze }} · {{ revision }}</button>
         }
-        @if (!history.items.length) { <p>{{ labels().empty }}</p> }
-        @if (history.items.length) {
+        @if (!history.items.length) { <p>{{ labels().empty }}</p> } @else {
           <ul>
             @for (snapshot of history.items; track snapshot.id) {
               <li>
@@ -134,8 +133,7 @@ const copy = {
       @if (targetId() && binding()) {
         <button type="button" [disabled]="pending()" (click)="loadGraphs()">{{ labels().loadGraphs }}</button>
         @if (graphs(); as graphPage) {
-          @if (!graphPage.items.length) { <p>{{ labels().graphEmpty }}</p> }
-          @if (graphPage.items.length) {
+          @if (!graphPage.items.length) { <p>{{ labels().graphEmpty }}</p> } @else {
             <ul>
               @for (graph of graphPage.items; track graph.id) {
                 <li>

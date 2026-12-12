@@ -24,10 +24,10 @@ export class AqParticipantEditor implements OnInit {
   readonly presentationId = input.required<string>();
   readonly title = input.required<string>();
   readonly projectId = input.required<string>();
-  readonly closed = output<void>();
-  readonly accessLost = output<void>();
+  readonly closed = output();
+  readonly accessLost = output();
 
-  readonly assignmentsSaved = output<void>();
+  readonly assignmentsSaved = output();
   protected readonly i18n = inject(I18nService);
   protected get copy() { return AQ_PARTICIPANT_COPY[this.i18n.locale()]; }
   private readonly api = inject(AqApi);

@@ -61,7 +61,7 @@ const copy = {
 @Component({
   selector: 'app-aq-appearance-settings',
   imports: [AqSurveyThemeStyle],
-  styles: [`
+  styles: `
     .appearance-sample { padding: .75rem; }
     .appearance-sample button {
       background: var(--coglatas-color-action-primary-fill);
@@ -70,7 +70,7 @@ const copy = {
       font: inherit;
       padding: var(--aq-theme-spacing);
     }
-  `],
+  `,
   template: `
     <details>
       <summary>{{ workspaceId() ? labels.workspaceTitle : labels.title }}</summary>

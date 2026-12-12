@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "status": "PARTIAL_PRODUCT_COVERAGE_VERIFIED_LINUX_PENDING",
+  "parentIssue": 2633,
+  "sourceSha": "f3e3a616827245eae9462ccf0307e4afb9414540",
+  "treeSha": "697d37a16efc09e026a48bf54e75a12654000772",
+  "baseSha": "bdfdbc76e19a2095568ed13b4db0320494c85567",
+  "observedOn": "2026-12-13",
+  "sdk": {
+    "sdkVersion": "11.0.101",
+    "sourceSha": "f3e3a616827245eae9462ccf0307e4afb9414540",
+    "treeSha": "697d37a16efc09e026a48bf54e75a12654000772",
+    "runId": "48987243878",
+    "attempt": "1",
+    "jobId": 150673453238,
+    "artifactId": 16622213441,
+    "archiveBytes": 1995,
+    "archiveSha256": "2869cb1cd1ef451cb89e8e98771027d6576a94659e9e7f4a5b0e1dfb33357667",
+    "receiptSha256": "0dc4069fdfb14de98014a140b5ed6c49e6171bc8e558ca1fac87bb8cdc326cac",
+    "archiveDigestVerified": true,
+    "sourceProjects": 5,
+    "trackedSourceCsFiles": 930,
+    "trackedCompiledCsFiles": 930,
+    "trackedCsFilesNotInCompileInputs": 0,
+    "diagnosticCount": 674,
+    "securityDescriptorInstances": 475,
+    "securityDescriptorInstancesReportedSuppressed": 0,
+    "reportedSecurityDiagnostics": 8,
+    "reportedSuppressedSecurityDiagnostics": 0,
+    "qualityStatus": "NOT_EVALUATED",
+    "releaseAdmission": "NOT_EVALUATED",
+    "limitation": "Verified aggregate receipt, not per-rule coverage, source disposition, or licensing approval."
+  },
+  "windows": {
+    "runId": 48987243938,
+    "jobId": 150673453433,
+    "attempt": "1",
+    "artifactId": 16622661809,
+    "archiveBytes": 21552495,
+    "archiveSha256": "7cb1fe0113c6e11dcb909d4ddff61bd3bbe8ec088a01336742cadb0b213ea747",
+    "receiptSha256": "0ce96bcc2a42dd2c9a48f7cc13b292799d37223f4c3e82d0158a7ee912072425",
+    "reportSha256": "7d9cf68e192d2d19c4006e9faa99ea5de257fffad0d59d64220c150b26c09fe6",
+    "trxSha256": "3594eb09dd5a5efa01e5e8a8c3e08118edfe01c8c77a57866b1a6283fe974dac",
+    "archiveDigestVerified": true,
+    "receiptLinkedFileHashesVerified": 18,
+    "executedTests": 161,
+    "passedTests": 161,
+    "failedTests": 0,
+    "filter": "Portability=CrossPlatform",
+    "scope": "SUPPLEMENTAL_NATIVE_WINDOWS_COVERAGE_NOT_RELEASE_ACCEPTANCE",
+    "sourceIdentity": "Receipt source/run/tree matched; individual source mappings not independently requalified here."
+  },
+  "linux": {
+    "jobId": 150675882041,
+    "status": "IN_PROGRESS_AT_OBSERVATION",
+    "coverage": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidate": {
+      "runId": 48987243816,
+      "artifactId": 16622770320,
+      "archiveBytes": 2553134,
+      "archiveSha256": "8fc29c3977937358ee089f325f505e0fdcc06b29f6e7fc30c84523392a149b75",
+      "eslintFindings": 95033,
+      "stylelintFindings": 3036,
+      "eslintRegressions": 138,
+      "stylelintRegressions": 2
+    },
+    "main": {
+      "runId": 48987243878,
+      "artifactId": 16622640541,
+      "archiveBytes": 2565996,
+      "archiveSha256": "77f47d8333995bb0d0852a626fc9cea8b432e58e06b845601db72880ab1996e0",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "eslintRegressions": 158,
+      "stylelintRegressions": 12
+    },
+    "nativeCountsVerified": true,
+    "bothArchiveDigestsVerified": true,
+    "observedRuleUnion": 200,
+    "increases": [],
+    "sharedCeilingMismatches": [],
+    "newRepairs": [
+      {
+        "rule": "@angular-eslint/consistent-component-styles",
+        "projectedReduction": 2
+      },
+      {
+        "rule": "@angular-eslint/template/prefer-at-else",
+        "projectedReduction": 2
+      },
+      {
+        "rule": "@typescript-eslint/no-unnecessary-type-arguments",
+        "projectedReduction": 3
+      }
+    ],
+    "newRepairsMeasured": "NOT_EVALUATED"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "NOT_EVALUATED"
+}
