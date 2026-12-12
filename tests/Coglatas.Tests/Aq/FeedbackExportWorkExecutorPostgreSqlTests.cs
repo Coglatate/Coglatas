@@ -204,7 +204,7 @@ public sealed partial class FeedbackExportWorkExecutorPostgreSqlTests
             var clock = new TestClock();
             await using var db = CreateTenantContext(database, queued.TenantId);
             var store = new EfFeedbackExportExecutionStore(db, clock);
-            var selector = new EfFeedbackExportPendingWork(db, clock);
+            IFeedbackExportPendingWork selector = new EfFeedbackExportPendingWork(db, clock);
             Assert.NotNull(await store.TryQueueAsync(queued, CancellationToken.None));
             var second = Assert.IsType<SurveyFeedbackExportExecution>(await store.TryQueueAsync(building, CancellationToken.None));
             var claim = Assert.IsType<SurveyFeedbackExportExecution>(await store.TryClaimAsync(building, second.VersionNo, Lease, CancellationToken.None));
