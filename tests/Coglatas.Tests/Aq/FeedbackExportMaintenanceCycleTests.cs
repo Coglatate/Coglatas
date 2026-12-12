@@ -35,7 +35,7 @@ public sealed class FeedbackExportMaintenanceCycleTests
             await cycle.RunAsync(Token));
         Assert.Equal(new FeedbackExportMaintenanceCycleResult(1, 0, 0, true, false),
             await cycle.RunAsync(Token));
-        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition?[] { null, Partial, FirstEnd, SecondEnd, null },
+        Assert.Equal([null, Partial, FirstEnd, SecondEnd, null],
             pages.Cursors.ToArray());
     }
 
@@ -53,7 +53,7 @@ public sealed class FeedbackExportMaintenanceCycleTests
             await cycle.RunAsync(Token));
         Assert.Equal(new FeedbackExportMaintenanceCycleResult(2, 1, 0, true, false),
             await cycle.RunAsync(Token));
-        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition?[] { null, Partial, Partial, FirstEnd },
+        Assert.Equal([null, Partial, Partial, FirstEnd],
             pages.Cursors.ToArray());
     }
 
@@ -75,8 +75,7 @@ public sealed class FeedbackExportMaintenanceCycleTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(Token));
         Assert.Equal(new FeedbackExportMaintenanceCycleResult(2, 1, 0, true, false),
             await cycle.RunAsync(Token));
-        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition?[]
-            { null, Partial, Partial, Partial, Partial, FirstEnd }, pages.Cursors.ToArray());
+        Assert.Equal([null, Partial, Partial, Partial, Partial, FirstEnd], pages.Cursors.ToArray());
     }
 
     [Fact]
@@ -129,7 +128,7 @@ public sealed class FeedbackExportMaintenanceCycleTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(Token));
         pages.Results.Enqueue(EmptyPage());
         Assert.True((await cycle.RunAsync(Token)).SweepCompleted);
-        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition?[] { null, null }, pages.Cursors.ToArray());
+        Assert.Equal([null, null], pages.Cursors.ToArray());
     }
 
     [Fact]
@@ -139,9 +138,9 @@ public sealed class FeedbackExportMaintenanceCycleTests
         var cycle = new FeedbackExportMaintenanceCycle(Policy, pages);
         using var cancellation = new CancellationTokenSource();
         var active = cycle.RunAsync(cancellation.Token);
-        await pages.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         try
         {
+            await pages.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation.Token);
             await Assert.ThrowsAsync<InvalidOperationException>(() => cycle.RunAsync(Token));
         }
         finally

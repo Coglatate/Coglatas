@@ -121,7 +121,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var signal = await db.OutboxEvents.AsNoTracking()
                 .SingleAsync(row => row.AggregateId == notice.Id && row.EventType == "Notifications.NotificationCreated.v1");
             using var payload = JsonDocument.Parse(signal.PayloadJson);
-            Assert.Equal(new[] { "notificationId", "requiresRefetch", "stateVersion" },
+            Assert.Equal(["notificationId", "requiresRefetch", "stateVersion"],
                 payload.RootElement.GetProperty("payload").EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
             Assert.True(payload.RootElement.GetProperty("payload").GetProperty("requiresRefetch").GetBoolean());
             Assert.Equal(4, await db.Set<SurveyReceptionStopNoticeIntent>().CountAsync(row => row.CompletedAt != null));

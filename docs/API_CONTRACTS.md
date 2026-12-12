@@ -1410,6 +1410,12 @@ After authorizing access to the attachment, `GET /api/attachments/{attachmentId}
 
 ## Workspace survey drafts
 
+Signed-in navigation uses `GET /api/v1/core/forms/workspace-access?workspaceId={workspaceId}`.
+The response data contains only `canOpenCatalogue`. It is true when both the workspace form-creation
+check and the current `survey.questions.edit` grant succeed. Missing or inaccessible workspaces
+yield the same false value. Anonymous requests require authentication. The catalogue rechecks
+both conditions independently on every request and retains its 404 response on denial.
+
 The signed-in workspace catalogue reads `GET /api/v1/core/workspaces/{workspaceId}/survey-forms`.
 The route lists only survey forms owned directly by that workspace and supports the existing cursor and page-size conventions. It requires the same workspace form-creation authority and `survey.questions.edit` grant as the existing protected form command. The Angular page creates drafts with `POST /api/v1/core/forms` using a workspace owner and then reloads the catalogue.
 

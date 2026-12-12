@@ -183,7 +183,7 @@ public sealed class AqPublicSurveyReplayTests
         }
 
         Assert.Equal(1, store.Commits);
-        Assert.Equal(new[] { "success", "success", "rejected", "error", "canceled" }, measurements.Select(sample =>
+        Assert.Equal(["success", "success", "rejected", "error", "canceled"], measurements.Select(sample =>
         {
             Assert.True(sample.Seconds >= 0);
             var tag = Assert.Single(sample.Tags);

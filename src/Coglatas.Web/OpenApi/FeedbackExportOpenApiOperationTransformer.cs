@@ -28,7 +28,7 @@ public sealed class FeedbackExportOpenApiOperationTransformer : IOpenApiOperatio
             Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" }
         };
         var format = operation.Parameters?.OfType<OpenApiParameter>().SingleOrDefault(parameter =>
-            parameter.In == ParameterLocation.Query && parameter.Name == "format");
+            parameter is { In: ParameterLocation.Query, Name: "format" });
         if (format is not null)
         {
             format.Description = "Attachment format. CSV is the default.";

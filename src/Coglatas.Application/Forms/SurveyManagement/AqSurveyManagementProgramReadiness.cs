@@ -49,24 +49,24 @@ public sealed partial class AqSurveyManagementService
         var eventId = scope.Event.Id;
         var presentationIds = entries.Select(entry => entry.PresentationId).Distinct().ToArray();
         var targetIds = entries.Select(entry => entry.SurveyTargetId).Distinct().ToArray();
-        var presentations = await store.PageAsync<Presentation>(row => presentationIds.Contains(row.Id)
+        var presentations = await store.PageAsync<Presentation>(row => Enumerable.Contains(presentationIds, row.Id)
             && row.EventId == eventId && row.ProjectId == scope.Project.Id, null, presentationIds.Length, token);
-        var targets = await store.PageAsync<SurveyTarget>(row => targetIds.Contains(row.Id) && row.EventId == eventId,
+        var targets = await store.PageAsync<SurveyTarget>(row => Enumerable.Contains(targetIds, row.Id) && row.EventId == eventId,
             null, targetIds.Length, token);
         var campaignIds = targets.Select(target => target.CampaignId).Distinct().ToArray();
-        var campaigns = await store.PageAsync<SurveyCampaign>(row => campaignIds.Contains(row.Id) && row.EventId == eventId,
+        var campaigns = await store.PageAsync<SurveyCampaign>(row => Enumerable.Contains(campaignIds, row.Id) && row.EventId == eventId,
             null, campaignIds.Length, token);
         var definitionIds = targets.Select(target => target.FormDefinitionId).Distinct().ToArray();
-        var definitions = await store.PageAsync<FormDefinition>(row => definitionIds.Contains(row.Id)
+        var definitions = await store.PageAsync<FormDefinition>(row => Enumerable.Contains(definitionIds, row.Id)
             && row.DeletedAt == null && row.Purpose == FormPurpose.Survey, null, definitionIds.Length, token);
         var schemaIds = targets.Select(target => target.PublishedSchemaId).OfType<Guid>().Distinct().ToArray();
-        var schemas = await store.PageAsync<PublishedSurveySchema>(row => schemaIds.Contains(row.Id) && row.BranchSnapshotJson == null,
+        var schemas = await store.PageAsync<PublishedSurveySchema>(row => Enumerable.Contains(schemaIds, row.Id) && row.BranchSnapshotJson == null,
             null, schemaIds.Length, token);
         var withQuestions = await store.ReadSchemasWithQuestionsAsync(schemaIds, token);
         var publicCodes = await store.PageAsync<SurveyPublicCode>(row => row.SurveyTargetId.HasValue
-            && targetIds.Contains(row.SurveyTargetId.Value) && row.EventId == null && row.RevokedAtUtc == null,
+            && Enumerable.Contains(targetIds, row.SurveyTargetId.Value) && row.EventId == null && row.RevokedAtUtc == null,
             null, targetIds.Length, token);
-        var assignments = await store.PageAsync<PresentationParticipant>(row => presentationIds.Contains(row.PresentationId),
+        var assignments = await store.PageAsync<PresentationParticipant>(row => Enumerable.Contains(presentationIds, row.PresentationId),
             null, presentationIds.Length * AssignmentLimit, token);
 
         var presentationsById = presentations.ToDictionary(row => row.Id);
