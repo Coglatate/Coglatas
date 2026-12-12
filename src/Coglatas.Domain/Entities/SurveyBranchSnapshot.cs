@@ -236,14 +236,18 @@ public sealed class SurveyBranchSnapshot
     private enum ConditionKind { Comparison, All, Any }
 
     private sealed record Definition([property: JsonRequired] int Version, [property: JsonRequired] Question?[]? Questions);
+    [method: JsonConstructor]
     private sealed record DraftRule([property: JsonRequired] string FieldKey,
         [property: JsonRequired] Transition?[]? Transitions, Destination? Fallback);
     private sealed record Question([property: JsonRequired] string FieldKey, string? SectionKey,
         [property: JsonRequired] Transition?[]? Transitions, Destination? Fallback);
+    [method: JsonConstructor]
     private sealed record Transition([property: JsonRequired] Condition? Condition,
         [property: JsonRequired] Destination? Destination);
+    [method: JsonConstructor]
     private sealed record Destination([property: JsonRequired] SurveyBranchDestinationKind Kind, string? Key);
 
+    [method: JsonConstructor]
     private sealed record Condition([property: JsonRequired] ConditionKind Kind, string? FieldKey,
         SurveyBranchComparison? Comparison, Condition?[]? Children)
     {
