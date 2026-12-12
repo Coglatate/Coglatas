@@ -54,7 +54,9 @@ describe('AQ workspace survey forms', () => {
     expect(panel.textContent).toContain('systemSerif · Workspace');
     const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
       ?.querySelector('select');
-    if (!font) throw new Error('Expected Font selection control');
+    if (!font) {
+      throw new Error('Expected Font selection control');
+    }
     font.value = '';
     font.dispatchEvent(new Event('change'));
     fixture.detectChanges();

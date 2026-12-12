@@ -72,6 +72,7 @@ def trx_counts(path: Path) -> dict:
 
 def web_metrics(files: dict, changes: dict, tracked: set[str]) -> dict:
     subjects = {name: rows for name, rows in files.items() if product_web_path(name)}
+    non_product = {name: rows for name, rows in files.items() if name not in subjects}
     points = sum(len(rows) for rows in subjects.values())
     hits = sum(value > 0 for rows in subjects.values() for value in rows.values())
     if not points or not hits:
@@ -81,7 +82,10 @@ def web_metrics(files: dict, changes: dict, tracked: set[str]) -> dict:
         "points": points,
         "visited": hits,
         "measuredProductFiles": len(subjects),
-        "nonProductReportFiles": sorted(set(files) - set(subjects)),
+        "nonProductReportFiles": sorted(non_product),
+        "nonProductReportLineRecords": sum(map(len, non_product.values())),
+        "nonProductReportVisitedLineRecords": sum(
+            visits > 0 for rows in non_product.values() for visits in rows.values()),
         "productFilesWithoutNativeRecords": sorted(
             name for name in tracked if product_web_path(name) and not subjects.get(name)
         ),
@@ -128,7 +132,7 @@ def collect(root: Path, base: str, identity: dict, log: str) -> dict:
         raise ValueError("Product evidence checkout differs from Git")
     angular = owned_file(root, ANGULAR)
     files, disagreements = lcov(angular)
-    validate_sources(root, files, "web")
+    validate_sources(root, files, "web", angular_report=True)
     tracked = {name for name in git(root, "ls-files", "-z").decode("utf-8").split("\0") if name}
     web_changes = changed_lines(root, base, sha,
                                 include=lambda name: bool(name) and product_web_path(name),

@@ -121,7 +121,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      QSEC_CONTROL_BASE: bdfdbc76e19a2095568ed13b4db0320494c85567
+      QSEC_CONTROL_BASE: 13fbd61d8d4d6710558bbcabad7f38b7901c316d
     steps:
       - name: Checkout qualification helper at the candidate revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -244,13 +244,13 @@ jobs:
         run: python3 -B scripts/ci/test-exact-line-duplication.py
 
       - name: Inventory exact repeated lines without an external scanner
-        run: python3 -B scripts/ci/inventory_exact_line_duplication.py --base bdfdbc76e19a2095568ed13b4db0320494c85567 --output artifacts/exact-line-duplication/receipt.json
+        run: python3 -B scripts/ci/inventory_exact_line_duplication.py --base 13fbd61d8d4d6710558bbcabad7f38b7901c316d --output artifacts/exact-line-duplication/receipt.json
 
       - name: Test shadow quality comparisons
         run: python3 -B scripts/ci/test-quality-shadow.py
 
       - name: Compare exact repeated-line metric in shadow mode
-        run: python3 -B scripts/ci/evaluate_quality_shadow.py duplication --base bdfdbc76e19a2095568ed13b4db0320494c85567 --output artifacts/exact-line-duplication/shadow.json
+        run: python3 -B scripts/ci/evaluate_quality_shadow.py duplication --base 13fbd61d8d4d6710558bbcabad7f38b7901c316d --output artifacts/exact-line-duplication/shadow.json
 
       - name: Retain aggregate repeated-line inventory
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

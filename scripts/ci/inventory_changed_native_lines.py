@@ -36,6 +36,11 @@ COHORTS = {
 CONVERTED = "node-operational-converted"
 RUNNER_SUBJECT = "tools/frontend-inspections/run.mjs"
 RUNNER_RECEIPT = "artifacts/frontend-runner-coverage/receipt.json"
+# Vitest instruments this test-imported JSON vector as a native line record.
+# Keep it bound to source bytes, but never classify JSON as executable web code.
+ANGULAR_TEST_DATA_SUBJECTS = frozenset({
+    "frontend/src/app/features/aq/aq-attempt-order.vectors.json",
+})
 
 
 def relative_source(name: str) -> str:
@@ -186,10 +191,13 @@ def cobertura(path: Path, root: Path) -> tuple[dict[str, dict[int, int]], int]:
     return files, 0
 
 
-def validate_sources(root: Path, files: dict[str, dict[int, int]], family: str) -> None:
+def validate_sources(root: Path, files: dict[str, dict[int, int]], family: str,
+                     *, angular_report: bool = False) -> None:
     tracked = set(git(root, "ls-files", "-z").decode("utf-8").split("\0"))
     for name, rows in files.items():
-        if language(name) != family or name not in tracked:
+        relative_source(name)
+        test_data = angular_report and family == "web" and name in ANGULAR_TEST_DATA_SUBJECTS
+        if (language(name) != family and not test_data) or name not in tracked:
             raise ValueError("Unexpected native coverage subject")
         path = root / name
         if any(root.joinpath(*name.split("/")[:i]).is_symlink()
@@ -401,6 +409,14 @@ def inventory(changes: dict, cohorts: dict, excluded: list[re.Pattern]) -> dict:
         summaries[identity] = {"nativeFiles": len(files),
                                "nativeLineRecords": sum(map(len, files.values())),
                                "summaryMismatchFiles": disagreements}
+        if identity == "angular":
+            test_data = {name: rows for name, rows in files.items() if name in ANGULAR_TEST_DATA_SUBJECTS}
+            summaries[identity].update({
+                "nonLanguageTestDataFiles": sorted(test_data),
+                "nonLanguageTestDataLineRecords": sum(map(len, test_data.values())),
+                "nonLanguageTestDataVisitedLineRecords": sum(
+                    visits > 0 for rows in test_data.values() for visits in rows.values()),
+            })
         if identity == CONVERTED:
             continue
         if combined[family].keys() & files.keys():
@@ -456,7 +472,7 @@ def main() -> None:
     for identity, (kind, relative, family) in COHORTS.items():
         path = owned_file(root, relative)
         files, mismatch = lcov(path) if kind == "lcov" else cobertura(path, root)
-        validate_sources(root, files, family)
+        validate_sources(root, files, family, angular_report=identity == "angular")
         if identity == "frontend-lint-runner":
             manifest = load_json(owned_file(root, MANIFEST))
             receipts = [entry for entry in manifest["receipts"]

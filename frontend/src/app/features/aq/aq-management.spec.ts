@@ -1504,7 +1504,9 @@ describe('AqManagement workspace navigation', () => {
 
     const font = [...panel.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Font'))
       ?.querySelector('select');
-    if (!font) throw new Error('Expected Font selection control');
+    if (!font) {
+      throw new Error('Expected Font selection control');
+    }
     font.value = 'systemSerif';
     font.dispatchEvent(new Event('change'));
     harness.detectChanges();

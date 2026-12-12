@@ -41,7 +41,7 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
             ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
             ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"", 1),
             ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
-            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"bdfdbc76e19a2095568ed13b4db0320494c85567\"", 1),
+            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"13fbd61d8d4d6710558bbcabad7f38b7901c316d\"", 1),
             ("# Product-only evidence; not a required gate or release authorization.",
              "# Temporary exact-branch, path-triggered replay; remove before Main merge.\n"
              "# Product-only evidence; not a required gate or release authorization.", 1),
@@ -119,6 +119,18 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
                 ET.ElementTree(document).write(path, encoding="utf-8")
                 with self.subTest(index=index), self.assertRaises(ValueError):
                     trx_counts(path)
+
+    def test_json_test_data_does_not_increase_product_denominator(self):
+        fixture = "frontend/src/app/features/aq/aq-attempt-order.vectors.json"
+        product = "frontend/src/app/product.ts"
+        row = web_metrics({product: {1: 0, 2: 1}, fixture: {1: 1}},
+                          {product: {1, 2}}, {product, fixture})
+        self.assertEqual((row["points"], row["visited"]), (2, 1))
+        self.assertEqual(row["nonProductReportFiles"], [fixture])
+        self.assertEqual(row["nonProductReportLineRecords"], 1)
+        self.assertEqual(row["nonProductReportVisitedLineRecords"], 1)
+        with self.assertRaises(ValueError):
+            web_metrics({fixture: {1: 1}}, {}, {fixture})
 
     def test_operational_and_test_lines_do_not_credit_product(self):
         source = "frontend/src/app/product.ts"

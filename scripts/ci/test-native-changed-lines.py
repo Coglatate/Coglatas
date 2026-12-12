@@ -11,6 +11,7 @@ from inventory_changed_native_lines import (
     inventory, relative_source, summarize, compare_operational,
     validate_runner_cohort, RUNNER_SUBJECT, proven_noncode_rows, python_gap_diagnostic,
     bind_manifest, validate_sources, reconcile_python_parser_gaps, product_web_path,
+    ANGULAR_TEST_DATA_SUBJECTS, language,
 )
 from inventory_changed_csharp_coverage import MANIFEST
 from verify_native_coverage_evidence import digest
@@ -26,6 +27,19 @@ class NativeLinesTests(unittest.TestCase):
     def report(self, value):
         self.path.write_text(value, encoding="utf-8")
         return self.path
+
+    def test_angular_test_data_retained_in_raw_receipt_not_metric(self):
+        name = "frontend/src/app/features/aq/aq-attempt-order.vectors.json"
+        product = "frontend/src/app/product.ts"
+        cohorts = {key: ({}, 0) for key in COHORTS}
+        cohorts["angular"] = ({product: {1: 0, 2: 1}, name: {1: 1}}, 0)
+        row = inventory({product: {1, 2}}, cohorts, [])
+        self.assertEqual(row["cohorts"]["angular"]["nativeLineRecords"], 3)
+        self.assertEqual(row["cohorts"]["angular"]["nonLanguageTestDataFiles"], [name])
+        self.assertEqual(row["cohorts"]["angular"]["nonLanguageTestDataLineRecords"], 1)
+        self.assertEqual(row["cohorts"]["angular"]["nonLanguageTestDataVisitedLineRecords"], 1)
+        self.assertEqual(row["coverageScopes"]["productWeb"],
+                         summarize({product: {1, 2}}, {product: {1: 0, 2: 1}}))
 
     def test_lcov_uses_native_rows_not_inflated_header(self):
         files, mismatches = lcov(self.report(
@@ -332,6 +346,32 @@ class NativeBindingTests(unittest.TestCase):
         for files in ({"src/a.ts": {1: 1}}, {"src/other.py": {1: 1}}):
             with self.subTest(files=files), self.assertRaisesRegex(ValueError, "Unexpected native"):
                 validate_sources(self.root, files, "python")
+
+    def test_angular_json_test_data_bound_but_never_language_or_product(self):
+        name = "frontend/src/app/features/aq/aq-attempt-order.vectors.json"
+        self.assertEqual(ANGULAR_TEST_DATA_SUBJECTS, {name})
+        other = "frontend/src/other.json"
+        self.write(name, b'[]\n')
+        self.write(other, b'[]\n')
+        self.git("add", ".")
+        self.git("commit", "-qm", "synthetic test data subjects")
+        self.assertIsNone(language(name))
+        self.assertFalse(product_web_path(name))
+        validate_sources(self.root, {name: {1: 1}}, "web", angular_report=True)
+        for files, family, angular_report in (
+                ({name: {1: 1}}, "web", False),
+                ({name: {1: 1}}, "python", True),
+                ({other: {1: 1}}, "web", True)):
+            with self.subTest(files=files, family=family), self.assertRaisesRegex(ValueError, "Unexpected native"):
+                validate_sources(self.root, files, family, angular_report=angular_report)
+        with self.assertRaisesRegex(ValueError, "outside committed source"):
+            validate_sources(self.root, {name: {2: 1}}, "web", angular_report=True)
+        self.write(name, b'[1]\n')
+        with self.assertRaisesRegex(ValueError, "committed bytes"):
+            validate_sources(self.root, {name: {1: 1}}, "web", angular_report=True)
+        self.git("rm", "-f", name)
+        with self.assertRaisesRegex(ValueError, "Unexpected native"):
+            validate_sources(self.root, {name: {1: 1}}, "web", angular_report=True)
 
     def test_dirty_source_refused(self):
         self.write("src/a.py", b"# comment\nvalue = 2\n")
