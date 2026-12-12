@@ -17,6 +17,11 @@ SPEC = importlib.util.spec_from_file_location("aq_receipt_comparison", MODULE_PA
 aq = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(aq)
 
+QUEUE_PATH = Path(__file__).with_name("compare-queue-receipts.py")
+QUEUE_SPEC = importlib.util.spec_from_file_location("aq_queue_comparison", QUEUE_PATH)
+queue = importlib.util.module_from_spec(QUEUE_SPEC)
+QUEUE_SPEC.loader.exec_module(queue)
+
 
 def encode(value):
     return json.dumps(value, separators=(",", ":")).encode()
@@ -340,6 +345,131 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(invalid.returncode, 2)
             self.assertEqual(invalid.stdout, "")
             self.assertNotIn(str(root), invalid.stderr)
+
+
+
+class QueueComparisonTests(unittest.TestCase):
+    def setUp(self):
+        original = plan()
+        self.plan = {
+            "schemaVersion": 1, "treatment": "2435", "binary": original["control"],
+            "driverSha256": original["driverSha256"],
+            "fixtureArtifactSha256": original["fixtureArtifactSha256"],
+            "normalizedConfigSha256": "3" * 64,
+        }
+        self.rows = [receipt(original, i, "control", 930 if enabled else 1000, 800)
+                     for i, enabled in enumerate(queue.ORDER)]
+        self.raw = [ndjson(row) for row in self.rows]
+        self.observations = [self.observation(i, enabled) for i, enabled in enumerate(queue.ORDER)]
+
+    def observation(self, index, enabled):
+        return {
+            "schemaVersion": 1, "measurementSha256": sha256(self.raw[index]).hexdigest(),
+            "binary": self.plan["binary"].copy(),
+            "normalizedConfigSha256": self.plan["normalizedConfigSha256"],
+            "environmentName": "Test", "browserSmokeSeedEnabled": True,
+            "queueFlagEnabled": enabled, "queueRegistered": enabled,
+            "directAdmissionEntries": 0 if enabled else 10000,
+            "queueAcquisitions": 10000 if enabled else 0,
+            "runtimeEvidenceSha256": sha256(f"runtime-{index}".encode()).hexdigest(),
+            "routeEvidenceSha256": sha256(f"route-{index}".encode()).hexdigest(),
+        }
+
+    def evaluate(self, size=8):
+        return queue.evaluate(self.plan, self.raw[:size],
+                              [encode(row) for row in self.observations[:size]])
+
+    def test_same_binary_both_orders_and_control_only(self):
+        result = self.evaluate()
+        self.assertTrue(result["repeatabilityEstablished"])
+        self.assertTrue(result["numericalImprovement"])
+        self.assertTrue(result["allRecordedWorkloadCriteriaMet"])
+        self.assertEqual(result["arms"][5]["arm"], "queue_enabled")
+        self.assertEqual(result["arms"][7]["arm"], "queue_disabled")
+        self.assertEqual(result["performanceQualification"], "NOT_EVALUATED")
+        self.assertEqual(result["releaseDisposition"], "RELEASE_NO_GO")
+        self.assertIsNone(self.evaluate(4)["numericalImprovement"])
+
+    def test_reviewed_plan_digest_and_closed_schema(self):
+        raw = encode(self.plan)
+        self.assertEqual(queue.load_plan(raw, sha256(raw).hexdigest()), self.plan)
+        with self.assertRaises(ValueError):
+            queue.load_plan(raw, "0" * 64)
+        for change in ({"treatment": "2394"}, {"schemaVersion": True}, {"extra": False}):
+            changed = encode({**self.plan, **change})
+            with self.assertRaises(ValueError):
+                queue.load_plan(changed, sha256(changed).hexdigest())
+
+    def test_observation_requires_exact_binary_and_normalized_configuration(self):
+        for key, value in (("binary", {**self.plan["binary"], "applicationArtifactSha256": "9" * 64}),
+                           ("normalizedConfigSha256", "9" * 64), ("measurementSha256", "9" * 64)):
+            with self.subTest(key=key):
+                row = {**self.observations[5], key: value}
+                with self.assertRaises(ValueError):
+                    queue.read_arm(self.raw[5], encode(row), self.plan, True)
+
+    def test_effective_fixture_flag_and_registration_fail_closed(self):
+        for key, value in (("environmentName", "Production"), ("browserSmokeSeedEnabled", False),
+                           ("queueFlagEnabled", False), ("queueRegistered", False),
+                           ("queueFlagEnabled", 1), ("schemaVersion", True)):
+            with self.subTest(key=key):
+                row = {**self.observations[5], key: value}
+                with self.assertRaises(ValueError):
+                    queue.read_arm(self.raw[5], encode(row), self.plan, True)
+        row = {**self.observations[0], "queueRegistered": True}
+        with self.assertRaises(ValueError):
+            queue.read_arm(self.raw[0], encode(row), self.plan, False)
+
+    def test_route_observation_counts_are_not_inferred_from_successes(self):
+        for index, enabled, key, value in (
+            (5, True, "queueAcquisitions", 9999), (5, True, "directAdmissionEntries", 1),
+            (5, True, "queueAcquisitions", 10001), (5, True, "queueAcquisitions", True),
+            (0, False, "queueAcquisitions", 1), (0, False, "directAdmissionEntries", 0),
+            (0, False, "directAdmissionEntries", -1)):
+            with self.subTest(index=index, key=key, value=value):
+                row = {**self.observations[index], key: value}
+                with self.assertRaises(ValueError):
+                    queue.read_arm(self.raw[index], encode(row), self.plan, enabled)
+
+    def test_missing_or_reused_independent_evidence_rejected(self):
+        for key in ("runtimeEvidenceSha256", "routeEvidenceSha256"):
+            row = {**self.observations[5], key: None}
+            with self.assertRaises(ValueError):
+                queue.read_arm(self.raw[5], encode(row), self.plan, True)
+        self.observations[1]["routeEvidenceSha256"] = self.observations[0]["routeEvidenceSha256"]
+        with self.assertRaisesRegex(ValueError, "reused"):
+            self.evaluate()
+        with self.assertRaises(ValueError):
+            queue.evaluate(self.plan, self.raw[:4], [encode(self.observations[0])])
+
+    def test_original_workload_and_reconciliation_cannot_be_weakened(self):
+        self.rows[0][0]["submissionOffers"] = 9999
+        self.raw[0] = ndjson(self.rows[0])
+        self.observations[0] = self.observation(0, False)
+        with self.assertRaisesRegex(ValueError, "workload"):
+            self.evaluate(4)
+        self.rows[0][0]["submissionOffers"] = 10000
+        self.rows[0][2]["sameReceipts"] = False
+        self.raw[0] = ndjson(self.rows[0])
+        self.observations[0] = self.observation(0, False)
+        with self.assertRaisesRegex(ValueError, "PostgreSQL"):
+            self.evaluate(4)
+
+    def test_reverse_order_and_receipt_binding_are_required(self):
+        self.observations[5], self.observations[7] = self.observations[7], self.observations[5]
+        with self.assertRaisesRegex(ValueError, "bound"):
+            self.evaluate()
+
+    def test_queue_arithmetic_does_not_override_workload_failure(self):
+        original = plan()
+        self.rows[5] = receipt(original, 5, "control", 930, 800, submissions=9999)
+        self.raw[5] = ndjson(self.rows[5])
+        self.observations[5] = self.observation(5, True)
+        self.observations[5]["queueAcquisitions"] = 9999
+        result = self.evaluate()
+        self.assertFalse(result["numericalImprovement"])
+        self.assertFalse(result["treatmentWorkloadCriteriaMet"])
+        self.assertEqual(result["performanceQualification"], "NOT_EVALUATED")
 
 
 if __name__ == "__main__":

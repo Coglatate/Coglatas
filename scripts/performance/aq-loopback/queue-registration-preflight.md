@@ -38,3 +38,30 @@ offer/drain window. Independently verify the effective binary/flags, exclusive
 fixture, absence of other admissions, observer window and retained evidence
 before creating a comparison observation. No timed workload or qualification
 is performed by this change.
+
+## Complete process route capture and offline observation
+
+In a dedicated Test loopback host, set AQ_DIAGNOSTIC_ROUTE_RECEIPT to a
+fresh absolute path in the private fixture directory, in addition to the
+existing guarded host metrics configuration and the route observation flag.
+The startup hook captures process-lifetime route counts, first/last UTC
+timestamps, clock order, and invalid measurement count. It creates a
+closed sidecar only on final flush. A killed/incomplete process does not
+supply a completed capture. The sidecar has no per-request records.
+
+Keep the host running from before driver setup until after reconciliation,
+then stop it cleanly. Do not send any other admission traffic to that host.
+Retain independent evidence of actual effective runtime configuration,
+binary identity, and a stable common UTC clock. The offline
+collect-queue-observation.py tool requires that independent closed runtime
+record (the comparison observation's binary, configuration, environment
+and flags, plus measurementSha256, schemaVersion and
+routeObservationEnabled=true; omit route counts and evidence digests).
+It hashes the actual input bytes and verifies complete host capture,
+strictly interior route timestamps, valid counters, the original
+measurement receipt, and the evaluator's flag and invocation-count
+contract. A boundary or out-of-window invocation invalidates the arm;
+nothing is subtracted or estimated. No actual runtime identity or clock
+attestation is synthesized. This remains an unqualified measurement
+candidate; same-host clock evidence, exact runtime records, complete
+fixture isolation, and the existing run admission criteria are mandatory.
