@@ -121,6 +121,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 [Answer(first, false)]);
             var early = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, compositionRequest);
             Assert.Equal([first], early.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+            var typedEarly = Assert.IsType<AqBranchReviewCompositionPreview>(
+                early.Deserialize<AqBranchReviewCompositionPreview>(JsonSerializerOptions.Web));
+            Assert.Equal(binding, typedEarly.Binding);
+            Assert.Equal(snapshotId, typedEarly.SnapshotId);
+            Assert.Equal(digest, typedEarly.SnapshotDigest);
+            Assert.Matches("^[0-9a-f]{64}$", typedEarly.CandidateSchemaDigest);
+            Assert.Equal([first], typedEarly.ReachedFields);
+            Assert.Null(typedEarly.Error);
+            Assert.Null(typedEarly.FieldKey);
+            Assert.Null(typedEarly.GraphVersionId);
             var rejectedAnswer = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, compositionRequest with
             {
                 Answers = [Answer(first, false), Answer("reflection", "Skipped")],
@@ -133,6 +143,12 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(["first", "details", "reflection"], fallthrough.GetProperty("reachedFields")
                 .EnumerateArray().Select(field => field.GetString()));
             Assert.Equal("required", fallthrough.GetProperty("error").GetString());
+            var typedFallthrough = Assert.IsType<AqBranchReviewCompositionPreview>(
+                fallthrough.Deserialize<AqBranchReviewCompositionPreview>(JsonSerializerOptions.Web));
+            Assert.Equal("required", typedFallthrough.Error);
+            Assert.Equal("reflection", typedFallthrough.FieldKey);
+            Assert.Equal(typedEarly.CandidateSchemaDigest, typedFallthrough.CandidateSchemaDigest);
+            Assert.Equal(["first", "details", "reflection"], typedFallthrough.ReachedFields);
             Assert.Equal(early.GetProperty("candidateSchemaDigest").GetString(), fallthrough.GetProperty("candidateSchemaDigest").GetString());
             Assert.NotEqual(originalPublic.GetProperty("schemaDigest").GetString(), early.GetProperty("candidateSchemaDigest").GetString());
             await AssertWriteStatus(HttpStatusCode.Conflict, compositionRoute, compositionRequest with
@@ -278,6 +294,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             };
             var firstChosen = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, chosen);
             Assert.Equal(firstGraph.Id, firstChosen.GetProperty("graphVersionId").GetGuid());
+            var typedChosen = Assert.IsType<AqBranchReviewCompositionPreview>(
+                firstChosen.Deserialize<AqBranchReviewCompositionPreview>(JsonSerializerOptions.Web));
+            Assert.Equal(firstGraph.Id, typedChosen.GraphVersionId);
             Assert.Equal([first], firstChosen.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
             var secondChosen = await WriteAsync(host.Client, HttpMethod.Post, compositionRoute, chosen with
             {

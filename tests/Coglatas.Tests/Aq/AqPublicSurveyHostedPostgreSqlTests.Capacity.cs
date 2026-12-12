@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
@@ -84,6 +85,18 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.True(rollup.GetProperty("capacityTotalsAgree").GetBoolean());
                 Assert.Equal(1, rollup.GetProperty("campaigns").GetProperty("exhaustedCount").GetInt32());
                 Assert.Equal(2, rollup.GetProperty("targets").GetProperty("scopeCount").GetInt32());
+                var typedHealth = Assert.IsType<AqEventCapacityHealth>(
+                    rollup.Deserialize<AqEventCapacityHealth>(JsonSerializerOptions.Web));
+                Assert.False(typedHealth.Archived);
+                Assert.Equal("2", typedHealth.CumulativeAcceptedCount);
+                Assert.True(typedHealth.CapacityTotalsAgree);
+                Assert.Equal(1L, typedHealth.Campaigns.ScopeCount);
+                Assert.Equal(0L, typedHealth.Campaigns.UnreconciledCount);
+                Assert.Equal(1L, typedHealth.Campaigns.ExhaustedCount);
+                Assert.Equal(2L, typedHealth.Targets.ScopeCount);
+                Assert.Equal(0L, typedHealth.Targets.UnreconciledCount);
+                Assert.Equal((firstTarget.AcceptedResponseCount >= 2 ? 1L : 0L) +
+                    (secondTarget.AcceptedResponseCount >= 2 ? 1L : 0L), typedHealth.Targets.ExhaustedCount);
                 Assert.DoesNotContain(first.TargetId.ToString(), rollup.GetRawText(), StringComparison.Ordinal);
             }
             using (var anonymous = await guestA.GetAsync(healthPath))
