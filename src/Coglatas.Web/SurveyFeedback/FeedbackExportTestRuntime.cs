@@ -69,19 +69,13 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
             throw new InvalidOperationException("Durable export test composition requires an isolated Linux test fixture.");
         }
 
-        FeedbackExportLocalStorageHosting.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
+        if (services.Any(item => !item.IsKeyedService &&
+            (item.ServiceType == typeof(IFeedbackExportEnrollment) ||
+             item.ServiceType == typeof(FeedbackExportTestRuntime))))
+            throw new InvalidOperationException("Durable export test enrollment must have one fixture owner.");
+
+        FeedbackExportRequestHosting.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
         services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
-        services.AddScoped<IFeedbackExportWorkSource>(provider => provider.GetRequiredService<FeedbackCsvService>());
-        services.AddScoped<IFeedbackExportExecutionStore, EfFeedbackExportExecutionStore>();
-        services.AddScoped<IFeedbackExportReservationStore, EfFeedbackExportReservationStore>();
-        services.AddScoped<IFeedbackExportStoredGrantBoundary, EfFeedbackExportStoredGrantBoundary>();
-        services.AddScoped<IFeedbackExportStoredDeliveryBoundary, EfFeedbackExportStoredDeliveryBoundary>();
-        services.AddScoped<IFeedbackExportStoredMutationBoundary, EfFeedbackExportStoredMutationBoundary>();
-        services.AddScoped<FeedbackExportStoredGrantIssuer>();
-        services.AddScoped<FeedbackExportStoredDelivery>();
-        services.AddScoped<FeedbackExportArtifactRenderer>();
-        services.AddScoped<FeedbackExportWorkExecutor>();
-        services.AddScoped<FeedbackExportSessionWorkRunner>();
         services.AddScoped<FeedbackExportTestRuntime>();
     }
 }
