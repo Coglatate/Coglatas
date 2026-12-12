@@ -72,7 +72,7 @@ describe('AQ project event draft entry', () => {
     read.mockReturnValue(of({ canCreateEvent: false }));
     http.expectNone('/api/projects');
     load();
-    expect(read).toHaveBeenCalledExactlyOnceWith('projects/' + project + '/aq-event-creation-access', { workspaceId: workspace });
+    expect(read).toHaveBeenCalledExactlyOnceWith('projects/aq-event-creation-access', { projectId: project, workspaceId: workspace });
     expect(find('aq-event-create')).toBeNull();
     expect(element.textContent).toContain('Event creation or AQ management is not available');
     http.expectNone({ method: 'POST', url: '/api/events' });

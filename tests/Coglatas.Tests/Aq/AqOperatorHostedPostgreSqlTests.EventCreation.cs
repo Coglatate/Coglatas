@@ -14,13 +14,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             string Access(Guid workspaceId, Guid projectId) =>
-                $"/api/v1/core/projects/{projectId:D}/aq-event-creation-access?workspaceId={workspaceId:D}";
+                $"/api/v1/core/projects/aq-event-creation-access?projectId={projectId:D}&workspaceId={workspaceId:D}";
 
             var route = Access(project.WorkspaceId, project.Id);
             using (var anonymous = await host.Client.GetAsync(route))
                 Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
 
             await host.LoginAsync();
+            using (var invalidProject = await host.Client.GetAsync(
+                $"/api/v1/core/projects/aq-event-creation-access?projectId=invalid&workspaceId={project.WorkspaceId:D}"))
+                Assert.Equal(HttpStatusCode.BadRequest, invalidProject.StatusCode);
+
             Assert.False((await GetAsync(host.Client, route)).GetProperty("canCreateEvent").GetBoolean());
             await GrantOperatorAsync(database, host, project);
             var allowed = await GetAsync(host.Client, route);
@@ -44,8 +48,22 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
                 var id = body.RootElement.GetProperty("id").GetGuid();
                 Assert.Equal(project.Id, body.RootElement.GetProperty("projectId").GetGuid());
-                using var management = await host.Client.GetAsync($"/api/v1/core/events/{id:D}/feedback-settings");
-                Assert.Equal(HttpStatusCode.OK, management.StatusCode);
+                var eventRoute = $"/api/v1/core/events/{id:D}";
+                Assert.Empty((await GetAsync(host.Client, eventRoute + "/presentations")).GetProperty("items").EnumerateArray());
+                Assert.Empty((await GetAsync(host.Client, eventRoute + "/survey-campaigns")).GetProperty("items").EnumerateArray());
+
+                var settingsRoute = eventRoute + "/feedback-settings";
+                using (var unconfigured = await host.Client.GetAsync(settingsRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, unconfigured.StatusCode);
+                await WriteAsync(host.Client, HttpMethod.Patch, settingsRoute, new
+                {
+                    expectedVersionNo = 1L,
+                    startAt = activity.StartsAt,
+                    endAt = activity.EndsAt,
+                    timeZone = "UTC",
+                    nameMode = "anonymous"
+                });
+                Assert.Equal(2, (await GetAsync(host.Client, settingsRoute)).GetProperty("versionNo").GetInt64());
                 await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
                 var draft = await db.ActivityEvents.AsNoTracking().SingleAsync(row => row.Id == id);
                 Assert.Equal(EventStatus.Draft, draft.Status);

@@ -8,7 +8,7 @@ import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AqApi, aqSegment } from './aq-api';
+import { AqApi } from './aq-api';
 
 const pageSize = 25;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -187,7 +187,7 @@ export class AqEventCreatePanel {
   }, { equal: (previous, next) => previous?.key === next?.key });
   private readonly accessState = toSignal(toObservable(this.chosen).pipe(
     switchMap(query => query ? this.api.read<{ canCreateEvent: boolean }>(
-      'projects/' + aqSegment(query.projectId) + '/aq-event-creation-access', { workspaceId: query.workspaceId },
+      'projects/aq-event-creation-access', { projectId: query.projectId, workspaceId: query.workspaceId },
     ).pipe(
       map(response => ({ key: query.key, allowed: typeof response?.canCreateEvent === 'boolean' ? response.canCreateEvent : null, loading: false })),
       catchError(() => of<AccessResult>({ key: query.key, allowed: null, loading: false })),

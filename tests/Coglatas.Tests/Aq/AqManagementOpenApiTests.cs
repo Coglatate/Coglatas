@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(78, operations.Length);
+        Assert.Equal(79, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -88,7 +88,7 @@ public sealed class AqManagementOpenApiTests
         var accessProperty = Assert.Single(EnvelopeData(root, workspaceAccess, "200").EnumerateObject());
         Assert.Equal("canOpenCatalogue", accessProperty.Name);
         Assert.Equal("boolean", accessProperty.Value.GetProperty("type").GetString());
-        var eventCreationAccess = paths.GetProperty("/api/v1/core/projects/{projectId}/aq-event-creation-access")
+        var eventCreationAccess = paths.GetProperty("/api/v1/core/projects/aq-event-creation-access")
             .GetProperty("get").GetProperty("responses");
         var eventAccessProperty = Assert.Single(EnvelopeData(root, eventCreationAccess, "200").EnumerateObject());
         Assert.Equal("canCreateEvent", eventAccessProperty.Name);

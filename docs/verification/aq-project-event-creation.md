@@ -5,7 +5,7 @@ creation panel. It enumerates only the selected Workspace's authorized Project
 page, and validates the selected Project's current view and event-creation
 authority, active Workspace contribution authority, and Workspace-scoped
 survey.manage grant through the boolean-only protected
-GET /api/v1/core/projects/{projectId}/aq-event-creation-access?workspaceId=...
+GET /api/v1/core/projects/aq-event-creation-access?projectId=...&workspaceId=...
 projection. Missing, mismatched or unauthorized resources produce the same
 false result; the read grants no authority.
 
