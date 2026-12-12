@@ -1,0 +1,55 @@
+name: OIDC latest Main reconciliation inventory (temporary)
+on:
+  push:
+    branches: ['verification/google-oidc-latest-main-reconciliation-20261212']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inventory exact upstream changes and trial integration
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess, re, collections
+          checkpoint = '5fb6f2ffa14e556f0bd53426a2b61759fa0ea4c8'
+          upstream = '21dcf72ab12900e1de774b5900c39ea88a9ec819'
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          assert git('diff', '--name-only', checkpoint, 'HEAD') == '.github/workflows/temporary-google-oidc-latest-main-reconciliation.yml'
+          base = git('merge-base', checkpoint, upstream)
+          assert base == 'bef4876998f5edf1eb9b51e2fe84f1be2eb50742'
+          def changes(a,b):
+              return set(git('diff', '--name-only', a,b).splitlines())
+          left=changes(base,checkpoint)
+          right=changes(base,upstream)
+          overlap=sorted(left & right)
+          print('OIDC_RECONCILIATION_SCOPE '+json.dumps({'base':base,'checkpoint':checkpoint,'upstream':upstream,'upstreamCommits':int(git('rev-list','--count',base+'..'+upstream)),'upstreamFiles':len(right),'oidcFiles':len(left),'overlap':overlap},sort_keys=True))
+          def migrations(ref):
+              return sorted(p for p in git('ls-tree','-r','--name-only',ref,'src/Coglatas.Infrastructure/Persistence/Migrations').splitlines() if re.search(r'/\d{14}_[^/]+\.cs$',p) and not p.endswith('.Designer.cs'))
+          upstream_migrations=migrations(upstream)
+          checkpoint_migrations=migrations(checkpoint)
+          print('OIDC_MIGRATION_INVENTORY '+json.dumps({'upstreamAdded':sorted(set(upstream_migrations)-set(migrations(base))),'oidcAdded':sorted(set(checkpoint_migrations)-set(migrations(base))),'upstreamLatest':upstream_migrations[-1:],'oidcLatest':checkpoint_migrations[-1:]},sort_keys=True))
+          git('checkout','--detach',checkpoint)
+          subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',upstream],check=False,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          conflicts=git('diff','--name-only','--diff-filter=U').splitlines()
+          print('OIDC_RECONCILIATION_CONFLICTS '+json.dumps({'count':len(conflicts),'paths':conflicts},sort_keys=True))
+          if conflicts:
+              for path in conflicts:
+                  unmerged=git('ls-files','-u','--',path)
+                  print('OIDC_CONFLICT_STAGES '+json.dumps({'path':path,'stages':unmerged.splitlines()},sort_keys=True))
+              git('merge','--abort')
+              print('RESULT=RECONCILIATION_REQUIRED')
+          else:
+              assert git('rev-parse','MERGE_HEAD') == upstream
+              tree=git('write-tree')
+              print('OIDC_CLEAN_MERGE_TREE '+tree)
+              git('merge','--abort')
+              print('RESULT=CLEAN_MERGE_REQUIRES_QUALIFICATION')
+          PY
