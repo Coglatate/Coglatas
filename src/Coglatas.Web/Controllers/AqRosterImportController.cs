@@ -128,7 +128,7 @@ public sealed class AqRosterImportController(
         AqRosterNormalizedRows? normalized;
         try
         {
-            using var stream = file.OpenReadStream();
+            await using var stream = file.OpenReadStream();
             normalized = AqRosterRowNormalizer.Normalize(AqRosterWorkbook.Read(stream, Columns, cancellationToken), cancellationToken);
         }
         catch (Exception error) when (error is InvalidDataException or XmlException)

@@ -13,9 +13,9 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string DraftsVersion = "aq-question-drafts-v4";
     private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
-    internal const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
+    private const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
     internal const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
-    internal const string TestPublicationBindingVersion = "aq-test-publication-binding-v13";
+    private const string TestPublicationBindingVersion = "aq-test-publication-binding-v13";
     private const string ExportArtifactReservationVersion = "aq-export-artifact-reservations-v12";
     private const string ReceptionStopIntentVersion = "aq-reception-stop-intents-v10";
     private const string ReceptionNoticeVersion = "aq-reception-notices-v9";

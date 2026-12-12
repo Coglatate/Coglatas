@@ -25,8 +25,8 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
                 throw new InvalidOperationException("Tenant identity is immutable.");
         }
     }
-    public Guid? FormDefinitionId { get; private set; }
-    public Guid? SurveyTargetId { get; private set; }
+    public Guid? FormDefinitionId { get; private init; }
+    public Guid? SurveyTargetId { get; private init; }
     public long Revision { get; private set; }
     public DateTimeOffset? ArchivedAtUtc { get; private set; }
     public string QuestionsJson { get; private set; } = "[]";

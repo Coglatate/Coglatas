@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -71,7 +72,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var next = await GetAsync(host.Client, history + "?category=draft&pageSize=2&cursor=" + cursor);
             entries.AddRange(next.GetProperty("items").EnumerateArray());
             Assert.Equal(4, entries.Select(entry => entry.GetProperty("id").GetGuid()).Distinct().Count());
-            Assert.Equal(new[] { "draft-archived", "draft-restored", "draft-saved", "draft-saved" },
+            Assert.Equal(["draft-archived", "draft-restored", "draft-saved", "draft-saved"],
                 entries.Select(entry => entry.GetProperty("kind").GetString()!).Order(StringComparer.Ordinal));
             Assert.All(entries, entry => Assert.True(entry.GetProperty("draftRevision").GetInt64() > 0));
             var timestamps = entries.Select(entry => entry.GetProperty("recordedAtUtc").GetDateTimeOffset()).ToArray();
@@ -81,6 +82,12 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var publicationEntry = Assert.Single(publication.GetProperty("items").EnumerateArray());
             Assert.Equal(versionId, publicationEntry.GetProperty("publicationId").GetGuid());
             Assert.Equal(revision, publicationEntry.GetProperty("draftRevision").GetInt64());
+            var typedPublication = Assert.IsType<AqFormHistoryItem>(
+                publicationEntry.Deserialize<AqFormHistoryItem>(JsonSerializerOptions.Web));
+            Assert.Equal(versionId, typedPublication.PublicationId);
+            Assert.Equal(revision, typedPublication.DraftRevision);
+            Assert.Equal("published", typedPublication.Kind);
+            Assert.Equal(host.Actor.Id, typedPublication.ActorRef);
             var detailRoute = $"{history}/publications/{versionId:D}";
             var immutable = await GetAsync(host.Client, detailRoute);
             var field = Assert.Single(immutable.GetProperty("fields").EnumerateArray());

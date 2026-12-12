@@ -1,0 +1,174 @@
+name: AQ Azure CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: aq-azure-production
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: >-
+      github.repository == 'Coglatate/Coglatas' &&
+      github.ref == 'refs/heads/main' &&
+      vars.AQ_AZURE_CD_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 185
+    outputs:
+      admitted: ${{ steps.select.outputs.admitted }}
+      sha: ${{ steps.select.outputs.sha }}
+      run_id: ${{ steps.select.outputs.run_id }}
+      attempt: ${{ steps.select.outputs.attempt }}
+    steps:
+      - name: Wait for successful Main CI for this exact push
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          deadline=$((SECONDS + 10800))
+          while (( SECONDS < deadline )); do
+            current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+            if [[ "$current" != "$sha" ]]; then
+              echo "This Main revision was superseded; no deployment."
+              exit 0
+            fi
+            run="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/main-build-artifacts.yml/runs" \
+              -f branch=main -f event=push -f head_sha="$sha" -f per_page=1 \
+              --jq '.workflow_runs[0]')"
+            if [[ -n "$run" && "$run" != null ]]; then
+              jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" \
+                '.head_sha == $sha and .head_branch == "main" and .event == "push" and .head_repository.full_name == $repo' \
+                <<<"$run" >/dev/null
+              if [[ "$(jq -r .status <<<"$run")" == completed ]]; then
+                if [[ "$(jq -r .conclusion <<<"$run")" != success ]]; then
+                  echo "Main CI did not succeed; no deployment."
+                  if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+                    exit 1
+                  fi
+                  exit 0
+                fi
+                run_id="$(jq -r .id <<<"$run")"
+                attempt="$(jq -r .run_attempt <<<"$run")"
+                [[ "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+                printf 'admitted=true\nsha=%s\nrun_id=%s\nattempt=%s\n' "$sha" "$run_id" "$attempt" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              echo "Main CI has not yet succeeded; dispatch again after it passes."
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "Timed out waiting for Main CI; no deployment."
+          exit 1
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.admitted == 'true'
+    runs-on: ubuntu-24.04
+    environment: aq-azure-production
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      CANDIDATE_SHA: ${{ needs.gate.outputs.sha }}
+      SOURCE_RUN: ${{ needs.gate.outputs.run_id }}
+      SOURCE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
+      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
+      AZURE_CORE_OUTPUT: none
+    steps:
+      - name: Checkout qualified Main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download qualified runtime from exact Main CI run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main-build-artifacts
+          run-id: ${{ needs.gate.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/aq-main-artifact
+
+      - name: Verify and package exact runtime and migration source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$CANDIDATE_SHA" ]]
+          artifact="$RUNNER_TEMP/aq-main-artifact"
+          [[ "$(cat "$artifact/source-sha")" == "$CANDIDATE_SHA" ]]
+          [[ "$(cat "$artifact/runtime-image-name")" == "coglatas-main-runtime:$CANDIDATE_SHA" ]]
+          [[ "$(cat "$artifact/runtime-image-id")" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test -s "$artifact/runtime-image.tar.gz"
+          bundle="$RUNNER_TEMP/aq-bundle"
+          mkdir -m 700 "$bundle"
+          cp "$artifact"/{source-sha,runtime-image-name,runtime-image-id,runtime-image.tar.gz} "$bundle/"
+          git archive --format=tar.gz --output="$bundle/source.tar.gz" HEAD
+          tar -cf "$RUNNER_TEMP/aq-bundle.tar" -C "$bundle" \
+            source-sha runtime-image-name runtime-image-id runtime-image.tar.gz source.tar.gz
+          sha256sum "$RUNNER_TEMP/aq-bundle.tar" | cut -d ' ' -f 1 > "$RUNNER_TEMP/aq-bundle.sha256"
+
+      - name: Login to Azure through protected OIDC identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Recheck admission and transfer private bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash deploy/azure/check-candidate.sh
+          [[ "$AZURE_STORAGE_ACCOUNT" =~ ^[a-z0-9]{3,24}$ ]]
+          [[ "$AZURE_STORAGE_CONTAINER" =~ ^[a-z0-9-]{3,63}$ ]]
+          [[ -n "$AZURE_RESOURCE_GROUP" && -n "$AZURE_VM_NAME" ]]
+          blob="aq/$CANDIDATE_SHA/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
+          az storage blob upload --auth-mode login --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" --name "$blob" \
+            --file "$RUNNER_TEMP/aq-bundle.tar" --overwrite false --only-show-errors --output none
+          printf '%s\n' "$blob" > "$RUNNER_TEMP/aq-blob"
+
+      - name: Execute VM deployment and verify acknowledgement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash deploy/azure/check-candidate.sh
+          blob="$(cat "$RUNNER_TEMP/aq-blob")"
+          digest="$(cat "$RUNNER_TEMP/aq-bundle.sha256")"
+          # Only validated non-secret arguments are passed to the VM agent.
+          [[ "$blob" =~ ^aq/[0-9a-f]{40}/[0-9]+-[0-9]+\.tar$ ]]
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          response="$(az vm run-command invoke --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_VM_NAME" --command-id RunShellScript \
+            --scripts @deploy/azure/receive.sh \
+            --parameters "$AZURE_STORAGE_ACCOUNT" "$AZURE_STORAGE_CONTAINER" "$blob" "$digest" "$CANDIDATE_SHA" \
+            --only-show-errors --output json)"
+          # Action Run Command may report an ARM success even if the script fails.
+          jq -er --arg marker "AQ_DEPLOY_OK $CANDIDATE_SHA $digest" \
+            '[.value[] | select(.code | ascii_downcase | endswith("/stdout/succeeded")) | .message | split("\n")[] | select(. == $marker)] | length == 1' \
+            <<<"$response" >/dev/null
+          printf 'Deployed qualified Main %s (CI run %s, attempt %s).\n' \
+            "$CANDIDATE_SHA" "$SOURCE_RUN" "$SOURCE_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"

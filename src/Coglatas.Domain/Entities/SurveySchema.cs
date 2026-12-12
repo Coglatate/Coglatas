@@ -401,6 +401,6 @@ public sealed class PublishedSurveySchemaField : AuditableEntity, ITenantEntity
     }
     public Guid PublishedSurveySchemaId { get; private set; }
     public Guid FormFieldDefinitionId { get; private set; }
-    public int SortOrder { get; private set; }
+    public int SortOrder { get; private init; }
     public FormFieldDefinition? FormFieldDefinition { get; private set; }
 }

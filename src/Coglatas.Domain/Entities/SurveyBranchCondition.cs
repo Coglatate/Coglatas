@@ -70,9 +70,9 @@ public abstract class SurveyBranchCondition
     internal static bool AreProvablyDisjoint(SurveyBranchCondition left, SurveyBranchCondition right) =>
         (left, right) switch
         {
-            (GroupCondition any, _) when !any.MatchAll =>
+            (GroupCondition { MatchAll: false } any, _) =>
                 any.Children.All(child => AreProvablyDisjoint(child, right)),
-            (_, GroupCondition any) when !any.MatchAll =>
+            (_, GroupCondition { MatchAll: false } any) =>
                 any.Children.All(child => AreProvablyDisjoint(left, child)),
             (GroupCondition all, _) =>
                 all.Children.Any(child => AreProvablyDisjoint(child, right)),
