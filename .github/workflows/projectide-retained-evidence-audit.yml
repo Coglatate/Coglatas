@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [2546-entry, 2228-entry, 2228-parity, 2228-messaging]
+        case: [2228-current-entry, 2228-current-parity, 2228-current-messaging]
     steps:
       - name: Checkout diagnostic verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,7 +24,7 @@ jobs:
       - name: Checkout landed canonical validators
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '35d236616fbe8904bb88758da6091b0bbe9388c9'
+          ref: '959d6775fe847aa574d2b205dcddc0a456b37553'
           persist-credentials: false
           path: canonical
       - name: Verify original retained archives without modifying candidate
@@ -34,7 +34,7 @@ jobs:
           CASE: ${{ matrix.case }}
         run: |
           set -euo pipefail
-          test "$(git -C canonical rev-parse HEAD)" = '35d236616fbe8904bb88758da6091b0bbe9388c9'
+          test "$(git -C canonical rev-parse HEAD)" = '959d6775fe847aa574d2b205dcddc0a456b37553'
           python3 -B verifier/scripts/ci/test-diagnostic-projectide-retained-evidence-20261211.py -v
           python3 -B verifier/scripts/ci/diagnostic-projectide-retained-evidence-20261211.py "$CASE" canonical "$RUNNER_TEMP/receipt.json"
           git -C canonical diff --exit-code HEAD --

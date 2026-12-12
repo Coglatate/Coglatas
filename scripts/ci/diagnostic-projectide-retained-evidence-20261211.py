@@ -13,6 +13,8 @@ REPO = "Coglatate/Coglatas"
 REPO_ID = 1261244608
 BASE = "35d236616fbe8904bb88758da6091b0bbe9388c9"
 CASES = json.loads(r'''{"2546-entry":{"run":48579963406,"head":"36ac3777fa7b889d89433f6f6862c74186d9d0dd","merge":"ed8ea26588c36b2f37ece2331dd9109dc8de6271","tree":"b21e3e722c0def5f5c830166ff9f678499488c41","mode":"entry","archives":[[16423335054,"projectide-pure-entry-ubuntu-24.04-1",1151566,"2e99a3342bbb5c154c036ee4e6340bb01404ba04107056f3b43b8b6fa781b7a3"],[16421717256,"projectide-pure-entry-windows-latest-1",1150168,"b7a261603044219c4fa7114cb4e4673c45237bc00c7dda70d6c65d2981c65113"]]},"2228-entry":{"run":48663436274,"head":"4cc5b6de6fccd90879cd6366913fa7c09fd87e27","merge":"7792032678e9278f762d923e6b989e3a4633e2bf","tree":"fde2605b0c82e4a7b04f399f983b90ef1a8c8a9e","mode":"entry","archives":[[16463759080,"projectide-pure-entry-ubuntu-24.04-1",1150991,"ca15ed2f52cea123520dfbfdba720d0bebbc8584504536406edc95272013d5de"],[16463389349,"projectide-pure-entry-windows-latest-1",1149747,"2abbddf0f30c5ea9a993699c58ba3a3dad61cfd3bd525ae44ca263e976b99fd0"]]},"2228-parity":{"run":48663436332,"head":"4cc5b6de6fccd90879cd6366913fa7c09fd87e27","merge":"7792032678e9278f762d923e6b989e3a4633e2bf","tree":"fde2605b0c82e4a7b04f399f983b90ef1a8c8a9e","mode":"parity","archives":[[16464726196,"projectide-prototype-ubuntu-24.04-1",1985950,"c8d32b2ae17371947c68bbf9105486737557fbd06ac2fc22ecb501d37d02e1ed"],[16463499803,"projectide-prototype-windows-latest-1",1982026,"5ef59721f8b5e0f18b9348369159f463d0c7fc655c016d1b55fafa8452a6fdb8"]]},"2228-messaging":{"run":48663436431,"head":"4cc5b6de6fccd90879cd6366913fa7c09fd87e27","merge":"7792032678e9278f762d923e6b989e3a4633e2bf","tree":"fde2605b0c82e4a7b04f399f983b90ef1a8c8a9e","mode":"messaging","archives":[[16464504712,"functional-lane-functional-fast-collaboration-1",459,"a9898a01bf50f4e7bb642c28f8931d52804230032ac0234808bfbfcc6e503eca"],[16462868879,"functional-execution-diagnostics-functional-fast-collaboration-1",133748,"6030344c7e1762faca8f8373d2674051fd54834b777429cc403ecafd1d8ec8bd"],[16471242964,"functional-lane-functional-fast-collaboration-2",454,"3390d974af9ff115c11c93f3156b39b20d9b9b722a289a3953c489636f047ba5"],[16471673537,"functional-execution-diagnostics-functional-fast-collaboration-2",2562,"acb3f19ca7a391f613f07a2df1f176e0780519577193f11d0dc334c443517979"]]}}''')
+# Later source-bound cases retain historical cases and their original base.
+CASES.update(json.loads(r'''{"2228-current-entry":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48987061015,"head":"a12134cd755c365829db2c28b9f1900e271cac3e","merge":"44a9c579d50538f3cc619d98e03d9d7d4c1197d2","tree":"da1ceb75e7a8ca0788ccae35c91ee626d2491d98","mode":"entry","archives":[[16621563995,"projectide-pure-entry-ubuntu-24.04-1",1151710,"c52b0355c16e3fa9ff056f819c768fe3ae57637b941b0dbef26b5eadef7f420d"],[16621539027,"projectide-pure-entry-windows-latest-1",1150256,"b7ea4d1d8b22749077a146d88989fb8c49ec7dd84ba112812113b2c7a48a955e"]]},"2228-current-parity":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48987060990,"head":"a12134cd755c365829db2c28b9f1900e271cac3e","merge":"44a9c579d50538f3cc619d98e03d9d7d4c1197d2","tree":"da1ceb75e7a8ca0788ccae35c91ee626d2491d98","mode":"parity","archives":[[16621793413,"projectide-prototype-ubuntu-24.04-1",1983439,"7c27cfeca23809e07cc6a91868f297145aff20a75d109ac94f3bc09c4961e0bc"],[16622516335,"projectide-prototype-windows-latest-1",1981808,"8c833602294efd67f2fe750a6e9d4cfed8de2b7bbca05cefa8696eb46e359cab"]]},"2228-current-messaging":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48987060988,"head":"a12134cd755c365829db2c28b9f1900e271cac3e","merge":"44a9c579d50538f3cc619d98e03d9d7d4c1197d2","tree":"da1ceb75e7a8ca0788ccae35c91ee626d2491d98","mode":"messaging-current","archives":[[16622412101,"functional-lane-functional-fast-collaboration-1",456,"3e7d1dc22b2ac4af7fada21a4890c9fbf873602bce931c5a51f1a1b8b8a1f7cb"],[16622616922,"functional-execution-diagnostics-functional-fast-collaboration-1",2543,"dbc844f37789056b7edbc3920e0b30734c788b37f5e46e474e6e508eab937d14"]]}}'''))
 LIMIT = 64_000_000
 
 def require(condition, message):
@@ -56,31 +58,36 @@ def expected_execution_sha(candidate):
     """Supplemental producers explicitly checkout HEAD; ordinary CI tests its merge."""
     if candidate["mode"] in {"entry", "parity"}:
         return candidate["head"]
-    if candidate["mode"] == "messaging":
+    if candidate["mode"] in {"messaging", "messaging-current"}:
         return candidate["merge"]
     raise ValueError("Unknown producer execution mode")
 
 def require_source(observed, candidate):
     require(observed == expected_execution_sha(candidate), "Producer checkout identity mismatch")
 
+def case_base(candidate):
+    return candidate.get("base", BASE)
+
 def checked_source(candidate):
+    base = case_base(candidate)
     head = read_json(gh("git/commits/" + candidate["head"]))
     require(head["sha"] == candidate["head"] and head["tree"]["sha"] == candidate["tree"],
             "Candidate HEAD tree mismatch")
     commit = read_json(gh("git/commits/" + candidate["merge"]))
     require(commit["sha"] == candidate["merge"] and commit["tree"]["sha"] == candidate["tree"]
-            and [p["sha"] for p in commit["parents"]] == [BASE, candidate["head"]],
+            and [p["sha"] for p in commit["parents"]] == [base, candidate["head"]],
             "Original merge identity mismatch")
     run = read_json(gh(f"actions/runs/{candidate['run']}"))
     paths = {"entry": ".github/workflows/projectide-entry-isolated.yml",
              "parity": ".github/workflows/projectide-artifact-candidates.yml",
-             "messaging": ".github/workflows/ci.yml"}
+             "messaging": ".github/workflows/ci.yml",
+             "messaging-current": ".github/workflows/ci.yml"}
     require(run["head_sha"] == candidate["head"] and run["repository"]["id"] == REPO_ID
             and run["event"] == "pull_request" and run["path"] == paths[candidate["mode"]],
             "Workflow producer identity mismatch")
     require(len(run["pull_requests"]) == 1
             and run["pull_requests"][0]["head"]["sha"] == candidate["head"]
-            and run["pull_requests"][0]["base"]["sha"] == BASE
+            and run["pull_requests"][0]["base"]["sha"] == base
             and run["pull_requests"][0]["base"]["ref"] == "projectide/integration-20261031",
             "Workflow PR source mismatch")
     require(run["status"] == "completed", "Incomplete source run")
@@ -223,6 +230,39 @@ def verify_messaging(candidate, archives):
     return {"attempts": reports, "first_attempt": "FAIL", "diagnostic_rerun": "PASS", "aggregate": "FAIL",
             "causal_fix": "NOT_ESTABLISHED", "merge_credit": False}
 
+def verify_current_messaging(candidate, archives):
+    from functional_diagnostics import validate_diagnostics, validate_png
+    from functional_evidence import validate_lane
+
+    lane = only_json(archives[0])
+    files = archives[1]
+    data = only_json(files)
+    validate_lane(lane, candidate["merge"], "functional-fast", str(candidate["run"]), "1")
+    require(lane["suite"] == "collaboration", "Unexpected current lane")
+    validate_diagnostics(data, lane)
+    owners = {}
+    for journey in data["journeys"]:
+        require(journey["status"] == "PASS" and journey["evidenceState"] == "COMPLETE"
+                and len(journey["attempts"]) == 1, "Current first-attempt evidence incomplete")
+        item = journey["attempts"][0]
+        require(item["retry"] == 0 and item["status"] == "passed", "Current owner not first-attempt PASS")
+        browser = item["browser"]
+        snapshot = browser["structuralSnapshot"] if browser is not None else None
+        if snapshot is not None:
+            png = files[snapshot["name"]]
+            require(digest(png) == snapshot["sha256"], "Structural snapshot digest mismatch")
+            validate_png(png)
+        owners[journey["journeyId"]] = {"status": "PASS", "attempts": 1,
+                                        "completed_steps": item["completedStepIds"]}
+    required = {"MSG-01", "MSG-02", "MSG-03", "MSG-04", "MSG-THREAD",
+                "MSG-THREAD-DENIAL", "MSG-RECOVERY"}
+    require(set(owners) == {"FUNC-MSG-001", "FUNC-NOTIF-001"}
+            and set(owners["FUNC-MSG-001"]["completed_steps"]) == required,
+            "Current messaging owner step roster mismatch")
+    return {"current_first_attempt": "PASS", "owners": owners,
+            "historical_first_attempt": "FAIL", "historical_causal_fix": "NOT_ESTABLISHED",
+            "merge_credit": False}
+
 def main():
     case, root, output = sys.argv[1:]
     canonical = Path(root).resolve()
@@ -233,6 +273,8 @@ def main():
     archives = [open_archive(a, candidate) for a in candidate["archives"]]
     if candidate["mode"] == "messaging":
         result = verify_messaging(candidate, archives)
+    elif candidate["mode"] == "messaging-current":
+        result = verify_current_messaging(candidate, archives)
     else:
         if candidate["mode"] == "entry":
             results = [verify_entry(a, candidate, canonical) for a in archives]
@@ -240,7 +282,7 @@ def main():
             results = [verify_parity(a, candidate, i) for i, a in enumerate(archives)]
         require(results[0][0] == results[1][0], "Cross-host test ID/name/outcome parity mismatch")
         result = {"cross_host_roster_parity": "PASS", "ubuntu": results[0][1], "windows": results[1][1]}
-    report = {"case": case, "source": candidate["head"], "execution_sha": expected_execution_sha(candidate),
+    report = {"case": case, "base": case_base(candidate), "source": candidate["head"], "execution_sha": expected_execution_sha(candidate),
               "test_merge": candidate["merge"],
               "tree": candidate["tree"], "producer_run": candidate["run"],
               "archive_ids": [a[0] for a in candidate["archives"]],
