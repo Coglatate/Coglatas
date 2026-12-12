@@ -75,7 +75,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             Assert.True(spreadsheet.Headers.CacheControl!.NoStore);
             using var spreadsheetBytes = new MemoryStream(await spreadsheet.Content.ReadAsByteArrayAsync());
             await using var workbook = new ZipArchive(spreadsheetBytes);
-            await using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            await using var sheet = await workbook.GetEntry("xl/worksheets/sheet1.xml")!.OpenAsync(CancellationToken.None);
             var document = await XDocument.LoadAsync(sheet, LoadOptions.None, CancellationToken.None);
             XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
             Assert.Empty(document.Descendants(x + "f"));
@@ -191,7 +191,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 Assert.Equal(XlsxMediaType, downloaded.Content.Headers.ContentType!.MediaType);
                 using var content = new MemoryStream(await downloaded.Content.ReadAsByteArrayAsync());
                 await using var workbook = new ZipArchive(content);
-                await using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+                await using var sheet = await workbook.GetEntry("xl/worksheets/sheet1.xml")!.OpenAsync(CancellationToken.None);
                 XNamespace x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
                 var cells = (await XDocument.LoadAsync(sheet, LoadOptions.None, CancellationToken.None)).Descendants(x + "c").ToDictionary(cell => cell.Attribute("r")!.Value);
                 Assert.Equal("numericMedian", cells["I1"].Value);
