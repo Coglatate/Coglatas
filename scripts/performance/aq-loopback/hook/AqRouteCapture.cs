@@ -24,7 +24,10 @@ internal sealed class AqRouteCapture
     public void Record(string name, double value, int tagCount, DateTimeOffset at)
     {
         ObserveClock(at);
-        if (value != 1 || tagCount != 0 || name is not (Direct or Queue))
+        // Route meters publish exact integer increments. Do not accept a
+        // tolerance around one, rounded values, NaN or infinity.
+        if (BitConverter.DoubleToInt64Bits(value) != BitConverter.DoubleToInt64Bits(1d) ||
+            tagCount != 0 || name is not (Direct or Queue))
         {
             _invalidMeasurements++;
             return;
