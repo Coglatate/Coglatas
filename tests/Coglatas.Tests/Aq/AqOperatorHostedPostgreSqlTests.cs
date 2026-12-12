@@ -30,8 +30,19 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             {
                 await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides:
                     new Dictionary<string, string?> { ["AQ:EnableQuestionDraftArchival"] = "true" });
+                static string AccessRoute(Guid workspaceId) => $"/api/v1/core/forms/workspace-access?workspaceId={workspaceId:D}";
+                var accessRoute = AccessRoute(host.Workspace.Id);
+                using (var anonymous = await host.Client.GetAsync(accessRoute))
+                    Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
                 await host.LoginAsync();
                 var workspaceRoute = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
+                var hidden = await GetAsync(host.Client, accessRoute);
+                Assert.Single(hidden.EnumerateObject());
+                Assert.False(hidden.GetProperty("canOpenCatalogue").GetBoolean());
+                var unknown = await GetAsync(host.Client, AccessRoute(Guid.NewGuid()));
+                Assert.Single(unknown.EnumerateObject());
+                Assert.False(unknown.GetProperty("canOpenCatalogue").GetBoolean());
                 using (var denied = await host.Client.GetAsync(workspaceRoute))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
@@ -49,8 +60,14 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     ScopeId = host.Workspace.Id,
                     GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
                 });
+                await db.SaveChangesAsync();
+                var withoutEditGrant = await GetAsync(host.Client, accessRoute);
+                Assert.False(withoutEditGrant.GetProperty("canOpenCatalogue").GetBoolean());
                 Grant("survey.questions.edit");
                 await db.SaveChangesAsync();
+                var visible = await GetAsync(host.Client, accessRoute);
+                Assert.Single(visible.EnumerateObject());
+                Assert.True(visible.GetProperty("canOpenCatalogue").GetBoolean());
 
                 var draft = await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
                     new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Workspace draft", null),

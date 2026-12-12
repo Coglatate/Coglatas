@@ -197,7 +197,7 @@ public sealed partial class AqSurveyManagementService
         var codes = await store.PageAsync<SurveyPublicCode>(
             x => x.SurveyTargetId.HasValue && targetIds.Contains(x.SurveyTargetId.Value) && x.RevokedAtUtc == null,
             null, AssignmentLimit, cancellationToken);
-        var presentations = await store.PageAsync<Presentation>(x => presentationIds.Contains(x.Id), null, AssignmentLimit, cancellationToken);
+        var presentations = await store.PageAsync<Presentation>(x => Enumerable.Contains(presentationIds, x.Id), null, AssignmentLimit, cancellationToken);
         var codesByTarget = codes.ToDictionary(x => x.SurveyTargetId!.Value);
         var presentationsById = presentations.ToDictionary(x => x.Id);
         var entries = new List<AqPresentationQrEntry>();
