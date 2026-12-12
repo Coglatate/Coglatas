@@ -222,10 +222,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Equal(2, submissions.Length);
             Assert.All(submissions, row => Assert.Null(row.RespondentUserId));
             var submissionIds = submissions.Select(row => row.Id).ToArray();
-            Assert.Equal(2, await db.Set<FormSubmissionValue>().CountAsync(row => submissionIds.Contains(row.FormSubmissionId)));
+            Assert.Equal(2, await db.Set<FormSubmissionValue>().CountAsync(row => Enumerable.Contains(submissionIds, row.FormSubmissionId)));
             Assert.Equal(2, await db.Set<SubmissionIdempotency>().CountAsync(row => row.SurveyTargetId == targetId));
             Assert.Equal(2, await db.AuditLogs.CountAsync(row => row.EntityId.HasValue &&
-                submissionIds.Contains(row.EntityId.Value) && row.Action == "AqPublicSurveySubmitted"));
+                Enumerable.Contains(submissionIds, row.EntityId.Value) && row.Action == "AqPublicSurveySubmitted"));
             var persistedTarget = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == targetId);
             Assert.Equal(2L, persistedTarget.AcceptedResponseCount);
         });
