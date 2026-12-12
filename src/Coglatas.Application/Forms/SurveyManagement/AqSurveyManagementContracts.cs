@@ -76,6 +76,7 @@ public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpo
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue);
+public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadHistory = null);
