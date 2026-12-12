@@ -21,7 +21,7 @@ if (
 
 export default defineConfig({
   testDir: '.',
-  testMatch: suite === 'authoring' ? 'survey-authoring.spec.ts'
+  testMatch: suite === 'authoring' || suite === 'cross-tenant' ? 'survey-authoring.spec.ts'
     : suite === 'protected' ? 'protected-feedback.spec.ts'
       : suite === 'durable-export' ? 'durable-export.spec.ts' : 'public-survey.spec.ts',
   timeout: 45_000,
