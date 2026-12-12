@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { scopeForProfile, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
+import { scopeForProfile, validatedBrowserFailureSummary, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
 const sha = /^[0-9a-f]{40}$/;
 const image = /^sha256:[0-9a-f]{64}$/;
@@ -91,6 +91,10 @@ try {
     browser = JSON.parse(read(browserPath));
     const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT))$/;
     if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
+    if (browser.qualification === 'INCOMPLETE') {
+      const failure = validatedBrowserFailureSummary(browser.browserFailure, profile);
+      if (failure) receipt.browserFailure = failure;
+    }
     const status = browser.httpStatus;
     if (status && [status.expected, status.observed].every(value => Number.isInteger(value) && value >= 100 && value <= 599))
       receipt.httpStatus = { expected: status.expected, observed: status.observed };
@@ -123,4 +127,10 @@ try {
   writeFileSync(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log('AQ basic browser: ' + receipt.qualification + (receipt.browserPhase ? '; browser phase: ' + receipt.browserPhase : '')
     + (receipt.httpStatus ? '; fixture HTTP expected/observed: ' + receipt.httpStatus.expected + '/' + receipt.httpStatus.observed : ''));
+  if (receipt.browserFailure) {
+    console.log('AQ browser failure: ' + receipt.browserFailure.suite + '; ' + receipt.browserFailure.reason);
+    for (const item of receipt.browserFailure.failures)
+      console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
+        + (item.line === undefined ? '' : '; test source line: ' + item.line));
+  }
 }

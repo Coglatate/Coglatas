@@ -35,3 +35,9 @@ management landing and authorized Workspace catalogue rather than assuming
 the direct URL is known. The actual grant commands in that browser fixture
 remain API-provisioned; a fresh production bootstrap end-to-end grant and
 sign-in rehearsal remains target qualification work.
+
+The failed browser run for this change exposed only the authoring suite phase.
+Incomplete runs now carry a bounded diagnostic consisting of fixed test titles,
+engine identifiers, failure dispositions and optional test-source line numbers.
+Raw Playwright reports, messages, stacks, payloads and fixture values remain
+private. The success receipt and all required cases remain unchanged.

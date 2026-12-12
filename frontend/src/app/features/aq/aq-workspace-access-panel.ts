@@ -74,9 +74,9 @@ const copy = {
         {{ labels().workspace }}
         <select data-testid="aq-forms-workspace" [value]="workspaceId() ?? ''"
                 [disabled]="pending() || dashboard().status !== 'ready'" (change)="selectWorkspace($event)">
-          <option value="" disabled>{{ labels().select }}</option>
+          <option value="" disabled [selected]="!workspaceId()">{{ labels().select }}</option>
           @for (workspace of availableWorkspaces(); track workspace.id) {
-            <option [value]="workspace.id">{{ workspace.displayName }}</option>
+            <option [value]="workspace.id" [selected]="workspace.id === workspaceId()">{{ workspace.displayName }}</option>
           }
         </select>
       </label>
