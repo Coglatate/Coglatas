@@ -9,7 +9,7 @@ import { surveyPages, validSurveyAnswer } from './aq-survey-pages';
 import { aqBuiltInThemes, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
   AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
 
-type Viewport = 'desktop' | 'phone';
+type Viewport = 'desktop' | 'tablet' | 'phone';
 type ColorRole = keyof AqThemePalette;
 const presets = {
   ...aqBuiltInThemes,
@@ -23,7 +23,7 @@ const text = {
     description: '説明文（プレビュー用）',
     descriptionHint: '改行、リスト、強調、HTTPS リンクのラベルをプレビューできます。入力した説明文は保存されません。',
     theme: 'テーマ', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', dark: 'ダーク',
-    width: '表示幅', desktop: 'デスクトップ', phone: 'スマートフォン',
+    width: '表示幅', desktop: 'デスクトップ', tablet: 'タブレット', phone: 'スマートフォン',
     empty: 'プレビューする設問がありません。', title: 'フォーム', customize: '表示を調整',
     background: '背景色', text: '文字色', actionBackground: '送信ボタンの背景色', actionText: '送信ボタンの文字色',
     font: '書体', coglatas: '標準', systemSans: 'ゴシック', systemSerif: '明朝',
@@ -38,7 +38,7 @@ const text = {
     description: 'Sample description',
     descriptionHint: 'Preview line breaks, lists, emphasis, and HTTPS link labels. The sample is temporary.',
     theme: 'Theme', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', dark: 'Dark',
-    width: 'Width', desktop: 'Desktop', phone: 'Phone',
+    width: 'Width', desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone',
     empty: 'There are no questions to preview.', title: 'Form', customize: 'Customize appearance',
     background: 'Background color', text: 'Text color', actionBackground: 'Submit button background',
     actionText: 'Submit button text', font: 'Font', coglatas: 'Default', systemSans: 'System sans', systemSerif: 'System serif',
@@ -74,6 +74,7 @@ function luminance(rgb: string): number {
 export class AqDesignPreview {
   readonly formId = input.required<string>();
   readonly title = input.required<string>();
+  readonly persistedDescription = input<string | null>();
   readonly fields = input.required<readonly SurveyField[]>();
   readonly interactive = input(false);
   protected readonly i18n = inject(I18nService);
@@ -90,6 +91,8 @@ export class AqDesignPreview {
   });
   protected readonly submitted = linkedSignal({ source: this.fields, computation: () => false });
   protected readonly description = linkedSignal({ source: this.formId, computation: () => '' });
+  protected readonly visibleDescription = computed(() => this.persistedDescription() === undefined
+    ? this.description() : (this.persistedDescription() ?? ''));
   protected readonly descriptionLimit = maximumAqDescriptionLength;
   protected readonly preset = signal<Preset>('standard');
   protected readonly viewport = signal<Viewport>('desktop');
@@ -131,7 +134,7 @@ export class AqDesignPreview {
   }
 
   protected setViewport(value: string): void {
-    if (value === 'desktop' || value === 'phone') this.viewport.set(value);
+    if (value === 'desktop' || value === 'tablet' || value === 'phone') this.viewport.set(value);
   }
 
   protected sectionLabel(section: SurveySection): string {

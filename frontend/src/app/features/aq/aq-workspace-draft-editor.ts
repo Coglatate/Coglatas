@@ -360,7 +360,8 @@ const labels = {
           </form>
         </div>
         @if (fields().length) {
-          <app-aq-design-preview [formId]="formId()" [title]="title()" [fields]="fields()" [interactive]="true" />
+          <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+            [fields]="fields()" [interactive]="true" />
         }
         @if (revision(); as savedRevision) {
           <app-aq-workspace-branch-preview [formId]="formId()" [revision]="savedRevision" [fields]="fields()"
@@ -399,6 +400,7 @@ const labels = {
 export class AqWorkspaceDraftEditor implements OnInit {
   readonly formId = input.required<string>();
   readonly title = input.required<string>();
+  readonly description = input<string | null>(null);
   readonly formVersionNo = input<number>();
   readonly canPublishFirstVersion = input(false);
   readonly closed = output();
