@@ -227,6 +227,40 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('reopens a selected draft only after fresh authorization for the same actor', () => {
+    const renewedPage = new Subject();
+    const cataloguePath = 'workspaces/workspace/survey-forms';
+    const initialForm = { id: 'survey', title: 'Previous draft title', versionNo: 1 };
+    let catalogueReads = 0;
+    const read = vi.fn((path: string) => {
+      if (path === cataloguePath) {
+        catalogueReads++;
+        if (catalogueReads === 1) return of({ items: [initialForm] });
+        if (catalogueReads === 2) return renewedPage;
+        return of({ items: [{ ...initialForm, title: 'Replacement actor draft' }] });
+      }
+      return path.endsWith('/question-draft') ? of({ revision: 0, questions: [] }) : of({ items: [] });
+    });
+    const fixture = render(read);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft · Previous draft title"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+    expect(root.textContent).not.toContain('Previous draft title');
+    renewedPage.next({ items: [{ ...initialForm, title: 'Current draft title' }] });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')?.textContent).toContain('Current draft title');
+
+    currentUser.set({ userId: 'another-operator', displayName: 'Replacement' });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+    expect(root.textContent).toContain('Replacement actor draft');
+  });
+
   it('submits an optional survey description and shows the authoritative catalogue value', () => {
     const description = 'Synthetic instructions for respondents';
     const read = vi.fn().mockReturnValueOnce(of({ items: [] })).mockReturnValueOnce(of({

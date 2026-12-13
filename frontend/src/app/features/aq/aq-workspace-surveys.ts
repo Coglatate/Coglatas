@@ -316,10 +316,17 @@ export class AqWorkspaceSurveys {
   protected readonly failed = signal(false);
   protected readonly created = signal(false);
   protected readonly publishedVersion = signal<number | null>(null);
+  private draftToReopen?: string;
 
   constructor() {
+    let previousScope: CatalogueScope | null = null;
     effect(() => {
       const scope = this.scope();
+      const sameScope = scope && previousScope && scope.workspaceId === previousScope.workspaceId &&
+        scope.tenantId === previousScope.tenantId && scope.actorId === previousScope.actorId;
+      // Keep only the draft ID until the refreshed catalogue confirms access.
+      this.draftToReopen = sameScope ? untracked(() => this.editing()?.id) ?? this.draftToReopen : undefined;
+      previousScope = scope;
       this.revision++;
       this.page.set(null);
       this.editing.set(null);
@@ -390,6 +397,10 @@ export class AqWorkspaceSurveys {
         next: value => {
           if (!this.current(scope, revision)) return;
           this.page.set(cursor ? { ...value, items: [...(this.page()?.items ?? []), ...value.items] } : value);
+          if (this.draftToReopen) {
+            this.editing.set(value.items.find(item => item.id === this.draftToReopen) ?? null);
+            this.draftToReopen = undefined;
+          }
           this.busy.set(false);
         },
         error: () => this.fail(scope, revision),
@@ -631,6 +642,7 @@ export class AqWorkspaceSurveys {
 
   private fail(scope: CatalogueScope, revision: number): void {
     if (!this.current(scope, revision)) return;
+    this.draftToReopen = undefined;
     this.page.set(null);
     this.failed.set(true);
     this.busy.set(false);

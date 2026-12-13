@@ -9,6 +9,10 @@ The fixture waits for its authorization change messages to settle before opening
 the first authoring page. The isolated SEC-02 browser overlay explicitly enables
 the existing authenticated Test-only outbox probe, which returns only settlement
 state for the synthetic actor's current Tenant.
+If authorization changes during draft editing, the catalogue clears the editor.
+The same actor in the same Tenant and Workspace can reopen the draft after a
+fresh catalogue response still contains it. The browser case verifies a newer
+canonical draft revision and its saved contents when that recovery occurs.
 The cross-Tenant authoring test then exercises Alpha
 Workspace/Event authoring, Beta's 404 edit and publish denials, and Alpha's
 successful publication and target authoring. Alpha explicitly assigns and removes

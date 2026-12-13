@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext, type Browser, type Locator, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -47,8 +47,8 @@ async function readData<T>(response: Response, status: number): Promise<T> {
   return (await response.json() as { data: T }).data;
 }
 
-async function readSavedWorkspaceDraft(page: Page, formId: string) {
-  await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
+async function readSavedWorkspaceDraft(page: Page, formId: string, waitForSaveMessage = true) {
+  if (waitForSaveMessage) await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
   const response = await page.request.get(`${formPath}/${formId}/question-draft`);
   expect(response.status()).toBe(200);
   const { data } = await response.json() as { data: {
@@ -141,26 +141,35 @@ test('authors and publishes a generic survey and Event common survey through the
     owner: { scopeType: 'workspace', scopeId: workspaceId }, purpose: 'survey', title: workspaceTitle,
   });
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
-  await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   const workspaceEditor = page.locator('app-aq-workspace-draft-editor');
   const workspaceRow = workspaceEditor.locator('app-aq-common-question-row');
-  const readWorkspaceSave = async (stage: string) => {
+  let previousDraftRevision = 0;
+  const readWorkspaceSave = async (stage: string, editor: ElementHandle) => {
     checkpoint(stage);
-    try {
-      return await readSavedWorkspaceDraft(page, workspaceForm.id);
-    } catch (error) {
-      if (!(await workspaceEditor.isVisible())) checkpoint('workspace-editor-reset');
-      throw error;
-    }
+    const saved = await readSavedWorkspaceDraft(page, workspaceForm.id).catch(async (error: unknown) => {
+      if (await editor.evaluate(node => node.isConnected)) throw error;
+      checkpoint('workspace-editor-reset');
+      await expect(workspaceEditor.getByRole('heading', { name: workspaceTitle, exact: true })).toBeVisible();
+      return readSavedWorkspaceDraft(page, workspaceForm.id, false);
+    });
+    expect(saved.revision).toBeGreaterThan(previousDraftRevision);
+    previousDraftRevision = saved.revision;
+    return saved;
   };
+  const firstEditor = await workspaceEditor.elementHandle();
+  await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await editWithKeyboard(workspaceRow, 'Workspace common review');
-  await readWorkspaceSave('workspace-first-save');
+  const firstSave = await readWorkspaceSave('workspace-first-save', firstEditor);
+  expect(firstSave.questions[0].field).toMatchObject({ label: 'Workspace common review', constraints: { minLength: 3 } });
+  const secondEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true }).fill('First after reorder');
-  const beforeMove = await readWorkspaceSave('workspace-second-save');
+  const beforeMove = await readWorkspaceSave('workspace-second-save', secondEditor);
+  expect(beforeMove.questions[1].field.label).toBe('First after reorder');
+  const reorderEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '設問 2 上へ移動', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: '設問 1 下へ移動', exact: true })).toBeFocused();
-  const workspaceDraft = await readWorkspaceSave('workspace-reorder-save');
+  const workspaceDraft = await readWorkspaceSave('workspace-reorder-save', reorderEditor);
   const reorderedFields = [beforeMove.questions[1].field, beforeMove.questions[0].field];
   expect(workspaceDraft.questions.map(question => question.field)).toEqual(reorderedFields);
 
