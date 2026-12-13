@@ -48,7 +48,7 @@ const copy = {
       }
     </div>
     @if (review(); as image) {
-      <div class="aq-panel">
+      <div class="aq-panel header-review">
         <p>{{ labels().notice }}</p>
         <div class="header-preview" [style.justify-content]="image.placement">
           <img [src]="imageSource()" [alt]="image.isDecorative ? '' : image.alternativeText"
@@ -63,6 +63,10 @@ const copy = {
     @if (error(); as message) { <p role="status">{{ labels()[message] }}</p> }
   `,
   styles: `
+    :host { display: block; }
+    .header-review { display: grid; gap: .75rem; }
+    .header-review p { margin: 0; }
+    .aq-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .header-preview { display: flex; }
     img { display: block; max-inline-size: 100%; max-block-size: 12rem; }
   `,
