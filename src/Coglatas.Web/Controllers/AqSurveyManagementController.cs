@@ -19,6 +19,12 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
 public sealed class AqSurveyManagementController(AqSurveyManagementService service) : ControllerBase
 {
+    [HttpPost("events/{eventId:guid}/publish")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventPublication>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> PublishDraftEvent(Guid eventId, CancellationToken ct) =>
+        Respond(await service.PublishDraftEventAsync(eventId, ct));
+
     [HttpGet("events/{eventId:guid}/presentations")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqManagedPresentation>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Presentations(Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25,
