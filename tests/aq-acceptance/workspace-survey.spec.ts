@@ -376,6 +376,7 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   const versionSelect = picker.getByRole('combobox', { name: 'ファイルの版' });
   await expect(versionSelect.locator('option')).toHaveCount(2);
   await versionSelect.selectOption({ index: 1 });
+  const fileVersionId = await versionSelect.inputValue();
   await expect(picker.locator('img')).toHaveJSProperty('complete', true);
   await picker.getByRole('spinbutton', { name: '左', exact: true }).fill('25');
   await picker.getByRole('combobox', { name: '配置', exact: true }).selectOption('end');
@@ -386,7 +387,12 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   expect(await read(await saving, 200)).toMatchObject({
     header: { selection: { placement: 'end', alternativeText: alt, crop: { left: .25, width: .75 } } },
   });
+  const restoringDraft = responseFor(page, 'GET', draftPath);
+  const restoringImage = responseFor(page, 'GET',
+    formPath + '/design-image-candidates/' + source.fileObjectId + '/versions/' + fileVersionId);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  expect(await read(await restoringDraft, 200)).toMatchObject({ header: { selection: { alternativeText: alt } } });
+  expect((await restoringImage).status()).toBe(200);
   await expect(design.getByRole('img', { name: alt, exact: true })).toBeVisible();
 
   checkpoint('publish-header');
