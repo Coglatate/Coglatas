@@ -54,6 +54,8 @@ describe('AQ Forms home', () => {
       .toBe('/workspaces/workspace-a/survey-forms/new');
     expect(root.querySelector('.forms-item h3 a')?.getAttribute('href'))
       .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit');
+    expect(root.querySelector('a[aria-label="Preview · One study"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=preview');
     expect(root.querySelector('[data-testid="aq-open-events"]')?.getAttribute('href')).toBe('/aq/manage');
     expect(root.querySelector('a[href="/workspaces/workspace-a/survey-templates"]')?.textContent?.trim())
       .toBe('Manage templates');
@@ -71,6 +73,9 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('a[aria-label="Responses · One study"]')?.getAttribute('href'))
       .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=responses');
     expect(root.querySelector('a[aria-label="Responses · Managed without response access"]')).toBeNull();
+    expect(root.querySelector('a[aria-label="Analytics · One study"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=analytics');
+    expect(root.querySelector('a[aria-label="Analytics · Managed without response access"]')).toBeNull();
   });
 
   it('filters on the server and carries the applied filters into subsequent pages', () => {
