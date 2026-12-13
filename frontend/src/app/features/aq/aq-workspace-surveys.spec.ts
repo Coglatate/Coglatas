@@ -114,7 +114,7 @@ describe('AQ workspace survey forms', () => {
     const fixture = render(read, command);
     const root = fixture.nativeElement as HTMLElement;
     const edit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft details · Original draft"]');
-    expect(root.querySelector('button[aria-label="Edit draft details · Published survey"]')).toBeNull();
+    expect(root.querySelector('button[aria-label="Edit published details · Published survey"]')).toBeNull();
     edit()!.click();
     fixture.detectChanges();
     const form = root.querySelector<HTMLFormElement>('li form')!;
@@ -129,6 +129,28 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(root.textContent).toContain(updated.title);
     expect(root.querySelector('li form')).toBeNull();
+  });
+
+  it('sends the reviewed publication version when an authorized operator updates published metadata', () => {
+    const published = { id: 'published', title: 'Published survey', versionNo: 3, canEditPublishedMetadata: true };
+    const updated = { ...published, title: 'Renamed published survey' };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [published] }))
+      .mockReturnValueOnce(of({ items: [updated] }));
+    const command = vi.fn().mockReturnValue(of(updated));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit published details · Published survey"]')!.click();
+    fixture.detectChanges();
+    const form = root.querySelector<HTMLFormElement>('li form')!;
+    form.querySelector('input')!.value = updated.title;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/published/metadata', {
+      expectedTitle: published.title, expectedDescription: null, title: updated.title, description: null,
+      expectedVersionNo: published.versionNo,
+    });
+    expect(root.textContent).toContain(updated.title);
   });
 
   it('preserves typed input during a same-actor session metadata refresh', () => {

@@ -48,7 +48,8 @@ public sealed partial class AqSurveyManagementService
             form => ToFormSummary(form) with
             {
                 CanPublishFirstVersion = canManage && form.VersionNo == 1,
-                CanReadHistory = canManage
+                CanReadHistory = canManage,
+                CanEditPublishedMetadata = canManage && form.VersionNo > 1
             },
             token, "workspace-surveys");
     }
@@ -75,22 +76,26 @@ public sealed partial class AqSurveyManagementService
             if (!scoped.IsSuccess)
                 return Failure<AqFormSummary>(scoped.ErrorDetail!);
             var form = scoped.Value!;
-            if (form.WorkspaceId is null)
+            if (form.WorkspaceId is not { } workspaceId)
+                return NotFound<AqFormSummary>();
+
+            if (form.VersionNo > 1 && !await HasAsync(currentUser.UserId!.Value, workspaceId, Manage, token))
                 return NotFound<AqFormSummary>();
 
             if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200 ||
                 request.Description is { Length: > 4000 })
                 return Invalid<AqFormSummary>("Supply a title of at most 200 characters and a description of at most 4000 characters.");
 
-            if (form.VersionNo != 1 || form.Status != FormStatus.Draft ||
+            var expectedVersion = request.ExpectedVersionNo ?? 1;
+            if (form.VersionNo != expectedVersion || form.Status != FormStatus.Draft ||
                 form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription)
-                return Conflict<AqFormSummary>("Reload the current unpublished survey before editing its details.");
+                return Conflict<AqFormSummary>("Reload the current survey before editing its details.");
 
             var title = request.Title.Trim();
             var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             if (title != form.Title || description != form.Description)
             {
-                form.UpdateUnpublishedMetadata(title, description);
+                form.UpdateMetadata(expectedVersion, title, description);
                 await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
             }
             return Success(ToFormSummary(form));
