@@ -76,7 +76,29 @@
   @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
   @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
   @if (saved()) { <p role="status">{{ copy().saved }}</p> }
-  @if (canArchive()) {
+  @if (status() !== 'unavailable' && (readyToEdit() || settings())) {
+    <nav class="aq-editor-views" [attr.aria-label]="copy().navigation">
+      <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="view.set('questions')">
+        {{ copy().questions }}
+      </button>
+      @if (readyToEdit() && fields().length) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="view.set('preview')">
+          {{ copy().preview }}
+        </button>
+      }
+      @if (readyToEdit() && revision()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'branching'" (click)="view.set('branching')">
+          {{ copy().branching }}
+        </button>
+      }
+      @if (settings()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'settings'" (click)="view.set('settings')">
+          {{ copy().settings }}
+        </button>
+      }
+    </nav>
+  }
+  @if (canArchive() && (!settings() || activeView() === 'settings')) {
     @if (archiveRevision(); as reviewedRevision) {
       <p>{{ copy().archiveRevision }} {{ reviewedRevision }}</p>
       <p>{{ copy().archiveNotice }}</p>
@@ -86,7 +108,7 @@
       <button type="button" (click)="reviewArchive()">{{ copy().archive }}</button>
     }
   }
-  @if (revision() === 0 && versions().items.length) {
+  @if (activeView() !== 'settings' && revision() === 0 && versions().items.length) {
     <h3>{{ copy().history }}</h3>
     <ul class="aq-list">
       @for (version of versions().items; track version.id) {
@@ -101,21 +123,6 @@
       <button type="button" [disabled]="busy() || status() === 'conflict'" (click)="loadVersions(cursor)">{{ copy().more }}</button>
     }
   } @else if (readyToEdit()) {
-    <nav class="aq-editor-views" [attr.aria-label]="copy().navigation">
-      <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="view.set('questions')">
-        {{ copy().questions }}
-      </button>
-      @if (fields().length) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="view.set('preview')">
-          {{ copy().preview }}
-        </button>
-      }
-      @if (revision()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'branching'" (click)="view.set('branching')">
-          {{ copy().branching }}
-        </button>
-      }
-    </nav>
     <div class="aq-authoring-layout" [hidden]="activeView() !== 'questions'">
       @if (fields().length || sections().length) {
         <app-aq-workspace-draft-outline
@@ -187,7 +194,7 @@
           (save)="saveBranchRules($event)" (accessLost)="fail($event)" />
       </section>
     }
-    @if (canPublish()) {
+    @if (canPublish() && activeView() !== 'settings') {
       @if (confirmingPublish()) {
         <p>{{ copy().publishNotice }}</p>
         @for (page of publicationPages(); track page.start) {
@@ -207,6 +214,13 @@
       } @else {
         <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">{{ copy().publish }}</button>
       }
+    }
+  }
+  @if (settings(); as formSettings) {
+    @if (status() !== 'unavailable') {
+      <section [hidden]="activeView() !== 'settings'" [attr.aria-label]="copy().settings">
+        <ng-container [ngTemplateOutlet]="formSettings" />
+      </section>
     }
   }
   @for (form of branchReviewForms(); track form.id) {
