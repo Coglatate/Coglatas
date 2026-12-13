@@ -61,6 +61,27 @@ public sealed partial class AqSurveyManagementService
             token, cursorContext);
     }
 
+    public async Task<Result<AqFormSummary>> ReadWorkspaceFormAsync(
+        Guid workspaceId, Guid formId, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqFormSummary>(new("AuthenticationRequired", "Sign in to continue."));
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return NotFound<AqFormSummary>();
+
+        var form = await store.FindAsync<FormDefinition>(item => item.Id == formId &&
+            item.WorkspaceId == workspaceId && item.Purpose == FormPurpose.Survey && item.DeletedAt == null, token);
+        if (form is null || form.TenantId != currentTenant.TenantId)
+            return NotFound<AqFormSummary>();
+
+        var canManage = await HasAsync(actor, workspaceId, Manage, token);
+        return Success(ToFormSummary(form) with
+        {
+            CanPublishFirstVersion = canManage && form.VersionNo == 1,
+            CanReadHistory = canManage
+        });
+    }
+
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
