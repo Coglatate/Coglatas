@@ -44,7 +44,11 @@ function dependencies(scenario: Scenario) {
       } },
       { provide: RealtimeFacade, useValue: { authorizationRevision: signal(0) } },
       { provide: WorkspaceSelectionFacade, useValue: { selection: signal({ workspaceId }) } },
-      { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
+      { provide: I18nService, useValue: {
+        locale: () => 'en', localeTag: () => 'en',
+        formatDateTime: (value: string, options: Intl.DateTimeFormatOptions) =>
+          new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(new Date(value)),
+      } },
       { provide: AqApi, useValue: {
         read: (path: string) => {
           switch (path) {
