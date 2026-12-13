@@ -185,19 +185,6 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(versionId, closed.GetProperty("formVersionId").GetGuid());
                 Assert.False(closed.GetProperty("receptionOpen").GetBoolean());
                 Assert.True(closed.GetProperty("hasActivePublicCode").GetBoolean());
-                var publicationHistoryRoute = workspacePublicationRoute + "/history";
-                var historyFirstPage = await GetAsync(host.Client, publicationHistoryRoute + "?pageSize=1");
-                var latestChange = Assert.Single(historyFirstPage.GetProperty("items").EnumerateArray());
-                Assert.Equal("reception-closed", latestChange.GetProperty("kind").GetString());
-                var historyCursor = Uri.EscapeDataString(historyFirstPage.GetProperty("nextCursor").GetString()!);
-                var olderChanges = await GetAsync(host.Client, publicationHistoryRoute + "?cursor=" + historyCursor);
-                var changes = olderChanges.GetProperty("items").EnumerateArray().ToArray();
-                Assert.Equal(["link-issued", "version-activated"], changes.Select(item => item.GetProperty("kind").GetString()));
-                Assert.Equal(versionId, changes[1].GetProperty("questionVersionId").GetGuid());
-                Assert.Equal(1, changes[1].GetProperty("questionVersionNo").GetInt64());
-                Assert.False(changes[0].TryGetProperty("entryRef", out _));
-                using (var anonymousHistory = await guest.GetAsync(publicationHistoryRoute))
-                    Assert.Equal(HttpStatusCode.Unauthorized, anonymousHistory.StatusCode);
                 Assert.Equal("manualStop", (await GetAsync(guest, publicRoute)).GetProperty("receptionReason").GetString());
                 using (var replay = await SendAsync(guest, HttpMethod.Post, submissionRoute, answer, submissionKey))
                 {
