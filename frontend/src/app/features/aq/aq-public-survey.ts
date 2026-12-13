@@ -5,6 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { AnswerValue, AqApi, PublicSurvey, PublicSurveyAttempt, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-toggle/coglatas-theme-toggle.component';
 import { AqPublicLanguage } from './aq-public-language';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { AqSurveyThemeStyle } from './aq-survey-theme';
@@ -28,7 +29,7 @@ const SYNTHETIC_ATTEMPT_STORAGE_KEY = 'coglatas.aq.synthetic-attempt.v1';
 const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 @Component({
-  imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion, AqSurveyThemeStyle],
+  imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion, AqSurveyThemeStyle, CoglatasThemeToggleComponent],
   templateUrl: './aq-public-survey.html',
   styleUrls: ['./aq-page.css', './aq-public-survey.css'],
 })
