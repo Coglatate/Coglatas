@@ -12,8 +12,10 @@ import {
 
 const SHA = 'a'.repeat(40);
 
+const gitExecutable = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
+
 const originalRunner = () => {
-  const result = spawnSync('git', [
+  const result = spawnSync(gitExecutable, [
     'show', '3865b09a2d3ea3cb82f450c6d19ec643ffbae01f:tests/ui/run-angular-playwright.mjs',
   ], { encoding: 'utf8', timeout: 15000, maxBuffer: 65536 });
   assert.equal(result.status, 0, 'Original source anchor unavailable');
@@ -133,7 +135,7 @@ test('pinned tracked source refuses same-size working-tree edits', () => {
     [ownerPath, 'const split = true;\n'],
   ]);
   const git = args => {
-    const result = spawnSync('git', args, {
+    const result = spawnSync(gitExecutable, args, {
       cwd: root, encoding: 'utf8', timeout: 15000, maxBuffer: 65536,
     });
     assert.equal(result.status, 0, 'Synthetic Git control failed');

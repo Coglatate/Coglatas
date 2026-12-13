@@ -2,6 +2,9 @@
 
 import importlib.util
 import json
+import os
+import sys
+from types import SimpleNamespace
 from pathlib import Path
 import tempfile
 import unittest
@@ -77,6 +80,40 @@ class BoundedSchemathesisEvidenceTests(unittest.TestCase):
             encoding="utf-8")
         self.assertEqual((1, 0, ["GET /api/auth/me"]),
             sut.parse_evidence(self.evidence, "alpha-owner", {"GET /api/auth/me"}))
+
+    def test_response_observation_preserves_distinct_requests_and_all_failures(self):
+        # Exercise the actual producer with multiple registrations as in the CLI.
+        hook = SOURCE.with_name("schemathesis_hooks.py")
+        fake = SimpleNamespace(hook=lambda fn: fn, check=lambda fn: fn)
+        role = "alpha-owner"
+        env = {"COGLATAS_SECURITY_SCHEMATHESIS_ROLE": role,
+               "COGLATAS_SECURITY_SCHEMATHESIS_EVIDENCE_FILE": str(self.evidence)}
+        with patch.dict(os.environ, env), patch.dict(sys.modules, {"schemathesis": fake}), \
+                patch.object(sys, "path", sys.path.copy()):
+            registrations = []
+            for index in range(4):
+                source = importlib.util.spec_from_file_location(f"native_hooks_{index}", hook)
+                module = importlib.util.module_from_spec(source)
+                source.loader.exec_module(module)
+                registrations.append(module)
+            operation = "GET /api/auth/me"
+            case = SimpleNamespace(method="GET", operation=SimpleNamespace(label=operation),
+                                   media_type=None, headers=None)
+            for _ in range(2):
+                response = SimpleNamespace(status_code=200)
+                for module in registrations:
+                    module.after_call(None, case, response)
+            self.assertEqual((2, 0, [operation]), sut.parse_evidence(self.evidence, role, {operation}))
+            response.status_code = 500
+            with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                module.after_call(None, case, response)
+            with patch.object(module, "_load_auth", return_value={"headers": {}}):
+                module.before_call(None, case, {})
+            module.after_call(None, case, response)
+            self.assertEqual((3, 0, [operation]), sut.parse_evidence(self.evidence, role, {operation}))
+            module.after_network_error(None, case, None)
+            with self.assertRaisesRegex(SystemExit, "network errors"):
+                sut.parse_evidence(self.evidence, role, {operation})
 
     def test_execution_evidence_oversize_and_unsafe_method_remain_rejected(self):
         self.evidence.write_text(json.dumps({"event": "response", "method": "GET",

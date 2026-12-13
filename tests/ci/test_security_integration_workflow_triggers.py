@@ -14,14 +14,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGETS = frozenset({"main", "SecurityTestImplimation"})
-REQUIRED = {
+# LegacyNameGuard covers all non-queue branches. Check its broader contract separately.
+EXPLICIT_BRANCH_FILTERS = {
     "codeql.yml": ("pull_request", "push"),
     "osv-scanner.yml": ("pull_request", "merge_group", "push"),
     "trivy-repository.yml": ("pull_request", "push"),
     "workflow-static-analysis.yml": ("pull_request", "push"),
     "security-misconfiguration.yml": ("pull_request", "push"),
     "socket-dependency-security.yml": ("pull_request", "push"),
-    "legacy-name-guard.yml": ("push",),
 }
 ROUTING_TEST = "tests/ci/test_security_integration_workflow_triggers.py"
 
@@ -65,7 +65,7 @@ def branch_set(events: dict[str, str], event: str) -> set[str]:
 
 class SecurityIntegrationScanTriggerTests(unittest.TestCase):
     def test_reviewed_security_scanners_cover_both_branches(self):
-        for filename, required_events in REQUIRED.items():
+        for filename, required_events in EXPLICIT_BRANCH_FILTERS.items():
             with self.subTest(workflow=filename):
                 source = (ROOT / ".github/workflows" / filename).read_text(encoding="utf-8")
                 events = parse_on_events(source)
@@ -107,9 +107,19 @@ class SecurityIntegrationScanTriggerTests(unittest.TestCase):
     def test_legacy_guard_preserves_unfiltered_pr_and_merge_queue(self):
         source = (ROOT / ".github/workflows/legacy-name-guard.yml").read_text(encoding="utf-8")
         events = parse_on_events(source)
-        self.assertIn("pull_request", events)
-        self.assertIn("merge_group", events)
-        self.assertEqual(branch_set(events, "push"), TARGETS)
+        # Main and SecurityTestImplimation both receive push coverage, even outside PRs.
+        self.assertEqual(
+            {
+                event: [line for line in body.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+                for event, body in events.items()
+            },
+            {
+                "pull_request": [],
+                "push": ["    branches-ignore: ['gh-readonly-queue/**']", "    tags: ['**']"],
+                "merge_group": ["    types: [checks_requested]"],
+                "workflow_dispatch": [],
+            },
+        )
 
     def test_missing_integration_branch_is_rejected(self):
         example = {"pull_request": "    branches: [main]\n"}
