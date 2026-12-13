@@ -50,7 +50,9 @@ public sealed class WorkspaceSurveyExportRuntime(FeedbackCsvService exports, IFe
             throw new InvalidOperationException("Workspace Survey exports require a dedicated directory on trusted local Linux storage.");
         }
 
-        Add(services, Path.Combine(root, "durable-workspace-survey-exports"));
+        var storageRoot = Path.Combine(root, "durable-workspace-survey-exports");
+        LocalFeedbackExportClaimStorage.ValidateRoot(storageRoot);
+        Add(services, storageRoot);
     }
 
     internal static void Add(IServiceCollection services, string storageRoot)
