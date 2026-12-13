@@ -7,7 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
+import { RealtimeFacade, type ProtectedStateClearReason, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
@@ -25,7 +25,8 @@ describe('AqManagement workspace navigation', () => {
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
   let clearReportCount: () => void;
-  let clearSelectedQr: () => void;
+  let clearSelectedQr: (reason?: ProtectedStateClearReason) => void;
+  let catchUpEventScope: RealtimeCatchUpCallback;
   let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
@@ -64,8 +65,15 @@ describe('AqManagement workspace navigation', () => {
   }
   const read = vi.fn((path: string, _params?: Record<string, string>) => readDefault(path));
 
+  const eventScope = vi.fn();
+  const updateEventDetails = vi.fn();
+  const publishDraftEvent = vi.fn();
+
   beforeEach(() => {
     command.mockReset();
+    publishDraftEvent.mockReset();
+    updateEventDetails.mockReset();
+    eventScope.mockReset().mockReturnValue(of({ projectId: 'project' }));
     memberReader.mockClear();
     download.mockReset();
     programPublished = false;
@@ -74,13 +82,14 @@ describe('AqManagement workspace navigation', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }), projectWorkspaceMembers: memberReader } },
+        { provide: AqApi, useValue: { read, command, download, eventScope, updateEventDetails, publishDraftEvent, projectWorkspaceMembers: memberReader } },
         { provide: RealtimeFacade, useValue: {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
+            if (owner.startsWith('aq-event-scope')) catchUpEventScope = callback;
             return () => {};
           },
-          registerProtectedStateClearer: (owner: string, callback: () => void) => {
+          registerProtectedStateClearer: (owner: string, callback: (reason?: ProtectedStateClearReason) => void) => {
             if (owner.startsWith('aq-selected-qr')) clearSelectedQr = callback;
             else if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
             return () => {};
@@ -182,6 +191,80 @@ describe('AqManagement workspace navigation', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('publishes a current draft Event only after the operator confirms', async () => {
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', status: 'Draft' }));
+    publishDraftEvent.mockImplementation(() => {
+      eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', status: 'Published' }));
+      return of(undefined);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const review = () => root.querySelector<HTMLButtonElement>('[data-testid="aq-review-event-publication"]');
+
+    expect(publishDraftEvent).not.toHaveBeenCalled();
+    review()!.click();
+    harness.detectChanges();
+    expect(publishDraftEvent).not.toHaveBeenCalled();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-confirm-event-publication"]')!.click();
+    harness.detectChanges();
+
+    expect(publishDraftEvent).toHaveBeenCalledExactlyOnceWith('event', 'project');
+    expect(root.textContent).toContain('イベントを公開しました。');
+    expect(review()).toBeNull();
+  });
+
+  it('submits only changed Event details and reloads the saved event', async () => {
+    const event = {
+      id: 'event', projectId: 'project', status: 'Draft', canManage: true, title: 'Original Event',
+      description: 'Original description', location: 'Hall',
+      startsAt: '2026-12-13T09:00:00Z', endsAt: '2026-12-13T10:00:00Z',
+    };
+    const endsAt = '2026-12-13T11:30:00.000Z';
+    eventScope.mockReturnValueOnce(of(event)).mockReturnValue(of({ ...event, title: 'Updated Event', description: null, endsAt }));
+    updateEventDetails.mockReturnValue(of({ id: 'event' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const editor = () => root.querySelector('app-aq-event-details-editor')!;
+    editor().querySelector('button')!.click();
+    harness.detectChanges();
+
+    editor().querySelector<HTMLInputElement>('input')!.value = ' Updated Event ';
+    editor().querySelector<HTMLTextAreaElement>('textarea')!.value = '';
+    editor().querySelectorAll<HTMLInputElement>('input[type=datetime-local]')[1].value = '2026-12-13T11:30';
+    editor().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+
+    expect(updateEventDetails).toHaveBeenCalledExactlyOnceWith('event', { title: 'Updated Event', description: '', endsAt });
+    expect(eventScope).toHaveBeenCalledTimes(2);
+    expect(editor().querySelector('form')).toBeNull();
+  });
+
+  it('restores authorized Event publication after realtime catch-up without a page reload', async () => {
+    const draft = { id: 'event', projectId: 'project', status: 'Draft' };
+    eventScope.mockReturnValue(of(draft));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const review = () => harness.routeNativeElement!.querySelector('[data-testid="aq-review-event-publication"]');
+    expect(review()).not.toBeNull();
+
+    const stale = new Subject<typeof draft>();
+    eventScope.mockReturnValueOnce(stale);
+    clearSelectedQr('authorization');
+    harness.detectChanges();
+    expect(review()).toBeNull();
+    const catchUpContext = { deniedOwners: new Set<string>() };
+    const pending = catchUpEventScope(catchUpContext);
+    clearSelectedQr('authorization');
+    stale.next(draft);
+    await pending;
+    harness.detectChanges();
+    expect(review()).toBeNull();
+
+    await catchUpEventScope(catchUpContext);
+    harness.detectChanges();
+    expect(review()).not.toBeNull();
+    expect(publishDraftEvent).not.toHaveBeenCalled();
+  });
+
   it('opens the independent saved draft from the selected standard template version', async () => {
     const draft = { ...fields[0], fieldKey: 'instantiated-question', label: 'Template draft question' };
     read.mockImplementation(path => path === 'forms/instantiated/question-draft'
@@ -196,12 +279,15 @@ describe('AqManagement workspace navigation', () => {
     const title = form.querySelector('input')!;
     title.value = ' Independent survey ';
     title.dispatchEvent(new Event('input'));
+    const description = form.querySelector('textarea')!;
+    description.value = 'Synthetic common form instructions';
+    description.dispatchEvent(new Event('input'));
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     harness.detectChanges();
 
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
       owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Independent survey',
-      standardTemplateVersion: 'presentation-feedback-v1',
+      standardTemplateVersion: 'presentation-feedback-v1', description: 'Synthetic common form instructions',
     });
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('instantiated');
     expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
@@ -2119,6 +2205,63 @@ describe('AqManagement workspace navigation', () => {
     } finally {
       click.mockRestore();
     }
+  });
+
+  it('displays the selected campaign and target when their options load after creation', async () => {
+    const campaign = { id: 'created-campaign', eventId: 'event', formDefinitionId: 'form',
+      enabled: false, published: false, versionNo: 1 };
+    const target = { id: 'created-target', campaignId: campaign.id, presentationId: 'presentation', versionNo: 1,
+      settings: { enabled: true, resultsStopped: false } };
+    const campaigns = new Subject<{ items: typeof campaign[] }>();
+    const targets = new Subject<{ items: typeof target[] }>();
+    let campaignCreated = false;
+    let targetCreated = false;
+    let campaignListLoaded = false;
+    read.mockImplementation(path => {
+      if (path === 'events/event/survey-campaigns') {
+        if (campaignListLoaded) return of({ items: [campaign] });
+        return campaignCreated ? campaigns : of({ items: [] });
+      }
+      if (path === 'survey-campaigns/' + campaign.id + '/targets') return targetCreated ? targets : of({ items: [] });
+      return readDefault(path);
+    });
+    command.mockImplementation((_method, path) => {
+      if (path === 'events/event/survey-campaigns') {
+        campaignCreated = true;
+        return of(campaign);
+      }
+      targetCreated = true;
+      return of(target);
+    });
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const getButton = (name: string) => Array.from(root.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === name)!;
+    const choose = (label: string, value: string) => {
+      const control = Array.from(root.querySelectorAll('label')).find(item =>
+        item.firstChild?.textContent?.trim() === label)!.querySelector('select')!;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+    select(harness, 'aq-common-form', 'form');
+    getButton('このフォームでアンケートを作る').click();
+    harness.detectChanges();
+    campaignListLoaded = true;
+    campaigns.next({ items: [campaign] });
+    campaigns.complete();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-campaign"]')?.value).toBe(campaign.id);
+
+    choose('割り当て先の発表', 'presentation');
+    choose('共通フォーム公開版', 'version');
+    getButton('発表に割り当てる').click();
+    harness.detectChanges();
+    targets.next({ items: [target] });
+    targets.complete();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe(target.id);
   });
 
   it('downloads a campaign PDF in the selected layout in either display language without filtering by the selected target', async () => {

@@ -55,6 +55,16 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         };
     }
 
+    public void UpdateMetadata(long expectedVersionNo, string title, string? description)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        if (VersionNo != expectedVersionNo || IsDeleted || Status != FormStatus.Draft)
+            throw new InvalidOperationException("Only the current survey may update its metadata.");
+
+        Title = title;
+        Description = description;
+    }
+
     public void AdvancePublicationVersion(long expectedVersionNo)
     {
         if (IsDeleted || Status == FormStatus.Archived)

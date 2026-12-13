@@ -245,7 +245,7 @@ public sealed class InviteTokenUrlExposureSecurityTests
     }
 
     // Mock implementation for testing
-    private sealed class MockAuthService : IAuthService
+    internal sealed class MockAuthService : IAuthService
     {
         public bool ValidateInviteAsyncCalled { get; private set; }
         public bool AcceptInviteAsyncCalled { get; private set; }

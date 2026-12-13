@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "status": "MAIN_RECONCILED_NEW_PRODUCT_COHORT_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-13",
+  "previousCandidateSha": "0abba251ed6473c0feabab77249450ffd35c9d31",
+  "previousCandidateTree": "ad323d014621ae54eb3de5581c8343f6a7b5d20c",
+  "previousMainSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+  "reconciledMainSha": "99c01cd1aa9e871692607724769a5f8e5db3f37f",
+  "reconciledMainTree": "deed93262f232a8ba528a76862849c84090dabc9",
+  "priorCoverage": {
+    "runId": 49049638104,
+    "sourceSha": "0abba251ed6473c0feabab77249450ffd35c9d31",
+    "baseSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+    "status": "HOSTED_SUCCESS",
+    "windows": {
+      "jobId": 150875328914,
+      "passed": 161,
+      "preflightTests": 12,
+      "artifactId": 16649401488,
+      "reportedDigest": "460c40bd94111f6ca4002ae3da9e0d7e7b40de4a8a5324fea679329d1a6f773b"
+    },
+    "linux": {
+      "jobId": 150877697864,
+      "backendPassed": 5082,
+      "angularFilesPassed": 196,
+      "angularTestsPassed": 2650,
+      "postCollectionControls": 12,
+      "artifactId": 16650493060,
+      "reportedDigest": "e805314d0a6b230b9a7afc94b5a97e4101acc6e3f1d77c129f15790af7ffb4b8"
+    },
+    "productArtifact": {
+      "id": 16650612603,
+      "reportedDigest": "ce83b41f803ff9805bf9a4b8d2c014c813fc486ba229d781cac782bb6de5474f"
+    },
+    "archiveBytesIndependentlyVerified": false,
+    "currentHeadQualification": false
+  },
+  "priorQualification": {
+    "runId": 49049638050,
+    "passedJobs": 7,
+    "failedJobs": 1,
+    "failedLane": "Exact Main frontend lint control",
+    "toolingRegression": "SUCCESS",
+    "actionsStaticAnalysis": "SUCCESS",
+    "legacyNameGuard": "SUCCESS"
+  },
+  "merge": {
+    "mainChangedPaths": 168,
+    "unchangedMainBlobTransfers": 164,
+    "overlap": [
+      "frontend/scripts/av-mig-source.node-test.mjs",
+      "frontend/src/app/features/aq/aq-management.spec.ts",
+      "frontend/src/app/features/aq/aq-workspace-surveys.spec.ts",
+      "frontend/src/app/layout/app-shell/app-shell.component.scss"
+    ],
+    "mergedBlobs": {
+      "frontend/scripts/av-mig-source.node-test.mjs": "26b4183adbad0fb0d5233260245b50c619b05f56",
+      "frontend/src/app/features/aq/aq-management.spec.ts": "ef429865736bc5287f3f4c1da92d8d055c6817f1",
+      "frontend/src/app/features/aq/aq-workspace-surveys.spec.ts": "94d2ab02eb70b19637caa4363713676155fe0bce",
+      "frontend/src/app/layout/app-shell/app-shell.component.scss": "ddea33a032959b531c7a9ec8b5ebbcdcb9a2d56c"
+    },
+    "method": "Exact candidate edits reconstructed against old base, then applied to new Main text; nonoverlapping Main blob identities and modes transferred without modification."
+  },
+  "next": {
+    "lintAndDuplicationBase": "99c01cd1aa9e871692607724769a5f8e5db3f37f",
+    "productReplayBase": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+    "productReplayDeferred": true,
+    "reason": "Main adds Angular tests and product code; measure exact merged-source ordinary suite counts, then explicitly review frozen cohort and update replay base/fixture together. Existing replay parity and fail-closed count checks retained."
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO",
+  "pythonProductCoverageTarget": false
+}

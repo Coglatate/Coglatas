@@ -14,9 +14,9 @@ public sealed class SecurityArchitectureApiInventoryTests
     private static readonly (Type Controller, int EndpointCount)[] AqProtectedControllers =
     [
         (typeof(AqRosterImportController), 2),
-        (typeof(AqSurveyEntryCodesController), 12),
-        (typeof(AqSurveyManagementController), 64),
-        (typeof(FeedbackCsvController), 5),
+        (typeof(AqSurveyEntryCodesController), 14),
+        (typeof(AqSurveyManagementController), 72),
+        (typeof(FeedbackCsvController), 10),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
         (typeof(FeedbackNotesController), 4),
@@ -201,6 +201,22 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(history.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", history.GetProperty("policySource").GetString());
             }
+            var surveyMetadata = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/metadata" &&
+                row.GetProperty("method").GetString() == "PATCH");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, surveyMetadata.GetProperty("controller").GetString());
+            Assert.False(surveyMetadata.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(surveyMetadata.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", surveyMetadata.GetProperty("policySource").GetString());
+
+            var eventPublication = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/publish" &&
+                row.GetProperty("method").GetString() == "POST");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, eventPublication.GetProperty("controller").GetString());
+            Assert.False(eventPublication.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(eventPublication.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", eventPublication.GetProperty("policySource").GetString());
+
             var capacityHealth = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/survey-capacity-health" &&
                 row.GetProperty("method").GetString() == "GET");
