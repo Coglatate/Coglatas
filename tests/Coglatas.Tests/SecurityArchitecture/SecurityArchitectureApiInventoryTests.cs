@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 78),
+        (typeof(AqSurveyManagementController), 79),
         (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -201,6 +201,14 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(history.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", history.GetProperty("policySource").GetString());
             }
+            var branchPublication = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/survey-targets/{targetId}/branch-publication" &&
+                row.GetProperty("method").GetString() == "POST");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, branchPublication.GetProperty("controller").GetString());
+            Assert.False(branchPublication.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(branchPublication.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", branchPublication.GetProperty("policySource").GetString());
+
             var workspaceHeaderCandidate = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() ==
                     "/api/v1/core/forms/{formId}/design-image-candidates/{fileObjectId}/versions/{versionId}" &&

@@ -21,7 +21,7 @@ test('every named basic browser case must execute in both engines', () => {
   assert.equal(verifyBrowserReceipt({
     schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases,
-  }), 20);
+  }), 22);
 });
 test('rejects missing, duplicate, skipped, failed and retried cases', () => {
   for (const change of [

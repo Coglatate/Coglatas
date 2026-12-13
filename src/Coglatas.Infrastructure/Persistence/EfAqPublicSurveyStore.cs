@@ -45,7 +45,8 @@ public sealed partial class EfAqPublicSurveyStore(
                             target.FormDefinitionId == campaign.FormDefinitionId && definition.DeletedAt == null &&
                             definition.Purpose == FormPurpose.Survey && schema.SurveyTargetId == target.Id &&
                             schema.FormDefinitionId == definition.Id && campaign.IsPublished &&
-                            schema.BranchSnapshotJson == null &&
+                            ((schema.BranchSnapshotJson == null && schema.PublicBranchGraphVersionId == null) ||
+                             (schema.BranchSnapshotJson != null && schema.PublicBranchGraphVersionId != null)) &&
                             targetCode.EventId == null && targetCode.RevokedAtUtc == null &&
                             targetCode.ProtectedReprintValue != null
                         select new
@@ -326,7 +327,9 @@ public sealed partial class EfAqPublicSurveyStore(
                             join presentation in context.Set<Presentation>() on target.PresentationId equals presentation.Id
                             where target.Id == code.SurveyTargetId && target.EventId == campaign.EventId &&
                                 target.EventId == presentation.EventId && schema.SurveyTargetId == target.Id &&
-                                schema.FormDefinitionId == target.FormDefinitionId && schema.BranchSnapshotJson == null &&
+                                schema.FormDefinitionId == target.FormDefinitionId &&
+                                ((schema.BranchSnapshotJson == null && schema.PublicBranchGraphVersionId == null) ||
+                                 (schema.BranchSnapshotJson != null && schema.PublicBranchGraphVersionId != null)) &&
                                 target.FormDefinitionId == campaign.FormDefinitionId &&
                                 campaign.IsPublished && definition.DeletedAt == null && definition.Purpose == FormPurpose.Survey
                             select new PublicTargetRow(target, campaign, settings, schema, definition, presentation.ProjectId))
@@ -349,9 +352,43 @@ public sealed partial class EfAqPublicSurveyStore(
         {
             return null;
         }
+        PublishedSurveyComponentSnapshots? components = null;
+        if (picked.Schema.BranchSnapshotJson is not null)
+        {
+            components = await ReadBranchComponentsAsync(picked.Schema, token);
+            if (components is null)
+                return null;
+        }
+
         var accountEligible = await IsAccountEligibleAsync(session, lockIdentity, token);
         return new AqPublicSurveyTarget(picked.Target, picked.Schema, picked.Settings, picked.Campaign,
-            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive, EntryGenerationId: code.Id);
+            picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive,
+            components, code.Id);
+    }
+
+    private async Task<PublishedSurveyComponentSnapshots?> ReadBranchComponentsAsync(
+        PublishedSurveySchema schema, CancellationToken token)
+    {
+        var components = await (from common in context.Set<FormVersion>().AsNoTracking()
+                                from additional in context.Set<TargetQuestionSetVersion>().AsNoTracking()
+                                where common.Id == schema.FormVersionId && common.TenantId == schema.TenantId &&
+                                    common.FormDefinitionId == schema.FormDefinitionId &&
+                                    additional.Id == schema.TargetQuestionSetVersionId && additional.TenantId == schema.TenantId &&
+                                    additional.SurveyTargetId == schema.SurveyTargetId
+                                select new PublishedSurveyComponentSnapshots(common.SnapshotJson, additional.SnapshotJson))
+            .SingleOrDefaultAsync(token);
+        if (components is null)
+            return null;
+
+        try
+        {
+            return schema.ReadSubmissionBranchSnapshot(components) is null ? null : components;
+        }
+        catch (Exception error) when (error is ArgumentException or JsonException or InvalidOperationException)
+        {
+            // A corrupted branch publication cannot fall back to a different question path.
+            return null;
+        }
     }
 
     private async Task<bool> IsAccountEligibleAsync(AqPublicSession? account, bool lockIdentity, CancellationToken token)

@@ -1466,6 +1466,11 @@ export class AqManagement {
     if (this.editingKind() === 'target') this.editQuestions('common');
   }
 
+  protected onEventBranchPublished(): void {
+    this.outcome.set(this.i18n.locale() === 'ja' ? 'レビュー済みの分岐を公開しました。' : 'Reviewed branching was published.');
+    this.reloadTargets(this.campaignId());
+  }
+
   private reloadTargets(id: string): void {
     this.resetSelectedQr();
     this.resetRollout();

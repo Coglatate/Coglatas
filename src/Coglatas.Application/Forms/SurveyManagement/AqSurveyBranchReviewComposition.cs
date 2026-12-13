@@ -16,7 +16,9 @@ public sealed record AqPreviewBranchReviewCompositionRequest(AqBranchReviewCompo
 public sealed record AqBranchReviewCompositionPreview(AqBranchReviewCompositionBinding Binding,
     Guid SnapshotId, string SnapshotDigest, string CandidateSchemaDigest, IReadOnlyList<string> ReachedFields,
     string? Error, string? FieldKey,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GraphVersionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GraphVersionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BranchSnapshot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AqFormField>? Fields = null);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -74,15 +76,23 @@ public sealed partial class AqSurveyManagementService
 
             try
             {
-                var composition = frozen.VerifyComposition(target, publication, common, supplemental);
+                var composition = frozen.VerifyComposition(target, publication, common, supplemental, allowPublicBranch: true);
+                JsonElement? branchSnapshot = request.GraphVersionId is null ? null :
+                    AqDraftBranchDecimals.ToWire(JsonSerializer.Deserialize<JsonElement>(composition.Branch.Json));
+                var fields = request.GraphVersionId is null ? null :
+                    PublishedSurveySchema.ReadFields(common.SnapshotJson, supplemental.SnapshotJson).Select(field =>
+                        new AqFormField(field.FieldKey, field.Label, Wire(field.Type), field.Required, field.Options,
+                            field.Constraints)).ToArray();
                 var answers = parsed.Value!;
                 if (answers.Count == 0)
                     return Success(new AqBranchReviewCompositionPreview(binding, frozen.Id, digest, composition.Digest, [],
-                        request.Answers is null ? null : Wire(SurveyBranchAnswerError.Empty), null, request.GraphVersionId));
+                        request.Answers is null ? null : Wire(SurveyBranchAnswerError.Empty), null, request.GraphVersionId,
+                        branchSnapshot, fields));
 
                 var preview = composition.Branch.ValidateAnswers(answers);
                 return Success(new AqBranchReviewCompositionPreview(binding, frozen.Id, digest, composition.Digest,
-                    preview.ReachedFields, preview.Error is { } error ? Wire(error) : null, preview.FieldKey, request.GraphVersionId));
+                    preview.ReachedFields, preview.Error is { } error ? Wire(error) : null, preview.FieldKey, request.GraphVersionId,
+                    branchSnapshot, fields));
             }
             catch (ArgumentException exception)
             {
@@ -105,9 +115,10 @@ public sealed partial class AqSurveyManagementService
         if (!form.IsSuccess)
             return Failure<(SurveyTarget, PublishedSurveySchema)>(form.ErrorDetail!);
         var publication = await CurrentPublicationAsync(target, token);
-        if (publication is null || publication.BranchSnapshotJson is not null ||
+        if (publication is null ||
+            (publication.BranchSnapshotJson is null) != (publication.PublicBranchGraphVersionId is null) ||
             publication.FormDefinitionId != target.FormDefinitionId || publication.TenantId != target.TenantId)
-            return Conflict<(SurveyTarget, PublishedSurveySchema)>("The target has no current linear publication.");
+            return Conflict<(SurveyTarget, PublishedSurveySchema)>("The target has no current reviewable publication.");
         return Success((target, publication));
     }
 

@@ -60,7 +60,9 @@ public sealed partial class AqSurveyManagementService
         var definitions = await store.PageAsync<FormDefinition>(row => Enumerable.Contains(definitionIds, row.Id)
             && row.DeletedAt == null && row.Purpose == FormPurpose.Survey, null, definitionIds.Length, token);
         var schemaIds = targets.Select(target => target.PublishedSchemaId).OfType<Guid>().Distinct().ToArray();
-        var schemas = await store.PageAsync<PublishedSurveySchema>(row => Enumerable.Contains(schemaIds, row.Id) && row.BranchSnapshotJson == null,
+        var schemas = await store.PageAsync<PublishedSurveySchema>(row => Enumerable.Contains(schemaIds, row.Id) &&
+            ((row.BranchSnapshotJson == null && row.PublicBranchGraphVersionId == null) ||
+             (row.BranchSnapshotJson != null && row.PublicBranchGraphVersionId != null)),
             null, schemaIds.Length, token);
         var withQuestions = await store.ReadSchemasWithQuestionsAsync(schemaIds, token);
         var publicCodes = await store.PageAsync<SurveyPublicCode>(row => row.SurveyTargetId.HasValue

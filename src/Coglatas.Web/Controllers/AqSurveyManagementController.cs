@@ -464,6 +464,15 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Guid targetId, AqPreviewBranchReviewCompositionRequest request, CancellationToken ct) =>
         Respond(await service.PreviewBranchReviewCompositionAsync(targetId, request, ct));
 
+    [HttpPost("survey-targets/{targetId:guid}/branch-publication")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventSurveyBranchPublication>>(StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PublishEventSurveyBranch(
+        Guid targetId, AqPublishEventSurveyBranchRequest request, CancellationToken ct) =>
+        Respond(await service.PublishEventSurveyBranchAsync(targetId, request, ct), StatusCodes.Status201Created);
+
     [HttpGet("survey-targets/{targetId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTargetSummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Target(Guid targetId, CancellationToken ct) =>
