@@ -134,8 +134,8 @@
                 </div>
                 <footer class="forms-item-meta">
                   <span class="forms-state">{{ text[form.state] }}</span>
-                  @if (form.state === 'published' && form.versionNo; as version) {
-                    <span>{{ text.version }} {{ version }}</span>
+                  @if (form.state === 'published' && form.versionNo; as revision) {
+                    <span>{{ text.revision }} {{ revision }}</span>
                   }
                   @if (form.state === 'published') {
                     <a class="duplicate-link"
