@@ -25,10 +25,55 @@ ENTRY_WITNESS_INPUTS = {
 PRODUCT = "94ed17f8d22c0d9bb2ed2bdd149a5c8357b654f3"
 
 
+def evidence_directory(directory, scratch=None):
+    """Use an existing evidence directory, bounded by runner scratch in hosted CI."""
+    directory = Path(directory)
+    if directory.is_symlink():
+        raise ValueError("Evidence directory must not be a symlink")
+    resolved = directory.resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError("Evidence directory must be a directory")
+    if scratch is not None:
+        anchor = Path(scratch).resolve(strict=True)
+        if resolved == anchor or not resolved.is_relative_to(anchor):
+            raise ValueError("Evidence directory must be below runner scratch")
+    return resolved
+
+
+def report_file(report: Path, name: str) -> Path:
+    """Resolve only fixed report members without following linked file entries."""
+    if Path(name).name != name or name in ("", ".", ".."):
+        raise ValueError("Invalid report member")
+    path = report / name
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+        raise ValueError("Report member must be an unlinked regular file")
+    return path
+
+
+def entry_source_path(root: Path, relative: str) -> Path:
+    if not isinstance(relative, str) or "\\" in relative or not relative.startswith(ENTRY_SOURCE_PREFIX):
+        raise ValueError("Invalid Entry source identity")
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts) or not relative.endswith(".cs"):
+        raise ValueError("Invalid Entry source identity")
+    path = root
+    for part in parts:
+        path = path / part
+        if path.is_symlink():
+            raise ValueError("Entry source must not traverse symlinks")
+    if not path.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+        raise ValueError("Entry source is outside the composition")
+    if not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError("Entry source must be an unlinked regular file")
+    return path
+
+
 def execute(args: list[str], root: Path, log: Path | None = None) -> str:
+    if log is not None:
+        log = report_file(log.parent, log.name)
     result = subprocess.run(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace")
-    if log:
+    if log is not None:
         log.write_text(result.stdout, encoding="utf-8")
     if result.returncode:
         raise ValueError(f"Command failed with exit {result.returncode}: {args[:3]}")
@@ -80,6 +125,7 @@ def entry_source_witnesses(changed: Collection[str]) -> list[str]:
 
 
 def prepare(args) -> None:
+    args.report = evidence_directory(args.report)
     sys.path.insert(0, str(ROOT / "tests/ci"))
     from projectide_entry_isolated import (PRODUCT_BASE, TEST_BASE, TEST_PATHS, REUSED_BASE,
                                            REUSED_HEAD, REUSED_PATHS, git, owned_commits)
@@ -93,13 +139,12 @@ def prepare(args) -> None:
         if source_paths:
             if selected and Path(PROJECT).stem not in selected:
                 raise ValueError("InspectCode scope excludes required integrated Entry witnesses")
-            if any(not (ROOT / path).is_file() for path in source_paths):
-                raise ValueError("Integrated Entry source absent from checked-out project")
+            source_files = {path: entry_source_path(ROOT, path) for path in source_paths}
             candidate = git(ROOT, "rev-parse", "HEAD")
             receipt = dict(compositionCommit=candidate, integratedEntry=True,
                            projects=selected,
-                           changedCompiledSources={path: digest(ROOT / path) for path in source_paths})
-            (args.report / "composition.json").write_text(json.dumps(receipt, indent=2) + "\n",
+                           changedCompiledSources={path: digest(file) for path, file in source_files.items()})
+            report_file(args.report, "composition.json").write_text(json.dumps(receipt, indent=2) + "\n",
                                                             encoding="utf-8")
         with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
             output.write(f"RESHARPER_ROOT={ROOT}\n")
@@ -137,12 +182,12 @@ def prepare(args) -> None:
                    analyzedRevision=git(ROOT, "rev-parse", "HEAD"),
                    compositionCommit=git(target, "rev-parse", "HEAD"),
                    compositionTree=git(target, "rev-parse", "HEAD^{tree}"), projects=selected)
-    (args.report / "composition.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    report_file(args.report, "composition.json").write_text(json.dumps(receipt, indent=2) + "\n")
     execute(["dotnet", "sln", "Coglatas.slnx", "add", PROJECT], target)
     receipt["analysisSolutionSha256"] = digest(target / "Coglatas.slnx")
-    execute(["dotnet", "restore", "Coglatas.slnx", "--disable-parallel"], target, args.report / "composition-restore.log")
+    execute(["dotnet", "restore", "Coglatas.slnx", "--disable-parallel"], target, report_file(args.report, "composition-restore.log"))
     execute(["dotnet", "build", "Coglatas.slnx", "-c", "Release", "--no-restore", "-warnaserror"], target,
-            args.report / "composition-build.log")
+            report_file(args.report, "composition-build.log"))
     compiled = json.loads(execute(["dotnet", "msbuild", PROJECT, "-getItem:Compile", "-p:Configuration=Release"], target))
     sources = {Path(item["FullPath"]).resolve().relative_to(target).as_posix()
                for item in compiled["Items"]["Compile"]}
@@ -151,35 +196,42 @@ def prepare(args) -> None:
     expected = {p for p in changed if p.startswith("tests/Coglatas.ProjectIde.Entry.Tests/") and p.endswith(".cs")}
     if not expected or not expected <= sources:
         raise ValueError("Changed independent source missing from compiled project model")
-    receipt["changedCompiledSources"] = {p: digest(target / p) for p in sorted(expected)}
-    (args.report / "composition.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    receipt["changedCompiledSources"] = {p: digest(entry_source_path(target, p)) for p in sorted(expected)}
+    report_file(args.report, "composition.json").write_text(json.dumps(receipt, indent=2) + "\n")
     with Path(os.environ["GITHUB_ENV"]).open("a") as output:
         output.write(f"RESHARPER_ROOT={target}\n")
 
 
 def verify(args) -> None:
-    receipt_path = args.report / "composition.json"
+    args.report = evidence_directory(args.report)
+    receipt_path = report_file(args.report, "composition.json")
     if not receipt_path.exists():
         if Path(PROJECT).stem in args.projects.read_text().splitlines():
             raise ValueError("Required independent composition receipt is missing")
         return
     receipt = json.loads(receipt_path.read_text())
-    root = Path(os.environ["RESHARPER_ROOT"])
-    normal = validate_report(args.report / "inspectcode.sarif.json", root, receipt["compositionCommit"])
+    root = Path(os.environ["RESHARPER_ROOT"]).resolve(strict=True)
+    normal = validate_report(report_file(args.report, "inspectcode.sarif.json"), root, receipt["compositionCommit"])
     paths = receipt["changedCompiledSources"]
-    originals = {p: (root / p).read_bytes() for p in paths}
+    if not isinstance(paths, dict) or not paths:
+        raise ValueError("Missing changed Entry source identities")
+    sources = {p: entry_source_path(root, p) for p in paths}
+    originals = {p: file.read_bytes() for p, file in sources.items()}
+    if any(hashlib.sha256(content).hexdigest() != paths[p] for p, content in originals.items()):
+        raise ValueError("Entry source does not match its recorded digest")
+    probe = report_file(args.report, "scope-probe.sarif.json")
+    probe_log = report_file(args.report, "scope-probe.log")
     # A real WARNING in every changed source proves InspectCode actually visits
     # the files, including a clean report with zero findings. Never gate probes.
     try:
         for index, path in enumerate(paths):
-            with (root / path).open("a", encoding="utf-8") as source:
+            with sources[path].open("a", encoding="utf-8") as source:
                 source.write(f"\ninternal sealed class InspectionScopeProbe{index} {{ private int scopeProbe = 1; public int Value => scopeProbe; }}\n")
-        probe = args.report / "scope-probe.sarif.json"
         command = [os.environ["RESHARPER_JB"], "inspectcode", "Coglatas.slnx", f"--output={probe}",
                    "--severity=WARNING", "--no-swea", "--no-build", "--no-updates",
                    "--properties:Configuration=Release", "--properties:RunAnalyzers=false", "--verbosity=WARN"]
         command += [f"--project={project}" for project in receipt["projects"]]
-        execute(command, root, args.report / "scope-probe.log")
+        execute(command, root, probe_log)
         report = validate_report(probe, root, receipt["compositionCommit"])
         gate = load_gate()
         visited = {location[0] for item in report["results"]
@@ -189,13 +241,13 @@ def verify(args) -> None:
             raise ValueError("InspectCode did not report the WARNING probe in every changed source")
     finally:
         for path, content in originals.items():
-            (root / path).write_bytes(content)
-    if any(digest(root / p) != expected for p, expected in paths.items()):
+            sources[path].write_bytes(content)
+    if any(digest(sources[p]) != expected for p, expected in paths.items()):
         raise ValueError("Analysis source restoration failed")
     receipt.update(scopeProbe="Passed", normalResultCount=len(normal["results"]),
-                   sarifSha256=digest(args.report / "inspectcode.sarif.json"),
+                   sarifSha256=digest(report_file(args.report, "inspectcode.sarif.json")),
                    probeSarifSha256=digest(probe))
-    receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
+    report_file(args.report, "composition.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 if __name__ == "__main__":
@@ -206,4 +258,6 @@ if __name__ == "__main__":
     parser.add_argument("--changed", type=Path)
     parser.add_argument("--worktree", type=Path)
     arguments = parser.parse_args()
+    scratch = os.environ["RUNNER_TEMP"] if os.environ.get("GITHUB_ACTIONS") == "true" else None
+    arguments.report = evidence_directory(arguments.report, scratch)
     (prepare if arguments.mode == "prepare" else verify)(arguments)

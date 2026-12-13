@@ -35,6 +35,49 @@ class InspectionEvidenceTests(unittest.TestCase):
         self.report.write_text(json.dumps(value))
         return quality.validate_report(self.report, self.root, "a" * 40)
 
+    def test_report_boundary_rejects_unrelated_directories(self):
+        evidence = self.root / "report..evidence"
+        evidence.mkdir()
+        self.assertEqual(evidence, quality.evidence_directory(evidence, self.root))
+        with tempfile.TemporaryDirectory() as outside:
+            with self.assertRaises(ValueError):
+                quality.evidence_directory(Path(outside), self.root)
+
+    def test_report_boundary_rejects_linked_members(self):
+        self.report.write_text("unchanged")
+        linked = self.root / "composition.json"
+        try:
+            linked.symlink_to(self.report)
+        except OSError as exc:
+            self.skipTest(f"Symbolic links unavailable: {exc}")
+        with self.assertRaises(ValueError):
+            quality.report_file(self.root, linked.name)
+        self.assertEqual("unchanged", self.report.read_text())
+
+    def test_entry_source_boundary_preserves_exact_source_names(self):
+        path = "tests/Coglatas.ProjectIde.Entry.Tests/Source..Name.cs"
+        source = self.root / path
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"// original")
+        self.assertEqual(source, quality.entry_source_path(self.root, path))
+        with self.assertRaises(ValueError):
+            quality.entry_source_path(self.root, "outside.cs")
+        self.assertEqual(b"// original", source.read_bytes())
+
+    def test_entry_source_boundary_rejects_linked_source(self):
+        path = "tests/Coglatas.ProjectIde.Entry.Tests/Source.cs"
+        source = self.root / path
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"// original")
+        linked = source.with_name("Linked.cs")
+        try:
+            linked.symlink_to(source)
+        except OSError as exc:
+            self.skipTest(f"Symbolic links unavailable: {exc}")
+        with self.assertRaises(ValueError):
+            quality.entry_source_path(self.root, linked.relative_to(self.root).as_posix())
+        self.assertEqual(b"// original", source.read_bytes())
+
     def test_complete_zero_finding_report_still_requires_separate_scope_probe(self):
         self.assertEqual([], self.validate(self.document)["results"])
 
