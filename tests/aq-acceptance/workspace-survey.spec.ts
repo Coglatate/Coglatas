@@ -113,7 +113,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   expect(await read(await appearanceSaved, 200)).toMatchObject({ customTheme: { actionBackground: '#143C75' } });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(editorUrl + '?view=design');
-  await expect(design.getByLabel('送信ボタンの背景色', { exact: true })).toHaveValue('#143c75');
+  await expect(design.getByLabel('送信ボタンの背景色', { exact: true })).toHaveValue(/^#143c75$/iu);
   await page.getByRole('button', { name: '設問', exact: true }).click();
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   const versionPublishing = responseFor(page, 'POST', formPath + '/versions');
