@@ -140,6 +140,8 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
 test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
   for (const [suite, profile, checkpoint, file] of [
     ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
+    ...['request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download']
+      .map(checkpoint => ['workspace-survey', 'workspace-survey', checkpoint, 'workspace-survey.spec.ts']),
     ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],
   ]) {
     const r = report(suite);

@@ -90,7 +90,8 @@ const suiteCheckpoints = Object.freeze({
   ],
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
-    'save-metadata', 'author-questions', 'distribute', 'submit-public', 'view-results', 'generate-export', 'close-reception',
+    'save-metadata', 'author-questions', 'distribute', 'submit-public', 'view-results',
+    'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception',
     'publish-branch-version', 'complete-long-branch', 'change-path-and-complete-short-branch',
   ],
   authoring: [
