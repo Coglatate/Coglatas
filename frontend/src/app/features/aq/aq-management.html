@@ -11,6 +11,9 @@
         @if (data()) {
           <a [routerLink]="['/aq/manage', id, 'reception']">{{ receptionCopy.eventReception }}</a>
         }
+        @if (scope.projectId) {
+          <a [routerLink]="['/aq/manage', id, 'participants']">{{ managementCopy().participants }}</a>
+        }
       }
     }
   </nav>

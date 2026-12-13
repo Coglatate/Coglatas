@@ -88,6 +88,10 @@ export const routes: Routes = [
         canDeactivate: [confirmAqDraftExit],
       },
       {
+        path: 'aq/manage/:eventId/participants',
+        loadComponent: () => import('./features/aq/aq-event-participants').then(module => module.AqEventParticipants),
+      },
+      {
         path: 'aq/manage/:eventId',
         loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
       },
