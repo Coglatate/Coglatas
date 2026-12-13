@@ -83,6 +83,10 @@ describe('Workspace survey draft editor', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Properties for question 2"]')!.click();
     fixture.detectChanges();
     expect(document.activeElement).toBe(inspector.querySelector('h3'));
+    const back = inspector.querySelector<HTMLButtonElement>('header button')!;
+    expect(back.textContent?.trim()).toBe('Back to card');
+    back.click();
+    expect(document.activeElement).toBe(root.querySelectorAll('.aq-question-card h3')[1]);
     expect(root.querySelector('nav[aria-label="Form outline"] button[aria-current=true]')?.textContent)
       .toContain(rating.label);
     inspector.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
