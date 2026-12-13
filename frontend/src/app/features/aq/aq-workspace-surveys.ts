@@ -81,6 +81,7 @@ const copy = {
     apply: 'Apply filters', clear: 'Clear filters', noMatches: 'No survey forms match the filters.',
     editDetails: 'Edit draft details', saveDetails: 'Save draft details', savePublishedDetails: 'Save published details', editPublishedDetails: 'Edit published details', cancelDetails: 'Cancel',
     generalSettings: 'General', historySettings: 'Version history', formRevision: 'Form revision',
+    respondentInstructionsHelp: 'Shown at the top of the public survey. Saving published details updates these instructions immediately.',
     confirmationMessage: 'Confirmation message (optional)',
     confirmationHelp: 'Shown after a successful submission. Publish a new question version and update the public survey to apply changes.',
     metadataSaved: 'Form details saved.', metadataUnsaved: 'Form details have unsaved changes.',
@@ -108,6 +109,7 @@ const copy = {
     apply: '絞り込む', clear: '絞り込みを解除', noMatches: '条件に一致するアンケートがありません。',
     editDetails: '下書きの詳細を編集', saveDetails: '下書きの詳細を保存', savePublishedDetails: '公開済みアンケートの詳細を保存', editPublishedDetails: '公開済みアンケートの詳細を編集', cancelDetails: 'キャンセル',
     generalSettings: '全般', historySettings: '版の履歴', formRevision: 'フォームのリビジョン',
+    respondentInstructionsHelp: '公開アンケートの冒頭に表示されます。公開済みの詳細を保存すると、説明がすぐに更新されます。',
     confirmationMessage: '送信完了メッセージ（任意）',
     confirmationHelp: '回答の送信後に表示されます。変更を反映するには、新しい質問版を公開して公開中のアンケートを更新してください。',
     metadataSaved: 'フォームの詳細を保存しました。', metadataUnsaved: 'フォームの詳細に未保存の変更があります。',
@@ -362,9 +364,10 @@ const copy = {
         </label>
         <label>{{ labels().description }}
           <textarea #draftDescription [maxLength]="descriptionLimit"
-                    [value]="metadataDescription()" [disabled]="busy()"
+                    [value]="metadataDescription()" [disabled]="busy()" aria-describedby="aq-survey-instructions-help"
                     (input)="metadataDescription.set(draftDescription.value)"></textarea>
         </label>
+        <p id="aq-survey-instructions-help">{{ labels().respondentInstructionsHelp }}</p>
         <label>{{ labels().confirmationMessage }}
           <textarea #draftConfirmation [maxLength]="confirmationLimit" [value]="metadataConfirmation()"
                     [disabled]="busy()" aria-describedby="aq-survey-confirmation-help"
