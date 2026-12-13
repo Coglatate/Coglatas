@@ -51,7 +51,13 @@
       </header>
       <ul class="aq-list aq-feedback-summary-list" role="list">
         @for (question of totals.questions; track question.fieldKey) {
-          <li><app-aq-question-summary-card [question]="question" /></li>
+          <li
+            [class.aq-feedback-summary-visual]="
+              question.statistics || question.distribution?.length
+            "
+          >
+            <app-aq-question-summary-card [question]="question" />
+          </li>
         } @empty {
           <li class="aq-feedback-empty">{{ copy.noAnalysis }}</li>
         }
@@ -234,45 +240,10 @@
               ></p>
             }
           }
-          @if (exportCreationPending()) {
-            @if (!actionBusy()) {
-              <p role="status">{{ exportCopy.creationUnconfirmed }}</p>
-            }
-            <button type="button" [disabled]="actionBusy()" (click)="retryExportCreation()">
-              {{ exportCopy.retryCreation }}
-            </button>
-            <button type="button" [disabled]="actionBusy()" (click)="stopCheckingExportCreation()">
-              {{ exportCopy.stopCheckingCreation }}
-            </button>
-          } @else {
-            <div class="aq-feedback-export-choices">
-              @if (capabilities()?.exportAggregate) {
-                <div class="aq-panel aq-feedback-export-option">
-                  <h3>{{ copy.summaryExport }}</h3>
-                  <p>{{ copy.summaryExportDescription }}</p>
-                  <button
-                    type="button"
-                    [disabled]="actionBusy()"
-                    (click)="requestExport('aggregate')"
-                  >
-                    {{ exportCopy.prepareAggregate }}
-                  </button>
-                </div>
-              }
-              @if (capabilities()?.exportDetail) {
-                <div class="aq-panel aq-feedback-export-option">
-                  <h3>{{ copy.detailExport }}</h3>
-                  <p>{{ copy.detailExportDescription }}</p>
-                  <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">
-                    {{ exportCopy.prepareDetail }}
-                  </button>
-                </div>
-              }
-            </div>
-          }
           @if (activeExportMode(); as mode) {
             <section class="aq-panel aq-feedback-export-request">
-              <h3>{{ mode === 'aggregate' ? copy.summaryExport : copy.detailExport }}</h3>
+              <h3>{{ copy.currentExport }}</h3>
+              <p>{{ mode === 'aggregate' ? copy.summaryExport : copy.detailExport }}</p>
               @if (durableStatus(); as status) {
                 <p role="status">
                   {{ exportCopy.execution[status.state] }}
@@ -330,6 +301,42 @@
                 </div>
               }
             </section>
+          }
+          @if (exportCreationPending()) {
+            @if (!actionBusy()) {
+              <p role="status">{{ exportCopy.creationUnconfirmed }}</p>
+            }
+            <button type="button" [disabled]="actionBusy()" (click)="retryExportCreation()">
+              {{ exportCopy.retryCreation }}
+            </button>
+            <button type="button" [disabled]="actionBusy()" (click)="stopCheckingExportCreation()">
+              {{ exportCopy.stopCheckingCreation }}
+            </button>
+          } @else {
+            <div class="aq-feedback-export-choices">
+              @if (capabilities()?.exportAggregate) {
+                <div class="aq-panel aq-feedback-export-option">
+                  <h3>{{ copy.summaryExport }}</h3>
+                  <p>{{ copy.summaryExportDescription }}</p>
+                  <button
+                    type="button"
+                    [disabled]="actionBusy()"
+                    (click)="requestExport('aggregate')"
+                  >
+                    {{ exportCopy.prepareAggregate }}
+                  </button>
+                </div>
+              }
+              @if (capabilities()?.exportDetail) {
+                <div class="aq-panel aq-feedback-export-option">
+                  <h3>{{ copy.detailExport }}</h3>
+                  <p>{{ copy.detailExportDescription }}</p>
+                  <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">
+                    {{ exportCopy.prepareDetail }}
+                  </button>
+                </div>
+              }
+            </div>
           }
         </div>
       </section>
