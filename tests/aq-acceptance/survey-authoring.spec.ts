@@ -1572,6 +1572,8 @@ test('publishes an Event Survey, exports its results and closes reception throug
       await presentationCreation, 201);
     expect(presentation.title).toBe(presentationTitle);
 
+    await page.getByRole('link', { name: '評価フォーム', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '評価フォーム', exact: true })).toBeVisible();
     await page.getByTestId('aq-common-form').selectOption(survey.id);
     await page.getByTestId('aq-form-version').selectOption(publishedVersion.id);
     const campaignCreation = observe(page, 'POST', eventPath + '/survey-campaigns');
@@ -1591,6 +1593,8 @@ test('publishes an Event Survey, exports its results and closes reception throug
     expect(assigned.request().postDataJSON()).toMatchObject({ commonVersionId: publishedVersion.id });
     await expect(page.getByTestId('aq-target').locator('option').filter({ hasText: presentationTitle })).toHaveValue(target.id);
 
+    await page.getByRole('link', { name: '公開とQRコード', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '公開とQRコード', exact: true })).toBeVisible();
     await page.getByTestId('aq-review-event-publication').click();
     const eventPublication = observe(page, 'POST', eventPath + '/publish');
     await page.getByTestId('aq-confirm-event-publication').click();
@@ -1637,6 +1641,15 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('status').filter({ hasText: '回答数 1' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Choose a workshop', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'イベントのエクスポート', exact: true })).toBeVisible();
+
+    await page.goto(managementUrl + '/feedback', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'イベントのフィードバック', exact: true })).toBeVisible();
+    const inboxRead = observe(page, 'GET', core + '/feedback/inbox');
+    await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
+    const inboxResponse = await inboxRead;
+    expect(inboxResponse.status()).toBe(200);
+    expect(new URL(inboxResponse.url()).searchParams.get('presentationId')).toBe(presentation.id);
+    await expect(page.getByRole('region', { name: 'レビュー受信箱' }).getByText('Engineering', { exact: true })).toBeVisible();
 
     const summaryRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });

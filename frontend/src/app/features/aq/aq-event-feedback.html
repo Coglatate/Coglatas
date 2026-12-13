@@ -35,7 +35,7 @@
     }
     @if (selected(); as presentation) {
       @for (item of [presentation]; track item.id) {
-        <app-aq-feedback-inbox [presentationId]="item.id" />
+        <app-aq-feedback-inbox [presentationId]="item.id" [presentationTitle]="item.title" />
       }
     }
   }

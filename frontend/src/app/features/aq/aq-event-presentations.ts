@@ -40,6 +40,14 @@ const copy = {
   imports: [RouterLink, AqParticipantEditor],
   templateUrl: './aq-event-presentations.html',
   styleUrl: './aq-page.css',
+  styles: `
+    .aq-page form.aq-presentation-search { gap: 0.75rem; }
+    .aq-list > li > h2 { margin-block-start: 0; }
+    @media (min-width: 42rem) {
+      .aq-page form.aq-presentation-search { display: flex; align-items: end; }
+      .aq-presentation-search label { flex: 1 1 16rem; }
+    }
+  `,
 })
 export class AqEventPresentations {
   private readonly api = inject(AqApi);

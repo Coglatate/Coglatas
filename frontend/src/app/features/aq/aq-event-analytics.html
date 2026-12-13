@@ -27,7 +27,7 @@
   @if (summaryState() === 'loading') { <p role="status">{{ labels().loadingSummary }}</p> }
   @if (summaryState() === 'unavailable') { <p role="alert">{{ labels().summaryUnavailable }}</p> }
   @if (summary(); as current) {
-    <section class="aq-panel" aria-labelledby="aq-event-analytics-presentation-heading">
+    <section class="aq-panel aq-analytics-results" aria-labelledby="aq-event-analytics-presentation-heading">
       <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>
       <p role="status">{{ labels().responses }} {{ current.responses }}</p>
       <a [routerLink]="['/aq/feedback', selected()?.id]">{{ labels().feedback }}</a>
