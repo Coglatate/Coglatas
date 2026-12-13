@@ -233,7 +233,7 @@
           (save)="saveBranchRules($event)" (accessLost)="fail($event)" />
       </section>
     }
-    @if (canPublish() && (activeView() === 'questions' || activeView() === 'publication')) {
+    @if (canPublish() && (activeView() === 'questions' || activeView() === 'preview' || activeView() === 'publication')) {
       @if (confirmingPublish()) {
         <p>{{ isNextPublication() ? copy().publishNextNotice : copy().publishNotice }}</p>
         @if (isNextPublication()) {
