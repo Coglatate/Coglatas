@@ -1,5 +1,4 @@
 using Coglatas.Application.Common.Interfaces;
-using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -39,7 +38,7 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
     }
 
     public async Task<bool> TryRecordAuthorizationAsync(FeedbackExportStoredGrant grant, long readyVersion,
-        PresentationFeedbackScope scope, SurveyFeedbackExportArtifactFormat format, CancellationToken token)
+        FeedbackExportScope scope, SurveyFeedbackExportArtifactFormat format, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var key = grant.Key;
@@ -51,7 +50,7 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
             SurveyFeedbackExportArtifactFormat.Pdf => "SurveyFeedbackPdfDeliveryAuthorized",
             _ => null
         };
-        if (action is null || scope.TenantId != key.TenantId || scope.ResultsStopped || !IsCurrentRequester(key))
+        if (action is null || !IsCurrentRequester(key))
             return false;
 
         if (dbContext.Database.CurrentTransaction is not null || dbContext.ChangeTracker.HasChanges())
@@ -68,7 +67,7 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
             return false;
         }
 
-        if (execution is null || execution.VersionNo != readyVersion || execution.PresentationId != scope.Id)
+        if (execution is null || execution.VersionNo != readyVersion || !scope.Matches(execution))
             return false;
 
         var persisted = await EfFeedbackExportStoredGrantQueries.FindAsync(dbContext, key, grant.Id, token);
@@ -112,12 +111,14 @@ public sealed class EfFeedbackExportStoredDeliveryBoundary(
         currentUser.UserId == key.RequesterId;
 
     private async Task<bool> HasCurrentAuthorityAsync(SurveyFeedbackExportExecution execution,
-        FeedbackExportExecutionKey key, PresentationFeedbackScope scope, CancellationToken token)
+        FeedbackExportExecutionKey key, FeedbackExportScope scope, CancellationToken token)
     {
         var input = await source.ReadAsync(key, token);
         return input is { IsSuccess: true, Value: { } current } && current.Scope == scope &&
             current.Request.Id == key.ExportRequestId && current.Request.TenantId == key.TenantId &&
             current.Request.RequesterId == key.RequesterId && current.Request.PresentationId == execution.PresentationId &&
+            current.Request.WorkspaceSurveyPublicationId == execution.WorkspaceSurveyPublicationId &&
+            current.Request.FormVersionId == execution.FormVersionId &&
             current.Request.Mode == execution.Mode && current.Request.ExpiresAtUtc == execution.ExpiresAtUtc &&
             string.Equals(current.Request.SourceDigest, execution.SourceDigest, StringComparison.Ordinal);
     }

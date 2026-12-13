@@ -19,6 +19,8 @@ def validate(config):
         raise ValueError("AQ_TENANT_SLUG must be a canonical lowercase tenant slug.")
     if env.get("AQ__EnablePublicSurveys") not in ("true", "false"):
         raise ValueError("AQ_ENABLE_PUBLIC_SURVEYS must be true or false.")
+    if env.get("AQ__EnableWorkspaceSurveyExports") not in ("true", "false"):
+        raise ValueError("AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS must be true or false.")
     return host, slug
 
 

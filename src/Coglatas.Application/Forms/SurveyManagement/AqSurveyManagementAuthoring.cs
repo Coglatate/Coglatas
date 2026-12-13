@@ -269,7 +269,7 @@ public sealed partial class AqSurveyManagementService
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
             else if (changeReason is null && await store.AnyAsync<FormSubmission>(
-                         x => x.FormDefinitionId == formId && x.SurveyTargetId != null, token))
+                         x => x.FormDefinitionId == formId && (x.SurveyTargetId != null || x.WorkspaceSurveyPublicationId != null), token))
             {
                 return Conflict<AqVersionSummary>("Review the saved draft and supply a reason to publish without analytical compatibility.");
             }

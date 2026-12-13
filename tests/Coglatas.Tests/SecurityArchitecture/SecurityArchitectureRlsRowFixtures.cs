@@ -1,3 +1,4 @@
+using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Domain.ProjectIde;
@@ -132,6 +133,24 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         if (errors.Count > 0) throw new InvalidOperationException("Synthetic source fixture failures: " + string.Join("; ", errors));
         if (survey is not null && saved.Any(type => type.ClrType == typeof(PublishedSurveySchema)))
             byTable["survey_targets"] = survey.PublishedTarget;
+        if (survey is not null && insertTarget is null && await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.workspace_survey_publications') IS NOT NULL"))
+        {
+            var workspace = (Workspace)byTable["workspaces"];
+            var actor = (User)byTable["users"];
+            var now = DateTimeOffset.UtcNow;
+            var definition = FormDefinition.Create(tenant, actor.Id, workspace.Id, null, null, FormPurpose.Survey,
+                "Synthetic Workspace survey");
+            var version = FormVersion.Publish(definition, 1,
+                [new SurveyField("feedback", "Synthetic feedback", SurveyFieldType.Text, true, [])], now);
+            var publication = WorkspaceSurveyPublication.Publish(workspace, definition, version);
+            foreach (var row in new AuditableEntity[] { definition, version, version.Fields.Single(), publication })
+            {
+                row.CreatedAt = now;
+                await InsertAsync(database, InsertCommand(db.Model.FindEntityType(row.GetType())!, row, historicalForms));
+            }
+            byTable["workspace_survey_publications"] = publication;
+        }
 
         var insert = target is null
             ? await SeedSqlAdaptersAsync(database, byTable, tenant, insertTarget)

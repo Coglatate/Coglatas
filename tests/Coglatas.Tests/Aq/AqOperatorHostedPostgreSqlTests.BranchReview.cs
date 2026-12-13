@@ -450,6 +450,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             database, "20261206112201_AddSurveyWorkspaceAppearances"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
         Assert.Contains("while it contains Test publication bindings", rollback.MessageText);
+        await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
 
         async Task<Result<AqTestPublicationSummary>> RepinAsync(AqRepinTestPublicationRequest command, Guid? tenantId = null)
         {

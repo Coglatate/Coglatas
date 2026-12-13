@@ -331,7 +331,17 @@ public static class FeedbackCsvFormatter
         cancellationToken.ThrowIfCancellationRequested();
         using var version = new MemoryStream();
         using var writer = new BinaryWriter(version, Encoding.UTF8, leaveOpen: true);
-        writer.Write("survey-feedback-csv/v1");
+        if (source.WorkspaceSurvey is { } workspace)
+        {
+            writer.Write("workspace-survey-csv/v1");
+            writer.Write(workspace.TenantId.ToByteArray());
+            writer.Write(workspace.PublicationId.ToByteArray());
+            writer.Write(workspace.VersionId.ToByteArray());
+        }
+        else
+        {
+            writer.Write("survey-feedback-csv/v1");
+        }
         writer.Write(source.PresentationVersion);
         writer.Write(source.EventSettingsVersion);
         writer.Write(source.PresentationSettingsVersion);
