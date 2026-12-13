@@ -1,0 +1,215 @@
+name: OIDC Workspace Survey R2 exact tree materialization metadata (temporary)
+on:
+  push:
+    branches: ['verification/google-oidc-workspace-r2-tree-metadata-20261213']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconstruct exact two-parent candidate with explicit resolutions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess
+          checkpoint='7913f48d0d7ada147f24d60a188e7e8e72bece08'
+          upstream='ce373e03143a2d8c5fa372bb6aff8d2ac9e089da'
+          base='a84edc9174300b1880b90af8765a36bac9dd89fb'
+          carrier='b1338e6feb8b1c9c5d1b740a0c779a5f66439eb5'
+          workflow='.github/workflows/temporary-google-oidc-workspace-r2-tree-metadata.yml'
+          resolution='tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRelationCatalogue.cs'
+          expected_overlap={
+              'frontend/src/app/core/i18n/i18n.service.ts',
+              'frontend/src/app/features/auth/invite-registration-page/invite-registration-page.component.spec.ts',
+              'src/Coglatas.Application/Auth/AuthService.cs',
+              'src/Coglatas.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs',
+              'src/Coglatas.Web/Program.cs',
+              'tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.Bootstrap.cs',
+              'tests/Coglatas.Tests/Auth/AuthServiceTests.cs',
+              resolution,
+              'tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRowFixtures.cs',
+          }
+          def git(*args):
+              return subprocess.check_output(['git',*args],text=True).strip()
+          def changed(a,b):
+              return set(git('diff','--no-renames','--name-only',a,b).splitlines())
+          def entry(ref,path):
+              return git('ls-tree',ref,'--',path)
+          def raw(ref,path):
+              return subprocess.check_output(['git','show',ref+':'+path])
+          assert changed(checkpoint,carrier)=={resolution}
+          assert changed(carrier,'HEAD')=={workflow}
+          assert git('merge-base',checkpoint,upstream)==base
+          left=changed(base,checkpoint)
+          right=changed(base,upstream)
+          assert left&right==expected_overlap
+          previous_upstream='99c01cd1aa9e871692607724769a5f8e5db3f37f'
+          assert git('merge-base',previous_upstream,upstream)==previous_upstream
+          assert changed(previous_upstream,upstream)=={
+              'frontend/src/app/features/aq/aq-workspace-survey-export.spec.ts',
+              'frontend/src/app/features/aq/aq-workspace-survey-export.ts',
+              'src/Coglatas.Application/SurveyFeedback/Csv/FeedbackExportWorkSource.cs',
+              'tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.cs',
+          }
+          assert changed(previous_upstream,upstream).isdisjoint(left)
+          # Verify the carrier is exactly the new Main catalogue plus the two
+          # independent federation additions, and preserve every upstream check.
+          old=raw(base,resolution)
+          local=raw(checkpoint,resolution)
+          incoming=raw(upstream,resolution)
+          resolved=raw(carrier,resolution)
+          declaration=b'    private const string FederationMigration = "20261208100000_AddFederatedIdentityPersistence";\n'
+          start=b'        // Federation is independent of the AQ catalogue progression. Keep the\n'
+          end=b'        var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database,'
+          assert local.count(declaration)==local.count(start)==local.count(end)==1
+          block=local[local.index(start):local.index(end)]
+          assert local.replace(declaration,b'',1).replace(block,b'',1)==old
+          assert resolved.count(declaration)==resolved.count(block)==1
+          assert resolved.replace(declaration,b'',1).replace(block,b'',1)==incoming
+          assert git('rev-parse',carrier+':'+resolution)=='afd2703e1a4b7bdea64d40bc79c636ba2dc313f2'
+          git('switch','--detach',checkpoint)
+          p=subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',upstream],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          assert p.returncode==1
+          assert git('rev-parse','MERGE_HEAD')==upstream
+          assert set(git('diff','--name-only','--diff-filter=U').splitlines())=={resolution}
+          git('checkout',carrier,'--',resolution)
+          assert not git('ls-files','-u')
+          git('diff','--cached','--check')
+          git('-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','-c','commit.gpgsign=false','commit','-m','Reconcile OIDC and Workspace Survey exact Main locally')
+          assert git('rev-parse','HEAD^1')==checkpoint
+          assert git('rev-parse','HEAD^2')==upstream
+          for path in right-left:
+              assert entry('HEAD',path)==entry(upstream,path),path
+          for path in left-right:
+              assert entry('HEAD',path)==entry(checkpoint,path),path
+          assert raw('HEAD',resolution)==resolved
+          assert not changed(checkpoint,'HEAD')-right
+          assert not changed(upstream,'HEAD')-left
+          assert not any(path.startswith('.github/workflows/') for path in changed(upstream,'HEAD'))
+          def migrations(ref):
+              return {p for p in git('ls-tree','-r','--name-only',ref,'src/Coglatas.Infrastructure/Persistence/Migrations').splitlines() if re.search(r'/\d{14}_[^/]+\.cs$',p) and not p.endswith('.Designer.cs')}
+          before=migrations(base)
+          assert len(migrations(checkpoint)-before)==2
+          assert len(migrations(upstream)-before)==3
+          assert migrations('HEAD')==migrations(checkpoint)|migrations(upstream)
+          assert not git('status','--porcelain')
+          tree=git('rev-parse','HEAD^{tree}')
+          receipt={'schemaVersion':1,'checkpoint':checkpoint,'upstream':upstream,'resolutionCarrier':carrier,'tree':tree,'overlap':sorted(expected_overlap),'resolutions':{resolution:git('rev-parse','HEAD:'+resolution)},'upstreamDisjointFiles':len(right-left),'oidcDisjointFiles':len(left-right),'mergedLocallyOnly':True}
+          print('OIDC_RECONCILED_TREE '+json.dumps(receipt,sort_keys=True))
+          out=pathlib.Path('artifacts/oidc-upstream-sync/merge-receipt.json')
+          out.parent.mkdir(parents=True,exist_ok=True)
+          out.write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          PY
+      - name: Verify previous qualified R1 tree and export exact latest candidate metadata
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, pathlib, re, subprocess
+          product='7913f48d0d7ada147f24d60a188e7e8e72bece08'
+          upstream='ce373e03143a2d8c5fa372bb6aff8d2ac9e089da'
+          carrier='b1338e6feb8b1c9c5d1b740a0c779a5f66439eb5'
+          prior='99c01cd1aa9e871692607724769a5f8e5db3f37f'
+          prior_tree='ae5c150837f7756157ccb78ae079d5f789d8b499'
+          resolution='tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRelationCatalogue.cs'
+          delta={
+              'frontend/src/app/features/aq/aq-workspace-survey-export.spec.ts',
+              'frontend/src/app/features/aq/aq-workspace-survey-export.ts',
+              'src/Coglatas.Application/SurveyFeedback/Csv/FeedbackExportWorkSource.cs',
+              'tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.cs',
+          }
+          allowed_novel={
+              'frontend/src/app/core/i18n/i18n.service.ts',
+              'frontend/src/app/features/auth/invite-registration-page/invite-registration-page.component.spec.ts',
+              'src/Coglatas.Application/Auth/AuthService.cs',
+              'src/Coglatas.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs',
+              'src/Coglatas.Web/Program.cs',
+              'tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.Bootstrap.cs',
+              'tests/Coglatas.Tests/Auth/AuthServiceTests.cs',
+              'tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRowFixtures.cs',
+          }
+          def git(*args):
+              return subprocess.check_output(['git',*args])
+          def ref(*args):
+              return git(*args).decode().strip()
+          def paths(a,b):
+              return {p.decode() for p in git('diff','--no-renames','--name-only','-z',a,b).split(b'\x00') if p}
+          def entry(tree,path):
+              raw=git('ls-tree','-z','--full-tree',tree,'--',path)
+              if not raw:
+                  return None
+              assert raw.count(b'\x00')==1 and raw.endswith(b'\x00')
+              metadata,name=raw[:-1].split(b'\t',1)
+              mode,kind,sha=metadata.decode().split()
+              assert name.decode()==path and kind=='blob' and mode in ('100644','100755','120000')
+              assert re.fullmatch('[a-f0-9]{40}',sha)
+              return {'path':path,'mode':mode,'type':kind,'sha':sha}
+          latest_commit=ref('rev-parse','HEAD')
+          latest_tree=ref('rev-parse','HEAD^{tree}')
+          assert ref('rev-parse','HEAD^1')==product and ref('rev-parse','HEAD^2')==upstream
+          assert paths(prior,upstream)==delta
+          # Reproduce R1 locally without modifying any remote refs.
+          git('switch','--detach',product)
+          try:
+              p=subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',prior],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+              assert p.returncode==1 and ref('rev-parse','MERGE_HEAD')==prior
+              assert set(ref('diff','--name-only','--diff-filter=U').splitlines())=={resolution}
+              git('checkout',carrier,'--',resolution)
+              assert not ref('ls-files','-u')
+              assert ref('write-tree')==prior_tree
+              assert paths(prior_tree,latest_tree)==delta
+              for path in delta:
+                  assert entry(latest_tree,path)==entry(upstream,path),path
+          finally:
+              git('merge','--abort')
+              git('switch','--detach',latest_commit)
+          assert ref('rev-parse','HEAD^{tree}')==latest_tree
+          changed=paths(upstream,latest_tree)
+          assert len(changed)==70
+          assert not any(p.startswith('.github/workflows/') for p in changed)
+          entries=[]
+          novel={}
+          for path in sorted(changed):
+              before=entry(upstream,path)
+              after=entry(latest_tree,path)
+              if after is None:
+                  assert before is not None
+                  entries.append(dict(before,sha=None))
+                  continue
+              entries.append(after)
+              if not any(e and e['sha']==after['sha'] for e in (entry(source,path) for source in (upstream,product,carrier))):
+                  assert path in allowed_novel,path
+                  assert entry(prior_tree,path)==after
+                  novel[after['sha']]=path
+          data={'schemaVersion':1,'baseTree':ref('rev-parse',upstream+'^{tree}'),
+                'expectedTree':latest_tree,'priorQualifiedTree':prior_tree,
+                'productHead':product,'upstream':upstream,'carrier':carrier,
+                'exactFourFileDelta':sorted(delta),'entries':entries,'novelBlobs':novel,
+                'qualificationClaim':False}
+          out=pathlib.Path('artifacts/oidc-upstream-sync/tree-metadata.json')
+          out.write_text(json.dumps(data,sort_keys=True)+'\n')
+          print('OIDC_WORKSPACE_R2_TREE_METADATA '+json.dumps(data,sort_keys=True))
+          total=sum(int(ref('cat-file','-s',sha)) for sha in novel)
+          assert total<=4*1024*1024,total
+          for sha,path in sorted(novel.items()):
+              raw=git('cat-file','blob',sha)
+              assert b'\x00' not in raw
+              encoded=base64.b64encode(raw).decode()
+              chunks=[encoded[i:i+12000] for i in range(0,len(encoded),12000)]
+              assert chunks
+              for i,chunk in enumerate(chunks):
+                  print('OIDC_WORKSPACE_R2_NOVEL_BLOB '+json.dumps({'sha':sha,'index':i,'count':len(chunks),'base64':chunk},separators=(',',':')))
+          print('OIDC_WORKSPACE_R2_TREE_SUMMARY '+json.dumps({'entries':len(entries),'novelBlobs':len(novel),'novelBytes':total,'tree':latest_tree},sort_keys=True))
+          PY
+      - name: Upload finite tree metadata
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-workspace-r2-tree-metadata
+          path: artifacts/oidc-upstream-sync/*.json
+          if-no-files-found: error
+          retention-days: 7
