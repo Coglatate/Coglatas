@@ -2,13 +2,14 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Security.Redaction;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.SurveyFeedback.Csv;
 
-public sealed class FeedbackCsvService(
+public sealed partial class FeedbackCsvService(
     SurveyFeedbackAuthorization authorization,
     IFeedbackCsvRepository repository,
     ISessionRepository sessions,
@@ -17,7 +18,8 @@ public sealed class FeedbackCsvService(
     IUnitOfWork unitOfWork,
     IAuditLogger audit,
     IRedactionService redaction,
-    IClock clock) : IFeedbackExportWorkSource
+    IClock clock,
+    AqWorkspaceSurveyResultsService? workspaceSurveys = null) : IFeedbackExportWorkSource
 {
     private static readonly TimeSpan PackageLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromMinutes(5);
@@ -141,10 +143,17 @@ public sealed class FeedbackCsvService(
         if (export.Actor.TenantId != key.TenantId || export.Actor.UserId != key.RequesterId)
             return SurveyFeedbackService.NotFound<FeedbackCsvStatus>();
 
+        return await ReadAuthorizedStoredStatusAsync(key, export.Request, executions, token);
+    }
+
+    private async Task<Result<FeedbackCsvStatus>> ReadAuthorizedStoredStatusAsync(FeedbackExportExecutionKey key,
+        SurveyFeedbackExportRequest request, IFeedbackExportExecutionStore executions, CancellationToken token)
+    {
         var execution = await executions.ReadAsync(key, token);
-        if (execution is null || execution.PresentationId != export.Request.PresentationId ||
-            execution.ExpiresAtUtc != export.Request.ExpiresAtUtc ||
-            !string.Equals(execution.SourceDigest, export.Request.SourceDigest, StringComparison.Ordinal))
+        if (execution is null || execution.PresentationId != request.PresentationId ||
+            execution.WorkspaceSurveyPublicationId != request.WorkspaceSurveyPublicationId || execution.FormVersionId != request.FormVersionId ||
+            execution.ExpiresAtUtc != request.ExpiresAtUtc ||
+            !string.Equals(execution.SourceDigest, request.SourceDigest, StringComparison.Ordinal))
             return SurveyFeedbackService.NotFound<FeedbackCsvStatus>();
 
         var state = execution.State;
@@ -234,7 +243,7 @@ public sealed class FeedbackCsvService(
                     return Result<FeedbackCsvGrantResponse>.Failure(GrantFailure(current.ErrorDetail!));
             }
 
-            var finalScope = await AuthorizeAsync(export.Actor, export.Request.PresentationId, export.Request.Mode,
+            var finalScope = await AuthorizeAsync(export.Actor, export.Scope.Id, export.Request.Mode,
                 cancellationToken);
             if (!finalScope.IsSuccess)
                 return Forward<FeedbackCsvGrantResponse, PresentationFeedbackScope>(finalScope);
@@ -289,7 +298,7 @@ public sealed class FeedbackCsvService(
         if (clock.UtcNow >= grant.ExpiresAtUtc)
             return Expired<FeedbackCsvFile>();
 
-        var current = await AuthorizeAsync(export.Actor, export.Request.PresentationId, export.Request.Mode, cancellationToken);
+        var current = await AuthorizeAsync(export.Actor, export.Scope.Id, export.Request.Mode, cancellationToken);
         if (!current.IsSuccess)
             return Forward<FeedbackCsvFile, PresentationFeedbackScope>(current);
 
@@ -376,7 +385,7 @@ public sealed class FeedbackCsvService(
 
         var columns = JsonSerializer.Deserialize<string[]>(export.Request.ColumnsJson);
         var request = new FeedbackCsvRequest(export.Request.Mode, columns);
-        var built = await BuildProjectionAsync(export.Actor, export.Request.PresentationId, request, project, cancellationToken);
+        var built = await BuildProjectionAsync(export.Actor, export.Scope.Id, request, project, cancellationToken);
         if (!built.IsSuccess)
             return built;
 
@@ -437,8 +446,10 @@ public sealed class FeedbackCsvService(
             return SurveyFeedbackService.NotFound<FeedbackExportWorkInput>();
         if (clock.UtcNow >= request.ExpiresAtUtc)
             return Expired<FeedbackExportWorkInput>();
+        if (request.PresentationId is not { } presentationId)
+            return await ReadStoredWorkspaceSourceAsync(actor, request, cancellationToken);
 
-        var access = await AuthorizeAsync(actor, request.PresentationId, request.Mode, cancellationToken);
+        var access = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         if (!access.IsSuccess)
             return Forward<FeedbackExportWorkInput, PresentationFeedbackScope>(access);
 
@@ -473,7 +484,7 @@ public sealed class FeedbackCsvService(
             Submissions = Array.AsReadOnly(projection.Submissions.ToArray()),
             Answers = Array.AsReadOnly(projection.Answers.ToArray())
         };
-        var context = ExportContext(actor, request.PresentationId, request.Mode);
+        var context = ExportContext(actor, presentationId, request.Mode);
         var prepared = FeedbackCsvFormatter.ComputeSourceDigest(selection, snapshot, redaction, context, cancellationToken);
         if (!prepared.IsSuccess)
             return Forward<FeedbackExportWorkInput, string>(prepared);
@@ -481,7 +492,7 @@ public sealed class FeedbackCsvService(
             return Expired<FeedbackExportWorkInput>();
 
         // Recheck actual session and authority after the potentially long read.
-        var current = await AuthorizeAsync(actor, request.PresentationId, request.Mode, cancellationToken);
+        var current = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         if (!current.IsSuccess)
             return Forward<FeedbackExportWorkInput, PresentationFeedbackScope>(current);
         if (clock.UtcNow >= request.ExpiresAtUtc || current.Value != scope)
@@ -503,10 +514,10 @@ public sealed class FeedbackCsvService(
             return SurveyFeedbackService.AuthenticationRequired<AuthorizedExport>();
 
         var request = await repository.FindRequestAsync(actor.TenantId, actor.UserId, id, cancellationToken);
-        if (request is null)
+        if (request?.PresentationId is not { } presentationId)
             return SurveyFeedbackService.NotFound<AuthorizedExport>();
 
-        var access = await AuthorizeAsync(actor, request.PresentationId, request.Mode, cancellationToken);
+        var access = await AuthorizeAsync(actor, presentationId, request.Mode, cancellationToken);
         return access.IsSuccess
             ? Result<AuthorizedExport>.Success(new AuthorizedExport(actor, request, access.Value!))
             : Forward<AuthorizedExport, PresentationFeedbackScope>(access);

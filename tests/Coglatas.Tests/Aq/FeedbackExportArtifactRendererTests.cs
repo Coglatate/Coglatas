@@ -75,7 +75,7 @@ public sealed class FeedbackExportArtifactRendererTests
         var fixture = CreateFixture("detail");
         AssertRejected(fixture.Render(claim: Guid.NewGuid()), "ExportExpired");
         var foreign = SurveyFeedbackExportRequest.Prepare(fixture.Request.Id, Guid.NewGuid(),
-            fixture.Request.PresentationId, fixture.Request.RequesterId, fixture.Request.Mode,
+            Assert.IsType<Guid>(fixture.Request.PresentationId), fixture.Request.RequesterId, fixture.Request.Mode,
             fixture.Request.ColumnsJson, fixture.Request.SourceDigest, "foreign-request", fixture.Request.ExpiresAtUtc);
         AssertRejected(fixture.Render(request: foreign), "ExportExpired");
         var cancelled = Assert.IsType<SurveyFeedbackExportExecution>(fixture.Execution.TryCancel(Now));
