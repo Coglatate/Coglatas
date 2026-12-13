@@ -624,6 +624,39 @@ test('authors and publishes all seven Workspace survey question types', async ({
   expect(publication.request().postDataJSON()).toMatchObject({ expectedDraftRevision: revision });
   expect(version.versionNo).toBe(1);
 
+  const publishedTitle = title + ' renamed after publication';
+  await page.getByRole('button', { name: `公開済みアンケートの詳細を編集 · ${title}`, exact: true }).click();
+  const savePublishedDetails = page.getByRole('button', { name: '公開済みアンケートの詳細を保存', exact: true });
+  const publishedDetails = page.locator('li form').filter({ has: savePublishedDetails });
+  await publishedDetails.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(publishedTitle);
+  const metadataSave = observe(page, 'PATCH', `${formPath}/${id}/metadata`);
+  await savePublishedDetails.click();
+  const metadataResponse = await metadataSave;
+  const updated = await readData<{ id: string; title: string; versionNo: number }>(metadataResponse, 200);
+  expect(updated).toMatchObject({ id, title: publishedTitle });
+  expect(metadataResponse.request().postDataJSON()).toMatchObject({
+    expectedTitle: title,
+    expectedVersionNo: updated.versionNo,
+  });
+  await expect(page.getByRole('button', {
+    name: `公開済みアンケートの詳細を編集 · ${publishedTitle}`, exact: true,
+  })).toBeVisible();
+
+  await page.getByRole('searchbox', { name: 'アンケートを検索' }).fill(publishedTitle);
+  await page.getByRole('combobox', { name: '公開状態' }).selectOption('published');
+  const cataloguePath = `${core}/workspaces/${workspaceId}/survey-forms`;
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname === cataloguePath &&
+      url.searchParams.get('search') === publishedTitle && url.searchParams.get('state') === 'published';
+  });
+  await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+  const matches = await readData<{ items: { id: string; title: string }[] }>(await filtered, 200);
+  expect(matches.items).toMatchObject([{ id, title: publishedTitle }]);
+  await expect(page.getByRole('button', {
+    name: `公開済みアンケートの詳細を編集 · ${publishedTitle}`, exact: true,
+  })).toBeVisible();
+
   const saved = await page.request.get(`${versionsPath}/${version.id}`);
   expect(saved.status()).toBe(200);
   const { data } = await saved.json();
