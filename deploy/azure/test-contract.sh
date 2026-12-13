@@ -6,7 +6,7 @@ for script in check-candidate.sh receive.sh deploy.sh check-tenant.sh test-contr
 done
 python3 -B test-run-command.py
 python3 -B test-deploy-config.py
-unset AQ_TENANT_SLUG AQ_ENABLE_PUBLIC_SURVEYS
+unset AQ_TENANT_SLUG AQ_ENABLE_PUBLIC_SURVEYS AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS
 export AQ_RUNTIME_IMAGE=coglatas-main-runtime:0123456789012345678901234567890123456789
 export AQ_SOURCE_DIR="$PWD"
 export AQ_PUBLIC_HOST=aq.example.test
@@ -29,7 +29,8 @@ for k, v in {"ASPNETCORE_ENVIRONMENT":"Production", "Security__CookieSecurePolic
              "Security__EnableCsrfProtection":"true", "Security__EnableRateLimiting":"true",
              "ReverseProxy__TrustForwardedHeaders":"true", "ReverseProxy__TrustedProxies__0":"172.30.51.1",
              "Tenancy__AllowTenantSwitching":"false", "COGLATAS_SEED_ADMIN_ENABLED":"false",
-             "Tenancy__DefaultTenantSlug":"default", "AQ__EnablePublicSurveys":"false"}.items():
+             "Tenancy__DefaultTenantSlug":"default", "AQ__EnablePublicSurveys":"false",
+             "AQ__EnableWorkspaceSurveyExports":"false"}.items():
     assert str(e[k]).lower() == v.lower(), k
 assert "SYNCFUSION_LICENSE" not in e
 assert set(c["volumes"]) == {"pgdata", "uploads", "protection", "nuget"}
@@ -42,12 +43,13 @@ print("AQ Azure static deployment contract passed.")
 # nonsecret override. This only renders configuration; it never starts a VM.
 test "$(docker compose --profile migration -f compose.yml config --format json |
   python3 validate-config.py)" = "aq.example.test default"
-AQ_TENANT_SLUG=restored-aq AQ_ENABLE_PUBLIC_SURVEYS=true \
+AQ_TENANT_SLUG=restored-aq AQ_ENABLE_PUBLIC_SURVEYS=true AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS=true \
   docker compose --profile migration -f compose.yml config --format json |
   python3 -c 'import json, sys
 e = json.load(sys.stdin)["services"]["app"]["environment"]
 assert e["Tenancy__DefaultTenantSlug"] == "restored-aq"
 assert e["AQ__EnablePublicSurveys"] == "true"
+assert e["AQ__EnableWorkspaceSurveyExports"] == "true"
 '
 if AQ_ENABLE_PUBLIC_SURVEYS=invalid docker compose --profile migration -f compose.yml config --format json |
   python3 validate-config.py; then

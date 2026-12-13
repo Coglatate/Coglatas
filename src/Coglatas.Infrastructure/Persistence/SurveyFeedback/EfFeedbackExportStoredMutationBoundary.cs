@@ -14,7 +14,7 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var sourceTenantId = scope.Presentation?.TenantId ?? scope.WorkspaceSurvey?.TenantId;
+        var sourceTenantId = scope.TenantId;
         if (key.TenantId != sourceTenantId || dbContext.ActiveTenantId != key.TenantId ||
             !currentUser.IsAuthenticated || currentUser.UserId != key.RequesterId)
             return null;

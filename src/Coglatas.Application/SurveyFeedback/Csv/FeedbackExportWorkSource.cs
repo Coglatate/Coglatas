@@ -21,7 +21,8 @@ public sealed record FeedbackExportScope
     private FeedbackExportScope() { }
 
     public PresentationFeedbackScope? Presentation { get; private init; }
-    public WorkspaceSurveyExportScope? WorkspaceSurvey { get; private init; }
+    private WorkspaceSurveyExportScope? WorkspaceSurvey { get; init; }
+    public Guid? TenantId => Presentation?.TenantId ?? WorkspaceSurvey?.TenantId;
     public Guid WorkspaceId => Presentation?.WorkspaceId ?? WorkspaceSurvey!.WorkspaceId;
     public Guid? ProjectId => Presentation?.ProjectId;
 
