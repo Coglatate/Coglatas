@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError, type Observable } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
@@ -15,7 +15,17 @@ describe('AQ historical answer labels', () => {
   let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
   let exportState: 'ready' | 'queued' | 'expired';
+  let exportStatusOverride: Observable<unknown> | undefined;
   let durableExport: boolean;
+  const invalidStatusReceipts = [
+    { label: 'empty completion', response: EMPTY },
+    { label: 'null status', response: of(null) },
+    { label: 'missing state', response: of({}) },
+    { label: 'unknown state', response: of({ state: 'unknown' }) },
+    { label: 'negative attempt count', response: of({ state: 'ready', attemptCount: -1 }) },
+    { label: 'fractional attempt count', response: of({ state: 'ready', attemptCount: 1.5 }) },
+    { label: 'non-numeric attempt count', response: of({ state: 'ready', attemptCount: '2' }) },
+  ];
   const answerRow = {
     id: 'synthetic-response',
     presentationId: 'presentation',
@@ -68,6 +78,7 @@ describe('AQ historical answer labels', () => {
     durableExport = false;
     summaryMode = 'empty';
     exportState = 'ready';
+    exportStatusOverride = undefined;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -129,7 +140,7 @@ describe('AQ historical answer labels', () => {
                   if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
-                  return of({ state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
+                  return exportStatusOverride ?? of({ state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -790,6 +801,72 @@ describe('AQ historical answer labels', () => {
       linkClick.mockRestore();
       createUrl.mockRestore();
     }
+  });
+
+  it.each(invalidStatusReceipts)('retains an explicitly retryable save after $label', async ({ response }) => {
+    durableExport = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-status-retry');
+    try {
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      exportStatusOverride = response;
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledTimes(1);
+      expect(download).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(objectUrl).not.toHaveBeenCalled();
+      expect(root.textContent).toContain('操作を完了できませんでした。');
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+
+      exportStatusOverride = undefined;
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledTimes(2);
+      expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
+        {}, expect.any(String));
+      expect(download).toHaveBeenCalledExactlyOnceWith(
+        'presentation-feedback-exports/export/download-grants/grant/content', { format: 'csv' });
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(root.textContent).not.toContain('操作を完了できませんでした。');
+    } finally {
+      click.mockRestore();
+      objectUrl.mockRestore();
+    }
+  });
+
+  it.each(invalidStatusReceipts)('keeps the last valid durable status and permits checking again after $label', async ({ response }) => {
+    durableExport = true;
+    exportStatusOverride = response;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+
+    expect(root.textContent).toContain('待機中');
+    expect(root.textContent).toContain('操作を完了できませんでした。');
+    expect(button('状態を確認')?.disabled).toBe(false);
+    expect(button('CSVを確認・保存')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
+
+    exportStatusOverride = undefined;
+    button('状態を確認')!.click();
+    harness.detectChanges();
+
+    expect(root.textContent).toContain('保存可能');
+    expect(root.textContent).not.toContain('操作を完了できませんでした。');
+    expect(button('状態を確認')).toBeUndefined();
+    expect(button('CSVを確認・保存')?.disabled).toBe(false);
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
   });
 
   it('discards a terminal export and requires a new preparation', async () => {
