@@ -57,6 +57,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                         PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213081514_BindWorkspaceSurveyPublicEntry"));
                     Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
                     Assert.Contains("while export requests exist", downgrade.MessageText);
+                    // Reapply any newer migrations rolled back before the export guard rejected the downgrade.
+                    await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
 
                     await using var second = await AdmissionHost.CreateAsync(database, environmentName: "Test",
                         enableDurableFeedbackExports: true, sharedDurableFixtureRoot: root.FullName);
