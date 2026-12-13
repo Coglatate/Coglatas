@@ -97,7 +97,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var history = await db.Set<FormVersion>().Where(row => row.FormDefinitionId == formId)
                     .OrderBy(row => row.Number).Select(row => row.WorkspaceConfirmationMessage).ToArrayAsync();
-                Assert.Equal([firstMessage, replacementMessage], history);
+                Assert.Collection(history,
+                    message => Assert.Equal(firstMessage, message),
+                    message => Assert.Equal(replacementMessage, message));
                 var downgrade = await Assert.ThrowsAsync<PostgresException>(() =>
                     PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213131725_PinWorkspaceSurveyBranches"));
                 Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
