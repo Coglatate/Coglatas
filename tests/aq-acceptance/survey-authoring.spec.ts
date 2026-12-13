@@ -704,3 +704,69 @@ test('creates independent Workspace drafts from the standard template version', 
   await expect(firstQuestion).toHaveValue(original);
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
 });
+
+test('issues and revokes Workspace survey access through Tenant grant administration', async ({ page }) => {
+  const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
+  const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
+  if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+
+  await page.goto('/app/login');
+  await page.getByTestId('login-email').fill(email);
+  await page.getByTestId('login-password').fill(password);
+  const login = observe(page, 'POST', '/api/auth/login');
+  await page.getByTestId('login-submit').click();
+  const signedIn = await login;
+  expect(signedIn.status()).toBe(200);
+  const { userId } = await signedIn.json() as { userId: string };
+  expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
+
+  const workspaceName = `AQ grant administration ${randomUUID()}`;
+  await page.getByTestId('create-workspace-action').click();
+  await page.getByTestId('workspace-create-name').fill(workspaceName);
+  const workspaceCreation = observe(page, 'POST', '/api/workspaces');
+  await page.getByRole('dialog').locator('button[type=submit]').click();
+  const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
+  expect(workspace.name).toBe(workspaceName);
+  await expect(page.getByTestId('workspace-selection-status')).toHaveText(workspaceName);
+
+  const catalogueUrl = `/app/workspaces/${workspace.id}/survey-forms`;
+  const cataloguePath = `${core}/workspaces/${workspace.id}/survey-forms`;
+  async function expectCatalogue(status: number) {
+    const catalogue = observe(page, 'GET', cataloguePath);
+    await page.goto(catalogueUrl);
+    expect((await catalogue).status()).toBe(status);
+  }
+  await expectCatalogue(404);
+
+  async function openGrantAdministration() {
+    await page.goto('/app/account');
+    await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
+  }
+  await openGrantAdministration();
+  const capabilityKey = 'survey.questions.edit';
+  await page.getByLabel('付与先', { exact: true }).selectOption(userId);
+  await page.getByLabel('権限', { exact: true }).selectOption(capabilityKey);
+  await page.getByLabel('適用範囲', { exact: true }).selectOption(workspace.id);
+  await page.getByRole('button', { name: '付与内容を確認' }).click();
+  const endpoint = '/api/tenant/capability-grants';
+  const issuance = observe(page, 'POST', endpoint);
+  await page.getByRole('button', { name: '権限を付与', exact: true }).click();
+  const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
+    await issuance, 200);
+  expect(grant).toMatchObject({ subjectUserId: userId, scopeId: workspace.id, capabilityKey });
+  const grantRow = () => page.getByRole('listitem').filter({ hasText: capabilityKey })
+    .filter({ hasText: workspaceName });
+  await expect(grantRow().getByRole('button', { name: '権限を取り消す' })).toBeVisible();
+  await expectCatalogue(200);
+
+  await openGrantAdministration();
+  await grantRow().getByRole('button', { name: '権限を取り消す' }).click();
+  const revocation = observe(page, 'POST', `${endpoint}/${grant.id}/revoke`);
+  await page.getByRole('button', { name: '取り消しを確定' }).click();
+  const revoked = await readData<{ id: string; revokedAt: string }>(await revocation, 200);
+  expect(revoked.id).toBe(grant.id);
+  expect(Number.isFinite(Date.parse(revoked.revokedAt))).toBe(true);
+  await expect(grantRow()).toContainText('取り消し済み');
+  await expectCatalogue(404);
+});
