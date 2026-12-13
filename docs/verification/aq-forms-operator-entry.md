@@ -83,7 +83,7 @@ The scope generation prevents stale replies from opening another actor's editor.
 On Forms Home, search and publication filters remain server-side. Optional title
 ordering applies to the loaded results. The card or compact list layout is a
 device preference stored independently of the catalogue data. Published cards
-show the question version when the server supplies it.
+show the aggregate form revision supplied by the catalogue.
 
 Published Workspace forms offer a Duplicate action in both catalogue layouts.
 The creation screen first confirms the source through the same Workspace
