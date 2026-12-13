@@ -86,19 +86,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
                 var metadataRoute = formRoute + "/metadata";
-                const string firstConfirmation = "Thank you for the first response.\nKeep this page for your records.";
-                const string replacementConfirmation = "Thank you for responding to the revised survey.";
                 var metadata = new AqUpdateWorkspaceSurveyMetadataRequest("Workspace draft", null,
-                    "Workspace draft updated", "Updated description", Confirmation: new(null, firstConfirmation));
-                using (var tooLong = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
-                    metadata with { Confirmation = new(null, new string('a', 1001)) }))
-                    Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+                    "Workspace draft updated", "Updated description");
                 var updatedMetadata = await WriteAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata);
                 Assert.Equal("Workspace draft updated", updatedMetadata.GetProperty("title").GetString());
                 Assert.Equal("Updated description", updatedMetadata.GetProperty("description").GetString());
-                Assert.Equal(firstConfirmation, updatedMetadata.GetProperty("confirmationMessage").GetString());
-                var settings = await GetAsync(host.Client, workspaceRoute + "/" + draft.GetProperty("id").GetGuid().ToString("D"));
-                Assert.Equal(firstConfirmation, settings.GetProperty("confirmationMessage").GetString());
                 Assert.Equal(1, updatedMetadata.GetProperty("versionNo").GetInt64());
                 using (var staleMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata))
                     Assert.Equal(HttpStatusCode.Conflict, staleMetadata.StatusCode);
@@ -183,7 +175,6 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(versionId.ToString("D"), survey.GetProperty("versionRef").GetString());
                 Assert.Equal("open", survey.GetProperty("receptionState").GetString());
                 Assert.Equal("second", survey.GetProperty("fields")[0].GetProperty("fieldKey").GetString());
-                Assert.False(survey.TryGetProperty("confirmationMessage", out _));
                 var answer = new
                 {
                     versionRef = survey.GetProperty("versionRef").GetString(),
@@ -194,8 +185,6 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 const string submissionKey = "workspace-survey-first-response";
                 using var accepted = await SendAsync(guest, HttpMethod.Post, submissionRoute, answer, submissionKey);
                 Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
-                using (var body = JsonDocument.Parse(await accepted.Content.ReadAsStringAsync()))
-                    Assert.Equal(firstConfirmation, body.RootElement.GetProperty("data").GetProperty("confirmationMessage").GetString());
                 var receptionRoute = workspacePublicationRoute + "/reception";
                 var closed = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
                     new AqWorkspaceSurveyReceptionRequest(false, issued.GetProperty("versionNo").GetInt64()));
@@ -341,19 +330,12 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.True(publishedForm.GetProperty("canEditPublishedMetadata").GetBoolean());
                 var publishedEdit = new AqUpdateWorkspaceSurveyMetadataRequest(
                     "Workspace draft updated", "Updated description", "Renamed published Workspace survey", null,
-                    ExpectedVersionNo: publishedForm.GetProperty("versionNo").GetInt64(),
-                    Confirmation: new(firstConfirmation, replacementConfirmation));
-                using (var staleConfirmation = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
-                    publishedEdit with { Confirmation = new(null, replacementConfirmation) }))
-                    Assert.Equal(HttpStatusCode.Conflict, staleConfirmation.StatusCode);
+                    ExpectedVersionNo: publishedForm.GetProperty("versionNo").GetInt64());
                 using (var staleVersion = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
                     publishedEdit with { ExpectedVersionNo = 1 }))
                     Assert.Equal(HttpStatusCode.Conflict, staleVersion.StatusCode);
                 var editedMetadata = await WriteAsync(host.Client, HttpMethod.Patch, metadataRoute, publishedEdit);
                 Assert.Equal(publishedEdit.Title, editedMetadata.GetProperty("title").GetString());
-                Assert.Equal(replacementConfirmation, editedMetadata.GetProperty("confirmationMessage").GetString());
-                Assert.Equal(firstConfirmation, await db.Set<FormVersion>().AsNoTracking().Where(row => row.Id == versionId)
-                    .Select(row => row.WorkspaceConfirmationMessage).SingleAsync());
                 Assert.Equal(publishedEdit.ExpectedVersionNo!.Value, editedMetadata.GetProperty("versionNo").GetInt64());
                 using (var stalePublishedMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute, publishedEdit))
                     Assert.Equal(HttpStatusCode.Conflict, stalePublishedMetadata.StatusCode);
@@ -493,11 +475,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 };
                 using (var acceptedNextVersion = await SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
                            latestAnswer, "workspace-survey-next-version-response"))
-                {
                     Assert.Equal(HttpStatusCode.Created, acceptedNextVersion.StatusCode);
-                    using var body = JsonDocument.Parse(await acceptedNextVersion.Content.ReadAsStringAsync());
-                    Assert.Equal(replacementConfirmation, body.RootElement.GetProperty("data").GetProperty("confirmationMessage").GetString());
-                }
                 var closing = WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
                     new AqWorkspaceSurveyReceptionRequest(false, reopenedReception.GetProperty("versionNo").GetInt64()));
                 var submitting = SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
