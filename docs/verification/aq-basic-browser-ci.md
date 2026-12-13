@@ -20,6 +20,7 @@ a distinct multi-Tenant fixture;
 it is not deleted or weakened, and this single-Tenant lane does not claim it.
 The Event branching case reviews and publishes a pinned composition through the operator UI,
 then verifies the supplemental path and abandonment of supplemental answers in the respondent UI.
+The branching journey also prepares replacement question versions, reviews their exact composition in the operator UI, and submits a response on the replacement composition. It verifies that the prior header approval ends when the publication changes, then uses the protected API to review, release, and revoke a header for the replacement.
 The Event Schedule case edits Event dates, reschedules a presentation, and verifies the saved agenda after reload. It also opens the presentation detail, renames the presentation, and saves a presenter assignment.
 
 The report validator rejects missing cases, retries, skips, unexpected results,
