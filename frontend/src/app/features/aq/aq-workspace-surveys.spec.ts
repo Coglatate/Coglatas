@@ -123,6 +123,16 @@ describe('AQ workspace survey forms', () => {
     return event.defaultPrevented;
   }
 
+  it('moves keyboard focus into Settings editing and restores it after cancellation', () => {
+    const { fixture, form, root } = openEditorMetadata(vi.fn());
+    expect(document.activeElement).toBe(form.querySelector('input'));
+    const cancel = Array.from(form.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Cancel')!;
+    cancel.focus();
+    cancel.click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(root.querySelector('[aria-label="Edit draft details · Original"]'));
+  });
+
   it('protects title and description edits independently and clears protection when restored', () => {
     const { change, dirty } = openEditorMetadata(vi.fn());
     expect(dirty()).toBe(false);
@@ -168,6 +178,7 @@ describe('AQ workspace survey forms', () => {
     expect(dirty()).toBe(false);
     expect(warnsBeforeUnload()).toBe(false);
     expect(root.querySelector('app-aq-workspace-draft-editor')).toBe(editor);
+    expect(document.activeElement).toBe(root.querySelector('[aria-label="Edit draft details · Saved title"]'));
     expect(read.mock.calls.filter(([path]) => path === 'workspaces/workspace/survey-forms/survey')).toHaveLength(1);
     root.querySelector<HTMLButtonElement>('[aria-label="Edit draft details · Saved title"]')!.click();
     fixture.detectChanges();

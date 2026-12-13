@@ -316,7 +316,7 @@ const copy = {
       </form>
     } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
       @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
-      <button type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
+      <button #metadataEditButton type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
         (click)="beginMetadata(form)">{{ label }}</button>
     }
     </ng-template>
@@ -331,6 +331,8 @@ export class AqWorkspaceSurveys {
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly editor = viewChild(AqWorkspaceDraftEditor);
+  private readonly metadataTitleControl = viewChild<ElementRef<HTMLInputElement>>('draftTitle');
+  private readonly metadataEditControl = viewChild<ElementRef<HTMLButtonElement>>('metadataEditButton');
   private readonly templateControl = viewChild<ElementRef<HTMLSelectElement>>('templateControl');
   private readonly libraryToggle = viewChild<ElementRef<HTMLButtonElement>>('libraryToggle');
   private readonly cancelRetirementControl = viewChild<ElementRef<HTMLButtonElement>>('cancelRetirementControl');
@@ -455,10 +457,23 @@ export class AqWorkspaceSurveys {
     this.metadataTitle.set(form.title);
     this.metadataDescription.set(form.description ?? '');
     this.metadataConflict.set(false);
+    this.focusMetadataControl(this.metadataTitleControl);
   }
 
   protected cancelMetadata(): void {
-    if (this.confirmMetadataDiscard()) this.resetMetadata();
+    if (!this.confirmMetadataDiscard()) return;
+    this.resetMetadata();
+    this.focusMetadataControl(this.metadataEditControl);
+  }
+
+  private focusMetadataControl(control: () => ElementRef<HTMLElement> | undefined, previousFocus?: Element | null): void {
+    if (this.view !== 'edit') return;
+    afterNextRender(() => {
+      const active = this.document.activeElement;
+      if (previousFocus && active !== previousFocus && active !== this.document.body) return;
+      const element = control()?.nativeElement;
+      if (element && !element.closest('[hidden]')) element.focus();
+    }, { injector: this.injector });
   }
 
   protected reload(): void {
@@ -595,6 +610,7 @@ export class AqWorkspaceSurveys {
     this.metadataDescription.set(rawDescription);
     this.metadataSaving.set(true);
     this.metadataConflict.set(false);
+    const previousFocus = this.document.activeElement;
     this.api.command<SurveySummary>('PATCH', 'forms/' + aqSegment(form.id) + '/metadata', {
       expectedTitle: form.title, expectedDescription: form.description ?? null, title, description,
       ...(form.versionNo !== 1 ? { expectedVersionNo: form.versionNo } : {}),
@@ -611,6 +627,7 @@ export class AqWorkspaceSurveys {
           this.editing.set({ ...form, ...response, description: response.description ?? null });
           this.resetMetadata();
           this.metadataSaved.set(true);
+          this.focusMetadataControl(this.metadataEditControl, previousFocus);
         } else {
           this.load();
         }
