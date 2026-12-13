@@ -52,7 +52,9 @@ process.env.COGLATAS_PLAYWRIGHT_GID = String(gid);
 // existing volumes and share only caches with the same numeric ownership.
 const cacheName = value => {
   const suffix = '-nonroot-' + uid + '-' + gid + '-v2';
-  return sanitizeProjectName(value).slice(0, 63 - suffix.length).replace(/-+$/, '') + suffix;
+  // sanitizeProjectName already collapses every run of hyphens.
+  const prefix = sanitizeProjectName(value).slice(0, 63 - suffix.length);
+  return (prefix.endsWith('-') ? prefix.slice(0, -1) : prefix) + suffix;
 };
 const npmCacheVolume = cacheName(
   process.env.PLAYWRIGHT_NPM_CACHE_VOLUME || 'coglatas-playwright-npm-cache-node24',
