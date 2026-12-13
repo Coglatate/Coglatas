@@ -63,12 +63,9 @@ export class InviteRegistrationFacade {
       });
     }
 
+    // The bearer token is sent in the request body so that it is not retained in request URLs.
     return this.http
-      .post<InviteValidationDto>(
-        '/api/invites/validate',
-        { token },
-        { withCredentials: true }
-      )
+      .post<InviteValidationDto>('/api/invites/validate', { token }, { withCredentials: true })
       .pipe(
         map((response) => toValidState(response)),
         catchError((error: HttpErrorResponse) => of(toInvalidState(error)))

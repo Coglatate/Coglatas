@@ -26,5 +26,7 @@
       (selectionChanged)="handleSelectionChanged($event)"
     />
   }
-  <p class="app-data-grid__page-limit" data-testid="app-data-grid-page-limit">{{ i18n.translate('grid.pageLimit', { count: maximumPageSizeLabel }) }}</p>
+  @if (showPageLimit) {
+    <p class="app-data-grid__page-limit" data-testid="app-data-grid-page-limit">{{ i18n.translate('grid.pageLimit', { count: maximumPageSizeLabel }) }}</p>
+  }
 </section>

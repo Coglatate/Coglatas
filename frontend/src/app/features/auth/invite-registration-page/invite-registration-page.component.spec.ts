@@ -42,8 +42,9 @@ const renderPage = async (
 };
 
 const renderPageWithApi = async (
-  token: string | null = 'safe-api-token'
-): Promise<{ fixture: ComponentFixture<InviteRegistrationPageComponent>; httpMock: HttpTestingController }> => {
+  token: string | null = 'safe-api-token',
+  observeHistory = false
+) => {
   await TestBed.configureTestingModule({
     imports: [InviteRegistrationPageComponent],
     providers: [
@@ -58,28 +59,35 @@ const renderPageWithApi = async (
     ]
   }).compileComponents();
 
+  const router = TestBed.inject(Router);
+  if (observeHistory) {
+    const query = token ? '?token=' + encodeURIComponent(token) + '&ref=mail' : '?ref=mail';
+    Object.defineProperty(router, 'url', { configurable: true, get: () => '/register/invite' + query });
+  }
+  const navigation = observeHistory ? vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true) : null;
   const fixture = TestBed.createComponent(InviteRegistrationPageComponent);
   fixture.detectChanges();
-  return { fixture, httpMock: TestBed.inject(HttpTestingController) };
+  return { fixture, httpMock: TestBed.inject(HttpTestingController), navigation };
 };
 
 const textContent = (fixture: ComponentFixture<InviteRegistrationPageComponent>): string =>
   (fixture.nativeElement as HTMLElement).textContent ?? '';
 
-const getForm = (fixture: ComponentFixture<InviteRegistrationPageComponent>): InviteRegistrationFormComponent =>
-  fixture.debugElement.query(By.directive(InviteRegistrationFormComponent)).componentInstance as InviteRegistrationFormComponent;
-
+// Validation is a POST, so the CSRF token is fetched first and cached for later requests.
 const expectValidation = (httpMock: HttpTestingController, token: string) => {
   httpMock.expectOne('/api/security/csrf-token').flush({
     token: 'csrf-register',
     headerName: 'X-CSRF-Token'
   });
-  // Matching the bare path asserts that the bearer token is not carried in the URL.
   const request = httpMock.expectOne('/api/invites/validate');
   expect(request.request.method).toBe('POST');
   expect(request.request.body).toEqual({ token });
+  expect(request.request.urlWithParams).not.toContain(token);
   return request;
 };
+
+const getForm = (fixture: ComponentFixture<InviteRegistrationPageComponent>): InviteRegistrationFormComponent =>
+  fixture.debugElement.query(By.directive(InviteRegistrationFormComponent)).componentInstance as InviteRegistrationFormComponent;
 
 describe('InviteRegistrationPageComponent', () => {
   beforeEach(() => window.localStorage.setItem('coglatas.locale', 'en'));
@@ -103,6 +111,30 @@ describe('InviteRegistrationPageComponent', () => {
 
     expect((fixture.nativeElement as HTMLElement).innerHTML).not.toContain(token);
     expect(textContent(fixture)).not.toContain(token);
+  });
+
+  it('replaces the current history entry to remove the invite token from the URL', async () => {
+    await TestBed.configureTestingModule({
+      imports: [InviteRegistrationPageComponent],
+      providers: [
+        provideRouter(routes),
+        { provide: COGLATAS_INVITE_REGISTRATION_SCENARIO, useValue: INVITE_REGISTRATION_SCENARIOS.defaultValid },
+        { provide: ActivatedRoute, useValue: routeWithToken('SENSITIVE-INVITE-TOKEN-123') }
+      ]
+    }).compileComponents();
+    const router = TestBed.inject(Router);
+    Object.defineProperty(router, 'url', {
+      configurable: true,
+      get: () => '/register/invite?token=SENSITIVE-INVITE-TOKEN-123&ref=mail'
+    });
+    const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+    TestBed.createComponent(InviteRegistrationPageComponent).detectChanges();
+
+    expect(navigateSpy).toHaveBeenCalledTimes(1);
+    const [target, extras] = navigateSpy.mock.calls[0];
+    expect(router.serializeUrl(target as never)).toBe('/register/invite?ref=mail');
+    expect(extras).toEqual({ replaceUrl: true });
   });
 
   it('renders email as display-only', async () => {
@@ -375,48 +407,38 @@ describe('InviteRegistrationPageComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('button').length).toBe(1);
   });
 
-  // Security tests: Verify mitigation of "Unclaimed invite bearer is retained in browser URLs and query strings"
-  describe('Security: Token URL Removal', () => {
-    it('removes the token from the URL after validation to prevent browser history exposure', async () => {
-      const { fixture, httpMock } = await renderPageWithApi('sensitive-token-12345');
-      const router = TestBed.inject(Router);
-      const navigateSpy = vi.spyOn(router, 'navigateByUrl');
+  describe('Token URL removal', () => {
+    it.each([true, false])('replaces history before the validation response (valid=%s)', async (valid) => {
+      const token = 'sensitive-token-12345';
+      const { fixture, httpMock, navigation } = await renderPageWithApi(token, true);
+      expect(navigation).toHaveBeenCalledTimes(1);
+      const call = navigation?.mock.calls[0];
+      expect(call?.[0].toString()).toBe('/register/invite?ref=mail');
+      expect(call?.[1]).toEqual({ replaceUrl: true });
 
-      expectValidation(httpMock, 'sensitive-token-12345').flush({
-        valid: true,
-        email: 'user@example.invalid',
-        role: 'Member',
-        tenantName: 'Test Tenant',
-        workspaceName: 'Test Workspace',
-        expiresAt: '2026-07-13T00:00:00Z'
-      });
+      const validation = expectValidation(httpMock, token);
+      if (valid) {
+        validation.flush({
+          valid: true,
+          email: 'user@example.invalid',
+          role: 'Member',
+          tenantName: 'Test Tenant',
+          workspaceName: 'Test Workspace',
+          expiresAt: '2026-07-13T00:00:00Z'
+        });
+      } else {
+        validation.flush({ detail: 'Invite is invalid.' }, { status: 400, statusText: 'Bad Request' });
+      }
       fixture.detectChanges();
-
-      // Assert: The router was called to replace the URL without the token
-      expect(navigateSpy).toHaveBeenCalled();
-      const lastCall = navigateSpy.mock.calls[navigateSpy.mock.calls.length - 1];
-      const urlTree = lastCall[0];
-      const options = lastCall[1];
-
-      // The URL should not contain the token parameter
-      expect(urlTree.toString()).not.toContain('token=');
-      expect(urlTree.toString()).not.toContain('sensitive-token-12345');
-      
-      // replaceUrl should be true to replace the history entry
-      expect(options?.replaceUrl).toBe(true);
-
+      expect(navigation).toHaveBeenCalledTimes(1);
+      expect((fixture.nativeElement as HTMLElement).innerHTML).not.toContain(token);
       httpMock.verify();
     });
 
     it('does not attempt URL removal when token is absent', async () => {
-      const fixture = await renderPage(INVITE_REGISTRATION_SCENARIOS.defaultValid, null);
-      const router = TestBed.inject(Router);
-      const navigateSpy = vi.spyOn(router, 'navigateByUrl');
-
-      fixture.detectChanges();
-
-      // Assert: No navigation occurred since there was no token to remove
-      expect(navigateSpy).not.toHaveBeenCalled();
+      const { httpMock, navigation } = await renderPageWithApi(null, true);
+      expect(navigation).not.toHaveBeenCalled();
+      httpMock.verify();
     });
 
     it('validates the token via POST request body, not GET query string', async () => {
@@ -427,7 +449,7 @@ describe('InviteRegistrationPageComponent', () => {
       csrfRequest.flush({ token: 'csrf-test', headerName: 'X-CSRF-Token' });
 
       const validateRequest = httpMock.expectOne('/api/invites/validate');
-      
+
       // Critical security assertion: Token is in POST body, not URL
       expect(validateRequest.request.method).toBe('POST');
       expect(validateRequest.request.body).toEqual({ token: 'body-token-test' });
@@ -527,28 +549,6 @@ describe('InviteRegistrationPageComponent', () => {
         appMode: 'SaaS',
         allowTenantSwitching: true
       });
-
-      httpMock.verify();
-    });
-
-    it('removes token from URL even when validation fails', async () => {
-      const { fixture, httpMock } = await renderPageWithApi('invalid-token-test');
-      const router = TestBed.inject(Router);
-      const navigateSpy = vi.spyOn(router, 'navigateByUrl');
-
-      expectValidation(httpMock, 'invalid-token-test').flush(
-        { detail: 'Invite is invalid.' },
-        { status: 400, statusText: 'Bad Request' }
-      );
-      fixture.detectChanges();
-
-      // Assert: URL is still cleaned even on validation failure
-      expect(navigateSpy).toHaveBeenCalled();
-      const lastCall = navigateSpy.mock.calls[navigateSpy.mock.calls.length - 1];
-      const urlTree = lastCall[0];
-      
-      expect(urlTree.toString()).not.toContain('token=');
-      expect(urlTree.toString()).not.toContain('invalid-token-test');
 
       httpMock.verify();
     });

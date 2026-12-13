@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1.29
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-FROM node:26@sha256:6d0ae40489ede3f88e546051a5cfb39e4f84390909f8966590da1956b37ad65c AS frontend-deps
+FROM node:26@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS frontend-deps
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 COPY scripts/ci/verify-npm-lockfile.mjs /usr/local/lib/coglatas/verify-npm-lockfile.mjs
@@ -44,7 +44,7 @@ RUN --mount=type=secret,id=syncfusion_license,required=true \
     ! grep -R -F -q -- "$SYNCFUSION_LICENSE" dist || { echo "Syncfusion license material was found in frontend build output." >&2; exit 1; }; \
     unset SYNCFUSION_LICENSE
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:65f3c7c6a25a239ab3e6719f2896147e7b68242ff2d8818dd70498bde6ef8bea AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /src
 
 COPY Coglatas.slnx ./
@@ -69,7 +69,7 @@ RUN --mount=type=cache,id=coglatas-docker-nuget,target=/root/.nuget/packages,sha
     dotnet restore src/Coglatas.Web/Coglatas.Web.csproj --locked-mode --force && \
     dotnet publish src/Coglatas.Web/Coglatas.Web.csproj -c Release -o /app/publish --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0@sha256:bc0d6653979efba491ab3d6f589d691f96c309c3c3ef81325efa6978e7b7f242 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
 WORKDIR /app
 ARG PR_FUNCTIONAL_APT_FALLBACK=0
 # The pinned .NET 11 runtime uses Ubuntu 26.04 (resolute), whose libapt ABI is 7.0.
@@ -103,6 +103,11 @@ RUN set -eu; \
         apt libapt-pkg7.0 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.2.1ubuntu0.1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.2.1ubuntu0.1 \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade \
+        libc6 libc-bin libc-gconv-modules-extra \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.43-2ubuntu2.8 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-gconv-modules-extra)" ge 2.43-2ubuntu2.8 \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         curl \
         openssl \
@@ -115,8 +120,19 @@ RUN set -eu; \
     && rm -f /usr/bin/pebble \
     && test ! -e /usr/bin/pebble \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
-COPY --from=build /app/publish .
+# Normalize publish metadata from restrictive host umasks without granting app write access.
+COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
+# BuildKit symbolic COPY chmod can omit directory search bits. Normalize
+# only the static payload directories; never grant the app user write access.
+RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
 USER $APP_UID
+RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
+# Qualify all six real theme files as the final non-root runtime user.
+RUN set -eu; \
+    for theme in base grids treegrid layouts popups gantt; do \
+      asset="/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css"; \
+      test -f "$asset" && test -s "$asset" && test -r "$asset" || { echo "Missing or unreadable theme asset: $theme" >&2; exit 1; }; \
+    done
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec dotnet Coglatas.Web.dll --urls http://0.0.0.0:${PORT:-8080}"]

@@ -10,8 +10,22 @@ namespace Coglatas.Web.Controllers;
 [Route("api/invites")]
 public sealed class InvitesController(IAuthService authService) : ControllerBase
 {
-    // Preferred validation entry point: keep the bearer token out of the request URL.
-    // Request bodies containing credentials must not be recorded by logging middleware.
+    // A recipient validates the invite token before creating an authenticated session.
+    [HttpGet("validate")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Validate(
+        [FromQuery, Required, RegularExpression("^[a-f0-9]{64}$")] string token,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.ValidateInviteAsync(token, cancellationToken);
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : InviteProblem(result.Error, "Invite validation failed.");
+    }
+
+    // Preferred validation route: the bearer token is carried in the request body so that it is not
+    // recorded in URLs, browser history, or URL-based request logs.
     [HttpPost("validate")]
     [AllowAnonymous]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -21,21 +35,6 @@ public sealed class InvitesController(IAuthService authService) : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await authService.ValidateInviteAsync(request.Token, cancellationToken);
-        return result.IsSuccess
-            ? Ok(result.Value)
-            : InviteProblem(result.Error, "Invite validation failed.");
-    }
-
-    // Retained for existing callers only. The query-string form exposes the bearer token in URLs;
-    // new clients must use POST /api/invites/validate.
-    [HttpGet("validate")]
-    [AllowAnonymous]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Validate(
-        [FromQuery, Required, RegularExpression("^[a-f0-9]{64}$")] string token,
-        CancellationToken cancellationToken)
-    {
-        var result = await authService.ValidateInviteAsync(token, cancellationToken);
         return result.IsSuccess
             ? Ok(result.Value)
             : InviteProblem(result.Error, "Invite validation failed.");
@@ -69,7 +68,6 @@ public sealed class InvitesController(IAuthService authService) : ControllerBase
 
 public sealed record ValidateInviteRequest
 {
-    [Required]
-    [RegularExpression("^[a-f0-9]{64}$")]
+    [Required, RegularExpression("^[a-f0-9]{64}$")]
     public string Token { get; init; } = string.Empty;
 }
