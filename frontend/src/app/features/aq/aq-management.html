@@ -5,6 +5,11 @@
   <nav class="aq-actions" [attr.lang]="i18n.localeTag()" [attr.aria-label]="managementCopy().eventNavigation">
     <a routerLink="/aq/manage">{{ managementCopy().events }}</a>
     <a routerLink="/aq/feedback">{{ managementCopy().feedback }}</a>
+    @if (eventScope(); as scope) {
+      @if (scope.id === id) {
+        <a [routerLink]="['/aq/manage', id, 'schedule']">{{ managementCopy().schedule }}</a>
+      }
+    }
   </nav>
   <h1>{{ eventScope()?.title || managementCopy().management }}</h1>
   @if (busy()) { <p role="status">処理中…</p> }

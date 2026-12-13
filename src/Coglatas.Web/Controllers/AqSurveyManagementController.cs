@@ -32,7 +32,7 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("events/{eventId:guid}/presentations")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqManagedPresentation>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Presentations(Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25,
-        string? search = null) => Respond(await service.ListPresentationsAsync(eventId, cursor, pageSize, ct, search));
+        string? search = null, string? order = null) => Respond(await service.ListPresentationsAsync(eventId, cursor, pageSize, ct, search, order));
 
     [HttpPost("events/{eventId:guid}/presentations")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagedPresentation>>(StatusCodes.Status201Created, "application/json")]

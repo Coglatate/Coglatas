@@ -24,6 +24,23 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
 
+    public async Task<IReadOnlyList<Presentation>> PagePresentationsByStartAsync(
+        Expression<Func<Presentation, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var rows = Rows<Presentation>().Where(predicate);
+        if (after is { } id)
+        {
+            var anchor = rows.Where(row => row.Id == id);
+            rows = from presentation in rows
+                   from position in anchor
+                   where presentation.StartsAtUtc > position.StartsAtUtc ||
+                       (presentation.StartsAtUtc == position.StartsAtUtc && presentation.Id.CompareTo(position.Id) > 0)
+                   select presentation;
+        }
+
+        return await rows.OrderBy(row => row.StartsAtUtc).ThenBy(row => row.Id).Take(take).ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
         Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
         CancellationToken cancellationToken)
