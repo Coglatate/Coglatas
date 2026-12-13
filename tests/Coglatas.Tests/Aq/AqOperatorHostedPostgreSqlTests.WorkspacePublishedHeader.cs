@@ -201,7 +201,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         using var content = new ByteArrayContent(bytes);
         content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         upload.Add(content, "File", "synthetic-header.png");
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/files") { Content = upload };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/files");
+        request.Content = upload;
         request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(client));
         using var response = await client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();

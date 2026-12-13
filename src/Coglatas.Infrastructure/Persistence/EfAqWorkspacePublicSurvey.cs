@@ -29,7 +29,7 @@ public sealed partial class EfAqPublicSurveyStore
     private IQueryable<SurveyPublishedHeader> CurrentWorkspaceHeaders(PublicCodeBinding code) =>
         from publication in CurrentWorkspacePublications(code)
         join definition in context.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals definition.Id
-        join header in EligibleHeaderSources() on (Guid?)publication.Id equals header.WorkspaceSurveyPublicationId
+        join header in EligibleHeaderSources() on publication.Id equals header.WorkspaceSurveyPublicationId
         where header.FormDefinitionId == definition.Id && header.FormVersionId == publication.FormVersionId &&
               header.WorkspaceId == definition.WorkspaceId
         select header;

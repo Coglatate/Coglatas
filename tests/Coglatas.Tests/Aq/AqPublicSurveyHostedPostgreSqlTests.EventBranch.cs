@@ -48,19 +48,17 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             definition.AdvancePublicationVersion(definition.VersionNo);
             await db.SaveChangesAsync();
             var formVersionNo = definition.VersionNo;
-            using var saveDraft = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft")
+            using var saveDraft = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft");
+            saveDraft.Content = JsonContent.Create(new
             {
-                Content = JsonContent.Create(new
+                expectedVersionNo = 0,
+                fields = new[]
                 {
-                    expectedVersionNo = 0,
-                    fields = new[]
-                    {
-                        new { fieldKey = FieldKey, label = "Comment", type = "text", required = true },
-                        new { fieldKey = "score", label = "Score", type = "number", required = false },
-                    },
-                    branch = new { rules = rules.RootElement },
-                }),
-            };
+                    new { fieldKey = FieldKey, label = "Comment", type = "text", required = true },
+                    new { fieldKey = "score", label = "Score", type = "number", required = false },
+                },
+                branch = new { rules = rules.RootElement },
+            });
             using var savedResponse = await SendAsync(host.Client, saveDraft, includeCsrf: true);
             var saved = await ReadBranchCommandDataAsync(savedResponse);
             var revision = saved.GetProperty("revision").GetInt64();
@@ -128,10 +126,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 new { fieldKey = "score", label = "Score", type = "number", required = false },
             };
             var noRule = new { rules = (JsonElement?)null };
-            using var prepareCommon = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft")
-            {
-                Content = JsonContent.Create(new { expectedVersionNo = revision, fields = revisedCommonFields, branch = noRule }),
-            };
+            using var prepareCommon = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft");
+            prepareCommon.Content = JsonContent.Create(new { expectedVersionNo = revision, fields = revisedCommonFields, branch = noRule });
             using var preparedCommonResponse = await SendAsync(host.Client, prepareCommon, includeCsrf: true);
             var preparedCommon = await ReadBranchCommandDataAsync(preparedCommonResponse);
             var revisedDraft = preparedCommon.GetProperty("revision").GetInt64();
@@ -142,15 +138,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             });
             var newCommonId = newCommon.GetProperty("id").GetGuid();
             using var currentDraft = await GetDataAsync(host.Client, formRoute + "/question-draft");
-            using var saveNewRules = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft")
+            using var saveNewRules = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft");
+            saveNewRules.Content = JsonContent.Create(new
             {
-                Content = JsonContent.Create(new
-                {
-                    expectedVersionNo = currentDraft.RootElement.GetProperty("data").GetProperty("revision").GetInt64(),
-                    fields = revisedCommonFields,
-                    branch = new { rules = rules.RootElement },
-                }),
-            };
+                expectedVersionNo = currentDraft.RootElement.GetProperty("data").GetProperty("revision").GetInt64(),
+                fields = revisedCommonFields,
+                branch = new { rules = rules.RootElement },
+            });
             using var revisedRulesResponse = await SendAsync(host.Client, saveNewRules, includeCsrf: true);
             var revisedRules = await ReadBranchCommandDataAsync(revisedRulesResponse);
             var newDraftRevision = revisedRules.GetProperty("revision").GetInt64();

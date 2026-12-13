@@ -152,7 +152,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             scopedForms.Any(form => form.Id == publication.FormDefinitionId));
         var submitted = Rows<FormSubmission>().Where(submission => submission.Status == FormSubmissionStatus.Submitted);
         var counts = from publication in publications
-                     join submission in submitted on (Guid?)publication.Id equals submission.WorkspaceSurveyPublicationId
+                     join submission in submitted on publication.Id equals submission.WorkspaceSurveyPublicationId
                      group submission by publication.FormDefinitionId into responses
                      select new { FormId = responses.Key, Count = responses.LongCount() };
         return await counts.ToDictionaryAsync(row => row.FormId, row => row.Count, cancellationToken);

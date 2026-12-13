@@ -62,7 +62,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         var requests = Enumerable.Range(0, 20).Select(index => SurveyFeedbackExportRequest.PrepareWorkspaceSurvey(
             Guid.NewGuid(), publication, version, host.Actor.Id, "aggregate", "[\"questionLabel\"]", new string('a', 64),
             $"workspace-history-seed-{index:D2}", deadline)).ToArray();
-        db.AddRange(requests);
+        db.AddRange(requests.AsEnumerable());
         await db.SaveChangesAsync();
         var store = new EfFeedbackExportExecutionStore(db, new WorkspaceHistoryClock());
         foreach (var request in requests)

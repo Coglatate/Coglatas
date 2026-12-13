@@ -1,5 +1,3 @@
-using Coglatas.Domain.Enums;
-
 namespace Coglatas.Domain.Entities;
 
 /// <summary>The resolved appearance and draft choice pinned to a Workspace question version.</summary>
@@ -12,7 +10,8 @@ public sealed record WorkspaceFormAppearance(FormDesignTheme Theme, FormDesignPr
 
     private WorkspaceFormAppearance Validate()
     {
-        if (Theme is null || Preset is { } preset && (Custom || !Enum.IsDefined(preset)))
+        ArgumentNullException.ThrowIfNull(Theme);
+        if (Preset is { } preset && (Custom || !Enum.IsDefined(preset)))
             throw new ArgumentException("The Workspace appearance selection is invalid.");
 
         var validated = FormDesignSnapshot.Publish(null, null, null, Theme.AsLayer()).Theme;
