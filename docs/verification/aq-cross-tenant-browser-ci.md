@@ -5,10 +5,12 @@ Test stack, never the single-Tenant browser-smoke shortcut. The Alpha and
 Beta owners have separate current Tenant, Workspace, Project and user identities.
 Both receive equivalent explicit scoped AQ authority using the normal grant API;
 Beta first creates, saves, publishes and rereads a survey in its own Workspace.
-The existing unmodified cross-Tenant authoring test then exercises Alpha
+The cross-Tenant authoring test then exercises Alpha
 Workspace/Event authoring, Beta's 404 edit and publish denials, and Alpha's
-successful publication and target authoring. The fixed case runs once in each
-mobile-viewport browser project, separately from the 16 basic executions.
+successful publication and target authoring. Alpha explicitly assigns and removes
+the presenter through the participant editor and checks both versioned receipts.
+The fixed case runs once in each mobile-viewport browser project, separately
+from the basic acceptance profile.
 The receipt cannot substitute single-Tenant cases for the two required cases.
 
 The two profiles use independent Compose projects, credentials, migration

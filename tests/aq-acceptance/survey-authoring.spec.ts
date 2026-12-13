@@ -122,7 +122,8 @@ test('authors and publishes a generic survey and Event common survey through the
   const workspaceTitle = `Synthetic workspace survey ${suffix}`;
   const eventTitle = `Synthetic Event survey ${suffix}`;
   checkpoint('authenticate');
-  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  const operator = await loginViaApi(page.request, credentials('SYNTHETIC'));
+  expect(typeof operator.userId).toBe('string');
   const primaryTenant = await readTenant(page.request, primaryTenantSlug);
 
   checkpoint('workspace-draft');
@@ -286,7 +287,33 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(targetResponse.status()).toBe(201);
   const { data: target } = await targetResponse.json();
 
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const participantPath = `${core}/presentations/${createdPresentation.presentation.id}/participants`;
+  const participantRead = observe(page, 'GET', participantPath);
+  await page.getByRole('button', { name: `参加者を割り当てる · ${createdPresentation.presentation.title}`, exact: true }).click();
+  const initialParticipants = await readData<{ versionNo: number; assignments: unknown[] }>(await participantRead, 200);
+  expect(initialParticipants.assignments).toHaveLength(0);
+  const participantEditor = page.getByRole('region', { name: `参加者を割り当てる · ${createdPresentation.presentation.title}`, exact: true });
+  const participant = participantEditor.getByRole('combobox', { name: '参加者', exact: true });
+  await expect(participant.locator(`option[value="${operator.userId}"]`)).toHaveCount(1);
+  await participant.selectOption(String(operator.userId));
+  await participantEditor.getByRole('button', { name: '割り当てを追加', exact: true }).click();
+  const participantSave = observe(page, 'PUT', participantPath);
+  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
+  expect(await readData(await participantSave, 200)).toMatchObject({
+    versionNo: initialParticipants.versionNo + 1,
+    assignments: [{ personRef: operator.userId, role: 'presenter' }],
+  });
+  await expect(participantEditor.getByText('参加者の割り当てを保存しました。')).toBeVisible();
+  await participantEditor.getByRole('button', { name: '割り当てを外す', exact: true }).click();
+  const participantRemoval = observe(page, 'PUT', participantPath);
+  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
+  expect(await readData(await participantRemoval, 200)).toMatchObject({
+    versionNo: initialParticipants.versionNo + 2,
+    assignments: [],
+  });
+  await participantEditor.getByRole('button', { name: '編集を閉じる', exact: true }).click();
+
   await page.getByTestId('aq-campaign').selectOption(linked.id);
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').press('Enter');
