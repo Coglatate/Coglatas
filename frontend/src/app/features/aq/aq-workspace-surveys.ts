@@ -1,7 +1,7 @@
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
-import { map } from 'rxjs';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import type { Observable } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -50,7 +50,9 @@ function isTemplateAccessLost(error: unknown): boolean {
 }
 
 const copy = {
-  en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title', description: 'Description (optional)',
+  en: { back: 'Forms home', heading: 'Workspace survey forms', title: 'Survey title', description: 'Description (optional)',
+    newHeading: 'New survey', editorHeading: 'Survey editor', catalogue: 'Workspace surveys', unavailable: 'This survey workspace or draft is unavailable.',
+    uncertain: 'Creation could not be confirmed. Check Workspace surveys before starting another draft.',
     create: 'Create survey draft', template: 'Form template', blank: 'Blank form',
     standard: 'Standard templates', presentationFeedback: 'Presentation feedback', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
     browseTemplates: 'Browse template library', selectTemplate: 'Select template', templateEmpty: 'No templates in this scope.',
@@ -68,7 +70,9 @@ const copy = {
     search: 'Search surveys', state: 'Publication status', allStates: 'All statuses', draft: 'Draft', publishedState: 'Published',
     apply: 'Apply filters', clear: 'Clear filters', noMatches: 'No survey forms match the filters.',
     edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.', published: 'Survey version published.' },
-  ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名', description: '説明（任意）',
+  ja: { back: 'フォームのホーム', heading: 'ワークスペースのアンケート', title: 'アンケート名', description: '説明（任意）',
+    newHeading: '新しいアンケート', editorHeading: 'アンケート編集', catalogue: 'ワークスペースのアンケート', unavailable: 'このワークスペースまたは下書きは利用できません。',
+    uncertain: '作成を確認できませんでした。新しく作成する前にワークスペースのアンケートを確認してください。',
     create: '下書きを作成', template: 'フォームのテンプレート', blank: '空のフォーム',
     standard: '標準テンプレート', presentationFeedback: '発表へのフィードバック', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
     browseTemplates: 'テンプレートライブラリを開く', selectTemplate: 'テンプレートを選択', templateEmpty: 'この範囲にはテンプレートがありません。',
@@ -93,8 +97,14 @@ const copy = {
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
-      <a routerLink="/aq/manage">{{ labels().back }}</a>
-      <h1>{{ labels().heading }}</h1>
+      @if (view === 'catalogue') {
+        <a routerLink="/aq/forms">{{ labels().back }}</a>
+      } @else {
+        <a [routerLink]="catalogueLink()">{{ labels().catalogue }}</a>
+      }
+      <h1>{{ view === 'create' ? labels().newHeading : view === 'edit' ? labels().editorHeading : labels().heading }}</h1>
+      @if (unavailable()) { <p role="alert">{{ labels().unavailable }}</p> }
+      @if (uncertainCreation()) { <p role="alert">{{ labels().uncertain }}</p> }
       @if (busy()) { <p role="status">{{ labels().loading }}</p> }
       @if (failed()) {
         <p role="alert">{{ labels().error }}</p>
@@ -102,15 +112,20 @@ const copy = {
       }
       @if (created()) { <p role="status">{{ labels().created }}</p> }
       @if (publishedVersion()) { <p role="status">{{ labels().published }}</p> }
-      @for (workspace of appearanceContexts(); track workspace.key) {
+      @for (workspace of view === 'catalogue' ? appearanceContexts() : []; track workspace.key) {
         <app-aq-appearance-settings [workspaceId]="workspace.id" />
       }
       @if (editing(); as form) {
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
-      } @else if (page(); as available) {
+      } @else {
+        @if (view === 'catalogue' && page()) {
+          <a [routerLink]="[...catalogueLink(), 'new']">{{ labels().newHeading }}</a>
+        }
+        @if (page() || createAllowed()) {
         <form (submit)="create($event)">
+          <fieldset class="aq-form-fields aq-grid" [disabled]="busy() || uncertainCreation()">
           <label>{{ labels().title }}
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
           </label>
@@ -195,8 +210,11 @@ const copy = {
               </fieldset>
             }
           }
-          <button type="submit" [disabled]="busy()">{{ labels().create }}</button>
+          <button type="submit">{{ labels().create }}</button>
+          </fieldset>
         </form>
+        }
+        @if (page(); as available) {
         <form class="aq-actions" (submit)="applyCatalogueFilters($event)">
           <label>{{ labels().search }}
             <input type="search" maxlength="100" [value]="searchText()" (input)="searchText.set($any($event.target).value)">
@@ -218,7 +236,7 @@ const copy = {
             <li class="aq-actions">
               <span>{{ form.title }}</span>
               <button type="button" [disabled]="busy()" [attr.aria-label]="labels().edit + ' · ' + form.title"
-                (click)="editing.set(form)">{{ labels().edit }}</button>
+                (click)="openEditor(form)">{{ labels().edit }}</button>
               @if (form.canReadHistory) {
                 <app-aq-form-history [formId]="form.id" [title]="form.title" />
               }
@@ -228,6 +246,7 @@ const copy = {
         </ul>
         @if (available.nextCursor) {
           <button type="button" [disabled]="busy()" (click)="load(available.nextCursor)">{{ labels().more }}</button>
+        }
         }
       }
     </section>
@@ -240,12 +259,18 @@ export class AqWorkspaceSurveys {
   private readonly auth = inject(AuthSessionFacade);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly editor = viewChild(AqWorkspaceDraftEditor);
   private readonly templateControl = viewChild<ElementRef<HTMLSelectElement>>('templateControl');
   private readonly libraryToggle = viewChild<ElementRef<HTMLButtonElement>>('libraryToggle');
   private readonly cancelRetirementControl = viewChild<ElementRef<HTMLButtonElement>>('cancelRetirementControl');
   private readonly selection = inject(WorkspaceSelectionFacade).selection;
-  private readonly routeWorkspace = toSignal(inject(ActivatedRoute).paramMap.pipe(
-    map(params => params.get('workspaceId'))), { initialValue: null });
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  protected readonly view: 'catalogue' | 'create' | 'edit' = this.route.snapshot?.data['surveyWorkspaceView'] ?? 'catalogue';
+  private readonly routeParams = toSignal(this.route.paramMap, { initialValue: null });
+  private readonly routeWorkspace = computed(() => this.routeParams()?.get('workspaceId') ?? null);
+  private readonly routeForm = computed(() => this.routeParams()?.get('formId') ?? null);
+  protected readonly catalogueLink = computed(() => ['/workspaces', this.routeWorkspace() ?? '', 'survey-forms']);
   private readonly realtime = inject(RealtimeFacade);
   private readonly scope = computed<CatalogueScope | null>(() => {
     const workspaceId = this.routeWorkspace();
@@ -263,6 +288,7 @@ export class AqWorkspaceSurveys {
   });
   private revision = 0;
   protected readonly page = signal<Page<SurveySummary> | null>(null);
+  protected readonly createAllowed = signal(false);
   protected readonly searchText = signal('');
   protected readonly selectedState = signal<SurveyStateFilter>('');
   private readonly catalogueFilters = signal<{ search: string; state: SurveyStateFilter }>({ search: '', state: '' });
@@ -291,13 +317,17 @@ export class AqWorkspaceSurveys {
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly created = signal(false);
+  protected readonly unavailable = signal(false);
+  protected readonly uncertainCreation = signal(false);
   protected readonly publishedVersion = signal<number | null>(null);
 
   constructor() {
     effect(() => {
       const scope = this.scope();
+      this.routeForm();
       this.revision++;
       this.page.set(null);
+      this.createAllowed.set(false);
       this.editing.set(null);
       this.searchText.set('');
       this.selectedState.set('');
@@ -316,6 +346,8 @@ export class AqWorkspaceSurveys {
       this.templateIntent = undefined;
       this.templateGeneration++;
       this.failed.set(false);
+      this.unavailable.set(!scope);
+      this.uncertainCreation.set(false);
       this.created.set(false);
       this.publishedVersion.set(null);
       this.busy.set(false);
@@ -323,12 +355,24 @@ export class AqWorkspaceSurveys {
     });
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.editor()?.hasUnsavedChanges() ?? false;
+  }
+
   protected publicationCompleted(versionNo: number): void {
     this.publishedVersion.set(versionNo);
     this.closeEditor();
   }
 
+  protected openEditor(form: SurveySummary): void {
+    void this.router.navigate([...this.catalogueLink(), form.id, 'edit']);
+  }
+
   protected closeEditor(): void {
+    if (this.view === 'edit') {
+      void this.router.navigate(this.catalogueLink());
+      return;
+    }
     this.editing.set(null);
     this.load();
   }
@@ -355,6 +399,11 @@ export class AqWorkspaceSurveys {
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
+    this.unavailable.set(false);
+    if (this.view !== 'catalogue') {
+      this.loadRouteView(scope, revision);
+      return;
+    }
     const { search, state } = this.catalogueFilters();
     const query = { ...(cursor ? { cursor } : {}), ...(search ? { search } : {}), ...(state ? { state } : {}) };
     this.api.read<Page<SurveySummary>>('workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms', query)
@@ -368,12 +417,48 @@ export class AqWorkspaceSurveys {
       });
   }
 
+  private loadRouteView(scope: CatalogueScope, revision: number): void {
+    const formId = this.routeForm();
+    this.createAllowed.set(false);
+    if (this.view === 'edit' && !formId) {
+      this.unavailable.set(true);
+      this.busy.set(false);
+      return;
+    }
+    const request: Observable<SurveySummary | { canOpenCatalogue: boolean }> = this.view === 'create'
+      ? this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
+      : this.api.read<SurveySummary>(
+        'workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms/' + aqSegment(formId!));
+    request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: result => {
+        if (!this.current(scope, revision) || formId !== this.routeForm()) return;
+        this.busy.set(false);
+        if (result && 'canOpenCatalogue' in result && result.canOpenCatalogue) {
+          this.createAllowed.set(true);
+        } else if (result && 'id' in result && result.id === formId) {
+          this.editing.set(result);
+        } else {
+          this.unavailable.set(true);
+        }
+      },
+      error: error => {
+        if (!this.current(scope, revision)) return;
+        if (isTemplateAccessLost(error)) {
+          this.unavailable.set(true);
+          this.busy.set(false);
+        } else {
+          this.fail(scope, revision);
+        }
+      },
+    });
+  }
+
   protected create(event: Event): void {
     event.preventDefault();
     const scope = this.scope();
     const title = this.title().trim();
     const description = this.description().trim();
-    if (!scope || !title || description.length > this.descriptionLimit || !this.page() || this.busy()) return;
+    if (!scope || !title || description.length > this.descriptionLimit || !(this.page() || this.createAllowed()) || this.busy() || this.uncertainCreation()) return;
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
@@ -389,8 +474,13 @@ export class AqWorkspaceSurveys {
     }
     this.api.command<{ id: string; versionNo: number }>('POST', 'forms', body)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
-        next: () => {
+        next: result => {
           if (!this.current(scope, revision)) return;
+          if (this.view === 'create' && !result?.id) {
+            this.uncertainCreation.set(true);
+            this.busy.set(false);
+            return;
+          }
           this.title.set('');
           this.description.set('');
           this.templateVersion.set('');
@@ -399,9 +489,29 @@ export class AqWorkspaceSurveys {
           this.closeTemplateLibrary();
           this.created.set(true);
           this.busy.set(false);
-          this.load();
+          if (this.view === 'create') {
+            void this.router.navigate([...this.catalogueLink(), result.id, 'edit'], { replaceUrl: true });
+          } else {
+            this.load();
+          }
         },
-        error: () => this.fail(scope, revision),
+        error: error => {
+          if (this.view !== 'create') {
+            this.fail(scope, revision);
+            return;
+          }
+          if (!this.current(scope, revision)) return;
+          this.busy.set(false);
+          const { httpStatus } = normalizeApiError(error);
+          if (isTemplateAccessLost(error)) {
+            this.createAllowed.set(false);
+            this.unavailable.set(true);
+          } else if (!selected && (!httpStatus || httpStatus >= 500)) {
+            this.uncertainCreation.set(true);
+          } else {
+            this.failed.set(true);
+          }
+        },
       });
   }
 

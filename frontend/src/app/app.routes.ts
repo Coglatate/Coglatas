@@ -1,3 +1,4 @@
+import { confirmAqDraftExit } from './features/aq/aq-draft-exit.guard';
 import { Routes } from '@angular/router';
 
 import { authSessionGuard } from './core/auth/auth-session.guard';
@@ -157,6 +158,19 @@ export const routes: Routes = [
           import(
             './features/workspaces/workspace-research-quick-create-page/workspace-research-quick-create-page.component'
           ).then((m) => m.WorkspaceResearchQuickCreatePageComponent)
+      },
+      {
+        path: 'workspaces/:workspaceId/survey-forms/new',
+        canActivate: [workspaceContextGuard],
+        data: { surveyWorkspaceView: 'create' },
+        loadComponent: () => import('./features/aq/aq-workspace-surveys').then(module => module.AqWorkspaceSurveys),
+      },
+      {
+        path: 'workspaces/:workspaceId/survey-forms/:formId/edit',
+        canActivate: [workspaceContextGuard],
+        canDeactivate: [confirmAqDraftExit],
+        data: { surveyWorkspaceView: 'edit' },
+        loadComponent: () => import('./features/aq/aq-workspace-surveys').then(module => module.AqWorkspaceSurveys),
       },
       {
         path: 'workspaces/:workspaceId/survey-forms',

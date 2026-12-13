@@ -117,6 +117,34 @@
         "WorkspaceSelectionFacade"
       ],
       "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-forms/new",
+      "kind": "screen",
+      "component": "AqWorkspaceSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "stateOwners": [
+        "AqWorkspaceSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-forms/:formId/edit",
+      "kind": "screen",
+      "component": "AqWorkspaceSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "stateOwners": [
+        "AqWorkspaceSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade"
+      ],
+      "access": "workspace"
     }
   ],
   "stateOwners": [

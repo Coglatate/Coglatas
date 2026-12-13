@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -20,14 +20,16 @@ describe('AQ workspace survey forms', () => {
     authorizationRevision.set(0);
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
-    selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' })) {
+    selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' }),
+    view: 'catalogue' | 'create' | 'edit' = 'catalogue', formId?: string) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
         { provide: RealtimeFacade, useValue: { authorizationRevision } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
+        { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
+          paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
       ],
@@ -36,6 +38,50 @@ describe('AQ workspace survey forms', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('opens the dedicated editor with the form ID confirmed by the create API', () => {
+    const read = vi.fn().mockReturnValue(of({ canOpenCatalogue: true }));
+    const created = new Subject<{ id: string; versionNo: number }>();
+    const command = vi.fn().mockReturnValue(created);
+    const fixture = render(read, command, undefined, 'create');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const root: HTMLElement = fixture.nativeElement;
+    expect(read).toHaveBeenCalledExactlyOnceWith('forms/workspace-access', { workspaceId: 'workspace' });
+    const title = root.querySelector('input')!;
+    title.value = 'Customer feedback';
+    title.dispatchEvent(new Event('input'));
+    const form = root.querySelector('form')!;
+    form.dispatchEvent(new Event('submit'));
+    form.dispatchEvent(new Event('submit'));
+    expect(command).toHaveBeenCalledTimes(1);
+    created.next({ id: 'created-form', versionNo: 1 });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      ['/workspaces', 'workspace', 'survey-forms', 'created-form', 'edit'], { replaceUrl: true });
+  });
+
+  it('requires reconciliation before repeating a blank create with an ambiguous outcome', () => {
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const fixture = render(vi.fn().mockReturnValue(of({ canOpenCatalogue: true })), command, undefined, 'create');
+    const root: HTMLElement = fixture.nativeElement;
+    const title = root.querySelector('input')!;
+    title.value = 'Customer feedback';
+    title.dispatchEvent(new Event('input'));
+    const form = root.querySelector('form')!;
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Creation could not be confirmed');
+    expect(root.querySelector('fieldset')?.disabled).toBe(true);
+  });
+
+  it('loads a direct editor URL by its exact scoped ID without paging over the catalogue', () => {
+    const read = vi.fn().mockImplementation((request: string) => request.endsWith('question-draft')
+      ? of({ revision: 0, questions: [] }) : of({ id: 'selected', title: 'Selected form', versionNo: 1 }));
+    const fixture = render(read, undefined, undefined, 'edit', 'selected');
+    expect(read.mock.calls[0]).toEqual(['workspaces/workspace/survey-forms/selected']);
+    expect(fixture.nativeElement.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+  });
 
   it('offers Workspace theme settings only after the protected read and clears inherited overrides by revision', () => {
     const path = 'workspaces/workspace/survey-appearance';
