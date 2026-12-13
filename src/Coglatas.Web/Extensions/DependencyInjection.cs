@@ -84,6 +84,7 @@ public static class DependencyInjection
             options.AddSchemaTransformer<SecurityOpenApiSchemaTransformer>();
             options.AddOperationTransformer<SecurityOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqPublicOpenApiOperationTransformer>();
+            options.AddOperationTransformer<FeedbackExportOpenApiOperationTransformer>();
             options.AddOperationTransformer<AqProtectedIdempotencyOpenApiOperationTransformer>();
         });
 
