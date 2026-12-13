@@ -62,7 +62,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new SurveyFieldConstraints(LabelTranslations: new SurveyLabelTranslations(Ja: "回答")))];
                 var draft = await WriteAsync(host.Client, HttpMethod.Put, formPath + "/question-draft",
                     new AqReplaceQuestionDraftRequest(0, fields));
-                var firstId = await PublishQuestionsAsync(1, draft.GetProperty("revision").GetInt64());
+                var firstId = await PublishQuestionsAsync(host.Client, formPath, 1, draft.GetProperty("revision").GetInt64());
                 var publicationPath = formPath + "/workspace-publication";
                 var first = await WriteAsync(host.Client, HttpMethod.Put, publicationPath, new AqWorkspaceSurveyPublishRequest(firstId, 0));
                 var code = await WriteAsync(host.Client, HttpMethod.Post, publicationPath + "/public-code/rotate",
@@ -86,7 +86,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(original.InstructionsJa, pinned.GetProperty("instructionsJa").GetString());
 
                 var currentDraft = await GetAsync(host.Client, formPath + "/question-draft");
-                var nextId = await PublishQuestionsAsync(2, currentDraft.GetProperty("revision").GetInt64());
+                var nextId = await PublishQuestionsAsync(host.Client, formPath, 2, currentDraft.GetProperty("revision").GetInt64());
                 await WriteAsync(host.Client, HttpMethod.Put, publicationPath,
                     new AqWorkspaceSurveyPublishRequest(nextId, code.GetProperty("versionNo").GetInt64()));
                 var secondResponse = await GetAsync(guest, publicPath);
@@ -105,9 +105,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
                 Assert.Contains("Workspace Survey localized content exists", downgrade.MessageText, StringComparison.Ordinal);
 
-                async Task<Guid> PublishQuestionsAsync(long version, long draftRevision)
+                static async Task<Guid> PublishQuestionsAsync(HttpClient client, string path, long version, long draftRevision)
                 {
-                    var response = await WriteAsync(host.Client, HttpMethod.Post, formPath + "/versions",
+                    var response = await WriteAsync(client, HttpMethod.Post, path + "/versions",
                         new AqPublishQuestionVersionRequest(version, "publish", null,
                             version == 1 ? null : "Review the newly translated instructions.", null, ExpectedDraftRevision: draftRevision),
                         HttpStatusCode.Created);
