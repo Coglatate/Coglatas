@@ -45,7 +45,8 @@ public sealed partial class AqSurveyManagementService
         var publication = await store.FindCommonVersionAsync(formId, publicationId, token);
         return publication is null
             ? NotFound<AqVersionDetail>()
-            : Success(ToVersionDetail(publication.Id, publication.Number, publication.Fields, publication.CompatibilityChangeReason));
+            : Success(ToVersionDetail(publication.Id, publication.Number, publication.Fields, publication.CompatibilityChangeReason,
+                publication.ReadWorkspaceLocalizedContent()));
     }
 
     private async Task<Result<FormDefinition>> RequireFormHistoryAsync(Guid formId, CancellationToken token)

@@ -1,7 +1,9 @@
 import { Component, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, Page, SurveyField, aqSegment } from './aq-api';
+import { AqApi, Page, SurveyField, type WorkspaceSurveyLocalizedContent, aqSegment } from './aq-api';
+import { AqDescriptionView } from './aq-description-view';
+import { localizedSurveyLabel, publishedSurveyInstructions } from './aq-content-localization';
 
 type HistoryKind = 'created' | 'duplicated' | 'template-instantiated' | 'draft-saved' | 'draft-archived'
   | 'draft-restored' | 'published';
@@ -18,6 +20,7 @@ interface HistoryEntry {
 interface Publication {
   versionNo: number;
   fields: readonly SurveyField[];
+  contentLocalization?: WorkspaceSurveyLocalizedContent;
 }
 
 const historyCopy = {
@@ -53,6 +56,7 @@ const historyCopy = {
 
 @Component({
   selector: 'app-aq-form-history',
+  imports: [AqDescriptionView],
   host: { '[attr.lang]': 'i18n.localeTag()' },
   styles: [`
     :host { min-inline-size: 0; max-inline-size: 100%; }
@@ -93,9 +97,12 @@ const historyCopy = {
                     @if (publicationFailed()) { <p role="alert">{{ copy.publicationFailed }}</p> }
                     @if (publication(); as version) {
                       <p>{{ copy.version(version.versionNo) }}</p>
+                      @if (publishedInstructions(version.contentLocalization); as instructions) {
+                        <app-aq-description [source]="instructions.text" [attr.lang]="instructions.language" />
+                      }
                       <ul>
                         @for (field of version.fields; track field.fieldKey) {
-                          <li>{{ field.constraints?.labelTranslations?.[i18n.locale()] ?? field.label }}</li>
+                          <li>{{ questionLabel(field, version.contentLocalization) }}</li>
                         }
                       </ul>
                     }
@@ -116,6 +123,12 @@ export class AqFormHistory {
   readonly title = input.required<string>();
   protected readonly i18n = inject(I18nService);
   protected get copy() { return historyCopy[this.i18n.locale()]; }
+  protected publishedInstructions(content?: WorkspaceSurveyLocalizedContent) {
+    return publishedSurveyInstructions(content, this.i18n.locale());
+  }
+  protected questionLabel(field: SurveyField, content?: WorkspaceSurveyLocalizedContent): string {
+    return localizedSurveyLabel(field.label, field.constraints?.labelTranslations, this.i18n.locale(), content?.defaultLanguage);
+  }
   protected readonly dateOptions = { dateStyle: 'medium', timeStyle: 'short' } as const;
   protected readonly open = linkedSignal({ source: this.formId, computation: (): boolean => false });
   protected readonly loading = signal(false);

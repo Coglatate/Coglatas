@@ -1,7 +1,8 @@
 import { Component, computed, inject, input, output } from '@angular/core';
-import { I18nService } from '../../core/i18n/i18n.service';
+import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import type { AnswerValue, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
+import { localizedSurveyLabel, surveyLabelLanguage } from './aq-content-localization';
 
 @Component({
   selector: 'app-aq-survey-question',
@@ -10,6 +11,7 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
 })
 export class AqSurveyQuestion {
   readonly field = input.required<SurveyField>();
+  readonly defaultContentLanguage = input<AppLocale>();
   readonly index = input.required<number>();
   readonly answer = input<AnswerValue>();
   readonly invalid = input(false);
@@ -55,7 +57,11 @@ export class AqSurveyQuestion {
   protected readonly label = computed(() => this.displayLabel(this.field().label, this.field().constraints?.labelTranslations));
 
   protected displayLabel(label: string, translations?: SurveyLabelTranslations): string {
-    return translations?.[this.i18n.locale()] ?? label;
+    return localizedSurveyLabel(label, translations, this.i18n.locale(), this.defaultContentLanguage());
+  }
+
+  protected labelLanguage(translations?: SurveyLabelTranslations): string | undefined {
+    return surveyLabelLanguage(translations, this.i18n.locale(), this.defaultContentLanguage());
   }
 
   protected chosen(option: string): boolean {

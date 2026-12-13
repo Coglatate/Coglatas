@@ -93,10 +93,15 @@ public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpo
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);
 public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
     string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null,
-    AqWorkspaceConfirmationMessageChange? Confirmation = null);
+    AqWorkspaceConfirmationMessageChange? Confirmation = null,
+    AqWorkspaceContentSettingsChange? ContentSettings = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqWorkspaceConfirmationMessageChange(
     [property: JsonRequired] string? ExpectedMessage, [property: JsonRequired] string? Message);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AqWorkspaceContentSettingsChange(
+    [property: JsonRequired] WorkspaceSurveyContentSettings? Expected,
+    [property: JsonRequired] WorkspaceSurveyContentSettings? Settings);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageWorkspaceTemplates = false,
@@ -114,7 +119,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadWorkspaceResponses = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEditedAtUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WorkspaceSubmittedResponseCount = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyContentSettings? ContentSettings = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
@@ -127,7 +133,8 @@ public sealed record AqVersionSummary(Guid Id, string State, long VersionNo);
 public sealed record AqVersionDetail(
     Guid Id, string State, long VersionNo, IReadOnlyList<AqFormField> Fields,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChangeReason = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AqFieldCompatibility>? Compatibility = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AqFieldCompatibility>? Compatibility = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyLocalizedContent? ContentLocalization = null);
 
 public sealed record AqCreateCampaignRequest(Guid FormDefinitionId, Guid? PolicyRef);
 public sealed record AqUpdateCampaignRequest(long ExpectedVersionNo, bool? Enabled, bool? Published,

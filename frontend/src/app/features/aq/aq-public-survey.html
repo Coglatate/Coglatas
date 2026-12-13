@@ -27,8 +27,8 @@
         }
       }
     }
-    @if (form.descriptionMarkdown; as description) {
-      <app-aq-description [source]="description" />
+    @if (surveyInstructions(); as description) {
+      <app-aq-description [source]="description.text" [attr.lang]="description.language" />
     }
     <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
     @switch (state()) {
@@ -118,13 +118,13 @@
             @if (responsePage(); as page) {
               @if (page.section; as section) {
                 <h2 id="aq-response-section" class="aq-response-section"
-                  tabindex="-1">{{ displayLabel(section.label, section.labelTranslations) }}</h2>
+                  tabindex="-1" [attr.lang]="labelLanguage(section.labelTranslations)">{{ displayLabel(section.label, section.labelTranslations) }}</h2>
               }
               @if (pages().length > 1) {
                 <p class="aq-page-position" role="status">{{ copy.page }} {{ pathPosition() + 1 }}{{ branching() ? '' : ' / ' + pages().length }}</p>
               }
               @for (field of page.fields; track field.fieldKey; let i = $index) {
-                <app-aq-survey-question [attr.data-response-field]="field.fieldKey" [field]="field" [index]="branching() ? pathPosition() : page.start + i" [answer]="answers().get(field.fieldKey)"
+                <app-aq-survey-question [attr.data-response-field]="field.fieldKey" [field]="field" [defaultContentLanguage]="contentDefaultLanguage()" [index]="branching() ? pathPosition() : page.start + i" [answer]="answers().get(field.fieldKey)"
                   [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
               }
             }

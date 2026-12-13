@@ -28,6 +28,7 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public string? WorkspaceConfirmationMessage { get; private set; }
+    public string? WorkspaceContentSettingsJson { get; private set; }
     public FormPurpose Purpose { get; private init; }
     public FormStatus Status { get; } = FormStatus.Draft;
     public long VersionNo { get; private set; } = 1;
@@ -80,6 +81,19 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         WorkspaceConfirmationMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim().ReplaceLineEndings("\n");
     }
 
+    public WorkspaceSurveyContentSettings? ReadWorkspaceContentSettings() => WorkspaceContentSettingsJson is { } json
+        ? SurveySchemaSnapshot.ReadPart<WorkspaceSurveyContentSettings>(json)
+        : null;
+
+    public void SetWorkspaceContentSettings(long expectedVersionNo, WorkspaceSurveyContentSettings? settings)
+    {
+        if (WorkspaceId is null || Purpose != FormPurpose.Survey || VersionNo != expectedVersionNo ||
+            IsDeleted || Status != FormStatus.Draft)
+            throw new InvalidOperationException("Only the current Workspace survey can set its content language.");
+
+        WorkspaceContentSettingsJson = settings is null ? null : SurveySchemaSnapshot.WritePart(settings.Normalize());
+    }
+
     public void AdvancePublicationVersion(long expectedVersionNo)
     {
         if (IsDeleted || Status == FormStatus.Archived)
@@ -114,6 +128,7 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
     public string? WorkspaceAppearanceSnapshotJson { get; private init; }
     public string? WorkspaceBranchSnapshotJson { get; private init; }
     public string? WorkspaceConfirmationMessage { get; private init; }
+    public string? WorkspaceLocalizedContentSnapshotJson { get; private init; }
     // The existing column also records the reason for a reviewed publication without analytical lineage.
     public string? CompatibilityChangeReason { get; private set; }
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
@@ -142,6 +157,10 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
             WorkspaceAppearanceSnapshotJson = workspaceAppearance?.WriteSnapshot(),
             WorkspaceBranchSnapshotJson = workspaceBranches?.Json,
             WorkspaceConfirmationMessage = definition.WorkspaceConfirmationMessage,
+            WorkspaceLocalizedContentSnapshotJson = definition.ReadWorkspaceContentSettings() is { } content
+                ? SurveySchemaSnapshot.WritePart(new WorkspaceSurveyLocalizedContent(
+                    content.DefaultLanguage, definition.Description, content.InstructionsJa, content.InstructionsEn))
+                : null,
             PublishedAtUtc = publishedAt.ToUniversalTime(),
             CompatibilityChangeReason = changeReason
         };
@@ -172,6 +191,10 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
 
     public SurveyBranchSnapshot? ReadWorkspaceBranches() => WorkspaceBranchSnapshotJson is { } snapshot
         ? SurveyBranchSnapshot.ReadForReviewedDraft(snapshot, SurveySchemaSnapshot.ReadPart<SurveyField[]>(SnapshotJson))
+        : null;
+
+    public WorkspaceSurveyLocalizedContent? ReadWorkspaceLocalizedContent() => WorkspaceLocalizedContentSnapshotJson is { } json
+        ? SurveySchemaSnapshot.ReadPart<WorkspaceSurveyLocalizedContent>(json)
         : null;
 
     public WorkspaceFormAppearance? ReadWorkspaceAppearance() => WorkspaceAppearanceSnapshotJson is { } snapshot

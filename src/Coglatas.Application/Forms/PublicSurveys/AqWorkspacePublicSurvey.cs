@@ -24,7 +24,7 @@ public sealed partial class AqPublicSurveyService
             DescriptionMarkdown: survey.Definition.Description,
             Theme: ToPublicTheme(survey.Version.ReadWorkspaceAppearance()?.Theme),
             BranchSnapshot: ToPublicBranchSnapshot(survey.Version.ReadWorkspaceBranches()),
-            HeaderImage: survey.HeaderImage);
+            HeaderImage: survey.HeaderImage, ContentLocalization: survey.Version.ReadWorkspaceLocalizedContent());
     }
 
     private AqPublicWriteDecision DecideWorkspaceSubmission(AqWorkspacePublicSurvey survey, SubmissionIdempotency? receipt,

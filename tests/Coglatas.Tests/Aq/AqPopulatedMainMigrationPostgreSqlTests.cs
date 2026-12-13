@@ -51,7 +51,10 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM form_versions
                     WHERE "WorkspaceAppearanceSnapshotJson" IS NOT NULL OR "WorkspaceBranchSnapshotJson" IS NOT NULL
-                        OR "WorkspaceConfirmationMessage" IS NOT NULL
+                        OR "WorkspaceConfirmationMessage" IS NOT NULL OR "WorkspaceLocalizedContentSnapshotJson" IS NOT NULL
+                    """));
+                Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                    SELECT count(*) FROM form_definitions WHERE "WorkspaceContentSettingsJson" IS NOT NULL
                     """));
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM published_survey_schemas WHERE "PublicBranchGraphVersionId" IS NOT NULL
@@ -89,20 +92,13 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 var publication = WorkspaceSurveyPublication.Publish(workspace, definition, version);
                 publication.SetReceptionWindow(publication.VersionNo, publishedAt.AddHours(1), publishedAt.AddHours(2));
                 definition.CreatedAt = version.CreatedAt = version.Fields.Single().CreatedAt = publication.CreatedAt = publishedAt;
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
                 {
-                    writer.AddRange(definition, version);
+                    writer.AddRange(definition, version, publication);
                     await writer.SaveChangesAsync();
                 }
-                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
-                    INSERT INTO workspace_survey_publications
-                        ("Id", "TenantId", "FormDefinitionId", "FormVersionId", "IsReceptionOpen", "VersionNo",
-                         "CreatedAt", "ReceptionOpensAtUtc", "ReceptionClosesAtUtc")
-                    VALUES (@id, @tenant, @form, @version, @open, @revision, @created, @opens, @closes)
-                    """, ("id", publication.Id), ("tenant", publication.TenantId), ("form", definition.Id),
-                    ("version", version.Id), ("open", publication.IsReceptionOpen), ("revision", publication.VersionNo),
-                    ("created", publication.CreatedAt), ("opens", publication.ReceptionOpensAtUtc!.Value),
-                    ("closes", publication.ReceptionClosesAtUtc!.Value));
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database, BeforeEventHeaders);
                 await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                     UPDATE survey_published_headers SET "RevokedAtUtc" = "AuthorizedAtUtc" + interval '1 minute'
                     WHERE "TenantId" = @tenant
@@ -159,11 +155,12 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
         PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT relation, row_data::text
             FROM (
-                SELECT 'form_definitions' AS relation, "Id", to_jsonb(item) - 'WorkspaceConfirmationMessage' AS row_data
+                SELECT 'form_definitions' AS relation, "Id", to_jsonb(item) - ARRAY['WorkspaceConfirmationMessage', 'WorkspaceContentSettingsJson'] AS row_data
                     FROM form_definitions item
                 UNION ALL
                 SELECT 'form_versions', "Id", to_jsonb(item) -
-                    ARRAY['WorkspaceConfirmationMessage', 'WorkspaceAppearanceSnapshotJson', 'WorkspaceBranchSnapshotJson']
+                    ARRAY['WorkspaceConfirmationMessage', 'WorkspaceAppearanceSnapshotJson', 'WorkspaceBranchSnapshotJson',
+                          'WorkspaceLocalizedContentSnapshotJson']
                     FROM form_versions item
                 UNION ALL SELECT 'form_submissions', "Id", to_jsonb(item) FROM form_submissions item
                 UNION ALL SELECT 'form_submission_values', "Id", to_jsonb(item) FROM form_submission_values item

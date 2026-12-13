@@ -7,6 +7,7 @@ import { AnswerValue, AqApi, aqSegment, PublicSurvey, PublicSurveyAttempt, Recep
 import { I18nService } from '../../core/i18n/i18n.service';
 import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-toggle/coglatas-theme-toggle.component';
 import { AqPublicLanguage } from './aq-public-language';
+import { localizedSurveyLabel, publishedSurveyInstructions, surveyLabelLanguage } from './aq-content-localization';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { AqSurveyThemeStyle } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
@@ -38,6 +39,11 @@ export class AqPublicSurvey {
   protected readonly i18n = inject(I18nService);
   protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly survey = signal<PublicSurvey | null>(null);
+  protected readonly contentDefaultLanguage = computed(() => this.survey()?.contentLocalization?.defaultLanguage);
+  protected readonly surveyInstructions = computed(() => {
+    const form = this.survey();
+    return form ? publishedSurveyInstructions(form.contentLocalization, this.i18n.locale(), form.descriptionMarkdown) : null;
+  });
   protected readonly unavailableHeader = signal('');
   protected readonly headerImageUrl = computed(() => {
     const image = this.survey()?.headerImage;
@@ -288,7 +294,11 @@ export class AqPublicSurvey {
   }
 
   protected displayLabel(label: string, translations?: SurveyLabelTranslations): string {
-    return translations?.[this.i18n.locale()] ?? label;
+    return localizedSurveyLabel(label, translations, this.i18n.locale(), this.contentDefaultLanguage());
+  }
+
+  protected labelLanguage(translations?: SurveyLabelTranslations): string | undefined {
+    return surveyLabelLanguage(translations, this.i18n.locale(), this.contentDefaultLanguage());
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
