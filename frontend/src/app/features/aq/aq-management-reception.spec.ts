@@ -159,4 +159,56 @@ describe('AqManagement reception initialization', () => {
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
     http.expectNone({ method: 'PATCH', url: settingsPath });
   });
+
+  it('reviews the event pause and requires a fresh review after a conflicting update', async () => {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const http = TestBed.inject(HttpTestingController);
+    const settings = (versionNo: number, receptionStopped: boolean) => ({
+      versionNo, programCodeState: 'unissued',
+      settings: {
+        startAt: '2026-11-28T23:00:00Z', endAt: '2026-11-29T00:30:00Z', timeZone: 'Asia/Tokyo',
+        nameMode: 'anonymous', publicFields: [], programTargets: [],
+        programPublished: false, receptionStopped, resultsStopped: false, accountBindingAllowed: false,
+      },
+    });
+    const reload = (versionNo: number, receptionStopped: boolean) => {
+      http.expectOne({ method: 'GET', url: settingsPath }).flush({ data: settings(versionNo, receptionStopped) });
+      flushManagementLists(true);
+      harness.detectChanges();
+      http.match({ method: 'GET', url: eventPath + '/reception-notice-subscription' })
+        .forEach(request => request.flush({ data: { available: true, enabled: false, versionNo: 0 } }));
+      harness.detectChanges();
+    };
+    const root = harness.routeNativeElement!;
+    const state = () => root.querySelector<HTMLElement>('.aq-event-reception-state')!;
+    const review = () => state().querySelector<HTMLButtonElement>('[data-testid="aq-review-event-reception"]');
+    const confirm = () => state().querySelector<HTMLButtonElement>('[data-testid="aq-confirm-event-reception"]');
+    reload(2, false);
+    expect(state().querySelector('time')?.dateTime).toBe('2026-11-28T23:00:00Z');
+    review()!.click();
+    harness.detectChanges();
+    expect(state().textContent).toContain('すべてのアンケート');
+    http.expectNone({ method: 'PATCH', url: settingsPath });
+    confirm()!.click();
+    const pause = http.expectOne({ method: 'PATCH', url: settingsPath });
+    expect(pause.request.body).toEqual({ expectedVersionNo: 2, receptionStopped: true });
+    pause.flush({ error: { code: 'RowVersionConflict' } }, { status: 409, statusText: 'Conflict' });
+    harness.detectChanges();
+    expect(state().querySelector('[role="alert"]')).not.toBeNull();
+    expect(review()).toBeNull();
+    expect(confirm()).toBeNull();
+    state().querySelector('button')!.click();
+    reload(3, true);
+
+    expect(state().textContent).toContain('回答受付を停止しています');
+    review()!.click();
+    harness.detectChanges();
+    expect(state().textContent).toContain('発表ごとの設定');
+    confirm()!.click();
+    const resume = http.expectOne({ method: 'PATCH', url: settingsPath });
+    expect(resume.request.body).toEqual({ expectedVersionNo: 3, receptionStopped: false });
+    resume.flush({ data: settings(4, false) });
+    reload(4, false);
+    expect(state().textContent).toContain('下記の期間に従います');
+  });
 });

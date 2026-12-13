@@ -1182,8 +1182,10 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await csv.delete();
 
     await page.goto(managementUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'イベントの回答受付を停止', exact: true }).click();
+    await expect(page.getByTestId('aq-event-reception-impact')).toBeVisible();
     const closing = observe(page, 'PATCH', eventPath + '/feedback-settings');
-    await page.getByRole('checkbox', { name: '回答受付を停止', exact: true }).check();
+    await page.getByRole('button', { name: '受付停止を確定', exact: true }).click();
     const closed = await closing;
     expect(closed.status()).toBe(200);
     expect(closed.request().postDataJSON()).toMatchObject({ receptionStopped: true });
