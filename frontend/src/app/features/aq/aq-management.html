@@ -8,6 +8,9 @@
     @if (eventScope(); as scope) {
       @if (scope.id === id) {
         <a [routerLink]="['/aq/manage', id, 'schedule']">{{ managementCopy().schedule }}</a>
+        @if (data()) {
+          <a [routerLink]="['/aq/manage', id, 'reception']">{{ receptionCopy.eventReception }}</a>
+        }
       }
     }
   </nav>

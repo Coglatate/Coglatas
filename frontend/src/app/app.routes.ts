@@ -83,6 +83,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/aq/aq-event-schedule').then(module => module.AqEventSchedule),
       },
       {
+        path: 'aq/manage/:eventId/reception',
+        loadComponent: () => import('./features/aq/aq-event-reception').then(module => module.AqEventReception),
+        canDeactivate: [confirmAqDraftExit],
+      },
+      {
         path: 'aq/manage/:eventId',
         loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
       },

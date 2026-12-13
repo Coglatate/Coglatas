@@ -43,6 +43,7 @@ import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqReceptionNoticeToggle } from './aq-reception-notice-toggle';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
+import { RECEPTION_DATE_COPY } from './aq-reception-copy';
 import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 
@@ -169,63 +170,6 @@ const EVENT_PUBLICATION_COPY = {
     notice: '公開すると、権限のあるメンバーにイベントが表示され、通知が送信されます。受付中は公開済みアンケートに回答できます。',
     published: 'イベントを公開しました。',
     uncertain: 'イベントの公開結果を確認できませんでした。再試行する前にイベントを再読み込みしてください。',
-  },
-} as const;
-
-const RECEPTION_DATE_COPY = {
-  ja: {
-    initialHeading: '受付の初期設定',
-    initialSave: '受付を設定',
-    programTimeZone: '公開プログラムの時間帯',
-    eventReceptionWindow: AQ_WORKSPACE_COPY.eventReceptionWindow,
-    targetReceptionWindow: AQ_WORKSPACE_COPY.targetReceptionWindow,
-    receptionStart: AQ_WORKSPACE_COPY.receptionStart,
-    receptionEnd: AQ_WORKSPACE_COPY.receptionEnd,
-    receptionWindowHint: AQ_WORKSPACE_COPY.receptionWindowHint,
-    inheritedReceptionWindow: AQ_WORKSPACE_COPY.inheritedReceptionWindow,
-    effectiveReceptionWindow: AQ_WORKSPACE_COPY.effectiveReceptionWindow,
-    invalidReceptionWindow: AQ_WORKSPACE_COPY.invalidReceptionWindow,
-    saveReceptionWindow: AQ_WORKSPACE_COPY.saveReceptionWindow,
-    eventReception: '受付',
-    receptionPaused: 'イベント全体の回答受付を停止しています。',
-    receptionScheduled: 'イベント全体の受付は下記の期間に従います。',
-    pauseReception: 'イベントの回答受付を停止',
-    resumeReception: 'イベントの回答受付を再開',
-    pauseImpact: 'このイベントのすべてのアンケートで新規回答の送信を停止します。',
-    resumeImpact: '受付期間や発表ごとの設定を満たすアンケートで、回答を再び受け付けます。',
-    confirmPause: '受付停止を確定',
-    confirmResume: '受付再開を確定',
-    cancelChange: 'キャンセル',
-    reloadForReception: '受付設定が変更されました。最新の設定を読み込んで確認してください。',
-    reloadSettings: '受付設定を再読み込み',
-    receptionChanged: 'イベントの受付状態を更新しました。',
-  },
-  en: {
-    initialHeading: 'Set up response collection',
-    initialSave: 'Set response window',
-    programTimeZone: 'Public program time zone',
-    eventReceptionWindow: 'Event response window',
-    targetReceptionWindow: 'Presentation response window',
-    receptionStart: 'Responses open',
-    receptionEnd: 'Responses close',
-    receptionWindowHint: 'Use UTC (Z) or an offset valid in the time zone (for example, 2026-11-29T09:00:00+09:00).',
-    inheritedReceptionWindow: 'Leave a field blank to use the event date and time.',
-    effectiveReceptionWindow: 'Effective response window',
-    invalidReceptionWindow: 'Enter dates with valid UTC offsets for the time zone and an end time after the start time.',
-    saveReceptionWindow: 'Save response window',
-    eventReception: 'Reception',
-    receptionPaused: 'Response collection is paused for the event.',
-    receptionScheduled: 'Event reception follows the window below.',
-    pauseReception: 'Pause event reception',
-    resumeReception: 'Resume event reception',
-    pauseImpact: 'This pauses new submissions to all surveys for this event.',
-    resumeImpact: 'Surveys resume accepting responses when their schedules and presentation settings allow it.',
-    confirmPause: 'Confirm pause',
-    confirmResume: 'Confirm resumption',
-    cancelChange: 'Cancel',
-    reloadForReception: 'Reception settings changed. Reload the current settings and review the change.',
-    reloadSettings: 'Reload reception settings',
-    receptionChanged: 'Event reception updated.',
   },
 } as const;
 
