@@ -103,6 +103,74 @@ describe('Workspace survey draft editor', () => {
     expect(checkUnload()).toBe(false);
   });
 
+  it('removes a question from the editable draft, supports undo, and saves the ordered keys only to the draft endpoint', () => {
+    vi.useFakeTimers();
+    const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
+    const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));
+    const command = vi.fn().mockReturnValue(of(draft(5, followUp)));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const cardNames = () => [...root.querySelectorAll<HTMLInputElement>('.aq-question-card app-aq-common-question-row input[type=text]')]
+      .map(input => input.value);
+    const click = (selector: string) => {
+      root.querySelector<HTMLButtonElement>(selector)!.click();
+      fixture.detectChanges();
+    };
+
+    click('button[aria-label="Remove question 1"]');
+    expect(cardNames()).toEqual([followUp.label]);
+    expect(document.activeElement).toBe(root.querySelector('.aq-question-card h3'));
+    const undo = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Undo question edit')!;
+    undo.click();
+    fixture.detectChanges();
+    expect(cardNames()).toEqual([field.label, followUp.label]);
+    click('button[aria-label="Remove question 1"]');
+    vi.advanceTimersByTime(700);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 4, fields: [followUp] });
+  });
+
+  it('waits for the last saved question deletion before allowing removal of its section', () => {
+    vi.useFakeTimers();
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const assigned = { ...field, constraints: { section } };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, assigned), sections: [section] }));
+    const command = vi.fn().mockReturnValue(of({ ...draft(5), sections: [section] }));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const removeSection = () => root.querySelector<HTMLButtonElement>('button[aria-label="Remove section 1"]')!;
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remove question 1"]')!.click();
+    fixture.detectChanges();
+    expect(removeSection().disabled).toBe(true);
+    expect(document.activeElement).toBe(root.querySelector('.aq-authoring-tools select'));
+    expect(root.textContent).toContain('Save the removed questions before removing this section.');
+    vi.advanceTimersByTime(700);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 4, fields: [], sections: [section] });
+    expect(removeSection().disabled).toBe(false);
+  });
+
+  it('requires the editor to update saved branch references before removing a question they use', () => {
+    const section = { sectionKey: 'target-section', label: 'Target section' };
+    const heard = { ...field, fieldKey: 'heard' };
+    const source = { ...field, fieldKey: 'source' };
+    const destination = { ...field, fieldKey: 'destination' };
+    const sectionEntry = { ...field, fieldKey: 'section-entry', constraints: { section } };
+    const other = { ...field, fieldKey: 'other', constraints: { section } };
+    const rules: AqDraftBranchRule[] = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'all', children: [{ kind: 'comparison', fieldKey: heard.fieldKey, comparison: 'present' }] },
+      destination: { kind: 'question', key: destination.fieldKey },
+    }], fallback: { kind: 'section', key: section.sectionKey } }];
+    const read = vi.fn().mockReturnValue(of({
+      ...draft(4, heard, source, destination, sectionEntry, other), sections: [section], branch: { rules },
+    }));
+    const root = render(read, vi.fn()).nativeElement as HTMLElement;
+    const disabled = [...root.querySelectorAll<HTMLButtonElement>('button[aria-label^="Remove question"]')]
+      .map(button => button.disabled);
+    expect(disabled).toEqual([true, true, true, true, false]);
+    expect(root.textContent).toContain('Update the branching rules before removing this question.');
+  });
+
   it('requires explicit revisioned archival before restoring an immutable version', () => {
     const archived = new Subject<ReturnType<typeof draft>>();
     const read = vi.fn()
