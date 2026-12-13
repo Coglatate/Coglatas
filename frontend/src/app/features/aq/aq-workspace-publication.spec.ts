@@ -39,7 +39,7 @@ describe('Workspace Survey public lifecycle', () => {
         options: [{ optionKey: 'workshop', label: 'Workshop' }],
       }] });
       if (path === root + '/qr-share') return of({
-        title: 'Synthetic Survey', surveyUrl: 'https://example.test/app/aq/surveys/' + 'CfDJ8Example_Protected-ReviewToken',
+        title: 'Synthetic Survey', surveyUrl: 'https://example.test/app/aq/surveys/' + 'a'.repeat(64),
         pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=',
       });
       return throwError(() => new Error(path));
@@ -74,7 +74,7 @@ describe('Workspace Survey public lifecycle', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(read).toHaveBeenCalledWith(root + '/qr-share');
-    expect(dom.querySelector<HTMLElement>('app-aq-qr-share')).not.toBeNull();
+    expect(dom.querySelector('input[type=url]')).not.toBeNull();
     click('回答リンクを更新');
     expect(dom.textContent).toContain('配布済みのURLとQRコードは無効になります');
     click('キャンセル');
@@ -87,7 +87,7 @@ describe('Workspace Survey public lifecycle', () => {
   });
 
   it('publishes the reviewed image explicitly and revokes it using the latest revision', () => {
-    const headerReviewDigest = 'a'.repeat(64);
+    const headerReviewDigest = 'CfDJ8Example_Protected-ReviewToken';
     const current = { formVersionId: 'version', versionNo: 4, receptionOpen: true, hasActivePublicCode: true };
     const read = vi.fn((path: string) => {
       if (path === root) return of(current);
