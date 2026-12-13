@@ -1,6 +1,8 @@
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Web.Models;
+using Coglatas.Web.SurveyFeedback;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -17,7 +19,8 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status403Forbidden, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
-public sealed class AqSurveyManagementController(AqSurveyManagementService service) : ControllerBase
+public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
+    WorkspaceSurveyExportRuntime? durableExports = null) : ControllerBase
 {
     [HttpPost("events/{eventId:guid}/publish")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventPublication>>(StatusCodes.Status200OK, "application/json")]
@@ -323,6 +326,39 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> PublishCommonVersion(Guid formId, AqPublishQuestionVersionRequest request, CancellationToken ct) =>
         Respond(await service.PublishCommonVersionAsync(formId, request, ct), StatusCodes.Status201Created);
+
+    [HttpGet("forms/{formId:guid}/workspace-publication")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyPublication(Guid formId, CancellationToken ct) =>
+        Respond(await service.GetWorkspacePublicationAsync(formId, ct));
+
+    [HttpPut("forms/{formId:guid}/workspace-publication")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PublishWorkspaceSurvey(Guid formId, AqWorkspaceSurveyPublishRequest request, CancellationToken ct) =>
+        Respond(await service.PublishWorkspaceSurveyAsync(formId, request, ct));
+
+    [HttpPatch("forms/{formId:guid}/workspace-publication/reception")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> SetWorkspaceSurveyReception(
+        Guid formId, AqWorkspaceSurveyReceptionRequest request, CancellationToken ct) =>
+        Respond(await service.SetWorkspaceSurveyReceptionAsync(formId, request, ct));
+
+    [HttpGet("forms/{formId:guid}/workspace-publication/responses")]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackPage<AqWorkspaceSurveyResponse>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyResponses(Guid formId, Guid versionId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await workspaceResults.ReadResponsesAsync(formId, versionId, cursor, pageSize, ct));
+
+    [HttpGet("forms/{formId:guid}/workspace-publication/summary")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySummary>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId, CancellationToken ct) =>
+        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, durableExports is not null, ct));
 
     [HttpGet("events/{eventId:guid}/survey-campaigns")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCampaignSummary>>>(StatusCodes.Status200OK, "application/json")]

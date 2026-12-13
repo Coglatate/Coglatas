@@ -15,6 +15,7 @@ import { maximumAqDescriptionLength } from './aq-description';
 import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
   readonly workspaceId: string;
@@ -104,7 +105,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
   styles: [`
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
@@ -123,7 +124,7 @@ const copy = {
       <h1>{{ view === 'create' ? labels().newHeading : view === 'edit' ? labels().editorHeading : labels().heading }}</h1>
       @if (unavailable()) { <p role="alert">{{ labels().unavailable }}</p> }
       @if (uncertainCreation()) { <p role="alert">{{ labels().uncertain }}</p> }
-      @if (busy()) { <p role="status">{{ labels().loading }}</p> }
+      @if (busy() && !editorStarting()) { <p role="status">{{ labels().loading }}</p> }
       @if (failed()) {
         <p role="alert">{{ metadataConflict() ? labels().detailsConflict : labels().error }}</p>
         <button type="button" [disabled]="busy()" (click)="reload()">{{ labels().retry }}</button>
@@ -134,7 +135,9 @@ const copy = {
       @for (workspace of view === 'catalogue' ? appearanceContexts() : []; track workspace.key) {
         <app-aq-appearance-settings [workspaceId]="workspace.id" />
       }
-      @if (editing(); as form) {
+      @if (editorStarting()) {
+        <p role="status">{{ labels().loading }}</p>
+      } @else if (editing(); as form) {
         <ng-template #formSettings>
           <div class="aq-form-settings">
             <section class="aq-panel" aria-labelledby="aq-form-settings-general">
@@ -164,9 +167,14 @@ const copy = {
             }
           </div>
         </ng-template>
+        <ng-template #formPublication>
+          <app-aq-workspace-publication [formId]="form.id" />
+        </ng-template>
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
-          [canPublishFirstVersion]="form.canPublishFirstVersion === true && !metadataDirty() && !metadataSaving()"
+          [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
+          [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
+          [publication]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formPublication : undefined"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if (view === 'catalogue' && page()) {
@@ -345,6 +353,8 @@ export class AqWorkspaceSurveys {
   private readonly routeForm = computed(() => this.routeParams()?.get('formId') ?? null);
   protected readonly catalogueLink = computed(() => ['/workspaces', this.routeWorkspace() ?? '', 'survey-forms']);
   private readonly realtime = inject(RealtimeFacade);
+  protected readonly editorStarting = computed(() =>
+    this.view === 'edit' && !!this.scope() && !this.realtime.initialSynchronizationSettled());
   private readonly scope = computed<CatalogueScope | null>(() => {
     const workspaceId = this.routeWorkspace();
     const actorId = this.auth.currentUser()?.userId;
@@ -500,7 +510,7 @@ export class AqWorkspaceSurveys {
 
   protected publicationCompleted(versionNo: number): void {
     this.publishedVersion.set(versionNo);
-    this.closeEditor();
+    this.load();
   }
 
   protected openEditor(form: SurveySummary): void {

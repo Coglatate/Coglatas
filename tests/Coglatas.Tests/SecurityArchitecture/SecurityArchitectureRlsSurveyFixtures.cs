@@ -52,7 +52,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(SurveyTemplateInstantiation),
         typeof(SurveyTemplateVersion),
         typeof(TargetQuestionSetVersion),
-        typeof(TeacherPrivateNote)
+        typeof(TeacherPrivateNote),
+        typeof(WorkspaceSurveyPublication)
     ];
 
     private sealed record SurveySourceRows(

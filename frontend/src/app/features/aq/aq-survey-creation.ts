@@ -114,7 +114,8 @@ export class AqSurveyCreation {
   protected readonly state = computed(() => {
     const scope = this.scope();
     if (!scope) return this.selection.selection().status === 'loading' ? 'loading' : 'denied';
-    return scope === this.confirmedScope() ? this.phase() : 'loading';
+    return scope === this.confirmedScope() && this.realtime.initialSynchronizationSettled()
+      ? this.phase() : 'loading';
   });
   protected readonly source = signal<Source>('blank');
   protected readonly copySelection = signal<SurveyCopySource | null>(null);
@@ -266,7 +267,7 @@ export class AqSurveyCreation {
     this.saveError.set(false);
   }
 
-  protected submit(event: Event): void {
+  protected submit(event: Event, rawTitle: string, rawDescription: string): void {
     event.preventDefault();
     const scope = this.scope();
     if (!scope || this.state() !== 'ready') return;
@@ -274,8 +275,8 @@ export class AqSurveyCreation {
     const copied = this.copySelection();
     if ((this.source() === 'library' && !selected) ||
         (this.source() === 'copy' && (!copied || copied.form.id !== scope.duplicateId))) return;
-    const title = this.title().trim() || this.suggestedTitle();
-    const description = this.description().trim();
+    const title = rawTitle.trim() || this.suggestedTitle();
+    const description = rawDescription.trim();
     if (title.length > 200 || description.length > this.descriptionLimit) return;
     const body = surveyFormCreateBody('workspace', scope.workspaceId, title,
       this.source() === 'standard' ? AQ_PRESENTATION_FEEDBACK_TEMPLATE : '', description);

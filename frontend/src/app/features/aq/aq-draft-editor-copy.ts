@@ -1,6 +1,6 @@
 export const aqDraftEditorLabels = {
   en: {
-    navigation: 'Editor views', questions: 'Questions', preview: 'Preview', branching: 'Branching', settings: 'Settings',
+    navigation: 'Editor views', questions: 'Questions', preview: 'Preview', branching: 'Branching', settings: 'Settings', publication: 'Publication',
     inspector: 'Properties', questionProperties: 'Properties for question', sectionProperties: 'Properties for section',
     insertAfter: 'Insert question after', backToCard: 'Back to card', noSelection: 'Add a question or section to see its properties.',
     sectionQuestionCount: (count: number) => count === 1 ? '1 question' : count + ' questions',
@@ -33,10 +33,12 @@ export const aqDraftEditorLabels = {
     invalid: 'Check the question limits before saving.', empty: 'Add a question to start the draft.',
     publish: 'Review first publication', confirmPublish: 'Publish saved questions',
     publishNotice: 'This creates a fixed first version of these questions.',
+    publishNext: 'Review new question version', publishNextNotice: 'Previous versions and their responses stay in history.',
+    publishChangeReason: 'Reason for publishing a new question version',
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
-    navigation: '編集画面の切り替え', questions: '設問', preview: 'プレビュー', branching: '分岐', settings: '設定',
+    navigation: '編集画面の切り替え', questions: '設問', preview: 'プレビュー', branching: '分岐', settings: '設定', publication: '公開管理',
     inspector: 'プロパティ', questionProperties: '設問のプロパティ', sectionProperties: 'セクションのプロパティ',
     insertAfter: 'この設問の次に追加', backToCard: 'カードに戻る', noSelection: '設問またはセクションを追加すると設定できます。',
     sectionQuestionCount: (count: number) => '設問 ' + count + ' 件',
@@ -69,6 +71,8 @@ export const aqDraftEditorLabels = {
     invalid: '保存する前に設問の制約を確認してください。', empty: '設問を追加して下書きを作成してください。',
     publish: '初回公開を確認', confirmPublish: '保存した設問を公開',
     publishNotice: '保存した設問から変更できない初回公開版を作成します。',
+    publishNext: '新しい設問の版を確認', publishNextNotice: '以前の版とその回答は履歴に保存されます。',
+    publishChangeReason: '新しい版を公開する理由',
     cancelPublish: 'キャンセル', publishConflict: '公開状態が変更されました。一覧に戻ってアンケートを開き直してください。',
   },
 } as const;

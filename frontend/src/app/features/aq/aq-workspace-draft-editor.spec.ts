@@ -1116,6 +1116,32 @@ describe('Workspace survey draft editor', () => {
     expect(published).toHaveBeenCalledExactlyOnceWith(1);
   });
 
+  it('requires a reviewed change reason for another immutable question version', () => {
+    const command = vi.fn().mockReturnValue(of({ id: 'published-next', versionNo: 2 }));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, field))), command);
+    fixture.componentRef.setInput('formVersionNo', 2);
+    fixture.componentRef.setInput('canPublishNextVersion', true);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+
+    button('Review new question version').click();
+    fixture.detectChanges();
+    expect(button('Publish saved questions').disabled).toBe(true);
+    const reason = root.querySelector('textarea')!;
+    reason.value = '  Refine the workshop prompt  ';
+    reason.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    button('Publish saved questions').click();
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms/survey/versions', {
+      action: 'publish', expectedVersionNo: 2, expectedDraftRevision: 4, changeReason: 'Refine the workshop prompt',
+    });
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
   it('offers no publication to an editor without the catalogue publication permission', () => {
     const read = vi.fn().mockReturnValue(of(draft(4, field)));
     const command = vi.fn();

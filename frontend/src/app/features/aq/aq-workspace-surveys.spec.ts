@@ -13,11 +13,13 @@ import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 describe('AQ workspace survey forms', () => {
   const currentUser = signal({ userId: 'person', displayName: 'Operator' });
   const authorizationRevision = signal(0);
+  const initialSynchronizationSettled = signal(true);
   const auth = { currentUser, currentTenant: () => ({ tenantId: 'tenant', isAvailable: true, isPlatformScope: false }) };
 
   beforeEach(() => {
     currentUser.set({ userId: 'person', displayName: 'Operator' });
     authorizationRevision.set(0);
+    initialSynchronizationSettled.set(true);
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
     selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' }),
@@ -26,7 +28,7 @@ describe('AQ workspace survey forms', () => {
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
-        { provide: RealtimeFacade, useValue: { authorizationRevision } },
+        { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
           paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
@@ -75,6 +77,25 @@ describe('AQ workspace survey forms', () => {
     expect(root.querySelector('fieldset')?.disabled).toBe(true);
   });
 
+  it('waits for initial session synchronization before mounting the editable draft', () => {
+    initialSynchronizationSettled.set(false);
+    const read = vi.fn().mockImplementation((path: string) => path.endsWith('/question-draft')
+      ? of({ revision: 1, questions: [] })
+      : of({ id: 'selected', title: 'Selected form', versionNo: 1 }));
+    const fixture = render(read, undefined, undefined, 'edit', 'selected');
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Loading');
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+
+    initialSynchronizationSettled.set(true);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+    expect(read.mock.calls.filter(([path]) => path.endsWith('/question-draft'))).toHaveLength(1);
+  });
+
   it('loads a direct editor URL by its exact scoped ID without paging over the catalogue', () => {
     const read = vi.fn().mockImplementation((request: string) => {
       if (request.endsWith('/question-draft')) return of({ revision: 0, questions: [] });
@@ -90,6 +111,38 @@ describe('AQ workspace survey forms', () => {
     fixture.detectChanges();
     const revision = [...root.querySelectorAll('.aq-form-settings dt')].find(term => term.textContent?.trim() === 'Form revision');
     expect(revision?.nextElementSibling?.textContent?.trim()).toBe('1');
+  });
+
+  it('opens publication on the same authorized editor after creating the first question version', () => {
+    const form = { id: 'survey', title: 'Feedback', versionNo: 1, canPublishFirstVersion: true, canReadHistory: true };
+    const field = { fieldKey: 'question', label: 'How was it?', type: 'text', required: false };
+    let published = false;
+    const read = vi.fn().mockImplementation((path: string) => {
+      if (path.endsWith('/question-draft')) return of({ revision: 4, questions: [{ field }] });
+      if (path.endsWith('/workspace-publication')) return of({ versionNo: 0, receptionOpen: false });
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'version', versionNo: 1 }] });
+      return of(published ? { ...form, versionNo: 2, canPublishFirstVersion: false } : form);
+    });
+    const command = vi.fn().mockImplementation(() => {
+      published = true;
+      return of({ id: 'version', versionNo: 1 });
+    });
+    const fixture = render(read, command, undefined, 'edit', form.id);
+    const root: HTMLElement = fixture.nativeElement;
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+
+    expect(button('Publication')).toBeUndefined();
+    expect(read).not.toHaveBeenCalledWith('forms/survey/workspace-publication');
+    button('Review first publication')!.click();
+    fixture.detectChanges();
+    button('Publish saved questions')!.click();
+    fixture.detectChanges();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(button('Publication')?.getAttribute('aria-pressed')).toBe('true');
+    expect(read).toHaveBeenCalledWith('forms/survey/workspace-publication');
+    expect(root.querySelector('app-aq-workspace-publication')?.textContent).toContain('Public Survey');
   });
 
   function openEditorMetadata(command: ReturnType<typeof vi.fn>) {

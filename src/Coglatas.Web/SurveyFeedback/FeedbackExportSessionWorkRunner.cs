@@ -26,7 +26,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         ValidatePolicy(lease, maximumAttempts);
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
-        return RunAuthorizedAsync(anchorId, (factory, key, token) =>
+        return RunAuthorizedAsync(anchorId, token => exports.FindStoredKeyAsync(anchorId, token), (factory, key, token) =>
             new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory)
                 .RunPageAsync(key.TenantId, key.RequesterId, lease, maximumAttempts, after, limit, token),
             cancellationToken, receipt => observations?.RecordWorkPage(receipt with { Continuation = null }));
@@ -41,8 +41,22 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         int maximumAttempts, CancellationToken cancellationToken)
     {
         ValidatePolicy(lease, maximumAttempts);
-        return RunAuthorizedAsync(id, (factory, key, token) =>
+        return RunAuthorizedAsync(id, token => exports.FindStoredKeyAsync(id, token), (factory, key, token) =>
             RunSingleAttemptAsync(factory, key, lease, maximumAttempts, token),
+            cancellationToken, observations is null ? null : observations.RecordAttempt);
+    }
+
+    public Task<Result<FeedbackExportAttemptOutcome>> RunWorkspaceAsync(Guid formId, Guid id, TimeSpan lease,
+        int maximumAttempts, CancellationToken cancellationToken)
+    {
+        ValidatePolicy(lease, maximumAttempts);
+        return RunAuthorizedAsync(id, async token =>
+        {
+            var scope = await exports.FindWorkspaceStoredKeyAsync(formId, id, token);
+            return scope.IsSuccess
+                ? Result<FeedbackExportExecutionKey?>.Success(scope.Value)
+                : Result<FeedbackExportExecutionKey?>.Failure(scope.ErrorDetail!);
+        }, (factory, key, token) => RunSingleAttemptAsync(factory, key, lease, maximumAttempts, token),
             cancellationToken, observations is null ? null : observations.RecordAttempt);
     }
 
@@ -71,6 +85,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
     }
 
     private async Task<Result<T>> RunAuthorizedAsync<T>(Guid anchorId,
+        Func<CancellationToken, Task<Result<FeedbackExportExecutionKey?>>> find,
         Func<SessionAttemptFactory, FeedbackExportExecutionKey, CancellationToken, Task<T>> execute,
         CancellationToken cancellationToken, Action<T>? observe)
     {
@@ -101,7 +116,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
 
             // Derive authority from the protected anchor and the real caller,
             // never from a posted tenant, requester, session, or continuation.
-            var anchor = await exports.FindStoredKeyAsync(anchorId, token);
+            var anchor = await find(token);
             token.ThrowIfCancellationRequested();
             if (!IsBound() || !anchor.IsSuccess || anchor.Value is not { } key ||
                 key.TenantId != tenantId || key.RequesterId != requester || key.ExportRequestId != anchorId)
@@ -114,7 +129,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
 
             // The anchor's current persisted authority must still hold before
             // the host receives a receipt. Earlier durable work is not undone.
-            var final = await exports.FindStoredKeyAsync(anchorId, token);
+            var final = await find(token);
             token.ThrowIfCancellationRequested();
             if (!IsBound() || !final.IsSuccess || final.Value != key)
                 return Unavailable<T>();

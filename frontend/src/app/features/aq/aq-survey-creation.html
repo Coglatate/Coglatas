@@ -153,7 +153,7 @@
           }
         </section>
 
-        <form class="confirmation" [attr.aria-busy]="phase === 'saving'" (submit)="submit($event)">
+        <form class="confirmation" [attr.aria-busy]="phase === 'saving'" (submit)="submit($event, surveyTitle.value, surveyDescription.value)">
           <h2>{{ copy.details }}</h2>
           <fieldset [disabled]="phase === 'saving'">
             <label>{{ copy.title }}

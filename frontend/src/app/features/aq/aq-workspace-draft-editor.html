@@ -76,7 +76,7 @@
   @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
   @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
   @if (saved()) { <p role="status">{{ copy().saved }}</p> }
-  @if (status() !== 'unavailable' && (readyToEdit() || settings())) {
+  @if (status() !== 'unavailable' && (readyToEdit() || settings() || publication())) {
     <nav class="aq-editor-views" [attr.aria-label]="copy().navigation">
       <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="view.set('questions')">
         {{ copy().questions }}
@@ -89,6 +89,11 @@
       @if (readyToEdit() && revision()) {
         <button type="button" [attr.aria-pressed]="activeView() === 'branching'" (click)="view.set('branching')">
           {{ copy().branching }}
+        </button>
+      }
+      @if (publication()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'publication'" (click)="openPublication()">
+          {{ copy().publication }}
         </button>
       }
       @if (settings()) {
@@ -200,7 +205,13 @@
     }
     @if (canPublish() && activeView() !== 'settings') {
       @if (confirmingPublish()) {
-        <p>{{ copy().publishNotice }}</p>
+        <p>{{ isNextPublication() ? copy().publishNextNotice : copy().publishNotice }}</p>
+        @if (isNextPublication()) {
+          <label>{{ copy().publishChangeReason }}
+            <textarea required maxlength="500" [value]="publicationReason()"
+              (input)="publicationReason.set($any($event.target).value)"></textarea>
+          </label>
+        }
         @for (page of publicationPages(); track page.start) {
           @if (page.section; as section) {
             <h3>{{ section.labelTranslations?.[i18n.locale()] ?? section.label }}</h3>
@@ -212,12 +223,21 @@
           </ol>
         }
         <div class="aq-actions">
-          <button type="button" [disabled]="busy()" (click)="publish()">{{ copy().confirmPublish }}</button>
-          <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(false)">{{ copy().cancelPublish }}</button>
+          <button type="button" [disabled]="busy() || (isNextPublication() && !publicationReason().trim())" (click)="publish()">{{ copy().confirmPublish }}</button>
+          <button type="button" [disabled]="busy()" (click)="cancelPublish()">{{ copy().cancelPublish }}</button>
         </div>
       } @else {
-        <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">{{ copy().publish }}</button>
+        <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">{{ isNextPublication() ? copy().publishNext : copy().publish }}</button>
       }
+    }
+  }
+  @if (status() !== 'unavailable' && publicationOpened()) {
+    @if (publication(); as formPublication) {
+      <section [hidden]="activeView() !== 'publication'" [attr.aria-label]="copy().publication">
+        @for (generation of [publicationGeneration()]; track generation) {
+          <ng-container [ngTemplateOutlet]="formPublication" />
+        }
+      </section>
     }
   }
   @if (settings(); as formSettings) {

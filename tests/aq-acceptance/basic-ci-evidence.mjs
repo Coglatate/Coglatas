@@ -20,11 +20,21 @@ export const suites = Object.freeze({
   'cross-tenant': Object.freeze([
     'authors and publishes a generic survey and Event common survey through the shared editor',
   ]),
+  'workspace-survey': Object.freeze([
+    'publishes and runs a Workspace Survey through the public response and CSV lifecycle',
+  ]),
 });
 
 export const profiles = Object.freeze({
   basic: Object.freeze(['authoring', 'public', 'protected']),
   'cross-tenant': Object.freeze(['cross-tenant']),
+  'workspace-survey': Object.freeze(['workspace-survey']),
+});
+
+const profileScopes = Object.freeze({
+  basic: 'AQ_BASIC_BROWSER_SYNTHETIC',
+  'cross-tenant': 'AQ_CROSS_TENANT_BROWSER_SYNTHETIC',
+  'workspace-survey': 'AQ_WORKSPACE_SURVEY_BROWSER_SYNTHETIC',
 });
 
 export function suitesForProfile(profile) {
@@ -34,7 +44,7 @@ export function suitesForProfile(profile) {
 
 export function scopeForProfile(profile) {
   suitesForProfile(profile);
-  return profile === 'basic' ? 'AQ_BASIC_BROWSER_SYNTHETIC' : 'AQ_CROSS_TENANT_BROWSER_SYNTHETIC';
+  return profileScopes[profile];
 }
 
 export function requiredCases(suite) {
@@ -71,13 +81,23 @@ export function verifyPlaywrightReport(suite, report) {
 // Only checked-in case/project identities, fixed status values and bounded
 // source coordinates and checked-in checkpoints may leave the isolated browser's private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
-const crossTenantCheckpoints = Object.freeze([
-  'authenticate', 'workspace-draft', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
-  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
-]);
+const suiteCheckpoints = Object.freeze({
+  'cross-tenant': [
+    'authenticate', 'workspace-draft', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
+    'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
+  ],
+  'workspace-survey': [
+    'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
+    'save-metadata', 'author-questions', 'distribute', 'submit-public', 'view-results', 'generate-export', 'close-reception',
+  ],
+  authoring: [
+    'first-use-authenticate', 'first-use-invitation', 'first-use-workspace', 'first-use-project',
+    'first-use-grants', 'first-use-event', 'first-use-survey', 'first-use-publish', 'first-use-presentation',
+  ],
+});
 
 function isKnownCheckpoint(suite, checkpoint) {
-  return suite === 'cross-tenant' && crossTenantCheckpoints.includes(checkpoint);
+  return suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
 }
 
 const failureFiles = Object.freeze({
@@ -85,6 +105,7 @@ const failureFiles = Object.freeze({
   'cross-tenant': 'survey-authoring.spec.ts',
   public: 'public-survey.spec.ts',
   protected: 'protected-feedback.spec.ts',
+  'workspace-survey': 'workspace-survey.spec.ts',
 });
 
 function boundedLine(value) {
@@ -103,7 +124,7 @@ function sourceLine(error, suite) {
   for (const frame of error.stack.slice(0, 32768).split('\n')) {
     // Do not expose any portion of the stack or path. Only extract the
     // numeric line on the checked-in AQ test source.
-    const match = /(?:^|[/\\])(survey-authoring|public-survey|protected-feedback)\.spec\.ts:(\d{1,5}):\d+(?:\)|\s|$)/.exec(frame);
+    const match = /(?:^|[/\\])(survey-authoring|public-survey|protected-feedback|workspace-survey)\.spec\.ts:(\d{1,5}):\d+(?:\)|\s|$)/.exec(frame);
     if (match && match[1] + '.spec.ts' === file) return boundedLine(Number(match[2]));
   }
   return null;

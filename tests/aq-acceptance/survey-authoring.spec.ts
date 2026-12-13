@@ -843,10 +843,12 @@ async function verifyTenantInvitation(page: Page, browser: Browser, ownerId: str
   }
 }
 
-test('joins a Tenant and assigns a Survey to an Event presentation through the first-use UI', async ({ page, browser }) => {
+test('joins a Tenant and assigns a Survey to an Event presentation through the first-use UI', async ({ page, browser }, testInfo) => {
   // WebKit reached the 45-second default before the Workspace grants completed
   // when invitation acceptance ran in a separate browser session.
   test.setTimeout(75_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  checkpoint('first-use-authenticate');
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -861,7 +863,9 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   const { userId } = await ownerResponse.json() as { userId: string };
   expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
   await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
+  checkpoint('first-use-invitation');
   await verifyTenantInvitation(page, browser, userId);
+  checkpoint('first-use-workspace');
   await page.goto('/app/workspaces');
 
   const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
@@ -876,6 +880,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   await switcher.selectOption(workspace.id);
   await expect(switcher).toHaveValue(workspace.id);
 
+  checkpoint('first-use-project');
   await page.goto('/app/projects');
   const projectPath = `/api/workspaces/${workspace.id}/projects`;
   const optionsRead = observe(page, 'GET', projectPath + '/create-options');
@@ -899,6 +904,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
   await page.getByTestId('aq-open-events').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
+  checkpoint('first-use-grants');
   const realtime = page.getByTestId('realtime-connection-state');
   await expect(realtime).toHaveText('Realtime updates connected.');
   for (const capability of ['survey.questions.edit', 'survey.manage']) {
@@ -917,6 +923,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
     await expect(grant).toHaveCount(0);
   }
 
+  checkpoint('first-use-event');
   await page.getByTestId('aq-event-create-toggle').click();
   await page.getByTestId('aq-event-project').selectOption(project.id);
   const eventTitle = `AQ first-use Event ${randomUUID()}`;
@@ -943,6 +950,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   const catalogue = page.getByTestId('aq-open-catalogue');
   await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspace.id}/survey-forms`);
   await catalogue.click();
+  checkpoint('first-use-survey');
   const surveyTitle = `AQ first-use Survey ${randomUUID()}`;
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(surveyTitle);
   const surveyCreation = observe(page, 'POST', formPath);
@@ -967,6 +975,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
     label: 'Choose a workshop', type: 'singleChoice', options: [{ label: 'Design' }, { label: 'Engineering' }],
   });
 
+  checkpoint('first-use-publish');
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   const publishing = observe(page, 'POST', `${formPath}/${survey.id}/versions`);
   await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
@@ -978,6 +987,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   expect(publishedVersion.id).toMatch(/^[0-9a-f-]{36}$/i);
   expect(publishedVersion.versionNo).toBe(1);
 
+  checkpoint('first-use-presentation');
   await openEventReception(page, draft.id);
   const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
   await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);

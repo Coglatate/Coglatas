@@ -19,7 +19,10 @@ public sealed class SurveyFeedbackExportRequest : AuditableEntity, ITenantEntity
         }
     }
 
-    public Guid PresentationId { get; private init; }
+    public Guid? PresentationId { get; private init; }
+    public Guid? WorkspaceSurveyPublicationId { get; private init; }
+    public Guid? FormDefinitionId { get; private init; }
+    public Guid? FormVersionId { get; private init; }
     public Guid RequesterId { get; private init; }
     public string Mode { get; private init; } = "";
     public string ColumnsJson { get; private init; } = "";
@@ -44,6 +47,35 @@ public sealed class SurveyFeedbackExportRequest : AuditableEntity, ITenantEntity
             ExpiresAtUtc = expiresAtUtc
         };
     }
+
+    public static SurveyFeedbackExportRequest PrepareWorkspaceSurvey(
+        Guid id, WorkspaceSurveyPublication publication, FormVersion version, Guid requesterId, string mode,
+        string columnsJson, string sourceDigest, string receiptRequestId, DateTimeOffset expiresAtUtc)
+    {
+        if (version.TenantId != publication.TenantId || version.FormDefinitionId != publication.FormDefinitionId)
+            throw new ArgumentException("The export must use a reviewed version of its Workspace Survey.", nameof(version));
+
+        return new SurveyFeedbackExportRequest
+        {
+            Id = id,
+            TenantId = publication.TenantId,
+            WorkspaceSurveyPublicationId = publication.Id,
+            FormDefinitionId = publication.FormDefinitionId,
+            FormVersionId = version.Id,
+            RequesterId = requesterId,
+            Mode = mode,
+            ColumnsJson = columnsJson,
+            SourceDigest = sourceDigest,
+            ReceiptRequestId = receiptRequestId,
+            ExpiresAtUtc = expiresAtUtc
+        };
+    }
+
+    public bool HasValidSource => PresentationId is { } presentationId
+        ? presentationId != Guid.Empty && WorkspaceSurveyPublicationId is null && FormDefinitionId is null && FormVersionId is null
+        : WorkspaceSurveyPublicationId is { } publicationId && publicationId != Guid.Empty &&
+          FormDefinitionId is { } formId && formId != Guid.Empty &&
+          FormVersionId is { } versionId && versionId != Guid.Empty;
 }
 
 public sealed class SurveyFeedbackExportGrant : AuditableEntity, ITenantEntity

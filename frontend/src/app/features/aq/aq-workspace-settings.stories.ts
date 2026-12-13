@@ -42,7 +42,7 @@ function dependencies(scenario: Scenario) {
         currentUser: () => ({ userId: 'operator' }),
         currentTenant: () => ({ tenantId: 'story-tenant', isAvailable: true, isPlatformScope: false }),
       } },
-      { provide: RealtimeFacade, useValue: { authorizationRevision: signal(0) } },
+      { provide: RealtimeFacade, useValue: { authorizationRevision: signal(0), initialSynchronizationSettled: signal(true) } },
       { provide: WorkspaceSelectionFacade, useValue: { selection: signal({ workspaceId }) } },
       { provide: I18nService, useValue: {
         locale: () => 'en', localeTag: () => 'en',

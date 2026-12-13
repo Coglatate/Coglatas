@@ -69,6 +69,15 @@ test('requires the distinct cross-Tenant case in both engines and rejects basic 
   assert.throws(() => suitesForProfile('unknown'));
 });
 
+test('requires Workspace Survey lifecycle evidence from both engines', () => {
+  const cases = verifyPlaywrightReport('workspace-survey', report('workspace-survey'));
+  const receipt = { schemaVersion: 1, scope: 'AQ_WORKSPACE_SURVEY_BROWSER_SYNTHETIC',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases };
+  assert.equal(verifyBrowserReceipt(receipt, 'workspace-survey'), 2);
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: cases.slice(0, 1) }, 'workspace-survey'));
+  assert.throws(() => verifyBrowserReceipt(receipt, 'cross-tenant'));
+});
+
 
 test('reports only bounded known case, engine, status and test-source line on failure', () => {
   const r = report('authoring');
@@ -126,4 +135,27 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
   assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
   summary.failures[0].checkpoint = 'PRIVATE_VALUE';
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});
+
+test('accepts only fixed Workspace lifecycle and Event first-use diagnostics', () => {
+  for (const [suite, profile, checkpoint, file] of [
+    ['workspace-survey', 'workspace-survey', 'distribute', 'workspace-survey.spec.ts'],
+    ['authoring', 'basic', 'first-use-presentation', 'survey-authoring.spec.ts'],
+  ]) {
+    const r = report(suite);
+    const item = r.suites[0].specs.at(-1);
+    const failed = item.tests[0];
+    failed.status = 'unexpected';
+    failed.results[0] = {
+      status: 'timedOut', retry: 0, errors: [{ stack: 'PRIVATE\n    at /tmp/' + file + ':91:5' }],
+      annotations: [{ type: 'aq-journey-checkpoint', description: checkpoint }],
+    };
+    const summary = browserFailureSummary(suite, r);
+    assert.deepEqual(summary.failures, [{
+      title: item.title, project: projects[0], status: 'timedOut', line: 91, checkpoint,
+    }]);
+    assert.deepEqual(validatedBrowserFailureSummary(summary, profile), summary);
+    failed.results[0].annotations[0].description = 'PRIVATE_CHECKPOINT';
+    assert.equal(browserFailureSummary(suite, r).failures[0].checkpoint, undefined);
+  }
 });
