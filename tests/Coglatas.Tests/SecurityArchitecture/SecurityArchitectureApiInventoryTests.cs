@@ -180,7 +180,36 @@ public sealed class SecurityArchitectureApiInventoryTests
                 });
             }
             Assert.Equal(ExpectedProtectedHttpEndpointCount, protectedHttp.Length);
-            Assert.Equal(28, endpoints.Count(row => row.GetProperty("authorizationRequired").GetBoolean() &&
+            // The shared result controller now adds the default authentication policy
+            // to the 28 previously role-only endpoints. Keep the existing role boundary
+            // and inventory exact; a smaller count or a lost role must not qualify.
+            foreach (var (controller, count) in new[]
+            {
+                (typeof(AdminController), 21),
+                (typeof(PlatformTenantsController), 7)
+            })
+            {
+                var operations = endpoints.Where(row =>
+                    row.GetProperty("controller").GetString() == controller.FullName).ToArray();
+                Assert.Equal(count, operations.Length);
+                Assert.All(operations, row =>
+                {
+                    Assert.False(row.GetProperty("allowAnonymous").GetBoolean());
+                    Assert.True(row.GetProperty("authorizationRequired").GetBoolean());
+                    Assert.True(row.GetProperty("authenticatedUserRequired").GetBoolean());
+                    var roleMetadata = Assert.Single(row.GetProperty("authorizationMetadata").EnumerateArray(),
+                        metadata => metadata.GetProperty("Roles").ValueKind != JsonValueKind.Null);
+                    Assert.Equal("PlatformAdmin,SystemAdmin", roleMetadata.GetProperty("Roles").GetString());
+                    var requirements = row.GetProperty("effectivePolicy").GetProperty("requirementTypes").EnumerateArray().ToArray();
+                    Assert.Contains(requirements, requirement => requirement.GetString() ==
+                        typeof(Microsoft.AspNetCore.Authorization.Infrastructure.RolesAuthorizationRequirement).FullName);
+                    Assert.Contains(requirements, requirement => requirement.GetString() ==
+                        typeof(Microsoft.AspNetCore.Authorization.Infrastructure.DenyAnonymousAuthorizationRequirement).FullName);
+                });
+            }
+            Assert.All(protectedHttp, row =>
+                Assert.True(row.GetProperty("authenticatedUserRequired").GetBoolean()));
+            Assert.Empty(endpoints.Where(row => row.GetProperty("authorizationRequired").GetBoolean() &&
                 !row.GetProperty("authenticatedUserRequired").GetBoolean()));
             var openApi = report.GetProperty("openApi");
             Assert.Equal("METADATA_OBSERVED", openApi.GetProperty("outcome").GetString());
