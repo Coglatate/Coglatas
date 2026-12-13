@@ -386,7 +386,7 @@ export class AqWorkspaceSurveys {
   protected readonly editorView = computed(() => {
     const view = this.queryParams()?.get('view');
     switch (view) {
-      case 'preview': case 'branching': case 'settings': case 'publication': case 'responses': case 'analytics':
+      case 'design': case 'preview': case 'branching': case 'settings': case 'publication': case 'responses': case 'analytics':
         return view;
       default:
         return 'questions';

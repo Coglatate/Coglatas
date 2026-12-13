@@ -95,6 +95,26 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByRole('textbox', { name: '選択肢 1', exact: true }).fill('Robotics');
   await page.getByRole('button', { name: '選択肢を追加', exact: true }).click();
   await page.getByRole('textbox', { name: '選択肢 2', exact: true }).fill('Drawing');
+
+  checkpoint('save-appearance');
+  await page.getByRole('button', { name: 'デザイン', exact: true }).click();
+  await expect(page).toHaveURL(editorUrl + '?view=design');
+  const design = page.getByRole('region', { name: 'デザイン', exact: true });
+  await expect(design.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(design.getByText(instructions, { exact: true })).toBeVisible();
+  await design.getByRole('button', { name: 'イベント', exact: true }).click();
+  await design.getByRole('button', { name: 'カスタム', exact: true }).click();
+  const appearanceSaved = page.waitForResponse(response => response.request().method() === 'PUT' &&
+    new URL(response.url()).pathname === formPath + '/question-draft' &&
+    response.request().postDataJSON()?.appearance?.customTheme?.actionBackground === '#143C75');
+  const accent = design.getByLabel('送信ボタンの背景色', { exact: true });
+  await accent.fill('#143c75');
+  await accent.blur();
+  expect(await read(await appearanceSaved, 200)).toMatchObject({ customTheme: { actionBackground: '#143C75' } });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(editorUrl + '?view=design');
+  await expect(design.getByLabel('送信ボタンの背景色', { exact: true })).toHaveValue('#143c75');
+  await page.getByRole('button', { name: '設問', exact: true }).click();
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   const versionPublishing = responseFor(page, 'POST', formPath + '/versions');
   await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
@@ -138,6 +158,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await guest.goto(url.href, { waitUntil: 'domcontentloaded' });
     await expect(guest.getByRole('heading', { name: title })).toBeVisible();
     await expect(guest.getByText(instructions, { exact: true })).toBeVisible();
+    await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCSS('background-color', 'rgb(20, 60, 117)');
     await guest.getByRole('radio', { name: 'Robotics', exact: true }).check();
     const submissionPath = '/api/v1/public/surveys/' + url.pathname.split('/').at(-1) + '/submissions';
     const submitting = responseFor(guest, 'POST', submissionPath);

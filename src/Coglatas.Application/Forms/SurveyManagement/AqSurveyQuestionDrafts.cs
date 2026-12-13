@@ -11,7 +11,8 @@ public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestio
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublicThemePreset = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqDraftBranchChange? Branch = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? CustomTheme = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? CustomTheme = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? InheritedTheme = null);
 public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
     long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false,
@@ -32,7 +33,18 @@ public sealed partial class AqSurveyManagementService
         var owner = await RequireDraftOwnerAsync(ownerId, forTarget, cancellationToken);
         if (!owner.IsSuccess)
             return Failure<AqQuestionDraft>(owner.ErrorDetail!);
-        return Success(ToDraft(await FindDraftAsync(ownerId, forTarget, cancellationToken)));
+        var draft = ToDraft(await FindDraftAsync(ownerId, forTarget, cancellationToken));
+        if (forTarget)
+            return Success(draft);
+
+        var form = await store.FindAsync<FormDefinition>(item => item.Id == ownerId, cancellationToken);
+        if (form?.WorkspaceId is not { } workspaceId)
+            return Success(draft);
+
+        var inherited = await ReadWorkspaceFormAppearanceLayerAsync(workspaceId, cancellationToken);
+        return inherited is null
+            ? Conflict<AqQuestionDraft>("The inherited Workspace appearance could not be read.")
+            : Success(draft with { InheritedTheme = ToDraftTheme(FormDesignSnapshot.Preview(null, inherited, null, null).Theme) });
     }
 
     public Task<Result<AqQuestionDraft>> ReplaceQuestionDraftAsync(
@@ -57,16 +69,23 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqQuestionDraft>("Supply the expected draft revision and the ordered questions.");
             if (forTarget && request.Branch is not null)
                 return Invalid<AqQuestionDraft>("Save branching rules on the common survey draft.");
+            if (request.Branch is not null && request.Appearance is not null)
+                return Invalid<AqQuestionDraft>("Save appearance and branching in separate draft changes.");
 
             FormDesignPreset? selectedPreset = null;
             FormDesignTheme? customTheme = null;
             if (request.Appearance is { } appearance)
             {
-                if (!forTarget)
-                    return Invalid<AqQuestionDraft>("Select a public theme on a presentation survey draft.");
-                var target = await RequireTargetAsync(ownerId, Manage, token);
-                if (!target.IsSuccess)
-                    return Failure<AqQuestionDraft>(target.ErrorDetail!);
+                if (forTarget)
+                {
+                    var target = await RequireTargetAsync(ownerId, Manage, token);
+                    if (!target.IsSuccess)
+                        return Failure<AqQuestionDraft>(target.ErrorDetail!);
+                }
+                else if (!await store.AnyAsync<FormDefinition>(item => item.Id == ownerId && item.WorkspaceId != null, token))
+                {
+                    return Invalid<AqQuestionDraft>("Select a public theme on a Workspace or presentation survey draft.");
+                }
                 if (appearance.CustomTheme is { } custom)
                 {
                     if (appearance.PublicThemePreset != "custom" || !TryReadCustomTheme(custom, out customTheme))
@@ -294,9 +313,11 @@ public sealed partial class AqSurveyManagementService
             }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null,
             draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null,
             draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(rules) : null,
-            draft.ReadCustomTheme() is { } theme ? new AqCustomDraftTheme(theme.Background.ToString(), theme.Text.ToString(),
-                theme.ActionBackground.ToString(), theme.ActionText.ToString(), Wire(theme.Mode), Wire(theme.Font),
-                Wire(theme.Radius), Wire(theme.Spacing)) : null);
+            draft.ReadCustomTheme() is { } theme ? ToDraftTheme(theme) : null);
+
+    private static AqCustomDraftTheme ToDraftTheme(FormDesignTheme theme) =>
+        new(theme.Background.ToString(), theme.Text.ToString(), theme.ActionBackground.ToString(),
+            theme.ActionText.ToString(), Wire(theme.Mode), Wire(theme.Font), Wire(theme.Radius), Wire(theme.Spacing));
 
     private static bool TryReadCustomTheme(AqCustomDraftTheme input, out FormDesignTheme? theme)
     {

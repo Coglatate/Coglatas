@@ -81,6 +81,11 @@
       <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="selectView('questions')">
         {{ copy().questions }}
       </button>
+      @if (readyToEdit() && inheritedTheme()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'design'" (click)="selectView('design')">
+          {{ copy().design }}
+        </button>
+      }
       @if (readyToEdit() && fields().length) {
         <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="selectView('preview')">
           {{ copy().preview }}
@@ -150,10 +155,11 @@
           <app-aq-draft-toolbar
             [questionType]="questionType()" [undoAvailable]="!!undoStack().length" [redoAvailable]="!!redoStack().length"
             [questionLimitReached]="questionLimitReached()" [sectionLimitReached]="sections().length >= 200"
-            [canSave]="!busy() && changed() && !invalid()"
+            [canSave]="!busy() && changed() && !invalid() && !customAppearanceInvalid()"
             (typeChanged)="questionType.set($event)" (undone)="undo()" (redone)="redo()"
             (questionAdded)="addQuestion()" (sectionAdded)="addSection()" />
           @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
+          @if (customAppearanceInvalid()) { <p role="status">{{ copy().designInvalid }}</p> }
           @if (incompleteSections()) { <p role="status">{{ copy().sectionIncomplete }}</p> }
           <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
             [cdkDropListSortPredicate]="canSortQuestion" (cdkDropListDropped)="dropQuestion($event)">
@@ -200,10 +206,24 @@
         (sectionAssigned)="assignSection($event.field, $event.sectionKey)"
         (questionFocused)="focusQuestion($event)" (sectionFocused)="focusSection($event)" />
     </div>
+    @if (activeView() === 'design') {
+      <section [attr.aria-label]="copy().design">
+        <div class="aq-actions">
+          <button type="button" [disabled]="editingBlocked() || !undoStack().length" (click)="undo()">{{ copy().undoDesign }}</button>
+          <button type="button" [disabled]="editingBlocked() || !redoStack().length" (click)="redo()">{{ copy().redoDesign }}</button>
+          <button type="button" [disabled]="busy() || editingBlocked() || !changed() || invalid() || customAppearanceInvalid()"
+            (click)="save($event)">{{ copy().save }}</button>
+        </div>
+        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)" />
+      </section>
+    }
     @if (fields().length) {
       <section [hidden]="activeView() !== 'preview'" [attr.aria-label]="copy().preview">
         <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
-          [fields]="fields()" [interactive]="true" />
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [publishedStylePreview]="!!inheritedTheme()" />
       </section>
     }
     @if (revision(); as savedRevision) {
