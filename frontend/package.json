@@ -42,8 +42,8 @@
     "@syncfusion/ej2-angular-grids": "35.2.17",
     "@syncfusion/ej2-angular-inputs": "35.2.17",
     "@syncfusion/ej2-angular-popups": "35.2.17",
-    "ag-grid-angular": "36.3.0",
-    "ag-grid-community": "36.3.0",
+    "ag-grid-angular": "37.0.0",
+    "ag-grid-community": "37.0.0",
     "rxjs": "7.8.2",
     "tslib": "2.9.1",
     "zone.js": "0.16.4"
