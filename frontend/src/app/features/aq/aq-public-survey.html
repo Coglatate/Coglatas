@@ -83,7 +83,7 @@
           <fieldset [disabled]="state() === 'sending'" class="aq-grid aq-form-fields">
             @if (pageIndex() === 0 && form.nameMode !== 'anonymous') {
               <label for="aq-respondent-name">{{ copy.name }} @if (form.nameMode === 'requiredName') { ({{ copy.required }}) }</label>
-              <input id="aq-respondent-name" type="text" autocomplete="name" [required]="form.nameMode === 'requiredName'"
+              <input id="aq-respondent-name" type="text" autocomplete="name" [attr.aria-required]="form.nameMode === 'requiredName' ? true : null"
                 [attr.aria-invalid]="invalidName() ? true : null"
                 [attr.aria-describedby]="invalidName() ? 'aq-respondent-name-error' : null"
                 [value]="displayName()" (input)="setDisplayName($any($event.target).value)">

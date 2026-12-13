@@ -204,6 +204,12 @@ describe('AqPublicSurvey', () => {
       await fixture.whenStable();
     };
     const name = root.querySelector<HTMLInputElement>('#aq-respondent-name')!;
+    expect(name.getAttribute('aria-required')).toBe('true');
+    await submit();
+    expect(root.ownerDocument.activeElement).toBe(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(root.querySelector('#aq-respondent-name-error')?.textContent).toBe(AQ_PUBLIC_COPY.ja.enterName);
+
     name.value = '   ';
     name.dispatchEvent(new Event('input'));
     await submit();
