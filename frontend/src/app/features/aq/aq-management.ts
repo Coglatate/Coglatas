@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -140,6 +140,21 @@ interface RolloutDraft {
 const emptyRolloutDraft: RolloutDraft = { versionId: '', targetIds: [] };
 const QUESTION_HISTORY_LIMIT = 50;
 const QUESTION_AUTOSAVE_DELAY_MS = 650;
+
+const EVENT_PUBLICATION_COPY = {
+  en: {
+    review: 'Review Event publication', confirm: 'Publish Event', cancel: 'Cancel',
+    notice: 'Publishing makes this Event visible to authorized members and sends Event notifications. Published survey targets can accept responses when reception is open.',
+    published: 'Event published.',
+    uncertain: 'Event publication could not be confirmed. Reload the Event before trying again.',
+  },
+  ja: {
+    review: 'イベントの公開を確認', confirm: 'イベントを公開', cancel: 'キャンセル',
+    notice: '公開すると、権限のあるメンバーにイベントが表示され、通知が送信されます。受付中は公開済みアンケートに回答できます。',
+    published: 'イベントを公開しました。',
+    uncertain: 'イベントの公開結果を確認できませんでした。再試行する前にイベントを再読み込みしてください。',
+  },
+} as const;
 
 const RECEPTION_DATE_COPY = {
   ja: {
@@ -514,6 +529,15 @@ export class AqManagement {
   protected readonly presentationEdit = signal<PresentationEdit | null>(null);
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
+  protected readonly eventScope = signal<AqEventScope | null>(null);
+  protected readonly reviewingEventPublication = signal(false);
+  protected readonly eventPublicationUncertain = signal(false);
+  protected readonly eventPublicationCopy = computed(() => EVENT_PUBLICATION_COPY[this.i18n.locale()]);
+  protected readonly canReviewEventPublication = computed(() => {
+    const scope = this.eventScope();
+    return !!this.data() && !!scope?.projectId && scope.id === this.id &&
+      (scope.status === 0 || scope.status === 'Draft' || scope.status === 'draft');
+  });
   protected readonly formTitle = signal('');
   protected readonly formDescription = signal('');
   protected readonly formDescriptionLimit = maximumAqDescriptionLength;
@@ -831,6 +855,9 @@ export class AqManagement {
     this.busy.set(true);
     this.failed.set(false);
     this.data.set(null);
+    this.eventScope.set(null);
+    this.reviewingEventPublication.set(false);
+    this.eventPublicationUncertain.set(false);
     this.receptionWindowError.set(null);
     this.programReadiness.set(null);
     this.resetEventLists();
@@ -877,7 +904,10 @@ export class AqManagement {
     });
     this.api.eventScope(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: scope => {
-        if (generation === this.generation) this.projectId.set(scope.projectId ?? '');
+        if (generation === this.generation) {
+          this.projectId.set(scope.projectId ?? '');
+          this.eventScope.set(scope);
+        }
       },
       error: () => {
         if (generation === this.generation) this.projectId.set('');
@@ -975,6 +1005,9 @@ export class AqManagement {
     this.closeParticipantEditor(false);
     this.cancelPresentationEdit();
     this.data.set(null);
+    this.eventScope.set(null);
+    this.reviewingEventPublication.set(false);
+    this.eventPublicationUncertain.set(false);
     this.busy.set(false);
     this.projectId.set('');
     this.formTitle.set('');
@@ -989,6 +1022,15 @@ export class AqManagement {
     this.selectCampaign('');
     this.loadPresentationResults('');
     this.resetEventLists();
+  }
+
+  protected publishEvent(): void {
+    const scope = this.eventScope();
+    if (!this.canReviewEventPublication() || !scope?.projectId || !this.reviewingEventPublication() ||
+        this.eventPublicationUncertain() || this.busy()) return;
+    this.reviewingEventPublication.set(false);
+    this.act(this.api.publishDraftEvent(this.id, scope.projectId), this.eventPublicationCopy().published,
+      undefined, true, () => this.eventPublicationUncertain.set(true));
   }
 
   protected initializeReception(event: Event): void {

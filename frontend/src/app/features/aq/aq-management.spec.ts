@@ -63,8 +63,13 @@ describe('AqManagement workspace navigation', () => {
   }
   const read = vi.fn((path: string, _params?: Record<string, string>) => readDefault(path));
 
+  const eventScope = vi.fn();
+  const publishDraftEvent = vi.fn();
+
   beforeEach(() => {
     command.mockReset();
+    publishDraftEvent.mockReset();
+    eventScope.mockReset().mockReturnValue(of({ projectId: 'project' }));
     memberReader.mockClear();
     download.mockReset();
     programPublished = false;
@@ -73,7 +78,7 @@ describe('AqManagement workspace navigation', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, download, eventScope: () => of({ projectId: 'project' }), projectWorkspaceMembers: memberReader } },
+        { provide: AqApi, useValue: { read, command, download, eventScope, publishDraftEvent, projectWorkspaceMembers: memberReader } },
         { provide: RealtimeFacade, useValue: {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
@@ -179,6 +184,28 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector('[data-testid=aq-question-duplicate]')).toBeNull();
     expect(root.querySelector('[data-testid=aq-common-form]')).not.toBeNull();
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it('publishes a current draft Event only after the operator confirms', async () => {
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', status: 'Draft' }));
+    publishDraftEvent.mockImplementation(() => {
+      eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', status: 'Published' }));
+      return of(undefined);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const review = () => root.querySelector<HTMLButtonElement>('[data-testid="aq-review-event-publication"]');
+
+    expect(publishDraftEvent).not.toHaveBeenCalled();
+    review()!.click();
+    harness.detectChanges();
+    expect(publishDraftEvent).not.toHaveBeenCalled();
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-confirm-event-publication"]')!.click();
+    harness.detectChanges();
+
+    expect(publishDraftEvent).toHaveBeenCalledExactlyOnceWith('event', 'project');
+    expect(root.textContent).toContain('イベントを公開しました。');
+    expect(review()).toBeNull();
   });
 
   it('opens the independent saved draft from the selected standard template version', async () => {
