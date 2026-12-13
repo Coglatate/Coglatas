@@ -59,6 +59,11 @@ describe('AQ survey creation', () => {
     const command = vi.fn().mockReturnValue(pending);
     const { root, navigate, submit } = render(undefined, command);
     expect(root.textContent).toContain('Workspace A');
+    const blank = root.querySelector<HTMLButtonElement>('.source-card button');
+    expect(blank?.textContent?.trim()).toBe('Blank form');
+    const description = root.querySelector('#' + blank?.getAttribute('aria-describedby'));
+    expect(description?.textContent?.trim()).toBe('Build a survey one question at a time.');
+    expect(blank?.contains(description)).toBe(false);
     submit();
     submit();
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {

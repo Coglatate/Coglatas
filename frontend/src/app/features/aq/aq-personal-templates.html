@@ -64,7 +64,7 @@
             @if (sources.items.length) {
               <div class="actions">
                 <label>{{ copy.source }}
-                  <select #sourceChoice [value]="sourceForm()?.id ?? ''" [disabled]="saving()" (change)="selectSource(sourceChoice.value)">
+                  <select #sourceChoice [value]="sourceForm()?.id ?? ''" [disabled]="sourceLoading() || saving()" (change)="selectSource(sourceChoice.value)">
                     <option value="">{{ copy.choose }}</option>
                     @for (source of sources.items; track source.id) {
                       <option [value]="source.id">{{ source.title }}</option>

@@ -49,14 +49,28 @@ h3 { font-size: 1rem; }
   align-content: start;
   gap: .45rem;
   min-block-size: 8.5rem;
+  position: relative;
+}
+.source-card button {
+  display: grid;
+  gap: .45rem;
+  justify-items: start;
   text-align: start;
   color: inherit;
   font: inherit;
+  border: 0;
+  padding: 0;
+  background: transparent;
   cursor: pointer;
 }
-.source-card svg, .template-heading svg { inline-size: 1.25rem; }
-.source-card span, .starting-point small, .notice p { color: var(--coglatas-color-text-secondary); }
-.source-card[aria-pressed="true"], .library [aria-pressed="true"] {
+.source-card button::after { content: ''; position: absolute; inset: 0; border-radius: .7rem; }
+.source-card button:disabled { cursor: default; }
+.creation .source-card button:focus-visible { outline: none; }
+.source-card button:focus-visible::after { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
+.source-card svg, .template-heading svg { inline-size: 1.25rem; flex: 0 0 auto; }
+.source-card p { margin: 0; }
+.source-card p, .starting-point small, .notice p { color: var(--coglatas-color-text-secondary); }
+.source-card--selected, .library [aria-pressed="true"] {
   border-color: var(--coglatas-color-action-primary);
   background: var(--coglatas-color-bg-surface-subtle);
   box-shadow: inset 0 0 0 1px var(--coglatas-color-action-primary);
@@ -103,12 +117,11 @@ textarea { resize: vertical; }
 
 @media (max-width: 35rem) {
   .source-card {
-    grid-template-columns: auto minmax(0, 1fr);
     min-block-size: 0;
-    align-items: center;
-    gap: .3rem .6rem;
+    gap: .3rem;
     padding: .8rem;
   }
 
-  .source-card span { grid-column: 2; }
+  .source-card button { display: flex; align-items: center; gap: .6rem; }
+  .source-card p { padding-inline-start: 1.85rem; }
 }
