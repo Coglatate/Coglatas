@@ -46,6 +46,21 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         return await ordered.ThenBy(row => row.Form.Id).Take(take).Select(row => row.Form).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<AqWorkspaceCataloguePublication>> ReadWorkspacePublicationStatesAsync(
+        Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var codes = Rows<SurveyPublicCode>().Where(code => code.RevokedAtUtc == null);
+        var rows = await Rows<WorkspaceSurveyPublication>().Where(row => formIds.Contains(row.FormDefinitionId))
+            .Select(row => new
+            {
+                Publication = row,
+                HasActivePublicCode = codes.Any(code => code.WorkspaceSurveyPublicationId == row.Id),
+            })
+            .ToArrayAsync(cancellationToken);
+        return rows.Select(row => new AqWorkspaceCataloguePublication(row.Publication.FormDefinitionId,
+            row.HasActivePublicCode, row.Publication.ReceptionAt(now))).ToArray();
+    }
+
     public async Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
         string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken)
     {

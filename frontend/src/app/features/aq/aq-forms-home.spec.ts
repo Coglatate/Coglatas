@@ -60,6 +60,19 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
   });
 
+  it('shows authoritative publication state and only the available operator actions', () => {
+    const available = { ...form, state: 'published', canReadHistory: true, canReadWorkspaceResponses: true,
+      workspacePublicationState: 'notStarted' };
+    const denied = { ...available, id: 'survey-b', title: 'Managed without response access', canReadWorkspaceResponses: false };
+    const { root } = render(vi.fn().mockReturnValue(of({ items: [available, denied] })));
+    expect(root.textContent).toContain('Reception scheduled');
+    expect(root.querySelector('a[aria-label="Publication · One study"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=publication');
+    expect(root.querySelector('a[aria-label="Responses · One study"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=responses');
+    expect(root.querySelector('a[aria-label="Responses · Managed without response access"]')).toBeNull();
+  });
+
   it('filters on the server and carries the applied filters into subsequent pages', () => {
     const result = { id: 'survey-b', title: 'Published study', state: 'published', createdByCurrentActor: true, createdAtUtc: '2026-11-04T10:00:00Z' };
     const next = { id: 'survey-c', title: 'Another study', state: 'published' };

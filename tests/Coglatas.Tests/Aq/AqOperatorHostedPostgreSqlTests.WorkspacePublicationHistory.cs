@@ -24,6 +24,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var version = FormVersion.Publish(form, 1, [new("feedback", "Feedback", SurveyFieldType.Text, true, [])],
                     DateTimeOffset.UtcNow);
                 await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                form.AdvancePublicationVersion(1);
                 db.AddRange(form, otherForm, version);
                 var membership = await db.WorkspaceMembers.SingleAsync(row =>
                     row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
@@ -82,7 +83,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var futureWindow = new AqWorkspaceSurveyReceptionRequest(null, reopened.GetProperty("versionNo").GetInt64(),
                     new(now.AddDays(1), now.AddDays(2)));
                 var scheduled = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute, futureWindow);
+
                 Assert.Equal("notStarted", scheduled.GetProperty("receptionReason").GetString());
+                var catalogueRoute = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms?state=published";
+                var item = Assert.Single((await GetAsync(host.Client, catalogueRoute)).GetProperty("items").EnumerateArray());
+                Assert.Equal("notStarted", item.GetProperty("workspacePublicationState").GetString());
+                Assert.False(item.GetProperty("canReadWorkspaceResponses").GetBoolean());
+                Grant("feedback.read.managed");
+                await db.SaveChangesAsync();
+                var authorized = Assert.Single((await GetAsync(host.Client, catalogueRoute)).GetProperty("items").EnumerateArray());
+                Assert.True(authorized.GetProperty("canReadWorkspaceResponses").GetBoolean());
                 var reloaded = await GetAsync(host.Client, publicationRoute);
                 Assert.Equal(scheduled.GetProperty("receptionOpensAtUtc").GetDateTimeOffset(),
                     reloaded.GetProperty("receptionOpensAtUtc").GetDateTimeOffset());

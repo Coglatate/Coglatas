@@ -58,15 +58,41 @@ public sealed partial class AqSurveyManagementService
                 && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
                 && (query.Length == 0 || form.Title.ToLower().Contains(query)
                     || (form.Description != null && form.Description.ToLower().Contains(query)));
-        if (sort is null)
-            return await PageAsync<FormDefinition, AqFormSummary>(filter, workspaceId, cursor, pageSize,
-                form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext);
+        var page = sort is null
+            ? await PageAsync<FormDefinition, AqFormSummary>(filter, workspaceId, cursor, pageSize,
+                form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext)
+            : await PageAsync<FormDefinition, AqFormSummary>(
+                (after, take, ct) => store.PageWorkspaceFormsByTitleAsync(filter, after, take, sort == "title-desc", ct),
+                workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage),
+                token, $"{sort}:{cursorContext}");
 
-        var descending = sort == "title-desc";
-        return await PageAsync<FormDefinition, AqFormSummary>(
-            (after, take, ct) => store.PageWorkspaceFormsByTitleAsync(filter, after, take, descending, ct),
-            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage),
-            token, $"{sort}:{cursorContext}");
+        if (!page.IsSuccess || !canManage || page.Value!.Items.All(row => row.State == "draft"))
+            return page;
+
+        var states = (await store.ReadWorkspacePublicationStatesAsync(
+            page.Value.Items.Select(row => row.Id).ToArray(), clock.UtcNow, token)).ToDictionary(row => row.FormId);
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        if (!await HasAsync(actor, workspaceId, Manage, token))
+            return Success(page.Value with { Items = page.Value.Items.Select(row => row with
+            {
+                CanPublishFirstVersion = false,
+                CanReadHistory = false,
+                CanEditPublishedMetadata = false,
+            }).ToArray() });
+
+        var canReadResponses = await HasAsync(actor, workspaceId, "feedback.read.managed", token);
+        var items = page.Value.Items.Select(row =>
+        {
+            var publication = states.GetValueOrDefault(row.Id);
+            return row with
+            {
+                WorkspacePublicationState = publication is null ? null : publication.HasActivePublicCode
+                    ? Wire(publication.Reception) : "awaitingLink",
+                CanReadWorkspaceResponses = canReadResponses && publication is not null,
+            };
+        }).ToArray();
+        return Success(page.Value with { Items = items });
     }
 
     public async Task<Result<AqFormSummary>> ReadWorkspaceFormAsync(
