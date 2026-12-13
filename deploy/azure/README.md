@@ -1,4 +1,4 @@
-# AQ Azure VM deployment
+# AQ Azure VM continuous deployment
 
 This opt-in pipeline deploys the exact licensed runtime produced by a successful
 current Main CI push. It does not build the Angular or runtime image on the VM,
@@ -39,7 +39,7 @@ in-place migration of existing Sakura or GCP volumes.
   AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_CONTAINER. The existing protected
   syncfusion-licensed-build environment remains responsible for Main CI.
 - Repository variable AQ_AZURE_CD_ENABLED=true is the explicit CD opt-in.
-  Unset it to stop new deployment jobs. This does not
+  Unset it to stop new automatic and manual deployment jobs. This does not
   cancel an already running VM operation or withdraw the existing route.
 
 ## Host configuration
@@ -81,10 +81,10 @@ probe adaptation before enabling CD.
 After merging the deployment PR, configure the environment and VM. Confirm the
 current Main CI completed successfully and its main-build-artifacts artifact
 is available (currently retained seven days). Enable the repository variable
-and dispatch AQ Azure CD from Main with the exact approved Main commit SHA.
-Approve the deployment through the GitHub environment. For each subsequent
-deployment, repeat the dispatch and environment approval for the new commit.
-A failed CI, superseded
+and run AQ Azure CD manually from main, approving the environment job. Later Main pushes start a read-only gate that polls the exact push's Main CI
+run (up to three hours) and deploys only on success. A failed or superseded
+run does not deploy; if the failed CI is subsequently rerun successfully,
+manually dispatch AQ Azure CD from main. A failed CI, superseded
 Main, mismatched producer SHA, invalid transfer hash, mismatched Docker image
 ID, failed migration or failed readiness/security probe must not receive an
 AQ_DEPLOY_OK acknowledgement.
