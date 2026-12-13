@@ -86,6 +86,109 @@ describe('AQ workspace survey forms', () => {
     expect(fixture.nativeElement.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
   });
 
+  function openEditorMetadata(command: ReturnType<typeof vi.fn>) {
+    const draft = { id: 'survey', title: 'Original', description: 'Instructions', versionNo: 1, canPublishFirstVersion: true };
+    const read = vi.fn().mockImplementation((path: string) => path.endsWith('/question-draft')
+      ? of({ revision: 1, questions: [] })
+      : of(draft));
+    const fixture = render(read, command, undefined, 'edit', draft.id);
+    const root: HTMLElement = fixture.nativeElement;
+    root.querySelector<HTMLButtonElement>('[aria-label="Edit draft details · Original"]')!.click();
+    fixture.detectChanges();
+    const form = root.querySelector('form')!;
+    const change = (field: 'input' | 'textarea', value: string) => {
+      const control = root.querySelector(field)!;
+      control.value = value;
+      control.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    return { draft, read, fixture, root, form, change,
+      dirty: () => fixture.componentInstance.hasUnsavedChanges(),
+      submit: () => form.dispatchEvent(new Event('submit', { cancelable: true })) };
+  }
+
+  function warnsBeforeUnload(): boolean {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('protects title and description edits independently and clears protection when restored', () => {
+    const { change, dirty } = openEditorMetadata(vi.fn());
+    expect(dirty()).toBe(false);
+    expect(warnsBeforeUnload()).toBe(false);
+    change('input', 'Edited title');
+    expect(dirty()).toBe(true);
+    expect(warnsBeforeUnload()).toBe(true);
+    change('textarea', 'Edited description');
+    change('input', 'Original');
+    expect(dirty()).toBe(true);
+    change('textarea', 'Instructions');
+    expect(dirty()).toBe(false);
+    expect(warnsBeforeUnload()).toBe(false);
+  });
+
+  it('protects pending metadata saves and applies a confirmed receipt without recreating the question editor', () => {
+    const pending = new Subject();
+    const { change, dirty, draft, submit, fixture, root, read } = openEditorMetadata(vi.fn().mockReturnValue(pending));
+    const editor = root.querySelector('app-aq-workspace-draft-editor');
+    submit();
+    expect(dirty()).toBe(true);
+    expect(warnsBeforeUnload()).toBe(true);
+    const { description: _, ...withoutDescription } = draft;
+    pending.next({ ...withoutDescription, title: 'Saved title' });
+    fixture.detectChanges();
+    expect(dirty()).toBe(false);
+    expect(warnsBeforeUnload()).toBe(false);
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBe(editor);
+    expect(read.mock.calls.filter(([path]) => path === 'workspaces/workspace/survey-forms/survey')).toHaveLength(1);
+    root.querySelector<HTMLButtonElement>('[aria-label="Edit draft details · Saved title"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('textarea')?.value).toBe('');
+    change('textarea', 'Updated instructions');
+    expect(dirty()).toBe(true);
+  });
+
+  it.each([409, 503])('keeps metadata edits after a failed save (%i) unless the author confirms reload', status => {
+    const { change, dirty, form, submit, fixture, root, read } =
+      openEditorMetadata(vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status }))));
+    change('textarea', 'Keep these instructions');
+    submit();
+    fixture.detectChanges();
+    expect(dirty()).toBe(true);
+    expect(warnsBeforeUnload()).toBe(true);
+    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      const reload = root.querySelector<HTMLButtonElement>('[role="alert"] + button')!;
+      const initialReads = read.mock.calls.length;
+      reload.click();
+      fixture.detectChanges();
+      expect(read).toHaveBeenCalledTimes(initialReads);
+      expect(form.querySelector('textarea')?.value).toBe('Keep these instructions');
+      confirmation.mockReturnValue(true);
+      reload.click();
+      fixture.detectChanges();
+      expect(read).toHaveBeenCalledTimes(initialReads + 1);
+      expect(dirty()).toBe(false);
+    } finally {
+      confirmation.mockRestore();
+    }
+  });
+
+  it('clears prior metadata edits and ignores a late save receipt after an authorization recheck', () => {
+    const pending = new Subject();
+    const { change, draft, submit, fixture, root, dirty } = openEditorMetadata(vi.fn().mockReturnValue(pending));
+    change('input', 'Prior actor title');
+    submit();
+    authorizationRevision.update(revision => revision + 1);
+    fixture.detectChanges();
+    pending.next({ ...draft, title: 'Prior actor title' });
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Prior actor title');
+    expect(root.querySelector('[aria-label="Edit draft details · Original"]')).not.toBeNull();
+    expect(dirty()).toBe(false);
+  });
+
   it('offers Workspace theme settings only after the protected read and clears inherited overrides by revision', () => {
     const path = 'workspaces/workspace/survey-appearance';
     const tokens = {

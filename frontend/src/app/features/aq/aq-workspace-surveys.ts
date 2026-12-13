@@ -1,4 +1,4 @@
-import { NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -12,6 +12,7 @@ import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selecti
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
+import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
@@ -26,7 +27,7 @@ interface SurveySummary {
   id: string;
   title: string;
   versionNo?: number;
-  description?: string;
+  description?: string | null;
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
   canEditPublishedMetadata?: boolean;
@@ -101,6 +102,7 @@ const copy = {
 @Component({
   imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
+  host: { '(window:beforeunload)': 'warnBeforeMetadataUnload($event)' },
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
       @if (view === 'catalogue') {
@@ -114,7 +116,7 @@ const copy = {
       @if (busy()) { <p role="status">{{ labels().loading }}</p> }
       @if (failed()) {
         <p role="alert">{{ metadataConflict() ? labels().detailsConflict : labels().error }}</p>
-        <button type="button" [disabled]="busy()" (click)="load()">{{ labels().retry }}</button>
+        <button type="button" [disabled]="busy()" (click)="reload()">{{ labels().retry }}</button>
       }
       @if (created()) { <p role="status">{{ labels().created }}</p> }
       @if (publishedVersion()) { <p role="status">{{ labels().published }}</p> }
@@ -124,7 +126,7 @@ const copy = {
       @if (editing(); as form) {
         <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
-          [canPublishFirstVersion]="form.canPublishFirstVersion === true"
+          [canPublishFirstVersion]="form.canPublishFirstVersion === true && !metadataDirty() && !metadataSaving()"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if (view === 'catalogue' && page()) {
@@ -253,7 +255,7 @@ const copy = {
           } @empty { <li>{{ catalogueFiltered() ? labels().noMatches : labels().empty }}</li> }
         </ul>
         @if (available.nextCursor) {
-          <button type="button" [disabled]="busy()" (click)="load(available.nextCursor)">{{ labels().more }}</button>
+          <button type="button" [disabled]="busy()" (click)="loadMore(available.nextCursor)">{{ labels().more }}</button>
         }
         }
       }
@@ -262,19 +264,20 @@ const copy = {
     @if (editingMetadata() === form) {
       <form (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value)">
         <label>{{ labels().title }}
-          <input #draftTitle required maxlength="200" [value]="form.title" [disabled]="busy()">
+          <input #draftTitle required maxlength="200" [value]="metadataTitle()" [disabled]="busy()" (input)="metadataTitle.set(draftTitle.value)">
         </label>
         <label>{{ labels().description }}
           <textarea #draftDescription [maxLength]="descriptionLimit"
-                    [value]="form.description ?? ''" [disabled]="busy()"></textarea>
+                    [value]="metadataDescription()" [disabled]="busy()"
+                    (input)="metadataDescription.set(draftDescription.value)"></textarea>
         </label>
         <button type="submit" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
-        <button type="button" [disabled]="busy()" (click)="editingMetadata.set(null)">{{ labels().cancelDetails }}</button>
+        <button type="button" [disabled]="busy()" (click)="cancelMetadata()">{{ labels().cancelDetails }}</button>
       </form>
     } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
       @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
       <button type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
-        (click)="editingMetadata.set(form)">{{ label }}</button>
+        (click)="beginMetadata(form)">{{ label }}</button>
     }
     </ng-template>
   `,
@@ -283,6 +286,7 @@ export class AqWorkspaceSurveys {
   protected readonly i18n = inject(I18nService);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   private readonly api = inject(AqApi);
+  private readonly document = inject(DOCUMENT);
   private readonly auth = inject(AuthSessionFacade);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -342,6 +346,14 @@ export class AqWorkspaceSurveys {
   private templateIntent?: { title: string; description: string; versionId: string; id: string };
   protected readonly editing = signal<SurveySummary | null>(null);
   protected readonly editingMetadata = signal<SurveySummary | null>(null);
+  protected readonly metadataTitle = signal('');
+  protected readonly metadataDescription = signal('');
+  protected readonly metadataSaving = signal(false);
+  protected readonly metadataDirty = computed(() => {
+    const baseline = this.editingMetadata();
+    return baseline !== null &&
+      (this.metadataTitle() !== baseline.title || this.metadataDescription() !== (baseline.description ?? ''));
+  });
   protected readonly metadataConflict = signal(false);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -361,8 +373,7 @@ export class AqWorkspaceSurveys {
       this.searchText.set('');
       this.selectedState.set('');
       this.catalogueFilters.set({ search: '', state: '' });
-      this.editingMetadata.set(null);
-      this.metadataConflict.set(false);
+      this.resetMetadata();
       this.title.set('');
       this.description.set('');
       this.templateVersion.set('');
@@ -387,7 +398,46 @@ export class AqWorkspaceSurveys {
   }
 
   hasUnsavedChanges(): boolean {
-    return this.editor()?.hasUnsavedChanges() ?? false;
+    return this.metadataDirty() || this.metadataSaving() || (this.editor()?.hasUnsavedChanges() ?? false);
+  }
+
+  protected warnBeforeMetadataUnload(event: BeforeUnloadEvent): void {
+    if (!this.metadataDirty() && !this.metadataSaving()) return;
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
+  protected beginMetadata(form: SurveySummary): void {
+    if (!this.confirmMetadataDiscard()) return;
+    this.editingMetadata.set(form);
+    this.metadataTitle.set(form.title);
+    this.metadataDescription.set(form.description ?? '');
+    this.metadataConflict.set(false);
+  }
+
+  protected cancelMetadata(): void {
+    if (this.confirmMetadataDiscard()) this.resetMetadata();
+  }
+
+  protected reload(): void {
+    if (this.confirmMetadataDiscard()) this.load();
+  }
+
+  protected loadMore(cursor: string): void {
+    if (this.confirmMetadataDiscard()) this.load(cursor);
+  }
+
+  private confirmMetadataDiscard(): boolean {
+    return !this.metadataSaving() && (!this.metadataDirty() ||
+      confirmAqDraftDiscard(this.document, this.i18n.locale()));
+  }
+
+  private resetMetadata(): void {
+    this.editingMetadata.set(null);
+    this.metadataTitle.set('');
+    this.metadataDescription.set('');
+    this.metadataSaving.set(false);
+    this.metadataConflict.set(false);
   }
 
   protected publicationCompleted(versionNo: number): void {
@@ -411,13 +461,13 @@ export class AqWorkspaceSurveys {
   protected applyCatalogueFilters(event: Event): void {
     event.preventDefault();
     const search = this.searchText().trim();
-    if (this.busy() || search.length > 100) return;
+    if (this.busy() || search.length > 100 || !this.confirmMetadataDiscard()) return;
     this.catalogueFilters.set({ search, state: this.selectedState() });
     this.load();
   }
 
   protected clearCatalogueFilters(): void {
-    if (this.busy()) return;
+    if (this.busy() || !this.confirmMetadataDiscard()) return;
     this.searchText.set('');
     this.selectedState.set('');
     this.catalogueFilters.set({ search: '', state: '' });
@@ -427,8 +477,7 @@ export class AqWorkspaceSurveys {
   protected load(cursor?: string): void {
     const scope = this.scope();
     if (!scope || this.busy()) return;
-    this.editingMetadata.set(null);
-    this.metadataConflict.set(false);
+    this.resetMetadata();
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
@@ -499,24 +548,35 @@ export class AqWorkspaceSurveys {
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
+    this.metadataTitle.set(rawTitle);
+    this.metadataDescription.set(rawDescription);
+    this.metadataSaving.set(true);
+    this.metadataConflict.set(false);
     this.api.command<SurveySummary>('PATCH', 'forms/' + aqSegment(form.id) + '/metadata', {
       expectedTitle: form.title, expectedDescription: form.description ?? null, title, description,
       ...(form.versionNo !== 1 ? { expectedVersionNo: form.versionNo } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: response => {
         if (!this.current(scope, revision)) return;
+        this.metadataSaving.set(false);
         if (response?.id !== form.id) {
           this.fail(scope, revision);
           return;
         }
         this.busy.set(false);
-        this.load();
+        if (this.view === 'edit') {
+          this.editing.set({ ...form, ...response, description: response.description ?? null });
+          this.resetMetadata();
+        } else {
+          this.load();
+        }
       },
       error: error => {
         if (!this.current(scope, revision)) return;
+        this.metadataSaving.set(false);
         if (isTemplateAccessLost(error) && this.view === 'edit') {
           this.editing.set(null);
-          this.editingMetadata.set(null);
+          this.resetMetadata();
           this.unavailable.set(true);
           this.busy.set(false);
           return;
