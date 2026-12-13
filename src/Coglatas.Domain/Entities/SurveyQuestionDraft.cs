@@ -83,7 +83,9 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     private sealed record DraftContent(SurveyDraftQuestion[] Questions, SurveySection[] Sections,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignPreset? PublicThemePreset = null,
         [property: JsonIgnore] string? BranchRulesV1Json = null,
-        [property: JsonIgnore] FormDesignTheme? CustomTheme = null);
+        [property: JsonIgnore] FormDesignTheme? CustomTheme = null,
+        [property: JsonIgnore] SurveyDraftHeader? Header = null);
+    public sealed record SurveyDraftHeader(Guid VersionId, FormDesignAsset Asset);
     // An object-valued Questions member also blocks historical question writers from dropping the proposal.
     private static readonly JsonSerializerOptions ThemeDraftStorage = new()
     {
@@ -94,6 +96,11 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         [property: JsonRequired] ThemeDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record ThemeDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
         [property: JsonRequired] FormDesignTheme Theme);
+    private sealed record HeaderDraftEnvelope([property: JsonRequired] int HeaderDraftVersion,
+        [property: JsonRequired] HeaderDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
+    private sealed record HeaderDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
+        [property: JsonRequired] SurveyDraftHeader Header, string? RulesJson, FormDesignPreset? PublicThemePreset,
+        FormDesignTheme? CustomTheme);
     private sealed record BranchDraftEnvelope([property: JsonRequired] int BranchDraftVersion,
         [property: JsonRequired] BranchDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record BranchDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
@@ -110,6 +117,16 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
         using var document = JsonDocument.Parse(QuestionsJson);
         var payload = document.RootElement;
+        if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(HeaderDraftEnvelope.HeaderDraftVersion), out _))
+        {
+            var design = payload.Deserialize<HeaderDraftEnvelope>(ThemeDraftStorage);
+            if (design is not { HeaderDraftVersion: 1, Sections: { } sections, Questions: { Items: { } questions,
+                Header: { Asset: not null } header } } || header.VersionId == Guid.Empty)
+                throw new InvalidOperationException("The saved survey draft has an unsupported header.");
+            var assets = design.Questions;
+            return new DraftContent(questions, sections, assets.PublicThemePreset, assets.RulesJson,
+                assets.CustomTheme is { } theme ? ValidateCustomTheme(theme) : null, header);
+        }
         if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(BranchDraftEnvelope.BranchDraftVersion), out _))
         {
             var branch = payload.Deserialize<BranchDraftEnvelope>();
@@ -142,6 +159,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public FormDesignPreset? ReadPublicThemePreset() => ReadContent().PublicThemePreset;
 
     public FormDesignTheme? ReadCustomTheme() => ReadContent().CustomTheme;
+    public SurveyDraftHeader? ReadHeader() => ReadContent().Header;
 
     public JsonElement? ReadBranchRules() => ReadContent().BranchRulesV1Json is { } json
         ? JsonSerializer.Deserialize<JsonElement>(json)
@@ -177,6 +195,20 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     private static FormDesignTheme ValidateCustomTheme(FormDesignTheme theme) =>
         FormDesignSnapshot.Publish(null, null, null, theme.AsLayer()).Theme;
+
+    public void ReplaceQuestionsAndHeader(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
+        SurveyDraftHeader? header, bool replaceTheme = false, FormDesignPreset? preset = null, FormDesignTheme? theme = null)
+    {
+        if (FormDefinitionId is null || header?.VersionId == Guid.Empty)
+            throw new ArgumentException("Only common survey drafts support an exact header image version.");
+        var current = ReadContent();
+        if (preset is { } selected && !Enum.IsDefined(selected))
+            throw new ArgumentException("Select a supported public theme preset.");
+        var proposed = replaceTheme
+            ? current with { PublicThemePreset = preset, CustomTheme = theme is null ? null : ValidateCustomTheme(theme) }
+            : current;
+        ReplaceQuestions(fields, sections, proposed with { Header = header }, current);
+    }
 
     public void ReplaceQuestionsAndBranchRules(IReadOnlyList<SurveyField?> fields,
         IReadOnlyList<SurveySection>? sections, JsonElement? rules)
@@ -226,6 +258,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             branchRules = ValidateDraftRules(branchRules, updated);
         if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections) &&
             proposed.PublicThemePreset == current.PublicThemePreset && proposed.CustomTheme == current.CustomTheme &&
+            proposed.Header == current.Header &&
             branchRules == current.BranchRulesV1Json)
             return;
 
@@ -290,6 +323,13 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     private void WriteContent(DraftContent content)
     {
+        if (content.Header is { } header)
+        {
+            QuestionsJson = JsonSerializer.Serialize(new HeaderDraftEnvelope(1,
+                new HeaderDraftQuestions(content.Questions, header, content.BranchRulesV1Json,
+                    content.PublicThemePreset, content.CustomTheme), content.Sections));
+            return;
+        }
         // The object-valued Questions member makes earlier readers fail closed on branch drafts.
         if (content.BranchRulesV1Json is { } rules)
         {

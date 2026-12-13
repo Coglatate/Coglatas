@@ -13,6 +13,9 @@ import { AqDraftToolbar } from './aq-draft-toolbar';
 import { AqDraftQuestionCard, type AqDraftMove } from './aq-draft-question-card';
 import { AqDraftSectionCard } from './aq-draft-section-card';
 import { AqDesignPreview } from './aq-design-preview';
+import { AqDesignImagePicker } from './aq-design-image-picker';
+import type { AqDraftHeader } from './aq-draft-header';
+import { AqDraftHeaderPreview } from './aq-draft-header-preview';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqApi, Page, SurveyField, SurveySection, aqSegment } from './aq-api';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
@@ -35,8 +38,9 @@ interface QuestionDraft {
   publicThemePreset?: AqBuiltInTheme;
   customTheme?: AqCustomTheme;
   inheritedTheme?: AqCustomTheme;
+  header?: AqDraftHeader;
 }
-interface DraftContent { fields: SurveyField[]; sections: SurveySection[]; appearance?: AqDraftAppearance }
+interface DraftContent { fields: SurveyField[]; sections: SurveySection[]; appearance?: AqDraftAppearance; header?: AqDraftHeader }
 const inheritedAppearance: AqDraftAppearance = { publicThemePreset: null };
 
 function draftAppearance(draft: QuestionDraft): AqDraftAppearance {
@@ -66,12 +70,13 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
 @Component({
   selector: 'app-aq-workspace-draft-editor',
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
-  imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, CdkDrag, CdkDropList],
+  imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqDesignImagePicker, AqDraftHeaderPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, CdkDrag, CdkDropList],
   styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css'],
   templateUrl: './aq-workspace-draft-editor.html',
 })
 export class AqWorkspaceDraftEditor implements OnInit {
   readonly formId = input.required<string>();
+  readonly workspaceId = input<string>();
   readonly title = input.required<string>();
   readonly description = input<string | null>(null);
   readonly formVersionNo = input<number>();
@@ -99,6 +104,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'archiving', 'conflict', 'unavailable'].includes(this.status()));
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
+  protected readonly header = computed(() => this.draftContent().header);
   protected readonly fields = computed(() => this.draftContent().fields);
   protected readonly canvasRows = computed(() => {
     const { fields, sections } = this.draftContent();
@@ -213,7 +219,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   });
   protected readonly retryQuestion = computed(() => {
     const draft = this.conflictDraft();
-    if (!draft || this.invalid() || this.appearanceChanged()) return undefined;
+    if (!draft || this.invalid() || this.appearanceChanged() || this.headerChanged()) return undefined;
     const proposal = this.singleQuestionChange(this.fields(), this.sections());
     const latest = draft.questions.find(({ field }) => field.fieldKey === proposal?.field.fieldKey);
     if (!proposal || !latest || !(latest.versionNo > 0)) return undefined;
@@ -540,24 +546,36 @@ export class AqWorkspaceDraftEditor implements OnInit {
     }
   }
 
+  protected editHeader(header: AqDraftHeader | undefined): void {
+    if (JSON.stringify(header) !== JSON.stringify(this.header())) {
+      this.updateContent({ ...this.draftContent(), header });
+    }
+  }
+
   private appearanceChanged(): boolean {
     return JSON.stringify(this.appearance()) !== JSON.stringify(this.savedContent.appearance ?? inheritedAppearance);
+  }
+
+  private headerChanged(): boolean {
+    return JSON.stringify(this.header()) !== JSON.stringify(this.savedContent.header);
   }
 
   private persistDraft(): void {
     const expectedVersionNo = this.revision();
     if (expectedVersionNo === null || !this.readyToEdit() || !this.changed() || this.invalid()) return;
-    const { fields, sections } = this.draftContent();
+    const { fields, sections, header } = this.draftContent();
     const changingAppearance = this.appearanceChanged();
+    const changingHeader = this.headerChanged();
     if (changingAppearance && this.customAppearanceInvalid()) return;
-    const singleQuestion = changingAppearance ? undefined : this.singleQuestionChange(fields, sections);
+    const singleQuestion = changingAppearance || changingHeader ? undefined : this.singleQuestionChange(fields, sections);
     if (singleQuestion) {
       this.write({ field: singleQuestion.field, expectedVersionNo: singleQuestion.versionNo }, singleQuestion.field.fieldKey);
       return;
     }
 
     this.write({ expectedVersionNo, fields, ...(sections.length || this.hasSavedSections ? { sections } : {}),
-      ...(changingAppearance ? { appearance: this.appearance() } : {}) });
+      ...(changingAppearance ? { appearance: this.appearance() } : {}),
+      ...(changingHeader ? { header: { selection: header?.selection ?? null, expectedContentSha256: header?.contentSha256 } } : {}) });
   }
 
   private singleQuestionChange(fields: SurveyField[], sections: SurveySection[]): DraftQuestion | undefined {
@@ -585,6 +603,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
           (field.fieldKey !== editedFieldKey && versionNo !== previous.versionNo);
       }) ||
       JSON.stringify(draft.sections ?? []) !== JSON.stringify(this.savedContent.sections) ||
+      JSON.stringify(draft.header) !== JSON.stringify(this.savedContent.header) ||
       JSON.stringify(draftAppearance(draft)) !== JSON.stringify(this.savedContent.appearance ?? inheritedAppearance);
   }
 
@@ -813,7 +832,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
               return;
             }
             this.branchRules.set(draft.branch?.rules ?? []);
-            this.savedContent = { ...submitted, appearance: draftAppearance(draft) };
+            this.savedContent = { ...submitted, appearance: draftAppearance(draft), header: draft.header };
             this.savedQuestions = draft.questions;
             this.hasSavedSections = !!draft.sections?.length;
             this.archiveEnabled.set(draft.archiveEnabled === true);
@@ -840,7 +859,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.hasSavedSections = !!draft.sections?.length;
     if (draft.inheritedTheme) this.inheritedTheme.set(draft.inheritedTheme);
     this.savedContent = { fields: draft.questions.map(question => question.field), sections: draft.sections ?? [],
-      appearance: draftAppearance(draft) };
+      appearance: draftAppearance(draft), header: draft.header };
     this.savedQuestions = draft.questions;
     this.draftContent.set(this.savedContent);
     this.changed.set(false);

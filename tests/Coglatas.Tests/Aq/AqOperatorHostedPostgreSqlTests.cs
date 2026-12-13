@@ -2475,6 +2475,29 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         using var wrongScope = await host.Client.GetAsync($"/api/v1/core/forms/{projectFormId:D}" + asset + file.Id.ToString("D"));
         Assert.Equal(HttpStatusCode.NotFound, wrongScope.StatusCode);
 
+        var draftPath = workspaceFormPath + "/question-draft";
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)).ToLowerInvariant();
+        var crop = new AqDraftHeaderCrop(.1m, .2m, .7m, .6m);
+        var selection = new AqDraftHeaderSelection(file.Id, file.Id, false, "Workspace crest", crop, "end");
+        var request = new AqReplaceQuestionDraftRequest(0, [], Header: new AqDraftHeaderChange(selection, digest));
+        using (var changed = await SendAsync(host.Client, HttpMethod.Put, draftPath,
+                   request with { Header = new AqDraftHeaderChange(selection, new string('a', 64)) }))
+            Assert.Equal(HttpStatusCode.BadRequest, changed.StatusCode);
+        var saved = await WriteAsync(host.Client, HttpMethod.Put, draftPath, request);
+        var revision = saved.GetProperty("revision").GetInt64();
+        var reloaded = await GetAsync(host.Client, draftPath);
+        var persisted = reloaded.GetProperty("header");
+        Assert.Equal(digest, persisted.GetProperty("contentSha256").GetString());
+        Assert.Equal(file.Id, persisted.GetProperty("selection").GetProperty("versionId").GetGuid());
+        Assert.Equal("end", persisted.GetProperty("selection").GetProperty("placement").GetString());
+        Assert.Equal("Workspace crest", persisted.GetProperty("selection").GetProperty("alternativeText").GetString());
+        Assert.Equal(.7m, persisted.GetProperty("selection").GetProperty("crop").GetProperty("width").GetDecimal());
+        using (var stale = await SendAsync(host.Client, HttpMethod.Put, draftPath, request))
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        await WriteAsync(host.Client, HttpMethod.Put, draftPath,
+            request with { ExpectedVersionNo = revision, Header = new AqDraftHeaderChange(null) });
+        Assert.False((await GetAsync(host.Client, draftPath)).TryGetProperty("header", out _));
+
         file.Status = FileObjectStatus.Quarantined;
         await db.SaveChangesAsync();
         foreach (var ownerPath in new[] { targetPath, workspaceFormPath })

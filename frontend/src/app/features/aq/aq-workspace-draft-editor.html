@@ -214,16 +214,38 @@
           <button type="button" [disabled]="busy() || editingBlocked() || !changed() || invalid() || customAppearanceInvalid()"
             (click)="save($event)">{{ copy().save }}</button>
         </div>
+        @if (workspaceId(); as workspace) {
+          <section class="aq-panel">
+            <h3>{{ copy().draftHeader }}</h3>
+            <p>{{ copy().draftHeaderHint }}</p>
+            <fieldset [disabled]="editingBlocked()">
+              <app-aq-design-image-picker [formId]="formId()" [workspaceId]="workspace" (headerSelected)="editHeader($event)" />
+              @if (header(); as currentHeader) {
+                <button type="button" (click)="editHeader(undefined)">{{ copy().removeHeader }}</button>
+              }
+            </fieldset>
+          </section>
+        }
         <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
           [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
-          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)" />
+          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)">
+          @if (header(); as currentHeader) {
+            <app-aq-draft-header-preview aqDraftHeader [formId]="formId()" [header]="currentHeader" />
+          }
+        </app-aq-design-preview>
       </section>
     }
     @if (fields().length) {
       <section [hidden]="activeView() !== 'preview'" [attr.aria-label]="copy().preview">
         <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
           [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
-          [publishedStylePreview]="!!inheritedTheme()" />
+          [publishedStylePreview]="!!inheritedTheme()">
+          @if (activeView() === 'preview') {
+            @if (header(); as currentHeader) {
+              <app-aq-draft-header-preview aqDraftHeader [formId]="formId()" [header]="currentHeader" />
+            }
+          }
+        </app-aq-design-preview>
       </section>
     }
     @if (revision(); as savedRevision) {

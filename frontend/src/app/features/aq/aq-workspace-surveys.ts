@@ -184,6 +184,7 @@ const copy = {
           <app-aq-workspace-results [formId]="form.id" mode="analytics" />
         </ng-template>
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
+          [workspaceId]="scope()?.workspaceId"
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
           [metadataPending]="metadataDirty() || metadataSaving()"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
@@ -421,7 +422,7 @@ export class AqWorkspaceSurveys {
   });
   private readonly pendingIdentity = computed(() =>
     this.selection().status === 'loading' ? this.routeIdentity() : null);
-  private readonly scope = computed<CatalogueScope | null>(() => {
+  protected readonly scope = computed<CatalogueScope | null>(() => {
     const identity = this.routeIdentity();
     if (!identity || this.selection().workspaceId !== identity.workspaceId) return null;
     return { ...identity, authorizationRevision: this.realtime.authorizationRevision() };

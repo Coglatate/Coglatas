@@ -21,7 +21,7 @@ const text = {
   ja: {
     preview: 'フォームの表示をプレビュー', only: '編集中の設問を表示します。プレビューの設定は保存されません。',
     inherit: 'ワークスペースの既定値', custom: 'カスタム', design: 'フォームのデザイン',
-    designHint: '保存したデザインは次に公開するバージョンに反映されます。',
+    designHint: '保存したテーマは次に公開するバージョンに反映されます。',
     description: '説明文（プレビュー用）',
     descriptionHint: '改行、リスト、強調、HTTPS リンクのラベルをプレビューできます。入力した説明文は保存されません。',
     theme: 'テーマ', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', dark: 'ダーク',
@@ -38,7 +38,7 @@ const text = {
   en: {
     preview: 'Preview form appearance', only: 'Preview the current draft questions. Preview settings are temporary.',
     inherit: 'Workspace defaults', custom: 'Custom', design: 'Form design',
-    designHint: 'Your saved design takes effect in the next published version.',
+    designHint: 'Your saved theme takes effect in the next published version.',
     description: 'Sample description',
     descriptionHint: 'Preview line breaks, lists, emphasis, and HTTPS link labels. The sample is temporary.',
     theme: 'Theme', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', dark: 'Dark',

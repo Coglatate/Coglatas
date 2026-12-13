@@ -1,10 +1,11 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, DestroyRef, ElementRef, InjectionToken, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, InjectionToken, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { map, switchMap } from 'rxjs';
+import { map, of, switchMap } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { aqSegment } from './aq-api';
 import { boundedAqDesignImageHeader } from './aq-design-image-header';
+import { aqDesignImageCandidatePath, aqDesignImageHash, type AqDraftHeader } from './aq-draft-header';
 import { aqReadLogo } from './aq-qr-poster';
 
 interface ImageFile { fileObjectId: string; workspaceId: string; originalFileName: string; contentType: string; createdAt: string; sizeBytes: number }
@@ -28,6 +29,7 @@ const maxImageBytes = 2 * 1024 * 1024;
 const copy = {
   en: {
     title: 'Review an image from Files', only: 'The image is shown in this preview only.',
+    chooseHeader: 'Choose a header image from Files', applyHeader: 'Use this image in the draft',
     files: 'Workspace image', file: 'Choose an image', versions: 'File version', version: 'Choose a version', untitled: 'Image', versionNumber: 'Version',
     more: 'Load more files', retry: 'Reload files', waiting: 'Loading…', remove: 'Clear image',
     empty: 'No images found on this page.', noVersions: 'No compatible image versions were found.',
@@ -39,6 +41,7 @@ const copy = {
   },
   ja: {
     title: 'ファイルから画像を確認', only: '画像はこのプレビューにのみ表示されます。',
+    chooseHeader: 'ファイルからヘッダー画像を選択', applyHeader: '下書きでこの画像を使用',
     files: 'ワークスペースの画像', file: '画像を選択', versions: 'ファイルの版', version: '版を選択', untitled: '画像', versionNumber: '版',
     more: 'さらに読み込む', retry: 'ファイルを再読み込み', waiting: '読み込み中…', remove: '画像を消去',
     empty: 'このページに画像はありません。', noVersions: '使用できる画像の版が見つかりませんでした。',
@@ -54,8 +57,8 @@ const copy = {
   selector: 'app-aq-design-image-picker',
   template: `
     <details class="aq-panel" [attr.lang]="i18n.localeTag()" #picker (toggle)="toggle(picker.open)">
-      <summary>{{ labels().title }}</summary>
-      <p>{{ labels().only }}</p>
+      <summary>{{ formId() ? labels().chooseHeader : labels().title }}</summary>
+      @if (!formId()) { <p>{{ labels().only }}</p> }
       @if (pending()) { <p role="status">{{ labels().waiting }}</p> }
       @if (unavailable()) { <p role="status">{{ labels().unavailable }}</p> }
       @if (page()) {
@@ -127,14 +130,21 @@ const copy = {
               [style.clip-path]="clip" style="display:block;max-width:100%;max-height:12rem" (error)="imageFailed()">
           </div>
         }
+        @if (formId()) {
+          <button type="button" [disabled]="!imageHash() || !cropClip() || (!decorative() && !alternativeText().trim())"
+            (click)="applyHeader()">{{ labels().applyHeader }}</button>
+        }
         <button type="button" (click)="selectVersion('')">{{ labels().remove }}</button>
       }
     </details>
   `,
 })
 export class AqDesignImagePicker {
-  readonly projectId = input.required<string>();
-  readonly targetId = input.required<string>();
+  readonly projectId = input<string>();
+  readonly targetId = input<string>();
+  readonly workspaceId = input<string>();
+  readonly formId = input<string>();
+  readonly headerSelected = output<AqDraftHeader>();
   protected readonly i18n = inject(I18nService);
   private readonly http = inject(HttpClient);
   private readonly destroy = inject(DestroyRef);
@@ -149,14 +159,15 @@ export class AqDesignImagePicker {
   protected readonly versions = signal<ImageVersion[] | null>(null);
   protected readonly selectedVersion = signal('');
   protected readonly image = signal('');
+  protected readonly imageHash = signal('');
   protected readonly cropEdges = cropEdges;
   protected readonly placements = placements;
   protected readonly crop = signal(emptyCrop);
   protected readonly placement = signal<Placement>('center');
   protected readonly decorative = signal(false);
   protected readonly alternativeText = signal('');
-  protected readonly cropErrorId = computed(() => 'aq-image-crop-error-' + this.targetId());
-  protected readonly altHintId = computed(() => 'aq-image-alt-hint-' + this.targetId());
+  protected readonly cropErrorId = computed(() => 'aq-image-crop-error-' + (this.formId() ?? this.targetId()));
+  protected readonly altHintId = computed(() => 'aq-image-alt-hint-' + (this.formId() ?? this.targetId()));
   protected readonly invalidCropEdges = computed(() => {
     const { top, right, bottom, left } = this.crop();
     const outOfRange = (value: number) => !Number.isInteger(value) || value < 0 || value > 99;
@@ -183,6 +194,8 @@ export class AqDesignImagePicker {
     effect(() => {
       this.targetId();
       this.projectId();
+      this.formId();
+      this.workspaceId();
       untracked(() => {
         this.toggle(false);
         if (this.picker()?.nativeElement.open) this.toggle(true);
@@ -205,6 +218,7 @@ export class AqDesignImagePicker {
 
   private clearImage(): void {
     this.image.set('');
+    this.imageHash.set('');
     this.crop.set(emptyCrop);
     this.placement.set('center');
     this.decorative.set(false);
@@ -256,14 +270,20 @@ export class AqDesignImagePicker {
 
   protected loadFiles(page: number): void {
     if (this.pending()) return;
+    const workspace = this.workspaceId();
+    const projectId = this.projectId();
+    if ((!this.formId() || !workspace) && !projectId) return;
     const generation = this.start();
-    this.request = this.http.get<{ id: string; workspaceId: string }>('/api/projects/' + aqSegment(this.projectId()))
-      .pipe(switchMap(project => {
-        if (project.id !== this.projectId() || !project.workspaceId) throw new Error('Project scope unavailable');
+    const workspaceScope = this.formId() && workspace ? of(workspace)
+      : this.http.get<{ id: string; workspaceId: string }>('/api/projects/' + aqSegment(projectId!)).pipe(map(project => {
+        if (project.id !== projectId || !project.workspaceId) throw new Error('Project scope unavailable');
+        return project.workspaceId;
+      }));
+    this.request = workspaceScope.pipe(switchMap(workspaceId => {
         return this.http.get<FilePage>('/api/files', {
-          params: { workspaceId: project.workspaceId, page, pageSize: 20 },
+          params: { workspaceId, page, pageSize: 20 },
         }).pipe(map(response => ({
-          ...response, items: response.items.filter(item => item.workspaceId === project.workspaceId),
+          ...response, items: response.items.filter(item => item.workspaceId === workspaceId),
         })));
       }), takeUntilDestroyed(this.destroy)).subscribe({
         next: response => {
@@ -314,12 +334,13 @@ export class AqDesignImagePicker {
     const generation = this.start();
     this.clearImage();
     this.selectedVersion.set(version?.versionId ?? '');
-    if (!fileId || !version) {
+    const formId = this.formId();
+    const ownerId = formId ?? this.targetId();
+    if (!fileId || !version || !ownerId) {
       this.pending.set(false);
       return;
     }
-    const path = '/api/v1/core/survey-targets/' + aqSegment(this.targetId()) + '/design-image-candidates/' +
-      aqSegment(fileId) + '/versions/' + aqSegment(version.versionId);
+    const path = aqDesignImageCandidatePath(formId ? 'forms' : 'survey-targets', ownerId, fileId, version.versionId);
     this.request = this.http.get(path, { responseType: 'blob' }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: blob => {
         if (this.generation !== generation) return;
@@ -342,11 +363,33 @@ export class AqDesignImagePicker {
         return;
       }
       const image = await this.normalizeImage(new File([blob], name, { type: blob.type }));
+      const contentSha256 = this.formId() ? await aqDesignImageHash(header) : '';
       if (this.generation !== generation) return;
       this.image.set(image);
+      this.imageHash.set(contentSha256);
       this.pending.set(false);
     } catch {
       this.fail(generation);
+    }
+  }
+
+  protected applyHeader(): void {
+    const contentSha256 = this.imageHash();
+    const id = this.selectedFile();
+    const versionId = this.selectedVersion();
+    const isDecorative = this.decorative();
+    const alternativeText = isDecorative ? '' : this.alternativeText().trim();
+    if (!this.formId() || !contentSha256 || !id || !versionId || !this.cropClip() || (!isDecorative && !alternativeText)) return;
+    const { left, right, top, bottom } = this.crop();
+    this.headerSelected.emit({
+      contentSha256,
+      selection: { fileObjectId: id, versionId, isDecorative, alternativeText, placement: this.placement(),
+        crop: { left: left / 100, top: top / 100, width: (100 - left - right) / 100, height: (100 - top - bottom) / 100 } },
+    });
+    const picker = this.picker()?.nativeElement;
+    if (picker) {
+      picker.open = false;
+      picker.querySelector('summary')?.focus();
     }
   }
 
