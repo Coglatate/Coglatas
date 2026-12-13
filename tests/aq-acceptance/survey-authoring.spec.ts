@@ -106,8 +106,9 @@ async function openEventReception(page: Page, eventId: string) {
   return eventFormTitle;
 }
 
-test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }) => {
+test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }, testInfo) => {
   test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   // The disposable backend fixture grants the operator authoring and publication
   // within this Workspace and Event. The foreign actor belongs to a separate Tenant.
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
@@ -119,9 +120,11 @@ test('authors and publishes a generic survey and Event common survey through the
   const suffix = randomUUID();
   const workspaceTitle = `Synthetic workspace survey ${suffix}`;
   const eventTitle = `Synthetic Event survey ${suffix}`;
+  checkpoint('authenticate');
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   const primaryTenant = await readTenant(page.request, primaryTenantSlug);
 
+  checkpoint('workspace-draft');
   await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(workspaceTitle);
   const workspaceCreate = observe(page, 'POST', formPath);
@@ -150,6 +153,7 @@ test('authors and publishes a generic survey and Event common survey through the
   });
   expect(staleSave.status()).toBe(409);
 
+  checkpoint('workspace-reopen');
   await page.evaluate(() => localStorage.setItem('coglatas.locale', 'en'));
   await page.reload();
   await page.getByRole('button', { name: `Edit draft · ${workspaceTitle}`, exact: true }).click();
@@ -161,6 +165,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('Workspace common review');
+  checkpoint('workspace-sections');
   const draftPath = `${formPath}/${workspaceForm.id}/question-draft`;
   const addSection = page.getByRole('button', { name: 'セクションを追加', exact: true });
   await addSection.click();
@@ -199,6 +204,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(preview.getByText('プレビューの回答を確認しました。')).toBeVisible();
   const stillSaved = await page.request.get(draftPath);
   expect(await stillSaved.json()).toMatchObject({ data: { revision: redone.revision } });
+  checkpoint('workspace-publish');
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   await readPublication(page, workspaceForm.id, [
     { fieldKey: reorderedFields[1].fieldKey, label: 'Workspace common review',
@@ -208,6 +214,7 @@ test('authors and publishes a generic survey and Event common survey through the
   ], redone.revision, () =>
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
 
+  checkpoint('event-draft');
   const eventFormTitle = await openEventReception(page, eventId);
   await eventFormTitle.fill(eventTitle);
   const eventCreate = observe(page, 'POST', formPath);
@@ -227,6 +234,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByTestId('aq-save-question-draft').click();
   const eventDraft = await readData<{ revision: number }>(await eventSave, 200);
 
+  checkpoint('foreign-denials');
   const foreign = await browser.newContext({
     baseURL: fixture('SYNTHETIC_ORIGIN'),
     extraHTTPHeaders: tenantHeaders('FOREIGN'),
@@ -247,9 +255,11 @@ test('authors and publishes a generic survey and Event common survey through the
     await foreign.close();
   }
 
+  checkpoint('event-publish');
   const commonVersionId = await readPublication(page, eventForm.id, [{ label: 'Event common review', constraints: { minLength: 3 } }], eventDraft.revision, () =>
     page.getByTestId('aq-publish-common').click());
 
+  checkpoint('campaign-target');
   const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;
   const wrongParent = await csrfAwareRequest(page.request, 'POST', campaignsPath, {
     data: { formDefinitionId: eventForm.id, policyRef: randomUUID() },
@@ -287,6 +297,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: '設問を追加', exact: true }).click();
   await editWithKeyboard(questions.locator('li'), 'Presentation supplemental review');
 
+  checkpoint('presentation-draft');
   const targetPath = `${core}/survey-targets/${target.id}`;
   const targetSave = observe(page, 'PUT', targetPath + '/question-draft');
   await page.getByTestId('aq-save-question-draft').press('Enter');
@@ -470,12 +481,56 @@ test('renders pinned public sections and distributes the authorized target QR', 
   }
 });
 
-test('authors and publishes all seven Workspace survey question types', async ({ page }) => {
+test('authors and publishes all seven Workspace survey question types', async ({ page }, testInfo) => {
   test.setTimeout(75_000);
-  const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
   const title = `Synthetic Workspace types ${randomUUID()}`;
-  await loginViaApi(page.request, credentials('SYNTHETIC'));
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  const firstUse = testInfo.project.name === 'chromium-mobile-viewport';
+  if (firstUse) {
+    // The isolated basic profile provisions this owner through application startup.
+    // The other browser retains coverage for the separately provisioned operator.
+    const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
+    const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
+    if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+    await page.goto('/app/login');
+    await page.getByTestId('login-email').fill(email);
+    await page.getByTestId('login-password').fill(password);
+    await page.getByTestId('login-submit').click();
+  } else {
+    await loginViaApi(page.request, credentials('SYNTHETIC'));
+    await page.goto('/app/workspaces');
+  }
+  await page.getByTestId('mobile-nav-toggle').click();
+  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
+
+  const workspace = page.getByTestId('aq-forms-workspace');
+  const [workspaceId] = await workspace.selectOption(firstUse ? { label: 'Default Workspace' } : fixture('WORKSPACE_ID'));
+  expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/i);
+  const catalogue = page.getByTestId('aq-open-catalogue');
+  if (firstUse) {
+    const realtime = page.getByTestId('realtime-connection-state');
+    await expect(realtime).toHaveText('Realtime updates connected.');
+    for (const capability of ['survey.questions.edit', 'survey.manage']) {
+      const grant = page.getByTestId('aq-grant-' + capability);
+      await expect(grant).toBeEnabled();
+      if (capability === 'survey.questions.edit') await expect(catalogue).toHaveCount(0);
+      const granting = observe(page, 'POST', '/api/tenant/capability-grants');
+      // Each self-grant publishes an authorization invalidation. Finish the
+      // normal reconnect and scope recheck before making the next decision.
+      const reconnecting = observe(page, 'POST', '/hubs/app/negotiate');
+      await grant.click();
+      const [response, reconnected] = await Promise.all([granting, reconnecting]);
+      expect(reconnected.status()).toBe(200);
+      await expect(realtime).toHaveText('Realtime updates connected.');
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({
+        capabilityKey: capability, scopeType: 1, scopeId: workspaceId, expiresAt: null,
+      });
+      await expect(grant).toHaveCount(0);
+    }
+  }
+  await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspaceId}/survey-forms`);
+  await catalogue.click();
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
   const creating = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
