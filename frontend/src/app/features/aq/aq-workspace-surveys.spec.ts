@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { signal, type Signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
@@ -22,7 +22,7 @@ describe('AQ workspace survey forms', () => {
     initialSynchronizationSettled.set(true);
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
-    selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' }),
+    selection: Signal<{ workspaceId: string | null; status?: string }> = signal({ workspaceId: 'workspace' }),
     view: 'catalogue' | 'create' | 'edit' = 'catalogue', formId?: string) {
     TestBed.configureTestingModule({
       providers: [
@@ -300,7 +300,10 @@ describe('AQ workspace survey forms', () => {
   });
 
 
-  it.each(['allow', 'deny', 'replace actor'] as const)('handles unsaved questions during an authorization recheck (%s)', result => {
+  it.each([
+    ['allow', false], ['deny', false], ['replace actor', false],
+    ['allow', true], ['deny', true], ['replace actor', true],
+  ] as const)('handles unsaved questions during an authorization recheck (%s, selection loading: %s)', (result, loadingGap) => {
     const form = { id: 'survey', title: 'Original', versionNo: 1, canReadHistory: true };
     const draft = { revision: 1, questions: [], sections: [] };
     const recheck = new Subject<typeof form>();
@@ -310,7 +313,8 @@ describe('AQ workspace survey forms', () => {
       if (path === 'workspaces/workspace/survey-forms/survey') return checking ? recheck : of(form);
       return of({ items: [] });
     });
-    const fixture = render(read, undefined, undefined, 'edit', form.id);
+    const selection = signal<{ workspaceId: string | null; status: string }>({ workspaceId: 'workspace', status: 'selected' });
+    const fixture = render(read, undefined, selection, 'edit', form.id);
     const root: HTMLElement = fixture.nativeElement;
     const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Add text question')!;
     button.click();
@@ -321,13 +325,20 @@ describe('AQ workspace survey forms', () => {
     expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
 
     checking = true;
+    if (loadingGap) selection.set({ workspaceId: null, status: 'loading' });
     authorizationRevision.update(revision => revision + 1);
     fixture.detectChanges();
     expect(root.querySelector('app-aq-draft-question-card')).toBeNull();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
 
     if (result === 'replace actor') {
       currentUser.set({ userId: 'different', displayName: 'Replacement' });
       fixture.detectChanges();
+    }
+    if (loadingGap) {
+      selection.set({ workspaceId: 'workspace', status: 'selected' });
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-draft-question-card')).toBeNull();
     }
     if (result === 'deny') recheck.error(new HttpErrorResponse({ status: 403 }));
     else recheck.next(form);
