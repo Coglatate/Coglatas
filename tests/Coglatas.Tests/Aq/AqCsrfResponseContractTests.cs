@@ -47,8 +47,10 @@ public sealed class AqCsrfResponseContractTests
         const string route = "/api/v1/core/events";
         var knownResource = $"{route}/{Guid.NewGuid():D}/program-code/rotate";
         var malformedResource = $"{route}/malformed-resource-id/program-code/rotate";
-        await AssertSurveyRejectionAsync(client, knownResource);
-        await AssertSurveyRejectionAsync(client, malformedResource);
+        await AssertSurveyRejectionAsync(client, HttpMethod.Post, knownResource);
+        await AssertSurveyRejectionAsync(client, HttpMethod.Post, malformedResource);
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{route}/malformed-resource-id/reception-notice-subscription");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{route}/malformed-resource-id/survey-appearance");
 
         using var unrelated = await client.PostAsync("/api/v1/core/forms/unmarked-probe", content: null);
         Assert.Equal(HttpStatusCode.Forbidden, unrelated.StatusCode);
@@ -59,9 +61,10 @@ public sealed class AqCsrfResponseContractTests
         Assert.Equal(HttpStatusCode.MethodNotAllowed, unsupportedMethod.StatusCode);
     }
 
-    private static async Task AssertSurveyRejectionAsync(HttpClient client, string path)
+    private static async Task AssertSurveyRejectionAsync(HttpClient client, HttpMethod method, string path)
     {
-        using var response = await client.PostAsync(path, content: null);
+        using var request = new HttpRequestMessage(method, path);
+        using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         Assert.True(response.Headers.CacheControl?.NoStore);

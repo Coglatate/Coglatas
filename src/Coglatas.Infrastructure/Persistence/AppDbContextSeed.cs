@@ -31,6 +31,12 @@ public static class AppDbContextSeed
         TenancyOptions options,
         CancellationToken cancellationToken = default)
     {
+        var onPrem = options.AppMode == AppMode.OnPremSingleTenant;
+        if (onPrem && string.IsNullOrWhiteSpace(options.DefaultTenantSlug))
+        {
+            throw new InvalidOperationException("On-prem tenant seeding requires a configured default tenant slug.");
+        }
+
         var slug = string.IsNullOrWhiteSpace(options.DefaultTenantSlug)
             ? "default"
             : options.DefaultTenantSlug.Trim().ToLowerInvariant();
@@ -38,13 +44,31 @@ public static class AppDbContextSeed
         var tenant = await dbContext.Tenants.FirstOrDefaultAsync(candidate => candidate.Slug == slug, cancellationToken);
         if (tenant is not null)
         {
+            if (onPrem && (tenant.Status != TenantStatus.Active || tenant.DeletedAt.HasValue))
+            {
+                throw new InvalidOperationException("The configured on-prem tenant is inactive or deleted.");
+            }
+
             return tenant;
         }
 
-        tenant = await dbContext.Tenants.FirstOrDefaultAsync(cancellationToken);
-        if (tenant is not null)
+        if (onPrem)
         {
-            return tenant;
+            // Never bind subsequent bootstrap operations to an arbitrary existing
+            // tenant when the configured single-tenant identity does not match.
+            if (await dbContext.Tenants.AnyAsync(cancellationToken))
+            {
+                throw new InvalidOperationException("The configured on-prem tenant does not match the existing database.");
+            }
+        }
+        else
+        {
+            // Preserve the existing SaaS bootstrap selection contract.
+            tenant = await dbContext.Tenants.FirstOrDefaultAsync(cancellationToken);
+            if (tenant is not null)
+            {
+                return tenant;
+            }
         }
 
         tenant = new Tenant(DefaultTenantId)
@@ -118,6 +142,17 @@ public static class AppDbContextSeed
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
+
+        // Startup seeding must only create a missing identity. Reconciling an existing account would
+        // silently undo password rotation, deactivation, deletion, lockout, and role or membership revocation.
+        var normalizedEmail = email.Trim().ToUpperInvariant();
+        var userExists = await dbContext.Users
+            .IgnoreQueryFilters()
+            .AnyAsync(candidate => candidate.NormalizedEmail == normalizedEmail, cancellationToken);
+        if (userExists)
+        {
+            return;
+        }
 
         await EnsureBootstrapAdminAsync(
             dbContext,
