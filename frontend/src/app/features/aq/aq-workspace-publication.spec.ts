@@ -7,6 +7,29 @@ describe('Workspace Survey public lifecycle', () => {
   const root = 'forms/form/workspace-publication';
   const versions = { items: [{ id: 'version', versionNo: 1 }] };
 
+  it('reviews the active immutable version when it is outside the loaded versions page', () => {
+    const read = vi.fn((path: string) => {
+      if (path === root) return of({ formVersionId: 'active', versionNo: 5, receptionOpen: true, hasActivePublicCode: true });
+      if (path === 'forms/form/versions') return of({ items: [{ id: 'newer', versionNo: 7 }], nextCursor: 'older' });
+      if (path === 'forms/form/versions/active') return of({ id: 'active', versionNo: 2, fields: [{
+        fieldKey: 'feedback', label: 'Original feedback prompt', required: false,
+      }] });
+      return throwError(() => new Error(path));
+    });
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read } }] });
+    const fixture = TestBed.createComponent(AqWorkspacePublication);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.detectChanges();
+    const dom = fixture.nativeElement as HTMLElement;
+    expect(dom.querySelector('select')?.value).toBe('active');
+    expect(dom.querySelector('select')?.selectedOptions[0].textContent).toContain('公開中の設問の版');
+    [...dom.querySelectorAll('button')].find(button => button.textContent?.trim() === '選択した版を確認')!.click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('forms/form/versions/active');
+    expect(dom.textContent).toContain('Original feedback prompt');
+    expect(dom.textContent).not.toContain('公開を確定');
+  });
+
   it('uses the reviewed version and current publication revision through sharing and closure', async () => {
     const read = vi.fn((path: string) => {
       if (path === root) return of({ versionNo: 0, receptionOpen: false, hasActivePublicCode: false });

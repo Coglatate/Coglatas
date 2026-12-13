@@ -26,7 +26,7 @@ const copy = {
     open: 'The response link is active and reception is open.',
     closed: 'The response link is active and reception is closed.',
     version: 'Saved question versions', number: (n: number) => `Version ${n}`,
-    activeNumber: (n: number) => `Version ${n} (active)`, required: 'Required',
+    activeNumber: (n: number) => `Version ${n} (active)`, activeVersion: 'Active question version', required: 'Required',
     select: 'Select a version', more: 'Load more versions', publish: 'Review selected version',
     noVersions: 'Publish an immutable question version from the editor before activating a survey.',
     review: 'Activate this question version, then issue a response link to share the survey.',
@@ -48,7 +48,7 @@ const copy = {
     open: '回答リンクは有効で、回答を受け付けています。',
     closed: '回答リンクは有効です。回答の受付を終了しました。',
     version: '保存済みの設問の版', number: (n: number) => `第${n}版`,
-    activeNumber: (n: number) => `第${n}版（公開中）`, required: '必須',
+    activeNumber: (n: number) => `第${n}版（公開中）`, activeVersion: '公開中の設問の版', required: '必須',
     select: '版を選択', more: 'さらに版を表示', publish: '選択した版を確認',
     noVersions: '公開する前に、編集画面で設問の版を確定してください。',
     review: 'この設問の版を公開し、共有するための回答リンクを発行してください。',
@@ -83,11 +83,14 @@ const copy = {
           {{ !current.formVersionId ? labels().draft : !current.hasActivePublicCode ? labels().awaitingLink
             : current.receptionOpen ? labels().open : labels().closed }}
         </p>
-        @if (!versions().length) { <p>{{ labels().noVersions }}</p> }
+        @if (!versions().length && !current.formVersionId) { <p>{{ labels().noVersions }}</p> }
         <label>{{ labels().version }}
           <select [value]="selected()" [disabled]="busy() || failed()"
             (change)="chooseVersion($any($event.target).value)">
             <option value="">{{ labels().select }}</option>
+            @if (activeVersionOutsidePage(); as activeId) {
+              <option [value]="activeId" [selected]="activeId === selected()">{{ labels().activeVersion }}</option>
+            }
             @for (version of versions(); track version.id) {
               <option [value]="version.id" [selected]="version.id === selected()">
                 {{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().number(version.versionNo) }}
@@ -164,6 +167,10 @@ export class AqWorkspacePublication {
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly publication = signal<Publication | null>(null);
   protected readonly versions = signal<QuestionVersion[]>([]);
+  protected readonly activeVersionOutsidePage = computed(() => {
+    const id = this.publication()?.formVersionId;
+    return id && !this.versions().some(version => version.id === id) ? id : null;
+  });
   protected readonly selected = signal('');
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly review = signal<'publish' | 'entry' | 'reception' | null>(null);
@@ -196,7 +203,8 @@ export class AqWorkspacePublication {
 
   protected reviewVersion(): void {
     const versionId = this.selected();
-    if (!versionId || !this.versions().some(version => version.id === versionId)) return;
+    if (!versionId ||
+        (this.publication()?.formVersionId !== versionId && !this.versions().some(version => version.id === versionId))) return;
     this.beginReview(null);
     this.run(this.api.read<QuestionVersionDetail>(this.formPath() + '/versions/' + aqSegment(versionId)), version => {
       if (version.id !== versionId || this.selected() !== versionId) return;
