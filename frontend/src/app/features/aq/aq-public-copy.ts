@@ -29,6 +29,7 @@ const MESSAGES = {
   optionalNameMode: ['名前の入力は任意', 'Name is optional'],
   requiredNameMode: ['名前の入力が必要', 'Name is required'],
   name: ['お名前', 'Your name'],
+  enterName: ['名前を入力してください。', 'Enter your name.'],
   consent: ['ログイン中のアカウントと回答を関連付けることに同意します。', 'I agree to link my answers to my signed-in account.'],
   anonymousNotice: [
     '回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。',

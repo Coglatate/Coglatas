@@ -1,0 +1,34 @@
+.aq-response-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: stretch;
+  gap: .75rem;
+}
+
+.aq-page .aq-response-section, .aq-page-position {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aq-page-position {
+  color: var(--coglatas-color-text-secondary);
+}
+
+.aq-review-answers {
+  display: grid;
+  gap: .25rem;
+  margin: 0;
+}
+
+.aq-review-answers dt {
+  font-weight: 650;
+}
+
+.aq-review-answers dd {
+  margin: 0 0 .75rem;
+  white-space: pre-wrap;
+}
+
+.aq-name-error {
+  margin: 0;
+}

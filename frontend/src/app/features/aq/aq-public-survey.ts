@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
@@ -30,7 +30,7 @@ const REPLAY_DURATION_MS = 24 * 60 * 60 * 1000;
 @Component({
   imports: [AqDescriptionView, AqPublicLanguage, AqSurveyQuestion, AqSurveyThemeStyle],
   templateUrl: './aq-public-survey.html',
-  styleUrl: './aq-page.css',
+  styleUrls: ['./aq-page.css', './aq-public-survey.css'],
 })
 export class AqPublicSurvey {
   protected readonly i18n = inject(I18nService);
@@ -41,6 +41,7 @@ export class AqPublicSurvey {
   protected readonly answers = signal<ReadonlyMap<string, AnswerValue>>(new Map());
   protected readonly displayName = signal('');
   protected readonly consent = signal(false);
+  protected readonly invalidName = signal(false);
   protected readonly state = signal<SubmissionState>('ready');
   protected readonly marked = signal(false);
   protected readonly invalidFields = signal<ReadonlySet<string>>(new Set());
@@ -66,6 +67,7 @@ export class AqPublicSurvey {
   protected readonly responsePage = computed(() => this.pages()[this.pageIndex()]);
   private readonly outcome = viewChild<ElementRef<HTMLElement>>('outcome');
   private readonly responseForm = viewChild<ElementRef<HTMLFormElement>>('responseForm');
+  private readonly injector = inject(Injector);
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   private code = '';
@@ -88,7 +90,7 @@ export class AqPublicSurvey {
       this.formChanged.set(false);
       this.submissionClosedReason.set(undefined);
       this.answers.set(new Map());
-      this.displayName.set('');
+      this.setDisplayName('');
       this.consent.set(false);
       this.invalidFields.set(new Set());
       this.state.set('ready');
@@ -173,7 +175,7 @@ export class AqPublicSurvey {
   protected reloadPublication(): void {
     if (this.state() !== 'publicationChanged') return;
     this.answers.set(new Map());
-    this.displayName.set('');
+    this.setDisplayName('');
     this.consent.set(false);
     this.invalidFields.set(new Set());
     this.formChanged.set(true);
@@ -264,10 +266,24 @@ export class AqPublicSurvey {
     });
   }
 
+  protected setDisplayName(value: string): void {
+    this.displayName.set(value);
+    this.invalidName.set(false);
+  }
+
   protected openResponsePage(index: number): void {
     if (index < 0 || index >= this.pages().length) return;
     this.pageIndex.set(index);
-    setTimeout(() => this.responseForm()?.nativeElement.focus());
+    this.focusResponse('#aq-response-section');
+  }
+
+  private focusResponse(selector: string): void {
+    const generation = this.generation;
+    afterNextRender(() => {
+      if (generation !== this.generation) return;
+      const form = this.responseForm()?.nativeElement;
+      (form?.querySelector<HTMLElement>(selector) ?? form)?.focus();
+    }, { injector: this.injector });
   }
 
   protected submit(event: Event): void {
@@ -283,12 +299,15 @@ export class AqPublicSurvey {
     this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
     const name = survey.nameMode === 'anonymous' ? '' : this.displayName().trim();
     if (survey.nameMode === 'requiredName' && !name) {
-      if (this.pageIndex() !== 0) this.openResponsePage(0);
+      this.invalidName.set(true);
+      this.pageIndex.set(0);
+      this.focusResponse('#aq-respondent-name');
       return;
     }
     if (invalid.length) {
       const invalidPage = this.pages().findIndex(page => page.fields.includes(invalid[0]));
-      if (invalidPage !== this.pageIndex()) this.openResponsePage(invalidPage);
+      this.pageIndex.set(invalidPage);
+      this.focusResponse('fieldset[aria-invalid="true"]');
       return;
     }
     if (hasNextPage) {
@@ -321,7 +340,7 @@ export class AqPublicSurvey {
     if (this.state() !== 'review') return;
     this.reviewBody.set(null);
     this.state.set('ready');
-    setTimeout(() => this.responseForm()?.nativeElement.focus());
+    this.focusResponse('#aq-response-section');
   }
 
   protected confirm(): void {

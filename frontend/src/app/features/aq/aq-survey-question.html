@@ -1,5 +1,6 @@
 @let question = field();
-<fieldset class="aq-question" [disabled]="disabled()" [attr.aria-describedby]="invalid() ? errorId() : null">
+<fieldset class="aq-question" [disabled]="disabled()" [attr.tabindex]="invalid() ? -1 : null"
+  [attr.aria-invalid]="invalid() ? true : null" [attr.aria-describedby]="invalid() ? errorId() : null">
   <legend><span class="aq-question-number" aria-hidden="true">{{ index() + 1 }}.</span> {{ label() }} @if (question.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
   @switch (question.type) {
     @case ('text') {

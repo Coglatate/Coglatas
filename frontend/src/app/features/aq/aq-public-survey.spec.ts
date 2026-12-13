@@ -182,6 +182,50 @@ describe('AqPublicSurvey', () => {
     expect(root.querySelector('app-aq-description')).toBeNull();
   });
 
+  it('focuses the validation error in the current section and restores section heading focus after correction', async () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      nameMode: 'requiredName',
+      fields: [
+        { fieldKey: 'choice', label: 'Preferences', type: 'multipleChoice', required: true,
+          options: [{ optionKey: 'email', label: 'Email' }],
+          constraints: { section: { sectionKey: 'intro', label: 'Introduction' } } },
+        { ...survey.fields[0], constraints: { section: { sectionKey: 'finish', label: 'Finish' } } },
+      ],
+    } });
+    fixture.detectChanges();
+
+    const submit = async () => {
+      root.querySelector('form')!.requestSubmit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    const name = root.querySelector<HTMLInputElement>('#aq-respondent-name')!;
+    name.value = '   ';
+    name.dispatchEvent(new Event('input'));
+    await submit();
+    expect(root.ownerDocument.activeElement).toBe(name);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(root.querySelector('#aq-respondent-name-error')?.textContent).toBe(AQ_PUBLIC_COPY.ja.enterName);
+
+    name.value = 'Respondent';
+    name.dispatchEvent(new Event('input'));
+    await submit();
+    const invalid = root.querySelector('fieldset[aria-invalid="true"]')!;
+    expect(root.ownerDocument.activeElement).toBe(invalid);
+    expect(root.ownerDocument.getElementById(invalid.getAttribute('aria-describedby')!)?.textContent).toBe(AQ_PUBLIC_COPY.ja.invalid);
+    expect(name.hasAttribute('aria-invalid')).toBe(false);
+
+    root.querySelector<HTMLInputElement>('form input[type="checkbox"]')!.click();
+    await submit();
+    expect(root.ownerDocument.activeElement).toBe(root.querySelector('#aq-response-section'));
+    expect(root.querySelector('#aq-response-section')?.textContent).toBe('Finish');
+    http.expectNone('/api/security/csrf-token');
+  });
+
   it('retains answers across published sections and submits in snapshot order', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;
