@@ -24,8 +24,13 @@ export class AqDraftToolbar {
   protected readonly copy = computed(() => aqDraftEditorLabels[this.i18n.locale()]);
   protected readonly types = Object.keys(aqDraftEditorLabels.en.types) as SurveyField['type'][];
   private readonly typePicker = viewChild.required<ElementRef<HTMLSelectElement>>('questionTypePicker');
+  private readonly addSectionButton = viewChild.required<ElementRef<HTMLButtonElement>>('addSectionButton');
 
   focusQuestionType(): void {
     this.typePicker().nativeElement.focus();
+  }
+
+  focusAddSection(): void {
+    this.addSectionButton().nativeElement.focus();
   }
 }
