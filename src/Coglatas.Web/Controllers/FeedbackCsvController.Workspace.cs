@@ -56,6 +56,24 @@ public sealed partial class FeedbackCsvController
         return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
     }
 
+    [HttpPost(WorkspaceExport + "/cancel")]
+    [RequestSizeLimit(4096)]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvStatus>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    public async Task<IActionResult> CancelWorkspaceExport(Guid formId, Guid id, CancellationToken ct)
+    {
+        if (workspaceExports is null)
+            return WorkspaceExportsUnavailable();
+        var result = await workspaceExports.CancelWorkspaceAsync(formId, id, ct);
+        return result.IsSuccess
+            ? Ok(ApiEnvelope.Success(HttpContext, new FeedbackCsvStatus(id, "cancelled", null)
+            {
+                AttemptCount = result.Value!.AttemptCount
+            }))
+            : Fail(result);
+    }
+
     [HttpPost(WorkspaceExport + "/download-grants")]
     [RequiresAqProtectedIdempotencyKey]
     [RequestSizeLimit(4096)]
