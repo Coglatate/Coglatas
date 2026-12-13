@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
+using Coglatas.Domain.Entities;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Antiforgery;
@@ -116,6 +117,19 @@ public sealed class AqPublicSurveyController(
 
         var form = await surveys.ReadFormAsync(code, cancellationToken, requestAttempt: attemptProtocol == "1");
         return form is null ? Fail("NotFound") : Ok(ApiEnvelope.Success(HttpContext, form));
+    }
+
+    [HttpGet("surveys/{code}/header/{headerId:guid}")]
+    [EnableRateLimiting(HttpSecurityPolicy.AqPublicReadRateLimitPolicy)]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, SurveyPublishedHeader.ContentType)]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetHeaderImage(string code, Guid headerId, CancellationToken cancellationToken)
+    {
+        if (!IsEnabled())
+            return Fail("NotFound");
+
+        var content = await surveys.ReadHeaderImageAsync(code, headerId, cancellationToken);
+        return content is null ? Fail("NotFound") : File(content, SurveyPublishedHeader.ContentType);
     }
 
     [HttpPost("surveys/{code}/submissions")]

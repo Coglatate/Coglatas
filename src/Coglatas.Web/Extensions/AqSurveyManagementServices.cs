@@ -1,5 +1,7 @@
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence;
+using Coglatas.Web.Security;
 
 namespace Coglatas.Web.Extensions;
 
@@ -21,5 +23,7 @@ public static class AqSurveyManagementServices
             provider.GetRequiredService<IConfiguration>().GetValue<bool>(AqTestPublicationPolicy.ConfigurationKey)));
         services.AddScoped<AqReceptionStopNoticeProcessor>();
         services.AddScoped<AqSurveyManagementService>();
+        services.AddSingleton<IAqPublishedHeaderNormalizer, AqPublishedHeaderNormalizer>();
+        services.AddSingleton<IAqHeaderReviewCodec, AqHeaderReviewCodec>();
     }
 }

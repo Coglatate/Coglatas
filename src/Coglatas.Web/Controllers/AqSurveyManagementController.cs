@@ -345,6 +345,17 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> WorkspaceSurveyPublication(Guid formId, CancellationToken ct) =>
         Respond(await service.GetWorkspacePublicationAsync(formId, ct));
 
+    [HttpGet("forms/{formId:guid}/workspace-publication/header-review")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceHeaderReview>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ReviewWorkspaceHeader(Guid formId, Guid formVersionId, CancellationToken ct) =>
+        Respond(await service.ReviewWorkspaceHeaderAsync(formId, formVersionId, ct));
+
+    [HttpDelete("forms/{formId:guid}/workspace-publication/header")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> RevokeWorkspaceHeader(Guid formId, long expectedVersionNo, CancellationToken ct) =>
+        Respond(await service.RevokeWorkspaceHeaderAsync(formId, expectedVersionNo, ct));
+
     [HttpGet("forms/{formId:guid}/workspace-publication/history")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqWorkspaceSurveyPublicationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceSurveyPublicationHistory(Guid formId, CancellationToken ct,

@@ -22,8 +22,14 @@ public sealed partial class AqPublicSurveyService
             "回答は閲覧権限のある担当者に表示されます。自由記述には個人情報を書かないでください。",
             reason, DescriptionMarkdown: survey.Definition.Description,
             Theme: ToPublicTheme(survey.Version.ReadWorkspaceAppearance()?.Theme),
-            BranchSnapshot: ToPublicBranchSnapshot(survey.Version.ReadWorkspaceBranches()));
+            BranchSnapshot: ToPublicBranchSnapshot(survey.Version.ReadWorkspaceBranches()),
+            HeaderImage: survey.HeaderImage);
     }
+
+    public Task<byte[]?> ReadHeaderImageAsync(string code, Guid headerId, CancellationToken token) =>
+        workspaceSurveys is not null && headerId != Guid.Empty
+            ? workspaceSurveys.ReadWorkspaceSurveyHeaderAsync(Hash(code), headerId, token)
+            : Task.FromResult<byte[]?>(null);
 
     private AqPublicWriteDecision DecideWorkspaceSubmission(AqWorkspacePublicSurvey survey, SubmissionIdempotency? receipt,
         AqPublicSubmissionInput input, string requestId)
