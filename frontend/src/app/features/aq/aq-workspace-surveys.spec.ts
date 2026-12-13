@@ -187,6 +187,22 @@ describe('AQ workspace survey forms', () => {
     expect(dirty()).toBe(true);
   });
 
+  it('keeps newer keyboard focus when a metadata save receipt arrives after a view change', () => {
+    const pending = new Subject();
+    const { draft, fixture, form, root, submit, view } = openEditorMetadata(vi.fn().mockReturnValue(pending));
+    form.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
+    submit();
+    const questions = view('Questions');
+    questions.focus();
+    questions.click();
+    fixture.detectChanges();
+
+    pending.next({ ...draft, title: 'Saved while away' });
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(questions);
+    expect(root.querySelector<HTMLElement>('section[aria-label="Settings"]')?.hidden).toBe(true);
+  });
+
   it.each([409, 503])('keeps metadata edits after a failed save (%i) unless the author confirms reload', status => {
     const { change, dirty, form, submit, fixture, root, read } =
       openEditorMetadata(vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status }))));
