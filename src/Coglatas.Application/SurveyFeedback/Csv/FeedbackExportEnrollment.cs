@@ -7,5 +7,5 @@ public interface IFeedbackExportEnrollment
 {
     const string AuditAction = "SurveyFeedbackStoredExportRequested";
 
-    Task StageAsync(SurveyFeedbackExportRequest request, PresentationFeedbackScope scope, CancellationToken token);
+    Task StageAsync(SurveyFeedbackExportRequest request, FeedbackExportScope scope, CancellationToken token);
 }

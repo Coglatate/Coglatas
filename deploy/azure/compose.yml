@@ -15,6 +15,7 @@ services:
       Tenancy__AllowTenantSwitching: "false"
       Tenancy__SeedOnStartup: "true"
       AQ__EnablePublicSurveys: ${AQ_ENABLE_PUBLIC_SURVEYS:-false}
+      AQ__EnableWorkspaceSurveyExports: ${AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS:-false}
       FileStorage__Provider: LocalFileSystem
       FileStorage__RootPath: /app/storage/uploads
       DataProtection__KeysPath: /app/data/protection-keys

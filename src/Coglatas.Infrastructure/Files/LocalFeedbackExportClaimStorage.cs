@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Coglatas.Infrastructure.Files;
 
 /// <summary>
-/// Inactive single-host storage adapter. Both staging and cleanup must use
+/// Single-host storage adapter. Both staging and cleanup must use
 /// this adapter against the same dedicated, trusted local root. The permanent
 /// lock file is also the retirement marker, so retry or process termination
 /// cannot make a sealed claim writable again.
@@ -148,12 +148,27 @@ public sealed class LocalFeedbackExportClaimStorage : IFileStorageService, IFeed
         if (new FileInfo(Path.Combine(root, artifactKey)).LinkTarget is not null)
             throw new NotSupportedException("Claim storage does not support filesystem links.");
 
-        for (DirectoryInfo? path = new(claimDirectory); path is not null; path = path.Parent)
+        EnsureNoDirectoryLinks(claimDirectory);
+        return claimDirectory;
+    }
+
+    public static void ValidateRoot(string root)
+    {
+        if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(root))
+            throw new NotSupportedException("Claim storage requires a dedicated Linux local filesystem.");
+
+        var fullPath = Path.GetFullPath(root);
+        EnsureLocalMount(fullPath, DriveInfo.GetDrives());
+        EnsureNoDirectoryLinks(fullPath);
+    }
+
+    private static void EnsureNoDirectoryLinks(string directory)
+    {
+        for (DirectoryInfo? path = new(directory); path is not null; path = path.Parent)
         {
             if (path.LinkTarget is not null)
                 throw new NotSupportedException("Claim storage does not support filesystem links.");
         }
-        return claimDirectory;
     }
 
     private static void EnsureLocalMount(string path, DriveInfo[] mounts)

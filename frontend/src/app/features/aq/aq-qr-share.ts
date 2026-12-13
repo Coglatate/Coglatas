@@ -47,6 +47,7 @@ export class AqQrShare {
   readonly campaignId = input('');
   readonly targetId = input('');
   readonly eventId = input('');
+  readonly workspaceSurveyId = input('');
   readonly programRevision = input(0);
   readonly projectId = input('');
   readonly suspended = input(false);
@@ -71,9 +72,11 @@ export class AqQrShare {
     const target = this.targetId();
     const revision = this.programRevision();
     const generation = this.generation;
-    return this.readSnapshot(event, campaign, target).pipe(map(value => {
+    const workspaceSurvey = this.workspaceSurveyId();
+    return this.readSnapshot(event, campaign, target, workspaceSurvey).pipe(map(value => {
       if (this.suspended() || this.generation !== generation ||
           this.eventId() !== event || this.campaignId() !== campaign || this.targetId() !== target ||
+          this.workspaceSurveyId() !== workspaceSurvey ||
           this.programRevision() !== revision || !validAqQrShare(value, !!event)) {
         throw new Error('The public link is unavailable');
       }
@@ -86,6 +89,7 @@ export class AqQrShare {
   private lastCampaign = '';
   private lastTarget = '';
   private lastEvent = '';
+  private lastWorkspaceSurvey = '';
   private projection: { dialog: HTMLDialogElement; surface: HTMLElement } | null = null;
 
   constructor() {
@@ -93,13 +97,16 @@ export class AqQrShare {
       const campaign = this.campaignId();
       const target = this.targetId();
       const event = this.eventId();
+      const workspaceSurvey = this.workspaceSurveyId();
       this.programRevision();
       this.refreshVersion();
       const suspended = this.suspended();
-      const changed = this.lastCampaign !== campaign || this.lastTarget !== target || this.lastEvent !== event;
+      const changed = this.lastCampaign !== campaign || this.lastTarget !== target || this.lastEvent !== event ||
+        this.lastWorkspaceSurvey !== workspaceSurvey;
       this.lastCampaign = campaign;
       this.lastTarget = target;
       this.lastEvent = event;
+      this.lastWorkspaceSurvey = workspaceSurvey;
       const generation = ++this.generation;
       this.share.set(null);
       this.projectShareOpen.set(false);
@@ -111,10 +118,10 @@ export class AqQrShare {
       this.notice.set(null);
       this.error.set(null);
       this.unavailable.set(false);
-      const canRead = !suspended && (!!event || (!!campaign && !!target));
+      const canRead = !suspended && (!!event || !!workspaceSurvey || (!!campaign && !!target));
       this.loading.set(canRead);
       if (!canRead) return;
-      const subscription = this.readSnapshot(event, campaign, target).subscribe({
+      const subscription = this.readSnapshot(event, campaign, target, workspaceSurvey).subscribe({
         next: value => {
           if (generation !== this.generation) return;
           this.loading.set(false);
@@ -136,7 +143,9 @@ export class AqQrShare {
     });
   }
 
-  private readSnapshot(event: string, campaign: string, target: string) {
+  private readSnapshot(event: string, campaign: string, target: string, workspaceSurvey: string) {
+    if (workspaceSurvey)
+      return this.api.read<AqQrShareData>('forms/' + aqSegment(workspaceSurvey) + '/workspace-publication/qr-share');
     return event
       ? this.api.read<{ title: string; programUrl: string; pngBase64: string }>(
         'events/' + aqSegment(event) + '/program-code/qr-share').pipe(
@@ -156,6 +165,7 @@ export class AqQrShare {
     const event = this.eventId();
     const campaign = this.campaignId();
     const target = this.targetId();
+    const workspaceSurvey = this.workspaceSurveyId();
     this.clearMessages();
     try {
       await navigator.clipboard.writeText(share.surveyUrl);
@@ -164,10 +174,10 @@ export class AqQrShare {
       return;
     }
     if (generation !== this.generation || this.suspended() || event !== this.eventId() ||
-        campaign !== this.campaignId() || target !== this.targetId()) return;
+        campaign !== this.campaignId() || target !== this.targetId() || workspaceSurvey !== this.workspaceSurveyId()) return;
 
     this.notice.set(event ? 'programCopied' : 'targetCopied');
-    if (!event && share.codeGenerationRef) {
+    if (!event && !workspaceSurvey && share.codeGenerationRef) {
       const path = 'survey-campaigns/' + aqSegment(campaign) + '/targets/' + aqSegment(target) + '/link-copy';
       this.api.command<boolean>('POST', path, { codeGenerationRef: share.codeGenerationRef }).subscribe({
         error: () => {

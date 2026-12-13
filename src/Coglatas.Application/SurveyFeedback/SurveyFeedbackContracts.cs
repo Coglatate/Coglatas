@@ -81,6 +81,17 @@ public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuest
 
 public sealed record FeedbackSummaryInput(long Count, IReadOnlyList<FeedbackValueSnapshot> Values);
 
+public sealed record WorkspaceSurveyResponseSnapshot(Guid Id, DateTimeOffset SubmittedAt,
+    IReadOnlyList<FeedbackValueSnapshot> Answers);
+
+public interface IWorkspaceSurveyResultsRepository
+{
+    Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadWorkspaceResponsesAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, FeedbackPagePosition? after, int take, CancellationToken token);
+    Task<FeedbackSummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, CancellationToken token);
+}
+
 public interface ISurveyFeedbackRepository
 {
     Task<PresentationFeedbackScope?> GetScopeAsync(Guid tenantId, Guid presentationId, CancellationToken cancellationToken);
