@@ -562,6 +562,45 @@ describe('AqPublicSurvey', () => {
     }
   });
 
+  it('renders pinned localized instructions with effective content language independently of the UI locale', () => {
+    const i18n = TestBed.inject(I18nService);
+    const originalLocale = i18n.locale();
+    i18n.setLocale('ja');
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    const translated: PublicSurvey = {
+      ...survey,
+      descriptionMarkdown: 'Legacy live instructions',
+      contentLocalization: { defaultLanguage: 'en', defaultInstructions: 'Pinned base instructions', instructionsJa: '**日本語の説明**' },
+      fields: [{ fieldKey: 'item', label: 'Base label', type: 'text', required: false,
+        constraints: { labelTranslations: { en: 'Default language label' } } }],
+    };
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: translated });
+    fixture.detectChanges();
+
+    try {
+      const root = fixture.nativeElement as HTMLElement;
+      const description = root.querySelector('app-aq-description')!;
+      expect(description.querySelector('strong')?.textContent).toBe('日本語の説明');
+      expect(description.getAttribute('lang')).toBe('ja');
+      expect(root.querySelector('main')?.lang).toBe('ja');
+      expect(root.querySelector('legend span[lang="en"]')?.textContent).toBe('Default language label');
+      const answer = root.querySelector('textarea')!;
+      answer.value = 'same answer';
+      answer.dispatchEvent(new Event('input'));
+      i18n.setLocale('en');
+      fixture.detectChanges();
+
+      expect(description.textContent).toContain('Pinned base instructions');
+      expect(description.getAttribute('lang')).toBe('en');
+      expect(root.textContent).not.toContain('Legacy live instructions');
+      expect(answer.value).toBe('same answer');
+      http.expectNone('/api/v1/public/surveys/survey-code');
+    } finally {
+      i18n.setLocale(originalLocale);
+    }
+  });
+
   it('renders versioned translations with per-label fallback and submits stable keys after switching', () => {
     const i18n = TestBed.inject(I18nService);
     const originalLocale = i18n.locale();

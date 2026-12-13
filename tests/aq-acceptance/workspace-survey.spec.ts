@@ -83,6 +83,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const draftTitle = 'Synthetic Workshop ' + randomUUID();
   const title = draftTitle + ' revised';
   const instructions = 'Select one activity.';
+  const japaneseInstructions = '活動を一つ選択してください。';
   await page.getByTestId('aq-create-form').click();
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(draftTitle);
   const creatingForm = responseFor(page, 'POST', forms);
@@ -100,9 +101,14 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });
   await metadata.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
   await metadata.getByRole('textbox', { name: '説明（任意）', exact: true }).fill(instructions);
+  await metadata.getByRole('combobox', { name: 'コンテンツの既定言語', exact: true }).selectOption('en');
+  await metadata.getByRole('textbox', { name: '回答者向けの日本語の説明（任意）', exact: true }).fill(japaneseInstructions);
   const editingForm = responseFor(page, 'PATCH', formPath + '/metadata');
   await metadata.getByRole('button', { name: '下書きの詳細を保存' }).click();
-  expect(await read(await editingForm, 200)).toMatchObject({ id: form.id, title, description: instructions });
+  expect(await read(await editingForm, 200)).toMatchObject({
+    id: form.id, title, description: instructions,
+    contentSettings: { defaultLanguage: 'en', instructionsJa: japaneseInstructions },
+  });
   await expect(page.getByText('フォームの詳細を保存しました。', { exact: true })).toBeVisible();
 
   checkpoint('author-questions');
@@ -188,10 +194,20 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   try {
     await guest.goto(url.href, { waitUntil: 'domcontentloaded' });
     await expect(guest.getByRole('heading', { name: title })).toBeVisible();
-    await expect(guest.getByText(instructions, { exact: true })).toBeVisible();
+    const description = guest.locator('app-aq-description');
+    await expect(description).toHaveAttribute('lang', 'ja');
+    await expect(description.getByText(japaneseInstructions, { exact: true })).toBeVisible();
     const reviewAnswers = guest.getByRole('button', { name: '回答を確認', exact: true });
     await expect(reviewAnswers).toHaveCSS('background-color', 'rgb(20, 60, 117)');
-    await guest.getByRole('radio', { name: 'Robotics', exact: true }).check();
+    const robotics = guest.getByRole('radio', { name: 'Robotics', exact: true });
+    await robotics.check();
+    await guest.getByRole('combobox', { name: '表示言語', exact: true }).selectOption('en');
+    await expect(description).toHaveAttribute('lang', 'en');
+    await expect(description.getByText(instructions, { exact: true })).toBeVisible();
+    await expect(robotics).toBeChecked();
+    await guest.getByRole('combobox', { name: 'Display language', exact: true }).selectOption('ja');
+    await expect(description.getByText(japaneseInstructions, { exact: true })).toBeVisible();
+    await expect(robotics).toBeChecked();
     await reviewAnswers.click();
     const review = guest.getByRole('region', { name: '回答を確認', exact: true });
     await expect(review.getByText('Robotics', { exact: true })).toBeVisible();

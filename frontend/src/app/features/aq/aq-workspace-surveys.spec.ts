@@ -265,7 +265,7 @@ describe('AQ workspace survey forms', () => {
     const { change, dirty, draft, submit, fixture, root, read } = openEditorMetadata(vi.fn().mockReturnValue(pending));
     const description = root.querySelector<HTMLTextAreaElement>('.aq-form-settings textarea')!;
     expect(description.getAttribute('aria-describedby')).toBe('aq-survey-instructions-help');
-    expect(root.querySelector('#aq-survey-instructions-help')?.textContent).toContain('Shown at the top of the public survey.');
+    expect(root.querySelector('#aq-survey-instructions-help')?.textContent).toContain('Published versions with a content language use their saved copy.');
     const editor = root.querySelector('app-aq-workspace-draft-editor');
     submit();
     expect(dirty()).toBe(true);
@@ -683,6 +683,36 @@ describe('AQ workspace survey forms', () => {
       confirmation: { expectedMessage: draft.confirmationMessage, message: updated.confirmationMessage },
     });
   });
+  it('saves the reviewed default content language and translations without replacing live instructions', () => {
+    const draft = { id: 'draft', title: 'Original draft', description: 'Live instructions', versionNo: 1 };
+    const contentSettings = { defaultLanguage: 'ja', instructionsJa: '日本語の説明', instructionsEn: 'Read this first' };
+    const updated = { ...draft, contentSettings };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [draft] })).mockReturnValueOnce(of({ items: [updated] }));
+    const command = vi.fn().mockReturnValue(of(updated));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft details · Original draft"]')!.click();
+    fixture.detectChanges();
+
+    const form = root.querySelector<HTMLFormElement>('li form')!;
+    const locale = form.querySelector<HTMLSelectElement>('select[aria-describedby="aq-survey-localization-help"]')!;
+    locale.value = 'ja';
+    locale.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const japanese = form.querySelector<HTMLTextAreaElement>('textarea[lang="ja"]')!;
+    const english = form.querySelector<HTMLTextAreaElement>('textarea[lang="en"]')!;
+    japanese.value = contentSettings.instructionsJa;
+    english.value = ` ${contentSettings.instructionsEn} `;
+    japanese.dispatchEvent(new Event('input'));
+    english.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/draft/metadata', {
+      expectedTitle: draft.title, expectedDescription: draft.description, title: draft.title, description: draft.description,
+      contentSettings: { expected: null, settings: contentSettings },
+    });
+  });
+
   it('reopens a selected draft only after fresh authorization for the same actor', () => {
     const renewedPage = new Subject();
     const cataloguePath = 'workspaces/workspace/survey-forms/survey';

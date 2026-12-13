@@ -271,9 +271,9 @@
       </div>
       @if (presentationView() === 'grid') {
         @if (presentationGridRows().length || presentationList().loading()) {
-          <app-data-grid data-testid="aq-presentation-grid" [ariaLabel]="presentationCopy.presentations"
+          <app-data-grid class="aq-presentation-data-grid" data-testid="aq-presentation-grid" [ariaLabel]="presentationCopy.presentations"
             [rows]="presentationGridRows()" [columns]="presentationGridColumns()" [loading]="presentationList().loading()"
-            [stickyHeader]="true" [pagination]="false" [showPageLimit]="false" [rowHeight]="72" (actionInvoked)="handlePresentationGridAction($event)" />
+            [stickyHeader]="true" [pagination]="false" [showPageLimit]="false" [rowHeight]="112" (actionInvoked)="handlePresentationGridAction($event)" />
         } @else if (!failed()) {
           <p role="status">{{ presentationSearch() ? presentationCopy.presentationSearchEmpty : presentationCopy.presentationEmpty }}</p>
         }

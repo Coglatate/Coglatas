@@ -1,7 +1,7 @@
 @let question = field();
 <fieldset class="aq-question" [disabled]="disabled()" [attr.tabindex]="invalid() ? -1 : null"
   [attr.aria-invalid]="invalid() ? true : null" [attr.aria-describedby]="describedBy()">
-  <legend><span class="aq-question-number" aria-hidden="true">{{ index() + 1 }}.</span> {{ label() }} @if (question.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
+  <legend><span class="aq-question-number" aria-hidden="true">{{ index() + 1 }}.</span> <span [attr.lang]="labelLanguage(question.constraints?.labelTranslations)">{{ label() }}</span> @if (question.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
   @if (hints().length) {
     <ul class="aq-question-hints" [id]="hintId()">
       @for (hint of hints(); track hint[0]) {
@@ -30,13 +30,13 @@
       @for (option of question.options ?? []; track option.optionKey) {
         <label><input type="radio" [name]="controlName()" [required]="question.required"
           [checked]="answer() === option.optionKey"
-          (change)="answerChanged.emit(option.optionKey)"> {{ displayLabel(option.label, option.labelTranslations) }}</label>
+          (change)="answerChanged.emit(option.optionKey)"> <span [attr.lang]="labelLanguage(option.labelTranslations)">{{ displayLabel(option.label, option.labelTranslations) }}</span></label>
       }
     }
     @case ('multipleChoice') {
       @for (option of question.options ?? []; track option.optionKey) {
         <label><input type="checkbox" [checked]="chosen(option.optionKey)"
-          (change)="selectChoice(option.optionKey, $any($event.target).checked)"> {{ displayLabel(option.label, option.labelTranslations) }}</label>
+          (change)="selectChoice(option.optionKey, $any($event.target).checked)"> <span [attr.lang]="labelLanguage(option.labelTranslations)">{{ displayLabel(option.label, option.labelTranslations) }}</span></label>
       }
     }
     @default {

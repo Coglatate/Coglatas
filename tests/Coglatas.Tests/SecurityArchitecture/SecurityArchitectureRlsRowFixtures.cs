@@ -77,6 +77,11 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             "SELECT to_regclass('public.survey_feedback_export_artifact_reservations') IS NOT NULL");
         var hasStoredGrants = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
             "SELECT to_regclass('public.survey_feedback_export_stored_grants') IS NOT NULL");
+        var hasWorkspaceContentLocalization = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'form_versions'
+                  AND column_name = 'WorkspaceLocalizedContentSnapshotJson')
+            """);
         var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts,
             hasArtifactReservations, hasStoredGrants);
         if (survey is not null)
@@ -120,7 +125,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
 
                 try
                 {
-                    await InsertAsync(database, InsertCommand(type, rows[type], historicalForms, mainSurveyBaseline: mainSurveyBaseline));
+                    await InsertAsync(database, InsertCommand(type, rows[type], historicalForms, mainSurveyBaseline: mainSurveyBaseline,
+                        hasWorkspaceContentLocalization: hasWorkspaceContentLocalization));
                     saved.Add(type);
                     if (survey is not null && rows[type] is PublishedSurveySchema)
                         await PublishSurveyTargetAsync(database, survey);
@@ -156,7 +162,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             {
                 row.CreatedAt = now;
                 await InsertAsync(database, InsertCommand(db.Model.FindEntityType(row.GetType())!, row, historicalForms,
-                    mainSurveyBaseline: mainSurveyBaseline, hasWorkspaceSubmissionReview: hasWorkspaceSubmissionReview));
+                    mainSurveyBaseline: mainSurveyBaseline, hasWorkspaceSubmissionReview: hasWorkspaceSubmissionReview,
+                    hasWorkspaceContentLocalization: hasWorkspaceContentLocalization));
             }
             byTable["workspace_survey_publications"] = publication;
             if (mainSurveyBaseline)
@@ -171,7 +178,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
 
         var insert = target is null
             ? await SeedSqlAdaptersAsync(database, byTable, tenant, insertTarget)
-            : InsertCommand(target, rows[target], historicalForms);
+            : InsertCommand(target, rows[target], historicalForms, hasWorkspaceContentLocalization: hasWorkspaceContentLocalization);
         return new Seed(tenant, byTable, insert);
     }
 
@@ -348,7 +355,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
     }
 
     private static RowSql InsertCommand(IEntityType type, object row, bool historicalForms,
-        bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false, bool hasWorkspaceSubmissionReview = true)
+        bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false, bool hasWorkspaceSubmissionReview = true,
+        bool hasWorkspaceContentLocalization = true)
     {
         var table = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
@@ -358,6 +366,9 @@ internal static partial class SecurityArchitectureRlsRowFixtures
                 nameof(SurveyPublishedHeader.SurveyTargetId) or nameof(SurveyPublishedHeader.PublishedSurveySchemaId))
             && !(!hasWorkspaceSubmissionReview && row is WorkspaceSurveyPublication &&
                 property.Name == nameof(WorkspaceSurveyPublication.RequiresConfirmation))
+            && !((mainSurveyBaseline || !hasWorkspaceContentLocalization) && (row, property.Name) is
+                (FormDefinition, nameof(FormDefinition.WorkspaceContentSettingsJson)) or
+                (FormVersion, nameof(FormVersion.WorkspaceLocalizedContentSnapshotJson)))
             && !(mainSurveyBaseline && (row, property.Name) is
                 (FormDefinition, nameof(FormDefinition.WorkspaceConfirmationMessage)) or
                 (FormVersion, nameof(FormVersion.WorkspaceConfirmationMessage) or nameof(FormVersion.WorkspaceAppearanceSnapshotJson)

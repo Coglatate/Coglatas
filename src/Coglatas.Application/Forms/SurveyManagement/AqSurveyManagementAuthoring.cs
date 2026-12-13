@@ -179,9 +179,11 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqFormSummary>("Supply a title of at most 200 characters and a description of at most 4000 characters.");
 
             var expectedVersion = request.ExpectedVersionNo ?? 1;
+            var previousContent = form.ReadWorkspaceContentSettings();
             if (form.VersionNo != expectedVersion || form.Status != FormStatus.Draft ||
                 form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription ||
-                request.Confirmation is { } expected && form.WorkspaceConfirmationMessage != expected.ExpectedMessage)
+                request.Confirmation is { } expected && form.WorkspaceConfirmationMessage != expected.ExpectedMessage ||
+                request.ContentSettings is { } content && previousContent != content.Expected)
                 return Conflict<AqFormSummary>("Reload the current survey before editing its details.");
 
             var title = request.Title.Trim();
@@ -198,12 +200,29 @@ public sealed partial class AqSurveyManagementService
                     return Invalid<AqFormSummary>("The confirmation message must be plain text of at most 1000 characters.");
                 }
             }
-            if (title != form.Title || description != form.Description || previousMessage != form.WorkspaceConfirmationMessage)
+            if (request.ContentSettings is { } contentChange)
+            {
+                try
+                {
+                    form.SetWorkspaceContentSettings(expectedVersion, contentChange.Settings);
+                }
+                catch (ArgumentException)
+                {
+                    return Invalid<AqFormSummary>("Choose Japanese or English, with translations of at most 4000 characters.");
+                }
+            }
+            var updatedContent = form.ReadWorkspaceContentSettings();
+            if (title != form.Title || description != form.Description || previousMessage != form.WorkspaceConfirmationMessage ||
+                previousContent != updatedContent)
             {
                 form.UpdateMetadata(expectedVersion, title, description);
                 await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
             }
-            return Success(ToFormSummary(form) with { ConfirmationMessage = form.WorkspaceConfirmationMessage });
+            return Success(ToFormSummary(form) with
+            {
+                ConfirmationMessage = form.WorkspaceConfirmationMessage,
+                ContentSettings = updatedContent
+            });
         }, cancellationToken);
 
     public Task<Result<AqFormCreated>> CreateFormAsync(AqCreateFormRequest request, CancellationToken cancellationToken) =>
@@ -324,7 +343,8 @@ public sealed partial class AqSurveyManagementService
         if (!form.IsSuccess)
             return Failure<AqVersionDetail>(form.ErrorDetail!);
         var item = await store.FindCommonVersionAsync(formId, versionId, cancellationToken);
-        return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
+        return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields,
+            item.CompatibilityChangeReason, item.ReadWorkspaceLocalizedContent()));
     }
 
     public Task<Result<AqVersionSummary>> PublishCommonVersionAsync(
@@ -878,6 +898,7 @@ public sealed partial class AqSurveyManagementService
         {
             CanPublishFirstVersion = canManage && form.VersionNo == 1,
             ConfirmationMessage = form.WorkspaceConfirmationMessage,
+            ContentSettings = form.ReadWorkspaceContentSettings(),
             CanReadHistory = canManage,
             CanEditPublishedMetadata = canManage && form.VersionNo > 1,
             CreatedByCurrentActor = form.CreatedByUserId == actor,
@@ -888,14 +909,15 @@ public sealed partial class AqSurveyManagementService
         new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
 
     private static AqVersionDetail ToVersionDetail(
-        Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason)
+        Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason,
+        WorkspaceSurveyLocalizedContent? contentLocalization = null)
     {
         var ordered = fields.OrderBy(x => x.SortOrder).ToArray();
         var projection = ordered.Select(x => x.ToSurveyField()).Select(x => new AqFormField(
             x.FieldKey, x.Label, Wire(x.Type), x.Required, x.Options.Count == 0 ? null : x.Options, x.Constraints)).ToArray();
         return new AqVersionDetail(id, "published", versionNo, projection, changeReason, changeReason is null ? null :
             ordered.Where(x => x.CompatiblePreviousFieldId is not null)
-                .Select(x => new AqFieldCompatibility(x.FieldKey, x.FieldKey)).ToArray());
+                .Select(x => new AqFieldCompatibility(x.FieldKey, x.FieldKey)).ToArray(), contentLocalization);
     }
 
     private static Result<T>? ValidateResponseCapacity<T>(AqResponseCapacityChange? change, bool historyReconciled)

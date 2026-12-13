@@ -3308,6 +3308,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("WorkspaceContentSettingsJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("uuid");
 
@@ -3731,6 +3734,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<string>("WorkspaceConfirmationMessage")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("WorkspaceLocalizedContentSnapshotJson")
+                        .HasColumnType("jsonb");
 
                     b.HasKey("Id");
 

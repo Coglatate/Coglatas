@@ -8,6 +8,14 @@ import type { AppLocale } from '../../core/i18n/i18n.service';
 
 export type AnswerValue = string | number | boolean | string[];
 export type SurveyLabelTranslations = Partial<Record<AppLocale, string>>;
+export interface WorkspaceSurveyContentSettings {
+  defaultLanguage: AppLocale;
+  instructionsJa?: string | null;
+  instructionsEn?: string | null;
+}
+export interface WorkspaceSurveyLocalizedContent extends WorkspaceSurveyContentSettings {
+  defaultInstructions?: string | null;
+}
 export interface SurveySection {
   sectionKey: string;
   label: string;
@@ -64,6 +72,7 @@ export interface PublicSurvey {
   localMarkerKey: string;
   notice: string;
   descriptionMarkdown?: string;
+  contentLocalization?: WorkspaceSurveyLocalizedContent;
   theme?: AqSurveyTheme;
 }
 export interface ProgramEntry {

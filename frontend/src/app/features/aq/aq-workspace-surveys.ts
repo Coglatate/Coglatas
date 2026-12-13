@@ -5,11 +5,11 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type { Observable } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
-import { I18nService } from '../../core/i18n/i18n.service';
+import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, SurveyField, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, SurveyField, type WorkspaceSurveyContentSettings, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
 import { maximumAqDescriptionLength } from './aq-description';
@@ -32,6 +32,7 @@ interface SurveySummary {
   versionNo?: number;
   description?: string | null;
   confirmationMessage?: string | null;
+  contentSettings?: WorkspaceSurveyContentSettings | null;
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
   canEditPublishedMetadata?: boolean;
@@ -81,7 +82,11 @@ const copy = {
     apply: 'Apply filters', clear: 'Clear filters', noMatches: 'No survey forms match the filters.',
     editDetails: 'Edit draft details', saveDetails: 'Save draft details', savePublishedDetails: 'Save published details', editPublishedDetails: 'Edit published details', cancelDetails: 'Cancel',
     generalSettings: 'General', historySettings: 'Version history', formRevision: 'Form revision',
-    respondentInstructionsHelp: 'Shown at the top of the public survey. Saving published details updates these instructions immediately.',
+    respondentInstructionsHelp: 'Used on response pages that show live instructions. Published versions with a content language use their saved copy.',
+    defaultContentLanguage: 'Default content language', noDefaultContentLanguage: 'Use live instructions',
+    contentLanguages: { ja: 'Japanese', en: 'English' },
+    instructionsJa: 'Japanese instructions (optional)', instructionsEn: 'English instructions (optional)',
+    publishedInstructionsHelp: 'New versions pin these translations and a copy of the base instructions. Older versions keep their existing instructions behavior.',
     confirmationMessage: 'Confirmation message (optional)',
     confirmationHelp: 'Shown after a successful submission. Publish a new question version and update the public survey to apply changes.',
     metadataSaved: 'Form details saved.', metadataUnsaved: 'Form details have unsaved changes.',
@@ -109,7 +114,11 @@ const copy = {
     apply: '絞り込む', clear: '絞り込みを解除', noMatches: '条件に一致するアンケートがありません。',
     editDetails: '下書きの詳細を編集', saveDetails: '下書きの詳細を保存', savePublishedDetails: '公開済みアンケートの詳細を保存', editPublishedDetails: '公開済みアンケートの詳細を編集', cancelDetails: 'キャンセル',
     generalSettings: '全般', historySettings: '版の履歴', formRevision: 'フォームのリビジョン',
-    respondentInstructionsHelp: '公開アンケートの冒頭に表示されます。公開済みの詳細を保存すると、説明がすぐに更新されます。',
+    respondentInstructionsHelp: '最新の説明を使用する回答ページに表示されます。コンテンツの言語を設定して公開した版では、公開時の説明が表示されます。',
+    defaultContentLanguage: 'コンテンツの既定言語', noDefaultContentLanguage: '最新の説明を使用',
+    contentLanguages: { ja: '日本語', en: '英語' },
+    instructionsJa: '回答者向けの日本語の説明（任意）', instructionsEn: '回答者向けの英語の説明（任意）',
+    publishedInstructionsHelp: '新しい公開版には翻訳と元の説明が保存されます。過去の公開版の説明の表示方法は変わりません。',
     confirmationMessage: '送信完了メッセージ（任意）',
     confirmationHelp: '回答の送信後に表示されます。変更を反映するには、新しい質問版を公開して公開中のアンケートを更新してください。',
     metadataSaved: 'フォームの詳細を保存しました。', metadataUnsaved: 'フォームの詳細に未保存の変更があります。',
@@ -163,6 +172,12 @@ const copy = {
                   @if (form.description) {
                     <dt>{{ labels().description }}</dt>
                     <dd>{{ form.description }}</dd>
+                  }
+                  @if (form.contentSettings; as content) {
+                    <dt>{{ labels().defaultContentLanguage }}</dt>
+                    <dd>{{ labels().contentLanguages[content.defaultLanguage] }}</dd>
+                    @if (content.instructionsJa) { <dt>{{ labels().instructionsJa }}</dt><dd lang="ja">{{ content.instructionsJa }}</dd> }
+                    @if (content.instructionsEn) { <dt>{{ labels().instructionsEn }}</dt><dd lang="en">{{ content.instructionsEn }}</dd> }
                   }
                   @if (form.confirmationMessage) {
                     <dt>{{ labels().confirmationMessage }}</dt>
@@ -368,6 +383,25 @@ const copy = {
                     (input)="metadataDescription.set(draftDescription.value)"></textarea>
         </label>
         <p id="aq-survey-instructions-help">{{ labels().respondentInstructionsHelp }}</p>
+        <label>{{ labels().defaultContentLanguage }}
+          <select [value]="metadataContentLanguage()" [disabled]="busy()" aria-describedby="aq-survey-localization-help"
+                  (change)="metadataContentLanguage.set($any($event.target).value)">
+            <option value="">{{ labels().noDefaultContentLanguage }}</option>
+            <option value="ja" lang="ja">{{ labels().contentLanguages.ja }}</option>
+            <option value="en" lang="en">{{ labels().contentLanguages.en }}</option>
+          </select>
+        </label>
+        <p id="aq-survey-localization-help">{{ labels().publishedInstructionsHelp }}</p>
+        @if (metadataContentLanguage()) {
+          <label>{{ labels().instructionsJa }}
+            <textarea [maxLength]="descriptionLimit" lang="ja" [value]="metadataInstructionsJa()" [disabled]="busy()"
+                      (input)="metadataInstructionsJa.set($any($event.target).value)"></textarea>
+          </label>
+          <label>{{ labels().instructionsEn }}
+            <textarea [maxLength]="descriptionLimit" lang="en" [value]="metadataInstructionsEn()" [disabled]="busy()"
+                      (input)="metadataInstructionsEn.set($any($event.target).value)"></textarea>
+          </label>
+        }
         <label>{{ labels().confirmationMessage }}
           <textarea #draftConfirmation [maxLength]="confirmationLimit" [value]="metadataConfirmation()"
                     [disabled]="busy()" aria-describedby="aq-survey-confirmation-help"
@@ -489,13 +523,22 @@ export class AqWorkspaceSurveys {
   protected readonly metadataTitle = signal('');
   protected readonly metadataDescription = signal('');
   protected readonly metadataConfirmation = signal('');
+  protected readonly metadataContentLanguage = signal<AppLocale | ''>('');
+  protected readonly metadataInstructionsJa = signal('');
+  protected readonly metadataInstructionsEn = signal('');
+  private readonly metadataContentSettings = computed<WorkspaceSurveyContentSettings | null>(() => {
+    const defaultLanguage = this.metadataContentLanguage();
+    return defaultLanguage ? { defaultLanguage, instructionsJa: this.metadataInstructionsJa().trim() || null,
+      instructionsEn: this.metadataInstructionsEn().trim() || null } : null;
+  });
   protected readonly confirmationLimit = 1000;
   protected readonly metadataSaving = signal(false);
   protected readonly metadataDirty = computed(() => {
     const baseline = this.editingMetadata();
     return baseline !== null &&
       (this.metadataTitle() !== baseline.title || this.metadataDescription() !== (baseline.description ?? '') ||
-        this.metadataConfirmation() !== (baseline.confirmationMessage ?? ''));
+        this.metadataConfirmation() !== (baseline.confirmationMessage ?? '') ||
+        !this.sameContentSettings(this.metadataContentSettings(), baseline.contentSettings ?? null));
   });
   protected readonly metadataSaved = signal(false);
   protected readonly metadataConflict = signal(false);
@@ -597,6 +640,9 @@ export class AqWorkspaceSurveys {
     this.metadataTitle.set(form.title);
     this.metadataDescription.set(form.description ?? '');
     this.metadataConfirmation.set(form.confirmationMessage ?? '');
+    this.metadataContentLanguage.set(form.contentSettings?.defaultLanguage ?? '');
+    this.metadataInstructionsJa.set(form.contentSettings?.instructionsJa ?? '');
+    this.metadataInstructionsEn.set(form.contentSettings?.instructionsEn ?? '');
     this.metadataConflict.set(false);
     this.focusMetadataControl(this.metadataTitleControl);
   }
@@ -636,6 +682,9 @@ export class AqWorkspaceSurveys {
     this.metadataTitle.set('');
     this.metadataDescription.set('');
     this.metadataConfirmation.set('');
+    this.metadataContentLanguage.set('');
+    this.metadataInstructionsJa.set('');
+    this.metadataInstructionsEn.set('');
     this.metadataSaving.set(false);
     this.metadataConflict.set(false);
   }
@@ -750,10 +799,13 @@ export class AqWorkspaceSurveys {
     const description = rawDescription.trim() || null;
     const confirmation = rawConfirmation.trim() || null;
     const previousConfirmation = form.confirmationMessage ?? null;
+    const previousContentSettings = form.contentSettings ?? null;
+    const contentSettings = this.metadataContentSettings();
     if (!scope || this.busy() || this.editingMetadata() !== form ||
         (form.versionNo !== 1 && form.canEditPublishedMetadata !== true) ||
         !title || title.length > 200 || (description?.length ?? 0) > this.descriptionLimit ||
-        rawConfirmation.length > this.confirmationLimit) return;
+        rawConfirmation.length > this.confirmationLimit || this.metadataInstructionsJa().length > this.descriptionLimit ||
+        this.metadataInstructionsEn().length > this.descriptionLimit) return;
 
     const revision = ++this.revision;
     this.busy.set(true);
@@ -768,6 +820,9 @@ export class AqWorkspaceSurveys {
       expectedTitle: form.title, expectedDescription: form.description ?? null, title, description,
       ...(form.versionNo !== 1 ? { expectedVersionNo: form.versionNo } : {}),
       ...(confirmation !== previousConfirmation ? { confirmation: { expectedMessage: previousConfirmation, message: confirmation } } : {}),
+      ...(!this.sameContentSettings(contentSettings, previousContentSettings) ? {
+        contentSettings: { expected: previousContentSettings, settings: contentSettings },
+      } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: response => {
         if (!this.current(scope, revision)) return;
@@ -779,7 +834,7 @@ export class AqWorkspaceSurveys {
         this.busy.set(false);
         if (this.view === 'edit') {
           this.editing.set({ ...form, ...response, description: response.description ?? null,
-            confirmationMessage: response.confirmationMessage ?? null });
+            confirmationMessage: response.confirmationMessage ?? null, contentSettings: response.contentSettings ?? null });
           this.resetMetadata();
           this.metadataSaved.set(true);
           this.focusMetadataControl(this.metadataEditControl, previousFocus);
@@ -801,6 +856,12 @@ export class AqWorkspaceSurveys {
         this.fail(scope, revision);
       },
     });
+  }
+
+  private sameContentSettings(left: WorkspaceSurveyContentSettings | null, right: WorkspaceSurveyContentSettings | null): boolean {
+    return left?.defaultLanguage === right?.defaultLanguage &&
+      (left?.instructionsJa ?? null) === (right?.instructionsJa ?? null) &&
+      (left?.instructionsEn ?? null) === (right?.instructionsEn ?? null);
   }
 
   protected create(event: Event): void {
