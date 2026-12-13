@@ -1,10 +1,6 @@
 using Coglatas.Application.Common;
-using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
-using Coglatas.Infrastructure.Files;
-using Coglatas.Infrastructure.Persistence.SurveyFeedback;
-using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Coglatas.Web.SurveyFeedback;
@@ -72,25 +68,7 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
             throw new InvalidOperationException("Durable export test composition requires an isolated Linux test fixture.");
         }
 
-        var storageOptions = Options.Create(new FileStorageOptions
-        {
-            RootPath = Path.Combine(fixtureRoot, "durable-feedback-exports")
-        });
-        services.AddScoped<LocalFeedbackExportClaimStorage>(_ => new LocalFeedbackExportClaimStorage(storageOptions));
-        services.AddScoped(provider => new FeedbackExportArtifactStorage(
-            provider.GetRequiredService<LocalFeedbackExportClaimStorage>(), provider.GetRequiredService<IClock>()));
-        services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
-        services.AddScoped<IFeedbackExportWorkSource>(provider => provider.GetRequiredService<FeedbackCsvService>());
-        services.AddScoped<IFeedbackExportExecutionStore, EfFeedbackExportExecutionStore>();
-        services.AddScoped<IFeedbackExportReservationStore, EfFeedbackExportReservationStore>();
-        services.AddScoped<IFeedbackExportStoredGrantBoundary, EfFeedbackExportStoredGrantBoundary>();
-        services.AddScoped<IFeedbackExportStoredDeliveryBoundary, EfFeedbackExportStoredDeliveryBoundary>();
-        services.AddScoped<IFeedbackExportStoredMutationBoundary, EfFeedbackExportStoredMutationBoundary>();
-        services.AddScoped<FeedbackExportStoredGrantIssuer>();
-        services.AddScoped<FeedbackExportStoredDelivery>();
-        services.AddScoped<FeedbackExportArtifactRenderer>();
-        services.AddScoped<FeedbackExportWorkExecutor>();
-        services.AddScoped<FeedbackExportSessionWorkRunner>();
+        WorkspaceSurveyExportRuntime.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
         services.AddScoped<FeedbackExportTestRuntime>();
     }
 }

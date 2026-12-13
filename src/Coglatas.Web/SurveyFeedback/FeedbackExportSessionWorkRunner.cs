@@ -18,7 +18,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
 {
     private int _running;
 
-    public async Task<Result<FeedbackExportWorkPageResult>> RunPageAsync(Guid anchorId,
+    public Task<Result<FeedbackExportWorkPageResult>> RunPageAsync(Guid anchorId,
         TimeSpan lease, int maximumAttempts, FeedbackExportPendingWorkPosition? after,
         int limit, CancellationToken cancellationToken)
     {
@@ -26,6 +26,34 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
+        return RunInSessionAsync(anchorId, token => exports.FindStoredKeyAsync(anchorId, token),
+            (factory, key, token) => new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory)
+                .RunPageAsync(key.TenantId, key.RequesterId, lease, maximumAttempts, after, limit, token), cancellationToken);
+    }
+
+    public Task<Result<FeedbackExportAttemptOutcome>> RunWorkspaceAsync(Guid formId, Guid id, TimeSpan lease,
+        int maximumAttempts, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(lease, TimeSpan.FromTicks(10));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
+        return RunInSessionAsync(id, async token =>
+        {
+            var scope = await exports.FindWorkspaceStoredKeyAsync(formId, id, token);
+            return scope.IsSuccess
+                ? Result<FeedbackExportExecutionKey?>.Success(scope.Value)
+                : Result<FeedbackExportExecutionKey?>.Failure(scope.ErrorDetail!);
+        }, async (factory, key, token) =>
+        {
+            await using var attempt = await factory.OpenAsync(key, token);
+            return await attempt.RunOnceAsync(lease, maximumAttempts, token);
+        }, cancellationToken);
+    }
+
+    private async Task<Result<T>> RunInSessionAsync<T>(Guid anchorId,
+        Func<CancellationToken, Task<Result<FeedbackExportExecutionKey?>>> find,
+        Func<SessionAttemptFactory, FeedbackExportExecutionKey, CancellationToken, Task<T>> run,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         if (http.HttpContext is not { } request || !caller.IsAuthenticated ||
@@ -33,7 +61,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
             caller.SessionId is not { } session || session == Guid.Empty ||
             !tenant.IsAvailable || tenant.IsPlatformScope || tenant.TenantId == Guid.Empty ||
             tenant.TenantSlug is not { Length: > 0 } slug || anchorId == Guid.Empty)
-            return Unavailable();
+            return Unavailable<T>();
 
         var tenantId = tenant.TenantId;
         bool IsBound() => ReferenceEquals(http.HttpContext, request) &&
@@ -53,26 +81,24 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
 
             // Derive authority from the protected anchor and the real caller,
             // never from a posted tenant, requester, session, or continuation.
-            var anchor = await exports.FindStoredKeyAsync(anchorId, token);
+            var anchor = await find(token);
             token.ThrowIfCancellationRequested();
             if (!IsBound() || !anchor.IsSuccess || anchor.Value is not { } key ||
                 key.TenantId != tenantId || key.RequesterId != requester || key.ExportRequestId != anchorId)
-                return Unavailable();
+                return Unavailable<T>();
 
             var factory = new SessionAttemptFactory(scopes, IsBound, tenantId, slug,
                 requester, session, discoveryContext.ContextId.InstanceId);
-            var page = new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory);
-            var receipt = await page.RunPageAsync(tenantId, requester, lease, maximumAttempts,
-                after, limit, token);
+            var receipt = await run(factory, key, token);
             token.ThrowIfCancellationRequested();
 
             // The anchor's current persisted authority must still hold before
             // the host receives a receipt. Earlier durable work is not undone.
-            var final = await exports.FindStoredKeyAsync(anchorId, token);
+            var final = await find(token);
             token.ThrowIfCancellationRequested();
             return IsBound() && final.IsSuccess && final.Value == key
-                ? Result<FeedbackExportWorkPageResult>.Success(receipt)
-                : Unavailable();
+                ? Result<T>.Success(receipt)
+                : Unavailable<T>();
         }
         finally
         {
@@ -80,8 +106,8 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         }
     }
 
-    private static Result<FeedbackExportWorkPageResult> Unavailable() =>
-        Result<FeedbackExportWorkPageResult>.Failure(
+    private static Result<T> Unavailable<T>() =>
+        Result<T>.Failure(
             new ApplicationErrorDetail("NotFound", "The export is no longer available."));
 
     private sealed class SessionAttemptFactory(IServiceScopeFactory scopes, Func<bool> isBound,

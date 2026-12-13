@@ -146,13 +146,15 @@ public sealed class SurveyFeedbackService(
         new(scope.Id, scope.EventId, scope.Title, scope.StartsAtUtc, scope.EndsAtUtc, scope.Venue);
 
     internal static FeedbackRow ToRow(SurveyFeedbackSnapshot source, bool canModerate) =>
-        new(source.Id, source.PresentationId, source.SubmittedAt, source.Answers.Select(answer =>
-        {
-            var value = answer.IsHidden ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(answer.ValueJson);
-            return new FeedbackAnswer(answer.Id, answer.FieldKey, answer.IsHidden ? "hidden" : "visible",
-                value, canModerate ? answer.VisibilityVersionNo : null, answer.Label,
-                value is { } visible ? FeedbackHistoricalLabels.ForAnswer(answer, visible) : null);
-        }).ToArray());
+        new(source.Id, source.PresentationId, source.SubmittedAt, source.Answers.Select(answer => ToAnswer(answer, canModerate)).ToArray());
+
+    internal static FeedbackAnswer ToAnswer(FeedbackValueSnapshot answer, bool canModerate)
+    {
+        var value = answer.IsHidden ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(answer.ValueJson);
+        return new FeedbackAnswer(answer.Id, answer.FieldKey, answer.IsHidden ? "hidden" : "visible",
+            value, canModerate ? answer.VisibilityVersionNo : null, answer.Label,
+            value is { } visible ? FeedbackHistoricalLabels.ForAnswer(answer, visible) : null);
+    }
 
     internal static Result<T> AuthenticationRequired<T>() =>
         Result<T>.Failure(new ApplicationErrorDetail("AuthenticationRequired", "Authentication is required."));
