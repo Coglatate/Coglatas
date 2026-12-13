@@ -330,3 +330,124 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
     await Promise.all([long.close(), changed.close()]);
   }
 });
+
+test('reviews and revokes a published Workspace Survey header image', async ({ page, browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  const workspace = await provisionWorkspace(page, checkpoint, ['survey.questions.edit', 'survey.manage']);
+  const title = 'Synthetic header review ' + randomUUID();
+  const form = await read<{ id: string }>(await csrfAwareRequest(page.request, 'POST', forms, {
+    data: { owner: { scopeType: 'workspace', scopeId: workspace.id }, purpose: 'survey', title },
+  }), 201);
+  const formPath = forms + '/' + form.id;
+  const draftPath = formPath + '/question-draft';
+  await read(await csrfAwareRequest(page.request, 'PUT', draftPath, {
+    data: { expectedVersionNo: 0, fields: [{ fieldKey: 'feedback', label: 'Feedback', type: 'text', required: true }] },
+  }), 200);
+
+  checkpoint('review-header-draft');
+  await page.goto(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit?view=design`);
+  const design = page.getByRole('region', { name: 'デザイン', exact: true });
+  const picker = design.locator('app-aq-design-image-picker');
+  await picker.locator('summary').click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 100;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#145b9c';
+    context.fillRect(0, 0, 200, 100);
+    context.fillStyle = '#fac66b';
+    context.fillRect(40, 20, 120, 60);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const uploaded = responseFor(page, 'POST', '/api/files');
+  await picker.locator('input[type=file]').setInputFiles({
+    name: 'synthetic-header.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  });
+  const uploadedFile = await uploaded;
+  expect(uploadedFile.status()).toBe(200);
+  const source = await uploadedFile.json() as { fileObjectId: string; ownerId: string };
+  expect(source.ownerId).toBe(workspace.id);
+  const versionSelect = picker.getByRole('combobox', { name: 'ファイルの版' });
+  await expect(versionSelect.locator('option')).toHaveCount(2);
+  await versionSelect.selectOption({ index: 1 });
+  await expect(picker.locator('img')).toHaveJSProperty('complete', true);
+  await picker.getByRole('spinbutton', { name: '左', exact: true }).fill('25');
+  await picker.getByRole('combobox', { name: '配置', exact: true }).selectOption('end');
+  const alt = 'Synthetic blue and gold banner';
+  await picker.getByRole('textbox', { name: '代替テキスト', exact: true }).fill(alt);
+  const saving = responseFor(page, 'PUT', draftPath);
+  await picker.getByRole('button', { name: '下書きでこの画像を使用', exact: true }).click();
+  expect(await read(await saving, 200)).toMatchObject({
+    header: { selection: { placement: 'end', alternativeText: alt, crop: { left: .25, width: .75 } } },
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(design.getByRole('img', { name: alt, exact: true })).toBeVisible();
+
+  checkpoint('publish-header');
+  await page.getByRole('button', { name: '設問', exact: true }).click();
+  await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
+  const versionPublishing = responseFor(page, 'POST', formPath + '/versions');
+  await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
+  const version = await read<{ id: string }>(await versionPublishing, 201);
+  const panel = page.getByRole('region', { name: '公開アンケート', exact: true });
+  await panel.getByRole('combobox', { name: '保存済みの設問の版' }).selectOption(version.id);
+  await panel.getByRole('button', { name: '選択した版を確認', exact: true }).click();
+  await panel.getByRole('button', { name: 'ヘッダー画像を確認', exact: true }).click();
+  const reviewed = panel.getByRole('img', { name: alt, exact: true });
+  await expect(reviewed).toHaveJSProperty('naturalWidth', 150);
+  const publicationPath = formPath + '/workspace-publication';
+  const publishing = responseFor(page, 'PUT', publicationPath);
+  await panel.getByRole('button', { name: '画像を含めて公開を確定', exact: true }).click();
+  const published = await read<{ headerImageRef: string }>(await publishing, 200);
+  expect(published.headerImageRef).toMatch(/^[a-f\d-]{36}$/iu);
+  await panel.getByRole('button', { name: '回答リンクを発行' }).click();
+  await panel.getByRole('button', { name: 'リンクの発行を確定' }).click();
+  const link = panel.getByRole('textbox', { name: '回答URL' });
+  await expect(link).toHaveValue(/\/app\/aq\/surveys\/[0-9a-f]{64}$/u);
+  const url = new URL(await link.inputValue());
+
+  checkpoint('render-header');
+  const guest = await browser.newPage({ locale: 'ja-JP' });
+  try {
+    await guest.goto(url.href);
+    const image = guest.getByRole('img', { name: alt, exact: true });
+    await expect(image).toHaveJSProperty('naturalWidth', 150);
+    await expect(image).toHaveAttribute('data-placement', 'end');
+    const originalImageUrl = new URL((await image.getAttribute('src'))!, url);
+    const delivered = await guest.request.get(originalImageUrl.href);
+    expect(delivered.status()).toBe(200);
+    expect(delivered.headers()['cache-control']).toContain('no-store');
+    expect(delivered.headers()['content-type']).toContain('image/webp');
+    const direct = await guest.request.get(new URL('/api/files/' + source.fileObjectId + '/download', url).href);
+    expect(direct.status()).toBe(401);
+
+    await panel.getByRole('button', { name: '回答リンクを更新', exact: true }).click();
+    const rotating = responseFor(page, 'POST', publicationPath + '/public-code/rotate');
+    await panel.getByRole('button', { name: 'リンクの更新を確定', exact: true }).click();
+    expect((await rotating).status()).toBe(200);
+    await expect(link).not.toHaveValue(url.href);
+    const rotatedUrl = new URL(await link.inputValue());
+    expect((await guest.request.get(originalImageUrl.href)).status()).toBe(404);
+    await guest.goto(rotatedUrl.href);
+    await expect(image).toHaveJSProperty('naturalWidth', 150);
+    const rotatedImageUrl = new URL((await image.getAttribute('src'))!, rotatedUrl);
+    expect(rotatedImageUrl.pathname).not.toBe(originalImageUrl.pathname);
+
+    checkpoint('revoke-header');
+    await panel.getByRole('button', { name: '公開ヘッダー画像を取り消す', exact: true }).click();
+    const revoking = responseFor(page, 'DELETE', publicationPath + '/header');
+    await panel.getByRole('button', { name: '画像公開の取り消しを確定', exact: true }).click();
+    const revoked = await read<{ formVersionId: string; headerImageRef?: string }>(await revoking, 200);
+    expect(revoked.formVersionId).toBe(version.id);
+    expect(revoked.headerImageRef ?? null).toBeNull();
+    expect((await guest.request.get(originalImageUrl.href)).status()).toBe(404);
+    expect((await guest.request.get(rotatedImageUrl.href)).status()).toBe(404);
+    await guest.reload();
+    await expect(guest.getByRole('heading', { name: title })).toBeVisible();
+    await expect(guest.getByRole('img', { name: alt })).toHaveCount(0);
+  } finally {
+    await guest.close();
+  }
+});

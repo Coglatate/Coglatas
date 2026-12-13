@@ -45,6 +45,12 @@ export interface PublicSurveyAttempt {
 }
 export interface PublicSurvey {
   branchSnapshot?: AqPublicBranchSnapshot;
+  headerImage?: {
+    id: string;
+    isDecorative: boolean;
+    alternativeText?: string | null;
+    placement: 'start' | 'center' | 'end';
+  } | null;
   attempt?: PublicSurveyAttempt;
   title: string;
   versionRef: string;
@@ -207,7 +213,7 @@ export class AqApi {
     return this.http.get<Envelope<T>>('/api/v1/core/' + path, { params }).pipe(map(response => response.data));
   }
 
-  command<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, key?: string): Observable<T> {
+  command<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body: unknown, key?: string): Observable<T> {
     return this.http.request<Envelope<T>>(method, '/api/v1/core/' + path, {
       body,
       headers: key ? { 'Idempotency-Key': key } : {},

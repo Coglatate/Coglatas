@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
-import { AnswerValue, AqApi, PublicSurvey, PublicSurveyAttempt, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
+import { AnswerValue, AqApi, aqSegment, PublicSurvey, PublicSurveyAttempt, ReceptionReason, Submission, SurveyField, SurveyLabelTranslations } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-toggle/coglatas-theme-toggle.component';
 import { AqPublicLanguage } from './aq-public-language';
@@ -38,6 +38,13 @@ export class AqPublicSurvey {
   protected readonly i18n = inject(I18nService);
   protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly survey = signal<PublicSurvey | null>(null);
+  protected readonly unavailableHeader = signal('');
+  protected readonly headerImageUrl = computed(() => {
+    const image = this.survey()?.headerImage;
+    return image?.id ? '/api/v1/public/surveys/' + aqSegment(this.code) + '/header/' + aqSegment(image.id) : '';
+  });
+  protected readonly headerUnavailableCopy = computed(() =>
+    this.i18n.locale() === 'ja' ? 'ヘッダー画像を表示できません。' : 'The header image is unavailable.');
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
   protected readonly answers = signal<ReadonlyMap<string, AnswerValue>>(new Map());

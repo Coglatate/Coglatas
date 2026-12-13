@@ -70,3 +70,13 @@
 .aq-name-error {
   margin: 0;
 }
+
+.aq-respondent-header-image {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 20rem;
+  object-fit: contain;
+}
+
+.aq-respondent-header-image[data-placement="center"] { margin-inline: auto; }
+.aq-respondent-header-image[data-placement="end"] { margin-inline-start: auto; }
