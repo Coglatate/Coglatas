@@ -27,6 +27,7 @@ const response = (id: string, content: string) => ({
 
 async function open(read: ReturnType<typeof vi.fn>) {
   const clearers = new Map<string, () => void>();
+  let refresh = () => Promise.resolve();
   const eventScope = vi.fn().mockReturnValue(of({ id: 'event', title: 'Annual Event' }));
   const command = vi.fn().mockReturnValue(of({}));
   TestBed.configureTestingModule({ providers: [
@@ -40,7 +41,10 @@ async function open(read: ReturnType<typeof vi.fn>) {
         clearers.set(key, callback);
         return () => clearers.delete(key);
       },
-      registerCatchUp: () => () => undefined,
+      registerCatchUp: (key: string, callback: () => Promise<void>) => {
+        if (key.startsWith('event-feedback-catch-up')) refresh = callback;
+        return () => undefined;
+      },
       durableEvents$: EMPTY,
       initialSynchronizationSettled: () => true,
     } },
@@ -56,7 +60,7 @@ async function open(read: ReturnType<typeof vi.fn>) {
     TestBed.tick();
     harness.detectChanges();
   }
-  return { root, harness, command, picker, select, clear: () => {
+  return { root, harness, command, picker, select, refresh: () => refresh(), clear: () => {
     clearers.forEach(clear => clear());
     harness.detectChanges();
   } };
@@ -101,6 +105,7 @@ it('separates review access from aggregate access and export capability', async 
   expect(root.querySelector('[role=alert]')?.textContent).toContain('You do not have access to review individual responses');
   expect(root.querySelector('a[href="/aq/manage/event/analytics"]')).not.toBeNull();
   expect(root.querySelector('a[href^="/aq/feedback/"]')).toBeNull();
+  expect(root.querySelector<HTMLSelectElement>('app-aq-feedback-inbox select')?.disabled).toBe(true);
   expect(read.mock.calls.map(([path]) => path)).toEqual([catalogue, inbox]);
 });
 
@@ -133,4 +138,31 @@ it('rejects an inbox result for a different presentation before exposing the res
   select('inside');
   expect(root.querySelector('[role=alert]')?.textContent).toContain('Unable to complete the inbox action');
   expect(root.textContent).not.toContain('Wrong presentation');
+});
+
+it('keeps a pending Inbox mounted during an authorized catalogue reconnect and removes vanished selections', async () => {
+  const directory = new Subject();
+  const pending = new Subject();
+  const read = vi.fn().mockReturnValueOnce(of({ items: [workspace('inside')] }))
+    .mockReturnValueOnce(pending)
+    .mockReturnValueOnce(directory)
+    .mockReturnValueOnce(of({ items: [workspace('another')] }));
+  const { root, select, harness, refresh } = await open(read);
+  select('inside');
+  const inboxElement = root.querySelector('app-aq-feedback-inbox');
+  const catchingUp = refresh();
+  harness.detectChanges();
+  expect(root.querySelector('app-aq-feedback-inbox')).toBe(inboxElement);
+  directory.next({ items: [workspace('inside')] });
+  directory.complete();
+  await catchingUp;
+
+  pending.next({ items: [response('inside', 'Current response')], unreadCount: 1 });
+  harness.detectChanges();
+  expect(root.querySelector('app-aq-feedback-inbox')).toBe(inboxElement);
+  expect(root.textContent).toContain('Current response');
+  await refresh();
+  harness.detectChanges();
+  expect(root.querySelector('app-aq-feedback-inbox')).toBeNull();
+  expect(root.textContent).not.toContain('Current response');
 });

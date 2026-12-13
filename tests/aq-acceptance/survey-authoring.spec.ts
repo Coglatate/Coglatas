@@ -1633,7 +1633,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
 
     const feedbackUrl = `/app/aq/feedback/${presentation.id}`;
     const feedbackPath = `${core}/presentations/${presentation.id}`;
-    await page.goto(managementUrl + '/analytics', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('navigation', { name: '発表イベントのナビゲーション' }).getByRole('link', { name: '分析', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'イベント分析', exact: true })).toBeVisible();
     const analyticsRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
@@ -1642,7 +1642,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('heading', { name: 'Choose a workshop', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'イベントのエクスポート', exact: true })).toBeVisible();
 
-    await page.goto(managementUrl + '/feedback', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: 'イベントのフィードバック', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'イベントのフィードバック', exact: true })).toBeVisible();
     const inboxRead = observe(page, 'GET', core + '/feedback/inbox');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
@@ -1652,7 +1652,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('region', { name: 'レビュー受信箱' }).getByText('Engineering', { exact: true })).toBeVisible();
 
     const summaryRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
-    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('region', { name: 'レビュー受信箱' }).getByRole('link', { name: '発表のフィードバック', exact: true }).click();
     expect(await readData<{ responses: number }>(await summaryRead, 200)).toMatchObject({ responses: 1 });
     await expect(page.locator('.aq-response-total')).toHaveText('回答数 1');
     const responseRow = page.getByRole('listitem').filter({ has: page.locator('time') });
@@ -1678,12 +1678,19 @@ test('publishes an Event Survey, exports its results and closes reception throug
     checkpoint('event-csv-grant');
     expect((await downloadGrant).status()).toBe(201);
     checkpoint('event-csv-content');
-    expect((await downloadContent).status()).toBe(200);
+    const content = await downloadContent;
+    expect(content.status()).toBe(200);
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    // Browser response inspection can omit the UTF-8 BOM present in the download.
+    const receivedText = decoder.decode(await content.body());
+    expect(receivedText.includes('Choose a workshop')).toBe(true);
     checkpoint('event-csv-browser-save');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
     expect(await csv.failure()).toBeNull();
-    expect(await readFile(await csv.path(), 'utf8')).toContain('Choose a workshop');
+    const savedBytes = await readFile(await csv.path());
+    expect(savedBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
+    expect(decoder.decode(savedBytes) === receivedText).toBe(true);
     await csv.delete();
 
     checkpoint('event-first-use-close');
