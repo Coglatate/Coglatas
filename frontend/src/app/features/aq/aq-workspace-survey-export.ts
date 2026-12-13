@@ -1,6 +1,7 @@
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, map, switchMap, throwIfEmpty } from 'rxjs';
+import { Observable, map, switchMap, tap, throwIfEmpty } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { AqApi, aqSegment } from './aq-api';
@@ -93,13 +94,19 @@ export class AqWorkspaceSurveyExport {
     if (status?.state !== 'ready' || this.busy()) return;
     const path = this.exportPath(status.exportRequestId) + '/download-grants';
     const key = this.grantKey ??= createCryptographicUuid();
-    this.run(this.api.command<{ grantId: string; expiresAt: string }>('POST', path, {}, key).pipe(switchMap(grant => {
-      const expires = Date.parse(grant?.expiresAt);
-      if (Number.isFinite(expires) && expires <= Date.now()) this.grantKey = undefined;
-      if (!uuid.test(grant?.grantId) || !Number.isFinite(expires) || expires <= Date.now())
-        throw new Error('Invalid CSV download grant');
-      return this.api.download(path + '/' + aqSegment(grant.grantId) + '/content');
-    })), blob => {
+    this.run(this.api.command<{ grantId: string; expiresAt: string }>('POST', path, {}, key).pipe(
+      switchMap(grant => {
+        const expires = Date.parse(grant?.expiresAt);
+        if (Number.isFinite(expires) && expires <= Date.now()) this.grantKey = undefined;
+        if (!uuid.test(grant?.grantId) || !Number.isFinite(expires) || expires <= Date.now())
+          throw new Error('Invalid CSV download grant');
+        return this.api.download(path + '/' + aqSegment(grant.grantId) + '/content');
+      }),
+      tap({ error: error => {
+        const { httpStatus } = normalizeApiError(error);
+        if (httpStatus === 404 || httpStatus === 410) this.grantKey = undefined;
+      } }),
+    ), blob => {
       if (!(blob instanceof Blob) || !blob.size || !blob.type.startsWith('text/csv')) return false;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
