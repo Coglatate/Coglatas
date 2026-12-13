@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of, throwError } from 'rxjs';
 import { AqApi } from './aq-api';
@@ -21,10 +22,15 @@ describe('Workspace Survey CSV', () => {
     const click = (name: string) => { button(name)!.click(); fixture.detectChanges(); };
     fixture.detectChanges();
 
+    const option = dom.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[4];
+    option.click();
+    fixture.detectChanges();
     click('CSVを準備');
+    expect(dom.querySelector('fieldset')?.disabled).toBe(true);
     expect(dom.querySelector('[role=alert]')).not.toBeNull();
     click('CSVを準備');
     expect(command.mock.calls[0]).toEqual(command.mock.calls[1]);
+    expect(command.mock.calls[0][2].columns).toContain('numericMean');
     expect(command.mock.calls[0][3]).toMatch(/^[0-9a-f-]{36}$/iu);
     click('CSVの状態を確認');
     expect(dom.querySelector('[role=status]')?.textContent).toContain('待機中');
@@ -34,5 +40,32 @@ describe('Workspace Survey CSV', () => {
     click('CSVを生成・再試行');
     expect(button('CSVをダウンロード')).toBeDefined();
     expect(dom.querySelector('[role=alert]')).toBeNull();
+  });
+  it('uses a new idempotency key after an expired download grant', () => {
+    const id = '32efc2af-70ea-4179-9264-798b053c5315';
+    const grant = { grantId: 'c0f4a934-573f-463c-93f4-84f78e0b7d51', expiresAt: '2099-01-01T00:00:00Z' };
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ exportRequestId: id, execution: 'durable', state: 'queued' }))
+      .mockReturnValueOnce(of({ exportRequestId: id, state: 'ready' }))
+      .mockReturnValue(of(grant));
+    const download = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 410 })));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { command, download } }] });
+    const fixture = TestBed.createComponent(AqWorkspaceSurveyExport);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('versionId', 'version');
+    fixture.detectChanges();
+    const dom: HTMLElement = fixture.nativeElement;
+    function click(name: string) {
+      [...dom.querySelectorAll('button')].find(button => button.textContent?.trim() === name)!.click();
+      fixture.detectChanges();
+    }
+    click('CSVを準備');
+    click('CSVを生成・再試行');
+    click('CSVをダウンロード');
+    expect(dom.querySelector('[role=alert]')?.textContent).toContain('有効期限が切れました');
+    click('CSVをダウンロード');
+    expect(command.mock.calls[2][1]).toEqual(command.mock.calls[3][1]);
+    expect(command.mock.calls[2][3]).not.toEqual(command.mock.calls[3][3]);
+    expect(download).toHaveBeenCalledTimes(2);
   });
 });
