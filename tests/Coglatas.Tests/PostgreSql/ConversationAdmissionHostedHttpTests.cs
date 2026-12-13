@@ -110,10 +110,16 @@ public sealed class ConversationAdmissionHostedHttpTests
             bool enableDurableFeedbackExports = false,
             Action<WebApplication>? configureFixture = null,
             FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable,
-            IFeedbackExportRequestObservations? feedbackExportObservations = null)
+            IFeedbackExportRequestObservations? feedbackExportObservations = null,
+            string? sharedDurableFixtureRoot = null)
         {
             if (feedbackExportObservations is not null && !enableDurableFeedbackExports)
                 throw new ArgumentException("Export observation requires the guarded durable fixture.", nameof(feedbackExportObservations));
+            if (sharedDurableFixtureRoot is not null &&
+                (!enableDurableFeedbackExports || !Path.IsPathFullyQualified(sharedDurableFixtureRoot) ||
+                 !Directory.Exists(sharedDurableFixtureRoot)))
+                throw new ArgumentException("A shared durable fixture root requires explicit isolated fixture ownership.",
+                    nameof(sharedDurableFixtureRoot));
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
             Directory.CreateDirectory(keyPath);
@@ -148,8 +154,8 @@ public sealed class ConversationAdmissionHostedHttpTests
                 builder.Services.AddSingleton(clock);
             if (enableDurableFeedbackExports)
             {
-                FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, temporaryRoot,
-                    feedbackExportCreationMode);
+                FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration,
+                    sharedDurableFixtureRoot ?? temporaryRoot, feedbackExportCreationMode);
                 if (feedbackExportObservations is not null)
                     builder.Services.AddSingleton(feedbackExportObservations);
             }
