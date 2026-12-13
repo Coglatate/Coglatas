@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { AQ_FEEDBACK_DETAIL_COPY } from './aq-feedback-detail-copy';
+import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AqApi } from './aq-api';
 import { AqWorkspaceResults } from './aq-workspace-results';
 
@@ -31,8 +33,9 @@ describe('Workspace Survey results workspaces', () => {
       if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
       if (path.endsWith('/responses/first')) return of({
         ...entry, answers: [
-          { id: '1', label: 'Original question', visibility: 'visible', choiceLabels: ['Original option'] },
+          { id: '1', label: 'Original question', visibility: 'visible', choiceLabels: ['Original option', null] },
           { id: '2', label: 'Hidden question', visibility: 'hidden', value: 'hidden content' },
+          { id: '3', fieldKey: 'private-key', visibility: 'visible', value: false },
         ],
       });
       return of({ items: params?.cursor ? [{ ...entry, id: 'second' }] : [entry], total: 2, matchingTotal: 2,
@@ -45,6 +48,11 @@ describe('Workspace Survey results workspaces', () => {
     expect(read).toHaveBeenCalledWith(rootPath + 'responses/first');
     expect(root.textContent).toContain('Original question');
     expect(root.textContent).toContain('Original option');
+    expect(root.textContent).toContain(AQ_FEEDBACK_DETAIL_COPY.en.unavailableQuestionLabel);
+    expect(root.textContent).toContain(AQ_FEEDBACK_INBOX_COPY.en.unavailableChoiceLabel);
+    expect(root.textContent).toContain(AQ_FEEDBACK_INBOX_COPY.en.no);
+    expect(root.textContent).not.toContain('private-key');
+    expect(root.textContent).not.toContain('Hidden question');
     expect(root.textContent).not.toContain('hidden content');
     button('Next').click();
     fixture.detectChanges();
@@ -66,6 +74,7 @@ describe('Workspace Survey results workspaces', () => {
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith(rootPath + 'summary', { versionId: 'old' });
     expect(root.textContent).toContain('0 responses');
+    expect(root.querySelector('app-aq-workspace-survey-export')).toBeNull();
     expect(root.textContent).not.toContain('20 responses');
     expect(read.mock.calls.map(([path]) => path)).not.toContain(rootPath + 'response-catalogue');
   });

@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { AQ_FEEDBACK_DETAIL_COPY } from './aq-feedback-detail-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
@@ -22,7 +23,7 @@ const copy = {
     time: 'Submitted at', status: 'Status', submitted: 'Submitted', detail: 'Response details', open: 'View response',
     close: 'Close details', previous: 'Previous', next: 'Next', loading: 'Loading…', retry: 'Try again',
     error: 'Results could not be loaded.', unavailable: 'Results are unavailable.', empty: 'No responses match these filters.',
-    noData: 'No responses for this version.', noAnswers: 'This response has no visible answers.', missing: 'Question label unavailable',
+    noData: 'No responses for this version.', noAnswers: 'This response has no visible answers.', missing: AQ_FEEDBACK_DETAIL_COPY.en.unavailableQuestionLabel,
     totals: (matching: string, total: string) => `${matching} of ${total} responses`,
     count: (total: string) => `${total} responses`, number: (n: number) => `Version ${n}`,
     export: 'CSV export', dateError: 'The end date must be on or after the start date.',
@@ -34,7 +35,7 @@ const copy = {
     time: '回答日時', status: '状態', submitted: '回答済み', detail: '回答の詳細', open: '回答を見る',
     close: '詳細を閉じる', previous: '前へ', next: '次へ', loading: '読み込み中…', retry: '再試行',
     error: '結果を読み込めませんでした。', unavailable: '結果を表示できません。', empty: '条件に一致する回答がありません。',
-    noData: 'この版への回答はありません。', noAnswers: '表示できる回答項目がありません。', missing: '設問名を表示できません',
+    noData: 'この版への回答はありません。', noAnswers: '表示できる回答項目がありません。', missing: AQ_FEEDBACK_DETAIL_COPY.ja.unavailableQuestionLabel,
     totals: (matching: string, total: string) => `全 ${total} 件中 ${matching} 件の回答`,
     count: (total: string) => `${total} 件の回答`, number: (n: number) => `第${n}版`,
     export: 'CSV エクスポート', dateError: '終了日は開始日以降にしてください。',
@@ -85,8 +86,8 @@ export class AqWorkspaceResults {
       untracked(() => {
         this.selected.set('');
         this.filters = {};
-        this.loadVersions();
         this.loadFirstPage();
+        this.loadVersions();
       });
     });
   }
