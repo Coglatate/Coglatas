@@ -610,6 +610,29 @@ describe('AQ workspace survey forms', () => {
     expect(root.querySelector('li form')).toBeNull();
   });
 
+  it('saves a changed confirmation message using the displayed baseline', () => {
+    const draft = { id: 'draft', title: 'Original draft', confirmationMessage: 'Original message', versionNo: 1 };
+    const updated = { ...draft, confirmationMessage: 'Updated message' };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [draft] })).mockReturnValueOnce(of({ items: [updated] }));
+    const command = vi.fn().mockReturnValue(of(updated));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft details · Original draft"]')!.click();
+    fixture.detectChanges();
+
+    const form = root.querySelector<HTMLFormElement>('li form')!;
+    const message = form.querySelector<HTMLTextAreaElement>('textarea[aria-describedby="aq-survey-confirmation-help"]')!;
+    expect(message.value).toBe(draft.confirmationMessage);
+    message.value = ' Updated message ';
+    message.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/draft/metadata', {
+      expectedTitle: draft.title, expectedDescription: null, title: draft.title, description: null,
+      confirmation: { expectedMessage: draft.confirmationMessage, message: updated.confirmationMessage },
+    });
+  });
+
   it('submits an optional survey description and shows the authoritative catalogue value', () => {
     const description = 'Synthetic instructions for respondents';
     const read = vi.fn().mockReturnValueOnce(of({ items: [] })).mockReturnValueOnce(of({

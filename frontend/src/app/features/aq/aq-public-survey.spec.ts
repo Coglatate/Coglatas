@@ -87,9 +87,13 @@ describe('AqPublicSurvey', () => {
     expect(request.request.headers.get('X-CSRF-Token')).toBe('test-token');
     expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBeNull();
-    request.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
+    const confirmation = 'Thanks for answering.\n<strong>Please keep your receipt.</strong>';
+    request.flush({ data: { accepted: true, confirmationMessage: confirmation } }, { status: 201, statusText: 'Created' });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('視聴者向けフォームの回答を受け付けました');
+    const message = fixture.nativeElement.querySelector('.aq-confirmation-message') as HTMLElement;
+    expect(message.textContent).toBe(confirmation);
+    expect(message.children).toHaveLength(0);
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
   });

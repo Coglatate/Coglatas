@@ -72,7 +72,8 @@ public sealed record AqPublicHeaderImage(Guid Id, bool IsDecorative, string Alte
 public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
     string ActionText, string Font, string Radius, string Spacing);
 
-public sealed record AqPublicReceipt(string RequestId);
+public sealed record AqPublicReceipt(string RequestId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null);
 
 public sealed record AqPublicCommandResult(string? ErrorCode, AqPublicReceipt? Receipt = null, string? Reason = null)
 {

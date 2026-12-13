@@ -72,7 +72,8 @@ public sealed partial class AqPublicSurveyService
         }
 
         var plan = new AqPublicWritePlan(intent, requestId, null, null, answers, now);
-        return new AqPublicWriteDecision(AqPublicCommandResult.Accept(new AqPublicReceipt(requestId)), plan);
+        var accepted = new AqPublicReceipt(requestId, survey.Version.WorkspaceConfirmationMessage);
+        return new AqPublicWriteDecision(AqPublicCommandResult.Accept(accepted), plan);
     }
 
     internal static string? WorkspaceReceptionReason(WorkspaceSurveyReceptionState state) => state switch

@@ -94,7 +94,11 @@ public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);
 public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
-    string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null);
+    string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null,
+    AqWorkspaceConfirmationMessageChange? Confirmation = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AqWorkspaceConfirmationMessageChange(
+    [property: JsonRequired] string? ExpectedMessage, [property: JsonRequired] string? Message);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageWorkspaceTemplates = false,
@@ -111,7 +115,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkspacePublicationState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadWorkspaceResponses = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEditedAtUtc = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WorkspaceSubmittedResponseCount = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WorkspaceSubmittedResponseCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

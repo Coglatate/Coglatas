@@ -3304,6 +3304,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasDefaultValue(1L);
 
+                    b.Property<string>("WorkspaceConfirmationMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("uuid");
 
@@ -3723,6 +3727,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("WorkspaceBranchSnapshotJson")
                         .HasColumnType("text");
+
+                    b.Property<string>("WorkspaceConfirmationMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.HasKey("Id");
 

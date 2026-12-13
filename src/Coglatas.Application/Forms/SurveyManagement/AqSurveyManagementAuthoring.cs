@@ -172,17 +172,30 @@ public sealed partial class AqSurveyManagementService
 
             var expectedVersion = request.ExpectedVersionNo ?? 1;
             if (form.VersionNo != expectedVersion || form.Status != FormStatus.Draft ||
-                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription)
+                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription ||
+                request.Confirmation is { } expected && form.WorkspaceConfirmationMessage != expected.ExpectedMessage)
                 return Conflict<AqFormSummary>("Reload the current survey before editing its details.");
 
             var title = request.Title.Trim();
             var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-            if (title != form.Title || description != form.Description)
+            var previousMessage = form.WorkspaceConfirmationMessage;
+            if (request.Confirmation is { } confirmation)
+            {
+                try
+                {
+                    form.SetWorkspaceConfirmationMessage(expectedVersion, confirmation.Message);
+                }
+                catch (ArgumentException)
+                {
+                    return Invalid<AqFormSummary>("The confirmation message must be plain text of at most 1000 characters.");
+                }
+            }
+            if (title != form.Title || description != form.Description || previousMessage != form.WorkspaceConfirmationMessage)
             {
                 form.UpdateMetadata(expectedVersion, title, description);
                 await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
             }
-            return Success(ToFormSummary(form));
+            return Success(ToFormSummary(form) with { ConfirmationMessage = form.WorkspaceConfirmationMessage });
         }, cancellationToken);
 
     public Task<Result<AqFormCreated>> CreateFormAsync(AqCreateFormRequest request, CancellationToken cancellationToken) =>
@@ -839,6 +852,7 @@ public sealed partial class AqSurveyManagementService
         ToFormSummary(form) with
         {
             CanPublishFirstVersion = canManage && form.VersionNo == 1,
+            ConfirmationMessage = form.WorkspaceConfirmationMessage,
             CanReadHistory = canManage,
             CanEditPublishedMetadata = canManage && form.VersionNo > 1,
             CreatedByCurrentActor = form.CreatedByUserId == actor,

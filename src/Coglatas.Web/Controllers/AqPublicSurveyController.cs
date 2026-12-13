@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
 using Coglatas.Web.Configuration;
@@ -199,7 +200,7 @@ public sealed class AqPublicSurveyController(
         var result = await surveys.SubmitAsync(code, key, body, HttpContext.TraceIdentifier, cancellationToken);
         return result.Receipt is { } receipt
             ? StatusCode(StatusCodes.Status201Created,
-                new ApiSuccessEnvelope<AqPublicAcceptance>(receipt.RequestId, new AqPublicAcceptance(true), []))
+                new ApiSuccessEnvelope<AqPublicAcceptance>(receipt.RequestId, new AqPublicAcceptance(true, receipt.ConfirmationMessage), []))
             : Fail(result.ErrorCode!, result.Reason);
     }
 
@@ -228,4 +229,5 @@ public sealed class AqPublicSurveyController(
     }
 }
 
-public sealed record AqPublicAcceptance(bool Accepted);
+public sealed record AqPublicAcceptance(bool Accepted,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null);

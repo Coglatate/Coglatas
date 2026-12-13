@@ -80,3 +80,8 @@
 
 .aq-respondent-header-image[data-placement="center"] { margin-inline: auto; }
 .aq-respondent-header-image[data-placement="end"] { margin-inline-start: auto; }
+
+.aq-confirmation-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

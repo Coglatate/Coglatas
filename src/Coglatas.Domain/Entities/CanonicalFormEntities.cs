@@ -19,12 +19,15 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
                 throw new InvalidOperationException("Tenant identity is immutable.");
         }
     }
+    public const int MaximumConfirmationMessageLength = 1000;
+
     public Guid? WorkspaceId { get; private set; }
     public Guid? GroupId { get; private set; }
     public Guid? ProjectId { get; private set; }
     public Guid CreatedByUserId { get; private set; }
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
+    public string? WorkspaceConfirmationMessage { get; private set; }
     public FormPurpose Purpose { get; private init; }
     public FormStatus Status { get; } = FormStatus.Draft;
     public long VersionNo { get; private set; } = 1;
@@ -65,6 +68,18 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         Description = description;
     }
 
+    public void SetWorkspaceConfirmationMessage(long expectedVersionNo, string? message)
+    {
+        if (WorkspaceId is null || Purpose != FormPurpose.Survey || VersionNo != expectedVersionNo ||
+            IsDeleted || Status == FormStatus.Archived)
+            throw new InvalidOperationException("Only the current Workspace survey can set its confirmation message.");
+        if (message is { Length: > MaximumConfirmationMessageLength } ||
+            message?.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')) == true)
+            throw new ArgumentException("The confirmation message must be plain text of at most 1000 characters.", nameof(message));
+
+        WorkspaceConfirmationMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim().ReplaceLineEndings("\n");
+    }
+
     public void AdvancePublicationVersion(long expectedVersionNo)
     {
         if (IsDeleted || Status == FormStatus.Archived)
@@ -98,6 +113,7 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
     public DateTimeOffset PublishedAtUtc { get; private init; }
     public string? WorkspaceAppearanceSnapshotJson { get; private init; }
     public string? WorkspaceBranchSnapshotJson { get; private init; }
+    public string? WorkspaceConfirmationMessage { get; private init; }
     // The existing column also records the reason for a reviewed publication without analytical lineage.
     public string? CompatibilityChangeReason { get; private set; }
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
@@ -125,6 +141,7 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
             SnapshotJson = snapshot,
             WorkspaceAppearanceSnapshotJson = workspaceAppearance?.WriteSnapshot(),
             WorkspaceBranchSnapshotJson = workspaceBranches?.Json,
+            WorkspaceConfirmationMessage = definition.WorkspaceConfirmationMessage,
             PublishedAtUtc = publishedAt.ToUniversalTime(),
             CompatibilityChangeReason = changeReason
         };
