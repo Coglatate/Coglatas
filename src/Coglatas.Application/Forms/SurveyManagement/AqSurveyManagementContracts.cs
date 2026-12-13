@@ -79,7 +79,8 @@ public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadHistory = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadHistory = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

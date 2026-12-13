@@ -87,7 +87,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var accessRoute = $"/api/v1/core/forms/workspace-access?workspaceId={workspaceId:D}";
                 var catalogue = $"/api/v1/core/workspaces/{workspaceId:D}/survey-forms";
-                var create = new AqCreateFormRequest(new("workspace", workspaceId), "survey", "Synthetic first form", null);
+                const string description = "Synthetic instructions for the first survey";
+                var create = new AqCreateFormRequest(new("workspace", workspaceId), "survey", "Synthetic first form", description);
                 Assert.False((await GetAsync(owner, accessRoute)).GetProperty("canOpenCatalogue").GetBoolean());
                 Assert.Empty((await GetAsync(owner, grants)).EnumerateArray());
                 using (var denied = await SendAsync(owner, HttpMethod.Post, forms, create))
@@ -100,7 +101,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.True((await GetAsync(owner, accessRoute)).GetProperty("canOpenCatalogue").GetBoolean());
                 Assert.Empty((await GetAsync(owner, catalogue)).GetProperty("items").EnumerateArray());
 
+                using (var oversized = await SendAsync(owner, HttpMethod.Post, forms, create with { Description = new string('a', 4001) }))
+                    Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
                 var created = await WriteAsync(owner, HttpMethod.Post, forms, create, HttpStatusCode.Created);
+                var listed = Assert.Single((await GetAsync(owner, catalogue)).GetProperty("items").EnumerateArray());
+                Assert.Equal(description, listed.GetProperty("description").GetString());
                 var formId = created.GetProperty("id").GetGuid();
                 var formRoute = forms + "/" + formId.ToString("D");
                 var question = new AqFormField("first", "Synthetic first question", "text", true, null, null);
@@ -135,8 +140,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     .Where(row => row.TenantId == tenantId && row.SubjectUserId == actorId).ToListAsync();
                 Assert.Equal(2, stored.Count);
                 Assert.All(stored, row => Assert.Equal(workspaceId, row.ScopeId));
-                Assert.NotNull(Assert.Single(stored.Where(row => row.CapabilityKey == "survey.questions.edit")).RevokedAt);
-                Assert.Null(Assert.Single(stored.Where(row => row.CapabilityKey == "survey.manage")).RevokedAt);
+                Assert.NotNull(Assert.Single(stored, row => row.CapabilityKey == "survey.questions.edit").RevokedAt);
+                Assert.Null(Assert.Single(stored, row => row.CapabilityKey == "survey.manage").RevokedAt);
                 Assert.Equal(2, await persisted.AuditLogs.CountAsync(row =>
                     row.TenantId == tenantId && row.Action == "CapabilityGranted"));
                 Assert.Equal(1, await persisted.AuditLogs.CountAsync(row =>
