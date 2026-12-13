@@ -731,9 +731,10 @@ test('issues and revokes Workspace survey access through Tenant grant administra
 
   const catalogueUrl = `/app/workspaces/${workspace.id}/survey-forms`;
   const cataloguePath = `${core}/workspaces/${workspace.id}/survey-forms`;
+  const cataloguePage = await page.context().newPage();
   async function expectCatalogue(status: number) {
-    const catalogue = observe(page, 'GET', cataloguePath);
-    await page.goto(catalogueUrl);
+    const catalogue = observe(cataloguePage, 'GET', cataloguePath);
+    await cataloguePage.goto(catalogueUrl);
     expect((await catalogue).status()).toBe(status);
   }
   await expectCatalogue(404);
@@ -744,29 +745,38 @@ test('issues and revokes Workspace survey access through Tenant grant administra
     await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
   }
   await openGrantAdministration();
+  const realtime = page.getByTestId('realtime-connection-state');
+  await expect(realtime).toHaveText('Realtime updates connected.');
   const capabilityKey = 'survey.questions.edit';
-  await page.getByLabel('付与先', { exact: true }).selectOption(userId);
-  await page.getByLabel('権限', { exact: true }).selectOption(capabilityKey);
-  await page.getByLabel('適用範囲', { exact: true }).selectOption(workspace.id);
+  await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
+  await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capabilityKey);
+  await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspace.id);
   await page.getByRole('button', { name: '付与内容を確認' }).click();
   const endpoint = '/api/tenant/capability-grants';
   const issuance = observe(page, 'POST', endpoint);
+  const grantReconnect = observe(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('button', { name: '権限を付与', exact: true }).click();
   const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
     await issuance, 200);
   expect(grant).toMatchObject({ subjectUserId: userId, scopeId: workspace.id, capabilityKey });
+  expect((await grantReconnect).status()).toBe(200);
+  await expect(realtime).toHaveText('Realtime updates connected.');
   const grantRow = () => page.getByRole('listitem').filter({ hasText: capabilityKey })
     .filter({ hasText: workspaceName });
   await expect(grantRow().getByRole('button', { name: '権限を取り消す' })).toBeVisible();
   await expectCatalogue(200);
 
-  await openGrantAdministration();
+  await page.bringToFront();
   await grantRow().getByRole('button', { name: '権限を取り消す' }).click();
   const revocation = observe(page, 'POST', `${endpoint}/${grant.id}/revoke`);
+  const revokeReconnect = observe(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('button', { name: '取り消しを確定' }).click();
   const revoked = await readData<{ id: string; revokedAt: string }>(await revocation, 200);
   expect(revoked.id).toBe(grant.id);
   expect(Number.isFinite(Date.parse(revoked.revokedAt))).toBe(true);
+  expect((await revokeReconnect).status()).toBe(200);
+  await expect(realtime).toHaveText('Realtime updates connected.');
   await expect(grantRow()).toContainText('取り消し済み');
   await expectCatalogue(404);
+  await cataloguePage.close();
 });
