@@ -293,6 +293,13 @@ export const routes: Routes = [
           import('./features/admin/audit-log-page/audit-log-page.component').then((m) => m.AuditLogPageComponent)
       },
       {
+        path: 'admin/capability-grants',
+        loadComponent: () =>
+          import('./features/admin/capability-grants/capability-grants.component').then(
+            (module) => module.CapabilityGrantsComponent
+          )
+      },
+      {
         path: 'admin/invites',
         loadComponent: () =>
           import('./features/admin/invite-admin-page/invite-admin-page.component').then(

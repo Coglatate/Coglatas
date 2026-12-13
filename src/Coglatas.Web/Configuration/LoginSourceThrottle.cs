@@ -26,7 +26,7 @@ public sealed class LoginSourceThrottle
     {
     }
 
-    internal LoginSourceThrottle(AuthSecurityOptions options, TimeProvider timeProvider)
+    private LoginSourceThrottle(AuthSecurityOptions options, TimeProvider timeProvider)
     {
         _options = options;
         _timeProvider = timeProvider;
