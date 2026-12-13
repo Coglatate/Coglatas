@@ -104,6 +104,39 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the applied filters on the next page and clears them together', () => {
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ items: [{ id: 'initial', title: 'Unfiltered survey' }] }))
+      .mockReturnValueOnce(of({ items: [{ id: 'match', title: 'First match' }], nextCursor: 'next' }))
+      .mockReturnValueOnce(of({ items: [{ id: 'next', title: 'Second match' }] }))
+      .mockReturnValueOnce(of({ items: [{ id: 'initial', title: 'Unfiltered survey' }] }));
+    const fixture = render(read);
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+    const filters = input.form!;
+    const state = filters.querySelector('select')!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    input.value = '  replies  ';
+    input.dispatchEvent(new Event('input'));
+    state.value = 'published';
+    state.dispatchEvent(new Event('change'));
+    filters.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace/survey-forms', { search: 'replies', state: 'published' });
+    expect(root.textContent).not.toContain('Unfiltered survey');
+
+    button('Load more').click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace/survey-forms', { cursor: 'next', search: 'replies', state: 'published' });
+    expect(root.textContent).toContain('First match');
+    expect(root.textContent).toContain('Second match');
+
+    button('Clear filters').click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace/survey-forms', {});
+    expect(root.textContent).toContain('Unfiltered survey');
+  });
+
   it('preserves typed input during a same-actor session metadata refresh', () => {
     const read = vi.fn().mockReturnValue(of({ items: [] }));
     const fixture = render(read);
