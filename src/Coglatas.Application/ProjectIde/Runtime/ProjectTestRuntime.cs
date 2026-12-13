@@ -94,14 +94,14 @@ public sealed class ProjectTestRuntime(ProjectIdeOperationAccess access, IProjec
 
         var existing = await jobs.FindAsync(job.Key, cancellationToken);
         if (existing is not null)
-            return existing.Binding == job.Binding && existing.RetainedResultState != ProjectTestRetainedResultState.Mismatch &&
-                   await Allowed(cancellationToken) ? existing.ToView() : null;
+            return MatchesOriginal(existing, job) && await Allowed(cancellationToken) ? existing.ToView() : null;
 
         if (await ResolvePlanAsync(viewer, job, cancellationToken) is null || !await Allowed(cancellationToken))
             return null;
 
         var created = await jobs.CreateAsync(job, Allowed, cancellationToken);
-        return created is not null && await Allowed(cancellationToken) ? created.ToView() : null;
+        return created is not null && MatchesOriginal(created, job) && await Allowed(cancellationToken)
+            ? created.ToView() : null;
     }
 
     public async Task<ProjectTestJobView?> ExecuteAsync(ProjectTestJobKey key, CancellationToken cancellationToken = default)
@@ -130,7 +130,8 @@ public sealed class ProjectTestRuntime(ProjectIdeOperationAccess access, IProjec
             RetainedResult = ProjectTestRetainedResult.Capture(run)
         };
         var written = await jobs.TransitionAsync(job, completed, Allowed, cancellationToken);
-        return written is not null && await Allowed(cancellationToken) ? written.ToView() : null;
+        return written is not null && MatchesTerminal(written, job) && await Allowed(cancellationToken)
+            ? written.ToView() : null;
     }
 
     public async Task<ProjectTestJobView?> FindAsync(ProjectTestJobKey key, CancellationToken cancellationToken = default) =>
@@ -148,7 +149,8 @@ public sealed class ProjectTestRuntime(ProjectIdeOperationAccess access, IProjec
         Task<bool> Allowed(CancellationToken token) => IsAllowedAsync(viewer, CancelOperation, job, token);
         var cancelled = job with { State = ProjectTestJobState.Cancelled, TerminalAtUtc = clock.UtcNow.ToUniversalTime() };
         var written = await jobs.TransitionAsync(job, cancelled, Allowed, cancellationToken);
-        return written is not null && await Allowed(cancellationToken) ? written.ToView() : null;
+        return written is not null && MatchesTerminal(written, job) && await Allowed(cancellationToken)
+            ? written.ToView() : null;
     }
 
     public async Task<SourceJson?> ExportAsync(ProjectTestJobKey key, CancellationToken cancellationToken = default)
@@ -183,9 +185,44 @@ public sealed class ProjectTestRuntime(ProjectIdeOperationAccess access, IProjec
             return null;
 
         var job = await jobs.FindAsync(key, cancellationToken);
-        return job is not null && job.RetainedResultState != ProjectTestRetainedResultState.Mismatch &&
+        return job is not null && MatchesKey(job, key) &&
                await IsAllowedAsync(viewer, operation, job, cancellationToken) ? (viewer, job) : null;
     }
+
+    // A storage response is not evidence that it belongs to the requested job.
+    // Recheck scope and immutable identity at the Application boundary as well.
+    private static bool MatchesKey(ProjectTestJob job, ProjectTestJobKey key) =>
+        job.Key == key && job.Binding is { Source: { } source } binding &&
+        binding.RequestedByUserId != Guid.Empty &&
+        source.TenantId == key.Branch.TenantId.Value && source.ProjectId == key.Branch.ProjectId.Value &&
+        source.BranchId == key.Branch.BranchId.Value &&
+        MatchesLifecycle(job);
+
+    // Mirror the existing persisted lifecycle contract, including the explicitly
+    // supported historical summary-only completion. Do not infer a missing body.
+    private static bool MatchesLifecycle(ProjectTestJob job) =>
+        job.State switch
+        {
+            ProjectTestJobState.Pending => job.TerminalAtUtc is null && job.Result is null &&
+                job.RetainedResultState == ProjectTestRetainedResultState.Unavailable,
+            ProjectTestJobState.Cancelled => job.TerminalAtUtc is { } cancelledAt &&
+                cancelledAt >= job.CreatedAtUtc && job.Result is null &&
+                job.RetainedResultState == ProjectTestRetainedResultState.Unavailable,
+            ProjectTestJobState.Completed => job.TerminalAtUtc is { } completedAt &&
+                completedAt >= job.CreatedAtUtc && job.Result is { } summary &&
+                (job.RetainedResultState == ProjectTestRetainedResultState.Unavailable ||
+                    job.RetainedResult is { State: ProjectTestRetainedResultState.Available } retained &&
+                    retained.Matches(job.Binding, summary)),
+            _ => false
+        };
+
+    private static bool MatchesOriginal(ProjectTestJob observed, ProjectTestJob original) =>
+        MatchesKey(observed, original.Key) && observed.Binding == original.Binding;
+
+    // Either terminal outcome may legitimately win the persisted transition.
+    private static bool MatchesTerminal(ProjectTestJob observed, ProjectTestJob original) =>
+        MatchesOriginal(observed, original) && observed.CreatedAtUtc == original.CreatedAtUtc &&
+        observed.State is ProjectTestJobState.Completed or ProjectTestJobState.Cancelled;
 
     private Task<bool> IsAllowedAsync(ProjectIdeViewerContext viewer, SecurityOperationRef operation,
         ProjectTestJob job, CancellationToken cancellationToken) =>
