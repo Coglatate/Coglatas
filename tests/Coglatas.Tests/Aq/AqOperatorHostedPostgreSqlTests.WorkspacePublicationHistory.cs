@@ -15,7 +15,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
-                await using var host = await AdmissionHost.CreateAsync(database);
+                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test",
+                    configurationOverrides: new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" });
                 var form = FormDefinition.Create(host.Tenant.Id, host.Actor.Id, host.Workspace.Id, null, null,
                     FormPurpose.Survey, "Synthetic Workshop Survey");
                 var otherForm = FormDefinition.Create(host.Tenant.Id, host.Actor.Id, host.Workspace.Id, null, null,
@@ -73,5 +74,48 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var mismatched = await host.Client.GetAsync(
                     $"/api/v1/core/forms/{otherForm.Id:D}/workspace-publication/history?cursor={cursor}");
                 Assert.Equal(HttpStatusCode.BadRequest, mismatched.StatusCode);
+
+                var receptionRoute = publicationRoute + "/reception";
+                var reopened = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(true, closed.GetProperty("versionNo").GetInt64()));
+                var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                var futureWindow = new AqWorkspaceSurveyReceptionRequest(null, reopened.GetProperty("versionNo").GetInt64(),
+                    new(now.AddDays(1), now.AddDays(2)));
+                var scheduled = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute, futureWindow);
+                Assert.Equal("notStarted", scheduled.GetProperty("receptionReason").GetString());
+                var reloaded = await GetAsync(host.Client, publicationRoute);
+                Assert.Equal(scheduled.GetProperty("receptionOpensAtUtc").GetDateTimeOffset(),
+                    reloaded.GetProperty("receptionOpensAtUtc").GetDateTimeOffset());
+                var scheduleChange = Assert.Single((await GetAsync(host.Client, historyRoute + "?pageSize=1"))
+                    .GetProperty("items").EnumerateArray());
+                Assert.Equal("reception-window-changed", scheduleChange.GetProperty("kind").GetString());
+                using (var staleSchedule = await SendAsync(host.Client, HttpMethod.Patch, receptionRoute, futureWindow))
+                    Assert.Equal(HttpStatusCode.Conflict, staleSchedule.StatusCode);
+
+                using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+                guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
+                var publicRoute = "/api/v1/public/surveys/" + issued.GetProperty("entryRef").GetString();
+                var publicForm = await GetAsync(guest, publicRoute);
+                Assert.Equal("notStarted", publicForm.GetProperty("receptionReason").GetString());
+                var answer = new
+                {
+                    versionRef = publicForm.GetProperty("versionRef").GetString(),
+                    schemaDigest = publicForm.GetProperty("schemaDigest").GetString(),
+                    answers = new[] { new { fieldKey = "feedback", value = "Synthetic feedback" } },
+                };
+                using (var early = await SendAsync(guest, HttpMethod.Post, publicRoute + "/submissions", answer, "early-workspace-response"))
+                    Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+
+                var expired = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(null, scheduled.GetProperty("versionNo").GetInt64(),
+                        new(now.AddDays(-2), now.AddDays(-1))));
+                Assert.Equal("windowExpired", (await GetAsync(guest, publicRoute)).GetProperty("receptionReason").GetString());
+                using (var late = await SendAsync(guest, HttpMethod.Post, publicRoute + "/submissions", answer, "late-workspace-response"))
+                    Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+
+                await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(null, expired.GetProperty("versionNo").GetInt64(), new(null, null)));
+                using (var accepted = await SendAsync(guest, HttpMethod.Post, publicRoute + "/submissions", answer, "accepted-workspace-response"))
+                    Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
             });
 }

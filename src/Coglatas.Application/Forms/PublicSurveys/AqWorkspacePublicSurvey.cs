@@ -14,12 +14,12 @@ public sealed partial class AqPublicSurveyService
         if (survey is null)
             return null;
 
-        var open = survey.Publication.IsReceptionOpen;
+        var reason = WorkspaceReceptionReason(survey.Publication.ReceptionAt(clock.UtcNow));
         return new AqPublicForm(survey.Definition.Title, VersionReference(survey.Version), Hash(survey.Version.SnapshotJson),
             survey.Version.Fields.OrderBy(field => field.SortOrder).Select(ToPublicField).ToArray(),
-            "anonymous", false, open ? "open" : "closed", Hash(survey.Publication.Id.ToString("D")),
+            "anonymous", false, reason is null ? "open" : "closed", Hash(survey.Publication.Id.ToString("D")),
             "回答は閲覧権限のある担当者に表示されます。自由記述には個人情報を書かないでください。",
-            open ? null : "manualStop", DescriptionMarkdown: survey.Definition.Description,
+            reason, DescriptionMarkdown: survey.Definition.Description,
             Theme: ToPublicTheme(survey.Version.ReadWorkspaceAppearance()?.Theme));
     }
 
@@ -49,8 +49,8 @@ public sealed partial class AqPublicSurveyService
             return new AqPublicWriteDecision(AqPublicCommandResult.Accept(original));
         }
 
-        if (!survey.Publication.IsReceptionOpen)
-            return Reject("InvalidStateTransition", "manualStop");
+        if (WorkspaceReceptionReason(survey.Publication.ReceptionAt(now)) is { } receptionReason)
+            return Reject("InvalidStateTransition", receptionReason);
         if (input.VersionRef != VersionReference(survey.Version) || input.SchemaDigest != Hash(survey.Version.SnapshotJson))
             return Reject("InvalidStateTransition", "publicationChanged");
         if (now < survey.Version.PublishedAtUtc)
@@ -69,6 +69,14 @@ public sealed partial class AqPublicSurveyService
         var plan = new AqPublicWritePlan(intent, requestId, null, null, answers, now);
         return new AqPublicWriteDecision(AqPublicCommandResult.Accept(new AqPublicReceipt(requestId)), plan);
     }
+
+    internal static string? WorkspaceReceptionReason(WorkspaceSurveyReceptionState state) => state switch
+    {
+        WorkspaceSurveyReceptionState.Open => null,
+        WorkspaceSurveyReceptionState.NotStarted => "notStarted",
+        WorkspaceSurveyReceptionState.WindowExpired => "windowExpired",
+        _ => "manualStop",
+    };
 
     private static bool ValidWorkspaceAnswer(FormFieldDefinition field, IReadOnlyDictionary<string, JsonElement> answers) =>
         answers.TryGetValue(field.FieldKey, out var value) ? field.ToSurveyField().Accepts(value) : !field.IsRequired;

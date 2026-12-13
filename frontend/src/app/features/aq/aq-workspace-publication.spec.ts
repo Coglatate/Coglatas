@@ -86,4 +86,37 @@ describe('Workspace Survey public lifecycle', () => {
     expect(dom.textContent).toContain('回答の受付を終了しました。');
   });
 
+  it('saves a reviewed UTC reception window and keeps the manual control independent', () => {
+    const current = { formVersionId: 'version', versionNo: 4, receptionOpen: true, hasActivePublicCode: true };
+    const command = vi.fn().mockReturnValue(of({ ...current, versionNo: 5, receptionReason: 'notStarted',
+      receptionOpensAtUtc: '2099-11-20T09:00:00Z', receptionClosesAtUtc: '2099-11-20T10:00:00Z' }));
+    const read = vi.fn((path: string) => of(path === root ? current : versions));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read, command } }] });
+    const fixture = TestBed.createComponent(AqWorkspacePublication);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.detectChanges();
+    const dom: HTMLElement = fixture.nativeElement;
+    const [start, end] = dom.querySelectorAll<HTMLInputElement>('input[type=datetime-local]');
+    const form = start.form!;
+    const edit = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    edit(start, '2099-11-20T09:00:00');
+    edit(end, '2099-11-20T08:00:00');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    form.dispatchEvent(new Event('submit'));
+    expect(command).not.toHaveBeenCalled();
+
+    edit(end, '2099-11-20T10:00:00');
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledWith('PATCH', root + '/reception', {
+      expectedVersionNo: 4, window: { opensAtUtc: '2099-11-20T09:00:00.000Z', closesAtUtc: '2099-11-20T10:00:00.000Z' },
+    });
+    expect(dom.textContent).toContain('回答受付期間はまだ始まっていません');
+    expect(dom.textContent).toContain('回答受付を終了');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
 });

@@ -6,9 +6,12 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqWorkspaceSurveyPublication(
-    Guid? FormVersionId, long VersionNo, bool ReceptionOpen, bool HasActivePublicCode);
+    Guid? FormVersionId, long VersionNo, bool ReceptionOpen, bool HasActivePublicCode,
+    DateTimeOffset? ReceptionOpensAtUtc = null, DateTimeOffset? ReceptionClosesAtUtc = null, string? ReceptionReason = null);
 public sealed record AqWorkspaceSurveyPublishRequest(Guid FormVersionId, long? ExpectedVersionNo);
-public sealed record AqWorkspaceSurveyReceptionRequest(bool? ReceptionOpen, long ExpectedVersionNo);
+public sealed record AqWorkspaceSurveyReceptionWindow(DateTimeOffset? OpensAtUtc, DateTimeOffset? ClosesAtUtc);
+public sealed record AqWorkspaceSurveyReceptionRequest(bool? ReceptionOpen, long ExpectedVersionNo,
+    AqWorkspaceSurveyReceptionWindow? Window = null);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -72,8 +75,9 @@ public sealed partial class AqSurveyManagementService
             var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
             if (!owner.IsSuccess)
                 return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
-            if (request.ReceptionOpen is not { } receptionOpen)
-                return Invalid<AqWorkspaceSurveyPublication>("Supply the desired reception state.");
+            if ((request.ReceptionOpen is null) == (request.Window is null) ||
+                request.Window is { } window && window.OpensAtUtc >= window.ClosesAtUtc)
+                return Invalid<AqWorkspaceSurveyPublication>("Supply either the desired reception state or a valid reception window.");
 
             var publication = await FindWorkspacePublicationAsync(formId, token);
             if (publication is null)
@@ -83,9 +87,20 @@ public sealed partial class AqSurveyManagementService
             if (stale is not null)
                 return stale;
 
-            publication.SetReception(request.ExpectedVersionNo, receptionOpen);
-            await AuditAsync(currentUser.UserId!.Value, WorkspaceReceptionAction, formId, token,
-                new Dictionary<string, object?> { ["receptionOpen"] = receptionOpen, ["versionNo"] = publication.VersionNo });
+            if (request.Window is { } schedule)
+                publication.SetReceptionWindow(request.ExpectedVersionNo, schedule.OpensAtUtc, schedule.ClosesAtUtc);
+            else
+                publication.SetReception(request.ExpectedVersionNo, request.ReceptionOpen!.Value);
+
+            var action = request.Window is null ? WorkspaceReceptionAction : WorkspaceReceptionWindowAction;
+            await AuditAsync(currentUser.UserId!.Value, action, formId, token,
+                new Dictionary<string, object?>
+                {
+                    ["receptionOpen"] = publication.IsReceptionOpen,
+                    ["versionNo"] = publication.VersionNo,
+                    ["opensAtUtc"] = publication.ReceptionOpensAtUtc,
+                    ["closesAtUtc"] = publication.ReceptionClosesAtUtc,
+                });
             return Success(await ToWorkspacePublicationAsync(publication, token));
         }, cancellationToken);
 
@@ -171,5 +186,7 @@ public sealed partial class AqSurveyManagementService
     private async Task<AqWorkspaceSurveyPublication> ToWorkspacePublicationAsync(
         WorkspaceSurveyPublication publication, CancellationToken token) =>
         new(publication.FormVersionId, publication.VersionNo, publication.IsReceptionOpen,
-            await FindWorkspaceCodeAsync(publication.Id, token) is not null);
+            await FindWorkspaceCodeAsync(publication.Id, token) is not null,
+            publication.ReceptionOpensAtUtc, publication.ReceptionClosesAtUtc,
+            AqPublicSurveyService.WorkspaceReceptionReason(publication.ReceptionAt(clock.UtcNow)));
 }

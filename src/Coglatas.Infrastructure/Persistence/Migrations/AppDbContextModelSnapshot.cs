@@ -9291,6 +9291,12 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsReceptionOpen")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("ReceptionClosesAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ReceptionOpensAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -9310,7 +9316,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FormVersionId", "TenantId", "FormDefinitionId");
 
-                    b.ToTable("workspace_survey_publications", (string)null);
+                    b.ToTable("workspace_survey_publications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_workspace_survey_publications_reception_window", " \"ReceptionOpensAtUtc\" IS NULL OR \"ReceptionClosesAtUtc\" IS NULL OR \"ReceptionOpensAtUtc\" < \"ReceptionClosesAtUtc\" ");
+                        });
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.ActivityEvent", b =>

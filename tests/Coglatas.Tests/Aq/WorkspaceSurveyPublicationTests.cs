@@ -31,6 +31,29 @@ public sealed class WorkspaceSurveyPublicationTests
     }
 
     [Fact]
+    public void ReceptionWindowIncludesOpeningAndExcludesClosingAndHonorsManualStop()
+    {
+        var workspace = new Workspace { TenantId = Guid.NewGuid() };
+        var form = CreateForm(workspace, FormPurpose.Survey);
+        var publication = WorkspaceSurveyPublication.Publish(workspace, form, Publish(form, 1));
+        var start = new DateTimeOffset(2099, 1, 2, 9, 0, 0, TimeSpan.FromHours(9));
+        var end = start.AddHours(1);
+
+        Assert.Throws<ArgumentException>(() => publication.SetReceptionWindow(1, end, start));
+        Assert.Equal(1, publication.VersionNo);
+        publication.SetReceptionWindow(1, start, end);
+        Assert.Equal(TimeSpan.Zero, publication.ReceptionOpensAtUtc!.Value.Offset);
+        Assert.Equal(WorkspaceSurveyReceptionState.NotStarted, publication.ReceptionAt(start.AddTicks(-1)));
+        Assert.Equal(WorkspaceSurveyReceptionState.Open, publication.ReceptionAt(start));
+        Assert.Equal(WorkspaceSurveyReceptionState.Open, publication.ReceptionAt(end.AddTicks(-1)));
+        Assert.Equal(WorkspaceSurveyReceptionState.WindowExpired, publication.ReceptionAt(end));
+        publication.SetReception(2, false);
+        Assert.Equal(WorkspaceSurveyReceptionState.ManualStop, publication.ReceptionAt(start));
+        publication.SetReception(3, true);
+        Assert.Equal(WorkspaceSurveyReceptionState.WindowExpired, publication.ReceptionAt(end));
+    }
+
+    [Fact]
     public void PublicationRequiresItsOwnWorkspaceSurveyAndReviewedVersion()
     {
         var workspace = new Workspace { TenantId = Guid.NewGuid() };

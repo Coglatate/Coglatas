@@ -3,6 +3,14 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Domain.Entities;
 
+public enum WorkspaceSurveyReceptionState
+{
+    Open,
+    ManualStop,
+    NotStarted,
+    WindowExpired
+}
+
 public sealed class WorkspaceSurveyPublication : AuditableEntity, ITenantEntity
 {
     private WorkspaceSurveyPublication()
@@ -23,6 +31,8 @@ public sealed class WorkspaceSurveyPublication : AuditableEntity, ITenantEntity
     public Guid FormDefinitionId { get; private init; }
     public Guid FormVersionId { get; private set; }
     public bool IsReceptionOpen { get; private set; }
+    public DateTimeOffset? ReceptionOpensAtUtc { get; private set; }
+    public DateTimeOffset? ReceptionClosesAtUtc { get; private set; }
     public long VersionNo { get; private set; } = 1;
 
     public static WorkspaceSurveyPublication Publish(Workspace workspace, FormDefinition definition, FormVersion version)
@@ -58,6 +68,25 @@ public sealed class WorkspaceSurveyPublication : AuditableEntity, ITenantEntity
     {
         VersionNo = SurveyVersion.Next(VersionNo, expectedVersionNo);
         IsReceptionOpen = open;
+    }
+
+    public void SetReceptionWindow(long expectedVersionNo, DateTimeOffset? opensAt, DateTimeOffset? closesAt)
+    {
+        if (opensAt >= closesAt)
+            throw new ArgumentException("Reception must close after it opens.", nameof(closesAt));
+
+        VersionNo = SurveyVersion.Next(VersionNo, expectedVersionNo);
+        ReceptionOpensAtUtc = opensAt?.ToUniversalTime();
+        ReceptionClosesAtUtc = closesAt?.ToUniversalTime();
+    }
+
+    public WorkspaceSurveyReceptionState ReceptionAt(DateTimeOffset instant)
+    {
+        if (!IsReceptionOpen)
+            return WorkspaceSurveyReceptionState.ManualStop;
+        if (instant < ReceptionOpensAtUtc)
+            return WorkspaceSurveyReceptionState.NotStarted;
+        return instant >= ReceptionClosesAtUtc ? WorkspaceSurveyReceptionState.WindowExpired : WorkspaceSurveyReceptionState.Open;
     }
 
     public void AdvancePublicEntryVersion(long expectedVersionNo) =>
