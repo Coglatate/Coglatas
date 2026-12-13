@@ -1145,8 +1145,11 @@ test('publishes an Event Survey, exports its results and closes reception throug
       .filter({ hasText: workspaceName });
     await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
     const revocation = observe(admin, 'POST', `/api/tenant/capability-grants/${readGrantId}/revoke`);
+    const authorityRefresh = observe(page, 'POST', '/hubs/app/negotiate');
     await admin.getByRole('button', { name: '取り消しを確定' }).click();
     expect((await revocation).status()).toBe(200);
+    expect((await authorityRefresh).status()).toBe(200);
+    await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
     const denied = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
     expect((await denied).status()).toBe(404);
