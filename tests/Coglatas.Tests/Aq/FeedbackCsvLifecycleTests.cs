@@ -405,6 +405,9 @@ public sealed class FeedbackCsvLifecycleTests
             return Task.FromResult(Result<FeedbackCsvSnapshot>.Success(Snapshot));
         }
 
+        public Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(WorkspaceSurveyExportScope scope, int maximum,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<SurveyFeedbackExportRequest?> FindRequestAsync(Guid tenantId, Guid requesterId, Guid requestId,
             CancellationToken cancellationToken) =>
             Task.FromResult(Requests.SingleOrDefault(item => item.TenantId == tenantId &&

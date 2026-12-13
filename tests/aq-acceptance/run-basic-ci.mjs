@@ -313,7 +313,9 @@ function runSuite(suite, fixture) {
 }
 try {
   assert.equal(process.env.COGLATAS_AQ_SYNTHETIC_ORIGIN, origin);
-  const fixture = profile === 'cross-tenant' ? await seedCrossTenant() : await seed();
+  let fixture = {};
+  if (profile === 'cross-tenant') fixture = await seedCrossTenant();
+  if (profile === 'basic') fixture = await seed();
   for (const suite of suitesForProfile(profile)) runSuite(suite, fixture);
   receipt.qualification = 'BOUNDED_PASS';
   verifyBrowserReceipt(receipt, profile);

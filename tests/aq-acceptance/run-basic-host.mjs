@@ -50,16 +50,22 @@ try {
   const adminPassword = 'AqOwner!' + randomBytes(24).toString('hex');
   const securityPassword = 'AqSecurity!' + randomBytes(24).toString('hex');
   for (const value of [password, password + ':recipient', adminPassword, securityPassword]) console.log('::add-mask::' + value);
+  const composeFiles = ['infra/compose/test/real-backend-smoke.yml'];
+  if (profile === 'cross-tenant') {
+    composeFiles.push('infra/compose/security/security.yml', 'infra/compose/test/aq-cross-tenant-browser.yml');
+  } else {
+    composeFiles.push('infra/compose/test/aq-basic-browser.yml');
+    if (profile === 'workspace-survey') composeFiles.push('infra/compose/test/aq-workspace-survey-browser.yml');
+  }
   const env = { ...process.env,
     AQ_BASIC_UID: String(process.getuid()), AQ_BASIC_GID: String(process.getgid()),
     AQ_BASIC_CONTROL_DIR: control, TARGET_SHA: source,
     COGLATAS_BROWSER_SMOKE_EMAIL: 'e2e-user@example.test', COGLATAS_BROWSER_SMOKE_PASSWORD: password,
     COGLATAS_SEED_ADMIN_PASSWORD: adminPassword, COGLATAS_SECURITY_CI_PASSWORD: securityPassword,
     AQ_BROWSER_PROFILE: profile, SYNCFUSION_LICENSE: 'artifact-reuse-no-build',
+    AQ_WORKSPACE_BROWSER_DATABASE: 'coglatas_taskv1_migration_' + randomBytes(16).toString('hex'),
     FUNCTIONAL_COMPOSE_PROJECT_NAME: 'coglatas-aq-' + profile + '-' + run + '-' + attempt,
-    FUNCTIONAL_COMPOSE_FILES: profile === 'cross-tenant'
-      ? 'infra/compose/test/real-backend-smoke.yml,infra/compose/security/security.yml,infra/compose/test/aq-cross-tenant-browser.yml'
-      : 'infra/compose/test/real-backend-smoke.yml,infra/compose/test/aq-basic-browser.yml',
+    FUNCTIONAL_COMPOSE_FILES: composeFiles.join(','),
     COGLATAS_FUNCTIONAL_TOOL_SHA: source, FUNCTIONAL_DIAGNOSTIC_DIR: join(control, 'diagnostics'),
   };
   for (const key of ['COGLATAS_REAL_BACKEND_MOBILE', 'COGLATAS_FUNCTIONAL_DOMAIN', 'COGLATAS_REAL_BACKEND_P0_SETUP'])
@@ -89,7 +95,7 @@ try {
     const stat = lstatSync(browserPath);
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
     browser = JSON.parse(read(browserPath));
-    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL|AUTHORIZATION_SETTLE)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT))$/;
+    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL|AUTHORIZATION_SETTLE)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT|WORKSPACE-SURVEY))$/;
     if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
     if (browser.qualification === 'INCOMPLETE') {
       const failure = validatedBrowserFailureSummary(browser.browserFailure, profile);

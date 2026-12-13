@@ -69,6 +69,15 @@ test('requires the distinct cross-Tenant case in both engines and rejects basic 
   assert.throws(() => suitesForProfile('unknown'));
 });
 
+test('requires Workspace Survey lifecycle evidence from both engines', () => {
+  const cases = verifyPlaywrightReport('workspace-survey', report('workspace-survey'));
+  const receipt = { schemaVersion: 1, scope: 'AQ_WORKSPACE_SURVEY_BROWSER_SYNTHETIC',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases };
+  assert.equal(verifyBrowserReceipt(receipt, 'workspace-survey'), 2);
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: cases.slice(0, 1) }, 'workspace-survey'));
+  assert.throws(() => verifyBrowserReceipt(receipt, 'cross-tenant'));
+});
+
 
 test('reports only bounded known case, engine, status and test-source line on failure', () => {
   const r = report('authoring');

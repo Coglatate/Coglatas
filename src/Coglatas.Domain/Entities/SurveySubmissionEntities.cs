@@ -25,6 +25,7 @@ public class FormSubmission : AuditableEntity, ITenantEntity
     public Guid FormDefinitionId { get; private set; }
     public Guid FormVersionId { get; private set; }
     public Guid? SurveyTargetId { get; private init; }
+    public Guid? WorkspaceSurveyPublicationId { get; private init; }
     public bool ResponseCapacityAccounted { get; private init; }
     public Guid? PublishedSurveySchemaId { get; private init; }
     public Guid? RespondentUserId { get; private set; }
@@ -106,6 +107,31 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             RespondentUserId = respondentUserId,
             SubmittedAtUtc = submittedAt.ToUniversalTime(),
             FieldLockSnapshotJson = fieldLockSnapshotJson
+        };
+        submission.AddValues(version.Fields, answers);
+        return submission;
+    }
+
+    public static FormSubmission SubmitWorkspaceSurvey(
+        WorkspaceSurveyPublication publication, FormVersion version,
+        IReadOnlyDictionary<string, JsonElement> answers, DateTimeOffset submittedAt)
+    {
+        if (!publication.IsReceptionOpen || version.Id != publication.FormVersionId ||
+            version.TenantId != publication.TenantId || version.FormDefinitionId != publication.FormDefinitionId ||
+            submittedAt < version.PublishedAtUtc || answers.Count == 0)
+        {
+            throw new ArgumentException("A Workspace Survey response requires open reception, answers and the active version.");
+        }
+
+        var submission = new FormSubmission
+        {
+            TenantId = publication.TenantId,
+            FormDefinitionId = publication.FormDefinitionId,
+            FormVersionId = version.Id,
+            WorkspaceSurveyPublicationId = publication.Id,
+            SubmittedAtUtc = submittedAt.ToUniversalTime(),
+            FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(
+                new { mode = "permanent", fieldKeys = version.Fields.Select(field => field.FieldKey) })
         };
         submission.AddValues(version.Fields, answers);
         return submission;
@@ -256,7 +282,8 @@ public sealed class SubmissionIdempotency : AuditableEntity, ITenantEntity
                 throw new InvalidOperationException("Tenant identity is immutable.");
         }
     }
-    public Guid SurveyTargetId { get; private set; }
+    public Guid? SurveyTargetId { get; private set; }
+    public Guid? WorkspaceSurveyPublicationId { get; private set; }
     public Guid FormSubmissionId { get; private set; }
     public string KeyDigest { get; private set; } = string.Empty;
     public string IntentDigest { get; private set; } = string.Empty;
@@ -267,7 +294,8 @@ public sealed class SubmissionIdempotency : AuditableEntity, ITenantEntity
     public static SubmissionIdempotency Record(
         FormSubmission submission, string keyDigest, string intentDigest, string receiptJson)
     {
-        if (submission.SurveyTargetId is not { } targetId || submission.Status != FormSubmissionStatus.Submitted)
+        if ((submission.SurveyTargetId is null) == (submission.WorkspaceSurveyPublicationId is null) ||
+            submission.Status != FormSubmissionStatus.Submitted)
             throw new ArgumentException("Only committed survey intent can bind a receipt.", nameof(submission));
 
         ArgumentException.ThrowIfNullOrWhiteSpace(keyDigest);
@@ -276,7 +304,8 @@ public sealed class SubmissionIdempotency : AuditableEntity, ITenantEntity
         return new SubmissionIdempotency
         {
             TenantId = submission.TenantId,
-            SurveyTargetId = targetId,
+            SurveyTargetId = submission.SurveyTargetId,
+            WorkspaceSurveyPublicationId = submission.WorkspaceSurveyPublicationId,
             FormSubmissionId = submission.Id,
             KeyDigest = keyDigest,
             IntentDigest = intentDigest,
@@ -307,6 +336,7 @@ public sealed class SurveyPublicCode : AuditableEntity, ITenantEntity
     }
     public Guid? EventId { get; private set; }
     public Guid? SurveyTargetId { get; private set; }
+    public Guid? WorkspaceSurveyPublicationId { get; private set; }
     public string CodeDigest { get; private set; } = string.Empty;
     public string? ProtectedReprintValue { get; private set; }
     public DateTimeOffset? RevokedAtUtc { get; private set; }
@@ -330,6 +360,20 @@ public sealed class SurveyPublicCode : AuditableEntity, ITenantEntity
         {
             TenantId = target.TenantId,
             SurveyTargetId = target.Id,
+            CodeDigest = codeDigest,
+            ProtectedReprintValue = protectedReprintValue
+        };
+    }
+
+    public static SurveyPublicCode ForWorkspaceSurvey(
+        WorkspaceSurveyPublication publication, string codeDigest, string protectedReprintValue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(codeDigest);
+        ArgumentException.ThrowIfNullOrWhiteSpace(protectedReprintValue);
+        return new SurveyPublicCode
+        {
+            TenantId = publication.TenantId,
+            WorkspaceSurveyPublicationId = publication.Id,
             CodeDigest = codeDigest,
             ProtectedReprintValue = protectedReprintValue
         };

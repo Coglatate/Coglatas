@@ -59,6 +59,14 @@ Keep the default tenant slug stable.
 AQ_ENABLE_PUBLIC_SURVEYS defaults to false and maps to the runtime setting
 AQ__EnablePublicSurveys. Only set it true after separate owner approval and
 the public-route checks in docs/verification/aq-restricted-pilot-admission.md.
+`AQ_ENABLE_WORKSPACE_SURVEY_EXPORTS` defaults to `false`. An admitted test
+deployment can set it to `true` to use the Workspace Survey CSV routes with
+the production application runtime. The setting uses a dedicated subdirectory
+in the persistent uploads volume. Its Linux filesystem must support the
+durable claim adapter. The operator starts generation or retries it from the
+export status panel. Verify download with synthetic data and an authorized
+Workspace account. Monitor storage consumption and use the approved durable
+export retention procedure for stored artifacts.
 The deployment does not grant access to held features or imply release GO.
 The optional initial admin seed uses the
 existing supported bootstrap contract; set its three account fields and enable

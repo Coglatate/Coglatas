@@ -155,7 +155,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
 
     private static PresentationFeedbackScope CancellationScope(SurveyFeedbackExportExecution execution,
         Project project, ActivityEvent activity) =>
-        new(execution.TenantId, execution.PresentationId, activity.Id, project.Id, project.WorkspaceId,
+        new(execution.TenantId, Assert.IsType<Guid>(execution.PresentationId), activity.Id, project.Id, project.WorkspaceId,
             "Synthetic export cancellation", activity.StartsAt, activity.EndsAt, null, false);
 
     private static AppDbContext CreateCancellationContext(string database, Guid tenantId, out CurrentTenantService tenant,
