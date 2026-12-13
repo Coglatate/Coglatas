@@ -116,6 +116,10 @@
   margin: 0;
 }
 
+.aq-feedback-summary-list { align-items: start; }
+
+.aq-feedback-summary-visual { grid-column: 1 / -1; }
+
 .aq-feedback-summary-list > li {
   background: var(--coglatas-color-bg-surface-subtle);
 }

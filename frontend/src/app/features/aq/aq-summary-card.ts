@@ -185,6 +185,12 @@ export interface QuestionSummary {
     .aq-choice-distribution td:nth-child(2) { inline-size: 40%; }
     meter { display: block; inline-size: 100%; block-size: 1rem;
       accent-color: var(--coglatas-color-action-primary); }
+    @media (max-width: 30rem) {
+      .aq-choice-distribution { border-spacing: .25rem .2rem; font-size: .9rem; }
+      .aq-choice-distribution th:first-child { inline-size: 32%; }
+      .aq-choice-distribution thead th { overflow-wrap: normal; }
+      .aq-choice-distribution td:nth-child(2) { inline-size: auto; }
+    }
   `,
 })
 export class AqQuestionSummaryCard {
