@@ -10,6 +10,7 @@ import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqAppearanceSettings } from './aq-appearance-settings';
+import { maximumAqDescriptionLength } from './aq-description';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
@@ -24,6 +25,7 @@ interface SurveySummary {
   id: string;
   title: string;
   versionNo?: number;
+  description?: string;
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
 }
@@ -47,7 +49,7 @@ function isTemplateAccessLost(error: unknown): boolean {
 }
 
 const copy = {
-  en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title',
+  en: { back: 'Presentation event management', heading: 'Workspace survey forms', title: 'Survey title', description: 'Description (optional)',
     create: 'Create survey draft', template: 'Form template', blank: 'Blank form',
     standard: 'Standard templates', presentationFeedback: 'Presentation feedback', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
     browseTemplates: 'Browse template library', selectTemplate: 'Select template', templateEmpty: 'No templates in this scope.',
@@ -63,7 +65,7 @@ const copy = {
     retireConflict: 'The template changed. Review the current revision before retiring it.',
     scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
     edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.', published: 'Survey version published.' },
-  ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名',
+  ja: { back: '発表イベントの運営', heading: 'ワークスペースのアンケート', title: 'アンケート名', description: '説明（任意）',
     create: '下書きを作成', template: 'フォームのテンプレート', blank: '空のフォーム',
     standard: '標準テンプレート', presentationFeedback: '発表へのフィードバック', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
     browseTemplates: 'テンプレートライブラリを開く', selectTemplate: 'テンプレートを選択', templateEmpty: 'この範囲にはテンプレートがありません。',
@@ -106,6 +108,9 @@ const copy = {
         <form (submit)="create($event)">
           <label>{{ labels().title }}
             <input type="text" required maxlength="200" [value]="title()" (input)="title.set($any($event.target).value)">
+          </label>
+          <label>{{ labels().description }}
+            <textarea [maxLength]="descriptionLimit" [value]="description()" (input)="description.set($any($event.target).value)"></textarea>
           </label>
           <label>{{ labels().template }}
             <select #templateControl [value]="templateVersion()" [disabled]="busy()" (change)="selectStandardTemplate($any($event.target).value)">
@@ -196,6 +201,7 @@ const copy = {
               @if (form.canReadHistory) {
                 <app-aq-form-history [formId]="form.id" [title]="form.title" />
               }
+              @if (form.description) { <p>{{ form.description }}</p> }
             </li>
           } @empty { <li>{{ labels().empty }}</li> }
         </ul>
@@ -237,6 +243,8 @@ export class AqWorkspaceSurveys {
   private revision = 0;
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly title = signal('');
+  protected readonly description = signal('');
+  protected readonly descriptionLimit = maximumAqDescriptionLength;
   protected readonly presentationFeedbackTemplate = AQ_PRESENTATION_FEEDBACK_TEMPLATE;
   protected readonly templateVersion = signal('');
   protected readonly selectedTemplate = signal<TemplateSummary | null>(null);
@@ -250,7 +258,7 @@ export class AqWorkspaceSurveys {
   protected readonly templateLoading = signal(false);
   protected readonly templateFailed = signal(false);
   private templateGeneration = 0;
-  private templateIntent?: { title: string; versionId: string; id: string };
+  private templateIntent?: { title: string; description: string; versionId: string; id: string };
   protected readonly editing = signal<SurveySummary | null>(null);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -264,6 +272,7 @@ export class AqWorkspaceSurveys {
       this.page.set(null);
       this.editing.set(null);
       this.title.set('');
+      this.description.set('');
       this.templateVersion.set('');
       this.selectedTemplate.set(null);
       this.templateLibraryOpen.set(false);
@@ -314,17 +323,19 @@ export class AqWorkspaceSurveys {
     event.preventDefault();
     const scope = this.scope();
     const title = this.title().trim();
-    if (!scope || !title || !this.page() || this.busy()) return;
+    const description = this.description().trim();
+    if (!scope || !title || description.length > this.descriptionLimit || !this.page() || this.busy()) return;
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
     this.created.set(false);
     const selected = this.selectedTemplate();
     let body: ReturnType<typeof surveyFormCreateBody> & { template?: TemplateSelection } =
-      surveyFormCreateBody('workspace', scope.workspaceId, title, selected ? '' : this.templateVersion());
+      surveyFormCreateBody('workspace', scope.workspaceId, title, selected ? '' : this.templateVersion(), description);
     if (selected) {
-      if (this.templateIntent?.title !== title || this.templateIntent.versionId !== selected.versionId)
-        this.templateIntent = { title, versionId: selected.versionId, id: createCryptographicUuid() };
+      if (this.templateIntent?.title !== title || this.templateIntent.description !== description ||
+          this.templateIntent.versionId !== selected.versionId)
+        this.templateIntent = { title, description, versionId: selected.versionId, id: createCryptographicUuid() };
       body = { ...body, template: { templateId: selected.id, templateVersionId: selected.versionId, intentId: this.templateIntent.id } };
     }
     this.api.command<{ id: string; versionNo: number }>('POST', 'forms', body)
@@ -332,6 +343,7 @@ export class AqWorkspaceSurveys {
         next: () => {
           if (!this.current(scope, revision)) return;
           this.title.set('');
+          this.description.set('');
           this.templateVersion.set('');
           this.selectedTemplate.set(null);
           this.templateIntent = undefined;
