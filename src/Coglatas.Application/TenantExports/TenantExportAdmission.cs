@@ -15,7 +15,7 @@ internal static class TenantExportAdmission
 
     private static readonly SemaphoreSlim ProcessGate = new(MaxConcurrentExportsPerProcess, MaxConcurrentExportsPerProcess);
     private static readonly ConcurrentDictionary<Guid, int> ActiveByTenant = new();
-    private static readonly object TenantLock = new();
+    private static readonly Lock TenantLock = new();
 
     public static Lease? TryAcquire(Guid tenantId)
     {
