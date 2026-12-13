@@ -330,6 +330,9 @@
       @if (projectId()) {
         <form (submit)="createForm($event)">
           <label>新しいフォーム名 <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
+          <label>{{ formDescriptionLabel }}
+            <textarea [maxLength]="formDescriptionLimit" [value]="formDescription()" (input)="formDescription.set($any($event.target).value)"></textarea>
+          </label>
           <label>{{ copy.formTemplate }}
             <select data-testid="aq-standard-template" [disabled]="busy()"
               (change)="standardTemplateVersion.set($any($event.target).value)">
@@ -350,6 +353,7 @@
           @for (form of forms.items(); track form.id) { <option [value]="form.id" [selected]="form.id === formId()">{{ form.title }}</option> }
         </select>
       </label>
+      @if (selectedFormDescription(); as description) { <p>{{ description }}</p> }
       @if (forms.nextCursor()) {
         <button type="button" data-testid="aq-more-forms" [disabled]="busy() || forms.loading()"
           (click)="loadMoreForms()">{{ copy.moreForms }}</button>
