@@ -829,10 +829,12 @@ async function issueCapability(
   return grant.id;
 }
 
-test('publishes an Event Survey, exports its results and closes reception through the first-use UI', async ({ page, browser }) => {
+test('publishes an Event Survey, exports its results and closes reception through the first-use UI', async ({ page, browser }, testInfo) => {
   // The administrator, newly invited operator and respondent use separate sessions.
   // WebKit exceeded the 45-second default during the local invitation workflow.
   test.setTimeout(75_000);
+  const checkpoint = (description: string) =>
+    testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -840,6 +842,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
   const admin = await browser.newPage({ locale: 'ja-JP', viewport: page.viewportSize() });
   const audience = await browser.newPage({ locale: 'ja-JP' });
   try {
+    checkpoint('event-first-use-login');
     await admin.goto('/app/login', { waitUntil: 'domcontentloaded' });
     await admin.getByTestId('login-email').fill(email);
     await admin.getByTestId('login-password').fill(password);
@@ -865,6 +868,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const inviteUrl = new URL((await inviteLink.textContent())!.trim(), admin.url());
     expect(inviteUrl.origin).toBe(new URL(admin.url()).origin);
 
+    checkpoint('event-first-use-tenant-join');
     await page.goto(inviteUrl.href, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('invite-email')).toHaveValue(operatorEmail);
     await page.getByTestId('invite-display-name').fill('Synthetic AQ operator');
@@ -888,6 +892,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     expect(joinedTenant).toMatchObject({ tenantSlug: fixture('SYNTHETIC_TENANT_SLUG'), isAvailable: true });
     expect([3, 'Member']).toContain(joinedTenant.currentUserRole);
 
+    checkpoint('event-first-use-workspace');
     const createWorkspace = page.getByTestId('create-workspace-action');
     await expect(createWorkspace).toHaveCount(0);
     await openTenantGrantAdministration(admin);
@@ -903,6 +908,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
     expect(workspace.name).toBe(workspaceName);
     await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
+    checkpoint('event-first-use-project');
     const switcher = page.getByTestId('workspace-switcher');
     await switcher.selectOption(workspace.id);
     await expect(switcher).toHaveValue(workspace.id);
@@ -927,6 +933,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page).toHaveURL(new RegExp('/projects/' + project.id + '(?:[/?#]|$)'));
 
     await admin.reload({ waitUntil: 'domcontentloaded' });
+    checkpoint('event-first-use-grants');
     const workspaceScope = { selection: workspace.id, id: workspace.id };
     await issueCapability(admin, page, operator.userId, 'survey.questions.edit', workspaceScope);
     await issueCapability(admin, page, operator.userId, 'survey.manage', workspaceScope);
@@ -936,6 +943,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
     await page.getByTestId('aq-event-create-toggle').click();
     await page.getByTestId('aq-event-project').selectOption(project.id);
+    checkpoint('event-first-use-event-editing');
     const eventTitle = `AQ first-use Event ${randomUUID()}`;
     await page.getByTestId('aq-event-title').fill(eventTitle);
     await page.getByTestId('aq-event-start').fill('2030-01-02T09:00');
@@ -967,6 +975,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await page.getByTestId('mobile-nav-toggle').click();
     await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
     await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
+    checkpoint('event-first-use-survey-authoring');
     const catalogue = page.getByTestId('aq-open-catalogue');
     await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspace.id}/survey-forms`);
     await catalogue.click();
@@ -1016,6 +1025,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     expect(publishedVersion.versionNo).toBe(1);
 
     await openEventReception(page, draft.id);
+    checkpoint('event-first-use-distribution');
     const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
     await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);
     await page.getByLabel('開始日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:15');
@@ -1071,12 +1081,14 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const qr = targetShare.getByRole('img', { name: 'アンケート回答ページのQRコード' });
     await expect(qr).toHaveJSProperty('complete', true);
     await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
+    checkpoint('event-first-use-response');
     await audience.goto(url.href, { waitUntil: 'domcontentloaded' });
     await audience.getByRole('radio', { name: 'Engineering', exact: true }).check();
     const submission = observe(audience, 'POST', `/api/v1/public/surveys/${code}/submissions`);
     await audience.getByRole('button', { name: '送信', exact: true }).click();
     expect(await readData<{ accepted: boolean }>(await submission, 201)).toMatchObject({ accepted: true });
 
+    checkpoint('event-first-use-results');
     const readGrantId = await issueCapability(admin, page, operator.userId, 'feedback.read.managed', workspaceScope);
     await issueCapability(admin, page, operator.userId, 'feedback.export.aggregate', workspaceScope);
 
@@ -1090,6 +1102,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(responseRow).toContainText('Choose a workshop');
     await expect(responseRow).toContainText('Engineering');
 
+    checkpoint('event-csv-receipt');
     const exportRequest = observe(page, 'POST', feedbackPath + '/feedback-export');
     await page.getByRole('button', { name: '集計を準備', exact: true }).click();
     const { exportRequestId } = await readData<{ exportRequestId: string }>(await exportRequest, 202);
@@ -1102,16 +1115,21 @@ test('publishes an Event Survey, exports its results and closes reception throug
         url.pathname.endsWith('/content') && url.searchParams.get('format') === 'csv';
     });
     const downloading = page.waitForEvent('download');
+    checkpoint('event-csv-status');
     await page.getByRole('button', { name: 'CSVを確認・保存', exact: true }).click();
     expect(await readData<{ state: string }>(await exportStatus, 200)).toMatchObject({ state: 'ready' });
+    checkpoint('event-csv-grant');
     expect((await downloadGrant).status()).toBe(201);
+    checkpoint('event-csv-content');
     expect((await downloadContent).status()).toBe(200);
+    checkpoint('event-csv-browser-save');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
     expect(await csv.failure()).toBeNull();
     expect(await readFile(await csv.path(), 'utf8')).toContain('Choose a workshop');
     await csv.delete();
 
+    checkpoint('event-first-use-close');
     await page.goto(managementUrl, { waitUntil: 'domcontentloaded' });
     const closing = observe(page, 'PATCH', eventPath + '/feedback-settings');
     await page.getByRole('checkbox', { name: '回答受付を停止', exact: true }).check();
@@ -1122,6 +1140,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(audience.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(audience.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
 
+    checkpoint('event-first-use-revocation');
     const grantRow = admin.getByRole('listitem').filter({ hasText: 'feedback.read.managed' })
       .filter({ hasText: workspaceName });
     await grantRow.getByRole('button', { name: '権限を取り消す' }).click();

@@ -145,3 +145,25 @@ test('reports only a bounded HTTP code for a failed cross-Tenant workspace draft
   summary.failures[0].checkpoint = 'workspace-sections';
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
+
+test('reports an Event CSV checkpoint only for the first-use case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes an Event Survey'));
+  const failure = { status: 'timedOut', retry: 0, annotations: [
+    { type: 'aq-journey-checkpoint', description: 'event-csv-content', extra: 'PRIVATE_DOWNLOAD' },
+  ] };
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = failure;
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'event-csv-content',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+
+  const other = r.suites[0].specs[0];
+  other.tests[0].status = 'unexpected';
+  other.tests[0].results[0] = failure;
+  assert.equal(browserFailureSummary('authoring', r).failures[0].checkpoint, undefined);
+  summary.failures[0].title = other.title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});

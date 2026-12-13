@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
+
 export const suites = Object.freeze({
   authoring: Object.freeze([
     'issues and revokes Workspace survey access through Tenant grant administration',
@@ -8,7 +10,7 @@ export const suites = Object.freeze({
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
-    'publishes an Event Survey, exports its results and closes reception through the first-use UI',
+    eventFirstUseCase,
   ]),
   public: Object.freeze([
     'guest program and direct survey resolve to the same form and commit an answer',
@@ -78,8 +80,18 @@ const crossTenantCheckpoints = Object.freeze([
   'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
 ]);
 
-function isKnownCheckpoint(suite, checkpoint) {
-  return suite === 'cross-tenant' && crossTenantCheckpoints.includes(checkpoint);
+const eventFirstUseCheckpoints = Object.freeze([
+  'event-first-use-login', 'event-first-use-tenant-join', 'event-first-use-workspace',
+  'event-first-use-project', 'event-first-use-grants', 'event-first-use-event-editing',
+  'event-first-use-survey-authoring', 'event-first-use-distribution', 'event-first-use-response',
+  'event-first-use-results', 'event-csv-receipt', 'event-csv-status',
+  'event-csv-grant', 'event-csv-content', 'event-csv-browser-save',
+  'event-first-use-close', 'event-first-use-revocation',
+]);
+
+function isKnownCheckpoint(suite, title, checkpoint) {
+  if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
+  return suite === 'authoring' && title === eventFirstUseCase && eventFirstUseCheckpoints.includes(checkpoint);
 }
 
 function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
@@ -149,7 +161,7 @@ export function browserFailureSummary(suite, report) {
       ? Number(observedStatus) : null;
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
-      ...(isKnownCheckpoint(suite, checkpoint) ? { checkpoint } : {}),
+      ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
       ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
@@ -169,7 +181,7 @@ export function validatedBrowserFailureSummary(value, profile) {
     if (!match || !failureStatuses.includes(item.status) ||
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
-        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, item.checkpoint)) ||
+        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
         (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
