@@ -263,6 +263,9 @@ describe('AQ workspace survey forms', () => {
   it('protects pending metadata saves and applies a confirmed receipt without recreating the question editor', () => {
     const pending = new Subject();
     const { change, dirty, draft, submit, fixture, root, read } = openEditorMetadata(vi.fn().mockReturnValue(pending));
+    const description = root.querySelector<HTMLTextAreaElement>('.aq-form-settings textarea')!;
+    expect(description.getAttribute('aria-describedby')).toBe('aq-survey-instructions-help');
+    expect(root.querySelector('#aq-survey-instructions-help')?.textContent).toContain('Shown at the top of the public survey.');
     const editor = root.querySelector('app-aq-workspace-draft-editor');
     submit();
     expect(dirty()).toBe(true);

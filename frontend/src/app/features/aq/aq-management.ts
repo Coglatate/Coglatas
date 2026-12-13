@@ -56,12 +56,12 @@ type ManagementOutcome = string | { qrExport: 'downloaded' | 'saved' };
 const SELECTED_QR_LIMIT = 100;
 const EVENT_MANAGEMENT_COPY = {
   en: {
-    eventNavigation: 'Event navigation', events: 'Presentation events', feedback: 'Presentation feedback', exports: 'Exports',
+    eventNavigation: 'Event navigation', events: 'Presentation events', feedback: 'Presentation feedback', exports: 'Exports', analytics: 'Analytics',
     management: 'Event management', general: 'General information', schedule: 'Schedule', participants: 'Participants', presentationDetails: 'Presentation details', publication: 'Program publication and QR', programSharing: 'Program distribution',
     programLive: 'The presentation program is published.', programDraft: 'The presentation program is unpublished.',
   },
   ja: {
-    eventNavigation: '発表イベントのナビゲーション', events: '発表イベント一覧', feedback: '発表へのフィードバック', exports: 'エクスポート',
+    eventNavigation: '発表イベントのナビゲーション', events: '発表イベント一覧', feedback: '発表へのフィードバック', exports: 'エクスポート', analytics: '分析',
     management: '発表イベントの運営', general: '一般情報', schedule: 'スケジュール', participants: '参加者', presentationDetails: '発表の詳細', publication: '発表一覧の公開とQRコード', programSharing: '発表一覧の配布',
     programLive: '発表一覧を公開しています。', programDraft: '発表一覧は未公開です。',
   },

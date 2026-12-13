@@ -1,0 +1,45 @@
+<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-event-analytics-title">
+  <div class="aq-actions">
+    <a [routerLink]="['/aq/manage', eventId()]">{{ labels().back }}</a>
+    @if (event()) {
+      <a [routerLink]="['/aq/manage', eventId(), 'exports']">{{ labels().exports }}</a>
+    }
+  </div>
+  <h1 id="aq-event-analytics-title">{{ labels().title }}</h1>
+  @if (event()?.title; as title) { <p>{{ title }}</p> }
+  @if (catalogState() === 'loading') { <p role="status">{{ labels().loading }}</p> }
+  @if (catalogState() === 'unavailable') {
+    <p role="alert">{{ labels().unavailable }}</p>
+    <button type="button" (click)="load()">{{ labels().reload }}</button>
+  }
+  @if (presentations().length) {
+    <label for="aq-analytics-presentation">{{ labels().selector }}</label>
+    <select id="aq-analytics-presentation" #presentation [value]="selected()?.id ?? ''" (change)="select(presentation.value)">
+      <option value="">{{ labels().choose }}</option>
+      @for (row of presentations(); track row.id) { <option [value]="row.id">{{ row.title }}</option> }
+    </select>
+  } @else if (catalogState() === 'ready' && !cursor()) {
+    <p role="status">{{ labels().empty }}</p>
+  }
+  @if (cursor(); as next) {
+    <button type="button" [disabled]="catalogState() === 'loading'" (click)="load(next)">{{ labels().more }}</button>
+  }
+  @if (summaryState() === 'loading') { <p role="status">{{ labels().loadingSummary }}</p> }
+  @if (summaryState() === 'unavailable') { <p role="alert">{{ labels().summaryUnavailable }}</p> }
+  @if (summary(); as current) {
+    <section class="aq-panel" aria-labelledby="aq-event-analytics-presentation-heading">
+      <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>
+      <p role="status">{{ labels().responses }} {{ current.responses }}</p>
+      <a [routerLink]="['/aq/feedback', selected()?.id]">{{ labels().feedback }}</a>
+      @if (current.questions.length) {
+        <ul class="aq-list aq-feedback-summary-list" role="list">
+          @for (question of current.questions; track question.fieldKey) {
+            <li class="aq-feedback-summary-visual"><app-aq-question-summary-card [question]="question" /></li>
+          }
+        </ul>
+      } @else {
+        <p>{{ labels().noQuestions }}</p>
+      }
+    </section>
+  }
+</section>
