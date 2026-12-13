@@ -81,6 +81,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
                 var questionsRoute = formRoute + "/question-draft";
                 var versionsRoute = formRoute + "/versions";
+                var workspacePublicationRoute = formRoute + "/workspace-publication";
                 var firstQuestion = new AqFormField("question", "Original question", "text", false, null, null);
                 var secondQuestion = new AqFormField("second", "Second question", "text", true, null, null);
                 var original = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
@@ -107,6 +108,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     "publish", null, null, null, ExpectedDraftRevision: reorderedRevision);
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, versionsRoute, publish))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await host.Client.GetAsync(workspacePublicationRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var anonymous = await guest.GetAsync(workspacePublicationRoute))
+                    Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
 
                 Grant("survey.manage");
                 await db.SaveChangesAsync();
@@ -119,6 +124,24 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var publication = await WriteAsync(host.Client, HttpMethod.Post, versionsRoute, publish, HttpStatusCode.Created);
                 var versionId = publication.GetProperty("id").GetGuid();
+                var unpublished = await GetAsync(host.Client, workspacePublicationRoute);
+                Assert.Equal(0, unpublished.GetProperty("versionNo").GetInt64());
+                Assert.False(unpublished.GetProperty("receptionOpen").GetBoolean());
+                using (var missingRevision = await SendAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
+                    new AqWorkspaceSurveyPublishRequest(versionId, null)))
+                    Assert.Equal(HttpStatusCode.BadRequest, missingRevision.StatusCode);
+                var workspacePublication = await WriteAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
+                    new AqWorkspaceSurveyPublishRequest(versionId, 0));
+                Assert.Equal(versionId, workspacePublication.GetProperty("formVersionId").GetGuid());
+                Assert.True(workspacePublication.GetProperty("receptionOpen").GetBoolean());
+                using (var staleWorkspacePublication = await SendAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
+                    new AqWorkspaceSurveyPublishRequest(versionId, 0)))
+                    Assert.Equal(HttpStatusCode.Conflict, staleWorkspacePublication.StatusCode);
+                var receptionRoute = workspacePublicationRoute + "/reception";
+                var closed = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(false, workspacePublication.GetProperty("versionNo").GetInt64()));
+                Assert.Equal(versionId, closed.GetProperty("formVersionId").GetGuid());
+                Assert.False(closed.GetProperty("receptionOpen").GetBoolean());
                 var publishedCatalogue = await GetAsync(host.Client, workspaceRoute);
                 Assert.False(Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray())
                     .GetProperty("canPublishFirstVersion").GetBoolean());
@@ -173,6 +196,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
 
                 Assert.False(await db.ActivityEvents.AnyAsync());
+                var manageGrant = await db.Set<CapabilityGrant>().SingleAsync(item => item.CapabilityKey == "survey.manage");
+                manageGrant.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+                using (var revoked = await host.Client.GetAsync(workspacePublicationRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");
                 Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
             });
