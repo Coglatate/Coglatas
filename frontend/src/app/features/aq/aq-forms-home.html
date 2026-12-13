@@ -1,0 +1,114 @@
+<div class="forms-home" [attr.lang]="i18n.localeTag()">
+  @let text = labels();
+  @let currentWorkspace = workspace();
+  @let catalogue = view();
+
+  <header class="forms-header">
+    <div>
+      <h1>{{ text.heading }}</h1>
+      <p>{{ text.summary }}</p>
+    </div>
+    <nav class="forms-actions" [attr.aria-label]="text.heading">
+      <a class="coglatas-button coglatas-button--secondary" data-testid="aq-open-events" routerLink="/aq/manage">
+        {{ text.events }}
+      </a>
+      <a class="coglatas-button coglatas-button--secondary" routerLink="/aq/feedback">{{ text.feedback }}</a>
+    </nav>
+  </header>
+
+  <section class="forms-catalogue" aria-labelledby="forms-catalogue-title">
+    <header class="catalogue-header">
+      <h2 id="forms-catalogue-title">{{ text.catalogue }}</h2>
+      <div class="forms-actions">
+        @if (workspaceOptions().length) {
+          <label>
+            {{ text.workspace }}
+            <select #workspaceChoice data-testid="aq-forms-workspace" (change)="selectWorkspace(workspaceChoice)">
+              @if (!currentWorkspace) {
+                <option value="" disabled selected>{{ text.select }}</option>
+              }
+              @for (option of workspaceOptions(); track option.id) {
+                <option [value]="option.id" [selected]="option.id === currentWorkspace?.id">{{ option.displayName }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (currentWorkspace && canOpenCatalogue()) {
+          <a class="coglatas-button coglatas-button--primary" data-testid="aq-open-catalogue"
+             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms']">{{ text.openCatalogue }}</a>
+        }
+      </div>
+    </header>
+
+    @if (workspaceLoading()) {
+      <p role="status">{{ text.workspaceLoading }}</p>
+    } @else if (dashboard().status === 'error') {
+      <p role="alert">{{ text.workspaceError }}</p>
+      <button class="coglatas-button coglatas-button--secondary" type="button" (click)="reloadWorkspaces()">{{ text.retry }}</button>
+    } @else if (!currentWorkspace) {
+      <div class="forms-empty">
+        <p>{{ workspaceOptions().length ? text.choose : text.noWorkspace }}</p>
+        <a routerLink="/workspaces">{{ text.workspaces }}</a>
+      </div>
+    } @else if (catalogue?.status === 'denied') {
+      <div class="forms-empty">
+        <p role="alert">{{ text.denied }}</p>
+        <a routerLink="/aq/manage">{{ text.permissions }}</a>
+      </div>
+    } @else {
+      <form class="forms-toolbar" (submit)="applyFilters($event)">
+        <label class="forms-search">
+          {{ text.search }}
+          <input #searchInput type="search" maxlength="100" [value]="search()" (input)="search.set(searchInput.value)">
+        </label>
+        <label>
+          {{ text.state }}
+          <select #publicationChoice [value]="publication()" (change)="setPublication(publicationChoice.value)">
+            <option value="">{{ text.all }}</option>
+            <option value="draft">{{ text.draft }}</option>
+            <option value="published">{{ text.published }}</option>
+          </select>
+        </label>
+        <button class="coglatas-button coglatas-button--secondary" type="submit">{{ text.apply }}</button>
+        @if (filters().search || filters().state) {
+          <button class="coglatas-button coglatas-button--secondary" type="button" (click)="clearFilters()">{{ text.clear }}</button>
+        }
+      </form>
+
+      @if (!catalogue || catalogue.status === 'loading') {
+        <p role="status">{{ text.loading }}</p>
+      }
+      @if (catalogue?.status === 'error') {
+        <p role="alert">{{ text.error }}</p>
+        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="retry()">{{ text.retry }}</button>
+      }
+      @if (catalogue?.page; as page) {
+        @if (page.items.length) {
+          <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
+            <button class="coglatas-button coglatas-button--secondary" type="button"
+                    [attr.aria-pressed]="layout() === 'cards'" (click)="layout.set('cards')">{{ text.cards }}</button>
+            <button class="coglatas-button coglatas-button--secondary" type="button"
+                    [attr.aria-pressed]="layout() === 'list'" (click)="layout.set('list')">{{ text.list }}</button>
+          </div>
+          <ul class="forms-items" [class.forms-items--list]="layout() === 'list'">
+            @for (form of page.items; track form.id) {
+              <li class="forms-item">
+                <div class="forms-item-heading">
+                  <h3>{{ form.title }}</h3>
+                  <span class="forms-state">{{ text[form.state] }}</span>
+                </div>
+                @if (form.description) { <p>{{ form.description }}</p> }
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="forms-empty">{{ filters().search || filters().state ? text.noMatches : text.empty }}</p>
+        }
+        @if (page.nextCursor; as cursor) {
+          <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="catalogue?.status !== 'ready'"
+                  (click)="load(cursor)">{{ text.more }}</button>
+        }
+      }
+    }
+  </section>
+</div>

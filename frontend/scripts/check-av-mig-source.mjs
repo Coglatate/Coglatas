@@ -13,6 +13,7 @@ const aqWebScreens = {
   '/aq/feedback': 'AqFeedbackHome',
   '/aq/feedback/:presentationId': 'AqFeedbackDetail',
   '/aq/feedback/inbox': 'AqFeedbackInbox',
+  '/aq/forms': 'AqFormsHome',
   '/aq/manage': 'AqManagementIndex',
   '/aq/manage/:eventId': 'AqManagement',
   '/aq/surveys/:code': 'AqPublicSurvey',
