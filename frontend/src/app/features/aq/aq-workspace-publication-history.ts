@@ -42,12 +42,28 @@ interface PublicationChange {
   selector: 'app-aq-workspace-publication-history',
   styles: `
     :host { display: block; margin-block-start: var(--coglatas-space-4); }
-    button { font: inherit; padding: .4rem .9rem; min-block-size: 2.75rem; border-radius: .4rem; }
+    button {
+      font: inherit;
+      padding: .4rem .9rem;
+      min-block-size: 2.75rem;
+      border: 1px solid var(--coglatas-color-border-strong);
+      border-radius: .4rem;
+      background: var(--coglatas-color-bg-control);
+      color: inherit;
+    }
     button:not(:disabled) { cursor: pointer; }
+    button:not(:disabled):hover { background: var(--coglatas-color-bg-hover); }
+    button:focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
     section { margin-block-start: var(--coglatas-space-3); }
-    h4 { margin-block: 0 var(--coglatas-space-2); }
-    ol { padding-inline-start: var(--coglatas-space-5); }
-    li { margin-block-end: var(--coglatas-space-3); overflow-wrap: anywhere; }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin-block: 0 var(--coglatas-space-3);
+      border: 1px solid var(--coglatas-color-border-default);
+      border-radius: .5rem;
+    }
+    li { padding: var(--coglatas-space-3); overflow-wrap: anywhere; }
+    li + li { border-block-start: 1px solid var(--coglatas-color-border-default); }
     small { display: block; color: var(--coglatas-color-text-secondary); }
     .history-actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-2); }
   `,
@@ -55,7 +71,6 @@ interface PublicationChange {
     <button type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">{{ labels.heading }}</button>
     @if (open()) {
       <section [attr.aria-label]="labels.heading">
-        <h4>{{ labels.heading }}</h4>
         @if (loading()) { <p role="status">{{ labels.loading }}</p> }
         @if (failed()) {
           <p role="alert">{{ labels.failed }}</p>
@@ -63,7 +78,7 @@ interface PublicationChange {
         }
         @if (page(); as current) {
           @if (current.items.length) {
-            <ol>
+            <ul>
               @for (change of current.items; track change.id) {
                 <li>
                   <strong>{{ label(change) }}</strong>
@@ -71,7 +86,7 @@ interface PublicationChange {
                   @if (change.publicationRevision; as revision) { <small>{{ labels.revision(revision) }}</small> }
                 </li>
               }
-            </ol>
+            </ul>
           } @else { <p>{{ labels.empty }}</p> }
         }
         <div class="history-actions">
