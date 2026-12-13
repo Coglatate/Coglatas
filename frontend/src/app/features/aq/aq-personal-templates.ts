@@ -10,9 +10,10 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AqApi, Page, aqSegment } from './aq-api';
+import { AqPersonalTemplateHistory } from './aq-personal-template-history';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
-interface PersonalTemplate { id: string; title: string; scope: string; revision: number }
+interface PersonalTemplate { id: string; title: string; scope: string; revision: number; versionId?: string }
 interface SourceForm { id: string; title: string; state: string }
 interface Draft { template: PersonalTemplate | null }
 type Message = 'published' | 'retired' | 'conflict' | 'uncertain' | 'error';
@@ -21,6 +22,8 @@ type Phase = 'loading' | 'denied' | 'error' | 'ready';
 const copy = {
   en: {
     back: 'Forms', heading: 'Personal templates', library: 'Browse templates', new: 'New personal template',
+    history: 'Version history', current: 'Current', historyFailed: 'Version history could not be loaded.',
+    historyUnavailable: 'This template is unavailable.',
     source: 'Published survey', sourceSearch: 'Find a source survey', choose: 'Choose a survey', search: 'Search',
     update: 'Publish new version', revision: 'Revision', retire: 'Retire', confirmRetire: 'Confirm retirement',
     retireHint: 'This removes the template from your library. Forms already created from it retain their questions.',
@@ -38,6 +41,8 @@ const copy = {
   },
   ja: {
     back: 'フォーム', heading: '個人テンプレート', library: 'テンプレートを見る', new: '個人テンプレートを作成',
+    history: '公開履歴', current: '現在の版', historyFailed: '公開履歴を読み込めませんでした。',
+    historyUnavailable: 'このテンプレートは利用できません。',
     source: '公開済みアンケート', sourceSearch: '元のアンケートを探す', choose: 'アンケートを選択', search: '検索',
     update: '新しい版を公開', revision: 'リビジョン', retire: '利用を終了', confirmRetire: '利用終了を確認',
     retireHint: 'ライブラリから削除されます。このテンプレートから作成済みのフォームには設問が残ります。',
@@ -56,7 +61,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideArrowLeft, LucideLibraryBig, LucidePlus, AqSurveyCopyPicker],
+  imports: [RouterLink, LucideArrowLeft, LucideLibraryBig, LucidePlus, AqSurveyCopyPicker, AqPersonalTemplateHistory],
   templateUrl: './aq-personal-templates.html',
   styleUrl: './aq-personal-templates.css',
 })
@@ -93,6 +98,7 @@ export class AqPersonalTemplates {
     return scope === this.confirmedScope() ? this.phase() : 'loading';
   });
   protected readonly page = signal<Page<PersonalTemplate> | null>(null);
+  protected readonly historyId = signal<string | null>(null);
   protected readonly morePending = signal(false);
   protected readonly moreFailed = signal(false);
   protected readonly draft = signal<Draft | null>(null);
@@ -119,6 +125,7 @@ export class AqPersonalTemplates {
       this.confirmedScope.set(null);
       this.returnFocus = undefined;
       this.page.set(null);
+      this.historyId.set(null);
       this.morePending.set(false);
       this.moreFailed.set(false);
       this.saving.set(false);
@@ -176,9 +183,14 @@ export class AqPersonalTemplates {
     });
   }
 
+  protected toggleHistory(template: PersonalTemplate): void {
+    if (this.canReview(template)) this.historyId.update(id => id === template.id ? null : template.id);
+  }
+
   protected prepare(template: PersonalTemplate | null, trigger: HTMLElement): void {
     if (!this.canReview(template)) return;
     this.resetSource();
+    this.historyId.set(null);
     this.retirement.set(null);
     this.notice.set(null);
     this.draft.set({ template });
@@ -190,6 +202,7 @@ export class AqPersonalTemplates {
   protected reviewRetirement(template: PersonalTemplate, trigger: HTMLElement): void {
     if (!this.canReview(template)) return;
     this.draft.set(null);
+    this.historyId.set(null);
     this.resetSource();
     this.notice.set(null);
     this.retirement.set(template);

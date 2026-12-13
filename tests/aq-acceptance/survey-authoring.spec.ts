@@ -730,6 +730,10 @@ test('selects a published Workspace template and opens an independent draft', as
   await page.getByRole('button', { name: '新しい版を公開', exact: true }).click();
   const revision = await readData<{ id: string; revision: number }>(await publishingRevision, 201);
   expect(revision).toMatchObject({ id: personal.id, revision: 2 });
+  await page.getByRole('button', { name: '公開履歴 · ' + revisionTitle, exact: true }).click();
+  const templateHistory = page.locator('app-aq-personal-template-history');
+  await expect(templateHistory.getByText(personalTitle, { exact: true })).toBeVisible();
+  await expect(templateHistory.getByText('現在の版', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '利用を終了 · ' + revisionTitle, exact: true }).click();
   const retiring = observe(page, 'POST', `${personalTemplates}/${personal.id}/retire`);
   await page.getByRole('button', { name: '利用終了を確認', exact: true }).click();

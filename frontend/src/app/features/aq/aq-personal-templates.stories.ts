@@ -22,7 +22,7 @@ type Story = StoryObj<AqPersonalTemplates>;
 
 const workspaceId = 'forms-workspace';
 const catalogue = of({ items: [
-  { id: 'my-template', scope: 'personal', title: 'Workshop registration', revision: 2 },
+  { id: 'my-template', scope: 'personal', title: 'Workshop registration', revision: 2, versionId: 'current' },
   { id: 'my-template-2', scope: 'personal', title: 'Research interview intake', revision: 1 },
 ] });
 const access = of({ canOpenCatalogue: true });
@@ -45,6 +45,10 @@ function scenario(library: Observable<unknown>, decision: Observable<unknown> = 
         read: (path: string) => {
           if (path === 'forms/workspace-access') return decision;
           if (path === 'survey-templates') return library;
+          if (path.startsWith('survey-templates/')) return of({ items: [
+            { id: 'current', title: 'Workshop registration', versionNo: 2 },
+            { id: 'previous', title: 'First workshop draft', versionNo: 1 },
+          ] });
           if (path === 'workspaces/forms-workspace/survey-forms')
             return of({ items: [{ id: 'source', title: 'Research interview feedback', state: 'published' }] });
           if (path.endsWith('/survey-forms/source')) return of({ id: 'source', title: 'Research interview feedback', state: 'published' });
