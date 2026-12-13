@@ -373,8 +373,16 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   expect(uploadedFile.status()).toBe(200);
   const source = await uploadedFile.json() as { fileObjectId: string; ownerId: string };
   expect(source.ownerId).toBe(workspace.id);
-  const versionSelect = picker.getByRole('combobox', { name: 'ファイルの版' });
+  const details = picker.locator('details');
+  if (!await details.evaluate(element => (element as HTMLDetailsElement).open)) {
+    await details.locator('summary').click();
+  }
+  const fileSelect = picker.getByRole('combobox', { name: 'ワークスペースの画像' });
+  await expect(fileSelect.locator('option[value="' + source.fileObjectId + '"]')).toBeAttached();
+  if (await fileSelect.inputValue() !== source.fileObjectId) await fileSelect.selectOption(source.fileObjectId);
+  const versionSelect = picker.locator('select').filter({ has: page.locator('option', { hasText: '版を選択' }) });
   await expect(versionSelect.locator('option')).toHaveCount(2);
+  await expect(versionSelect).toBeVisible();
   await versionSelect.selectOption({ index: 1 });
   const fileVersionId = await versionSelect.inputValue();
   await expect(picker.locator('img')).toHaveJSProperty('complete', true);
