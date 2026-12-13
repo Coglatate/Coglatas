@@ -3,13 +3,13 @@
   <div class="appearance-layout">
     <div class="appearance-properties">
       <label [attr.lang]="i18n.localeTag()">{{ copy().draft }}
-        <select data-testid="aq-target-draft-theme" [value]="preset()" [disabled]="disabled()"
+        <select data-testid="aq-target-draft-theme" [disabled]="disabled()"
           aria-describedby="aq-target-draft-theme-status"
           (change)="presetChanged.emit($any($event.target).value)">
-          <option value="">{{ copy().carry }}</option>
-          <option value="custom">{{ copy().custom }}</option>
+          <option value="" [selected]="!preset()">{{ copy().carry }}</option>
+          <option value="custom" [selected]="preset() === 'custom'">{{ copy().custom }}</option>
           @for (option of themeOptions; track option) {
-            <option [value]="option">{{ copy()[option] }}</option>
+            <option [value]="option" [selected]="preset() === option">{{ copy()[option] }}</option>
           }
         </select>
       </label>
@@ -17,7 +17,7 @@
         {{ copy()[draftStatus()] }}
       </p>
       @if (preset() === 'custom') {
-        <fieldset [disabled]="disabled()">
+        <fieldset class="appearance-custom" [disabled]="disabled()">
           <legend>{{ copy().customPreview }}</legend>
           @for (role of customThemeColors; track role) {
             <label>{{ copy()[role] }}
@@ -25,24 +25,30 @@
             </label>
           }
           <label>{{ copy().mode }}
-            <select #mode [value]="custom().mode" (change)="customChanged.emit({ key: 'mode', value: $any(mode.value) })">
-              <option value="light">{{ copy().light }}</option>
-              <option value="dark">{{ copy().dark }}</option>
+            <select #mode (change)="customChanged.emit({ key: 'mode', value: $any(mode.value) })">
+              <option value="light" [selected]="custom().mode === 'light'">{{ copy().light }}</option>
+              <option value="dark" [selected]="custom().mode === 'dark'">{{ copy().dark }}</option>
             </select>
           </label>
           <label>{{ copy().font }}
-            <select #font [value]="custom().font" (change)="customChanged.emit({ key: 'font', value: $any(font.value) })">
-              @for (item of customThemeFonts; track item) { <option [value]="item">{{ copy()[item] }}</option> }
+            <select #font (change)="customChanged.emit({ key: 'font', value: $any(font.value) })">
+              @for (item of customThemeFonts; track item) {
+                <option [value]="item" [selected]="custom().font === item">{{ copy()[item] }}</option>
+              }
             </select>
           </label>
           <label>{{ copy().radius }}
-            <select #radius [value]="custom().radius" (change)="customChanged.emit({ key: 'radius', value: $any(radius.value) })">
-              @for (item of customThemeRadii; track item) { <option [value]="item">{{ copy()[item] }}</option> }
+            <select #radius (change)="customChanged.emit({ key: 'radius', value: $any(radius.value) })">
+              @for (item of customThemeRadii; track item) {
+                <option [value]="item" [selected]="custom().radius === item">{{ copy()[item] }}</option>
+              }
             </select>
           </label>
           <label>{{ copy().spacing }}
-            <select #spacing [value]="custom().spacing" (change)="customChanged.emit({ key: 'spacing', value: $any(spacing.value) })">
-              @for (item of customThemeSpacings; track item) { <option [value]="item">{{ copy()[item] }}</option> }
+            <select #spacing (change)="customChanged.emit({ key: 'spacing', value: $any(spacing.value) })">
+              @for (item of customThemeSpacings; track item) {
+                <option [value]="item" [selected]="custom().spacing === item">{{ copy()[item] }}</option>
+              }
             </select>
           </label>
         </fieldset>
