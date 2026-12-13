@@ -7,7 +7,39 @@ permissions:
   contents: read
 
 jobs:
+  verify-dispatch-policy:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Require the protected main deployment policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_REPOSITORY" == Coglatate/Coglatas ]]
+          # Public metadata only. Never check out the candidate or request a token.
+          endpoint=https://api.github.com/repos/Coglatate/Coglatas/environments/public-https-gate
+          read_policy() {
+            curl --disable --fail --silent --show-error --max-time 20 --max-filesize 262144 \
+              --proto '=https' --header 'Accept: application/vnd.github+json' "$1"
+          }
+          read_policy "$endpoint" | jq -es '
+            length == 1 and (.[0] |
+              .name == "public-https-gate" and
+              .deployment_branch_policy.custom_branch_policies == true and
+              .deployment_branch_policy.protected_branches == false and
+              any(.protection_rules[]; .type == "branch_policy"))
+          ' >/dev/null
+          read_policy "$endpoint/deployment-branch-policies?per_page=100" | jq -es '
+            length == 1 and (.[0] |
+              .total_count == 1 and (.branch_policies | type == "array" and length == 1) and
+              .branch_policies[0].type == "branch" and .branch_policies[0].name == "main")
+          ' >/dev/null
+          echo "Verified a single main branch deployment policy."
+
   public-https-production-gate:
+    needs: verify-dispatch-policy
     # Defense in depth for this reviewed workflow. The public-https-gate
     # environment must independently allow deployments only from the main branch.
     if: github.ref == 'refs/heads/main'

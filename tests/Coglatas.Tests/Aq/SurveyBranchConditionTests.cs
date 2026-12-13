@@ -138,7 +138,7 @@ public sealed class SurveyBranchConditionTests
         Assert.Equal(2, reached.Count);
         Assert.Contains("rating", reached);
         Assert.Contains("Rating", reached);
-        Assert.False(reached.Contains("RATING"));
+        Assert.DoesNotContain("RATING", reached, reached.Comparer);
     }
 
     private static HashSet<string> Reached(params string[] keys) => [.. keys];

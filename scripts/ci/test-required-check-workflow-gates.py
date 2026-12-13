@@ -115,6 +115,64 @@ class WorkflowBashTests(unittest.TestCase):
         (self.work / "scripts/performance").symlink_to(ROOT / "scripts/performance", target_is_directory=True)
 
 
+class PublicHttpsDispatchTests(WorkflowBashTests):
+    workflow = ".github/workflows/public-https-golden-path.yml"
+
+    def test_fixture_job_depends_on_secret_free_main_admission(self):
+        jobs = workflow_jobs(self.workflow)
+        admission = jobs["verify-dispatch-policy"]
+        self.assertNotIn("environment", admission)
+        self.assertEqual({}, admission["permissions"])
+        self.assertEqual(1, len(admission["steps"]))
+        self.assertNotIn("uses", admission["steps"][0])
+        self.assertNotIn("secrets.", json.dumps(admission))
+        protected = jobs["public-https-production-gate"]
+        self.assertEqual("verify-dispatch-policy", protected["needs"])
+        self.assertEqual("github.ref == 'refs/heads/main'", protected["if"])
+        self.assertEqual("public-https-gate", protected["environment"])
+        self.assertNotIn("env", protected)
+        self.assertEqual([name for name, job in jobs.items() if "secrets." in json.dumps(job)],
+                         ["public-https-production-gate"])
+
+    def test_dispatch_checks_only_one_exact_branch_before_environment_access(self):
+        step = workflow_step(self.workflow, "verify-dispatch-policy", "Require the protected main deployment policy")
+        client = self.work / "curl"
+        client.write_text("""#!/bin/bash
+set -eu
+endpoint=https://api.github.com/repos/Coglatate/Coglatas/environments/public-https-gate
+echo called >> requests
+case "${!#}" in
+  "$endpoint") echo "$FIXTURE_ENVIRONMENT" ;;
+  "$endpoint/deployment-branch-policies?per_page=100") echo "$FIXTURE_RULES" ;;
+  *) exit 22 ;;
+esac
+""", encoding="utf-8")
+        client.chmod(0o700)
+        requests = self.work / "requests"
+        policy = {"name": "public-https-gate", "protection_rules": [{"type": "branch_policy"}],
+                  "deployment_branch_policy": {"custom_branch_policies": True, "protected_branches": False}}
+        branch = {"type": "branch", "name": "main"}
+        values = {
+            "PATH": str(self.work) + os.pathsep + os.environ["PATH"],
+            "GITHUB_REPOSITORY": "Coglatate/Coglatas", "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/main", "FIXTURE_ENVIRONMENT": json.dumps(policy),
+            "FIXTURE_RULES": json.dumps({"total_count": 1, "branch_policies": [branch]}),
+        }
+        for ref in ("refs/heads/feature", "refs/tags/main", "refs/heads/main-copy", ""):
+            with self.subTest(ref=ref):
+                self.assert_exit(step, {**values, "GITHUB_REF": ref}, success=False)
+                self.assertFalse(requests.exists())
+        self.assert_exit(step, values, success=True)
+        self.assertEqual(["called", "called"], requests.read_text().splitlines())
+        for environment in ("", "null", "{}", json.dumps({**policy, "deployment_branch_policy": None}),
+                            json.dumps({**policy, "protection_rules": []})):
+            self.assert_exit(step, {**values, "FIXTURE_ENVIRONMENT": environment}, success=False)
+        for count, rules in ((0, []), (1, [{"type": "tag", "name": "main"}]),
+                             (1, [{**branch, "name": "*"}]), (2, [branch]), (1, [branch, branch])):
+            invalid = json.dumps({"total_count": count, "branch_policies": rules})
+            self.assert_exit(step, {**values, "FIXTURE_RULES": invalid}, success=False)
+
+
 class ProducerGateTests(WorkflowBashTests):
     @staticmethod
     def guard_inputs(context: str, selected: str = "true") -> dict:

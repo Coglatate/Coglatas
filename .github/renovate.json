@@ -74,6 +74,7 @@
         "actions/setup-python",
         "actions/upload-artifact",
         "aquasecurity/trivy-action",
+        "azure/login",
         "github/codeql-action",
         "google/osv-scanner-action"
       ],
