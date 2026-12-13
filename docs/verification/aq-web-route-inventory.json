@@ -131,6 +131,18 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/manage/:eventId/feedback",
+      "kind": "screen",
+      "component": "AqEventFeedback",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-feedback.ts",
+      "stateOwners": [
+        "AqEventFeedback",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/manage/:eventId/general",
       "kind": "screen",
       "component": "AqEventGeneral",
@@ -320,6 +332,11 @@
     {
       "name": "AqEventExports",
       "sourcePath": "frontend/src/app/features/aq/aq-event-exports.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventFeedback",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-feedback.ts",
       "kind": "component-local"
     },
     {
