@@ -25,6 +25,16 @@ interface QuestionDraft {
   branch?: { rules: AqDraftBranchRule[] };
 }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
+export interface AqDraftRecovery {
+  readonly formId: string;
+  readonly formVersionNo: number | undefined;
+  readonly revision: number;
+  readonly content: DraftContent;
+  readonly savedContent: DraftContent;
+  readonly savedQuestions: DraftQuestion[];
+  readonly undo: DraftContent[];
+  readonly redo: DraftContent[];
+}
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
@@ -391,6 +401,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly formVersionNo = input<number>();
   readonly canPublishFirstVersion = input(false);
   readonly canPublishNextVersion = input(false);
+  readonly recovery = input<AqDraftRecovery>();
+  readonly recoveryConsumed = output();
   readonly closed = output();
   readonly published = output<number>();
   protected readonly i18n = inject(I18nService);
@@ -476,6 +488,42 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
       !field.options?.some(option => !option.label.trim())));
 
+  captureRecovery(): AqDraftRecovery | undefined {
+    const revision = this.revision();
+    if (revision === null || !this.changed()) return undefined;
+    return {
+      formId: this.formId(), formVersionNo: this.formVersionNo(), revision,
+      content: this.draftContent(), savedContent: this.savedContent, savedQuestions: this.savedQuestions,
+      undo: this.undoStack(), redo: this.redoStack(),
+    };
+  }
+
+  private recoverDraft(draft: QuestionDraft): void {
+    const recovery = this.recovery();
+    if (!recovery) return;
+    this.recoveryConsumed.emit();
+    if (recovery.formId !== this.formId()) return;
+    if (JSON.stringify(recovery.content) === JSON.stringify(this.savedContent)) {
+      this.saved.set(true);
+      return;
+    }
+
+    this.draftContent.set(recovery.content);
+    this.changed.set(true);
+    this.undoStack.set(recovery.undo);
+    this.redoStack.set(recovery.redo);
+    if (recovery.formVersionNo !== this.formVersionNo() || recovery.revision !== draft.revision ||
+        JSON.stringify(recovery.savedContent) !== JSON.stringify(this.savedContent) || !this.readyToEdit()) {
+      this.savedContent = recovery.savedContent;
+      this.savedQuestions = recovery.savedQuestions;
+      this.hasSavedSections = recovery.savedContent.sections.length > 0;
+      this.conflictDraft.set(draft);
+      this.status.set('conflict');
+      return;
+    }
+    this.scheduleAutosave();
+  }
+
   ngOnInit(): void {
     this.destroy.onDestroy(() => this.cancelAutosave());
     this.load();
@@ -500,7 +548,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.api.read<QuestionDraft>(this.path() + '/question-draft').pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: draft => {
         this.receive(draft);
-        if (draft.revision === 0) this.loadVersions();
+        if (draft.revision === 0) this.loadVersions(undefined, draft);
+        else this.recoverDraft(draft);
       },
       error: error => this.fail(error),
     });
@@ -540,7 +589,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.write(proposal, field.fieldKey);
   }
 
-  protected loadVersions(cursor?: string): void {
+  protected loadVersions(cursor?: string, authorizedDraft?: QuestionDraft): void {
     this.status.set('loading');
     this.api.read<Page<SurveyVersion>>(this.path() + '/versions', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -548,6 +597,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
           this.versions.set(cursor ? { ...page, items: [...this.versions().items, ...page.items] } : page);
           this.historyLoaded.set(true);
           this.status.set('ready');
+          if (authorizedDraft) this.recoverDraft(authorizedDraft);
         },
         error: error => this.fail(error),
       });
@@ -939,6 +989,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected fail(error: unknown): void {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
+        if (this.recovery()) this.recoveryConsumed.emit();
         this.resetEditHistory();
         this.conflictDraft.set(null);
         this.revision.set(null);
