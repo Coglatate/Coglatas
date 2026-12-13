@@ -28,6 +28,7 @@ button { padding-inline: 1rem; }
 }
 .preview-controls { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-4); margin-block: 1rem; }
 .preview-controls label { display: grid; gap: var(--coglatas-space-1); }
+.preview-controls input[type='color'] { min-inline-size: 5.75rem; }
 .preview-surface {
   display: grid;
   gap: var(--aq-theme-spacing);
