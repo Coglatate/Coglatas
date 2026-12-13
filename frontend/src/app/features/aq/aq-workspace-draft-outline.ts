@@ -21,7 +21,7 @@ interface OutlineQuestion {
       <nav [attr.aria-label]="copy().outline">
         @for (group of groups(); track group.key) {
           @if (group.key) {
-            <button class="section" type="button" (click)="sectionSelected.emit(group.key)">
+            <button class="section" type="button" [attr.aria-current]="activeSection() === group.key ? true : null" (click)="sectionSelected.emit(group.key)">
               {{ group.label }}
             </button>
           } @else if (groups().length > 1) {
@@ -31,7 +31,8 @@ interface OutlineQuestion {
             <ol>
               @for (question of group.questions; track question.key) {
                 <li [value]="question.position">
-                  <button type="button" (click)="questionSelected.emit(question.key)">{{ question.label }}</button>
+                  <button type="button" [attr.aria-current]="activeQuestion() === question.key ? true : null"
+                    (click)="questionSelected.emit(question.key)">{{ question.label }}</button>
                 </li>
               }
             </ol>
@@ -45,6 +46,8 @@ interface OutlineQuestion {
 export class AqWorkspaceDraftOutline {
   readonly fields = input.required<readonly SurveyField[]>();
   readonly sections = input.required<readonly SurveySection[]>();
+  readonly activeQuestion = input<string>();
+  readonly activeSection = input<string>();
   readonly questionSelected = output<string>();
   readonly sectionSelected = output<string>();
   private readonly i18n = inject(I18nService);

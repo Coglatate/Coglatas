@@ -1,0 +1,18 @@
+<div class="aq-draft-card aq-draft-toolbar">
+  <div class="aq-actions">
+    <button type="button" [disabled]="!undoAvailable()" (click)="undone.emit()">{{ copy().undo }}</button>
+    <button type="button" [disabled]="!redoAvailable()" (click)="redone.emit()">{{ copy().redo }}</button>
+    <button class="aq-primary" type="submit" [disabled]="!canSave()">{{ copy().save }}</button>
+  </div>
+  <div class="aq-actions aq-authoring-tools">
+    <label>{{ copy().questionType }}
+      <select #questionTypePicker [value]="questionType()" (change)="typeChanged.emit($any($event.target).value)">
+        @for (type of types; track type) { <option [value]="type">{{ copy().types[type] }}</option> }
+      </select>
+    </label>
+    <button type="button" [disabled]="questionLimitReached()" (click)="questionAdded.emit()">
+      {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
+    </button>
+    <button type="button" [disabled]="sectionLimitReached()" (click)="sectionAdded.emit()">{{ copy().addSection }}</button>
+  </div>
+</div>

@@ -57,7 +57,8 @@ button.section {
   font-weight: 650;
 }
 
-button:hover {
+button:hover,
+button[aria-current=true] {
   background: var(--coglatas-color-bg-hover);
 }
 
