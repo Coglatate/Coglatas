@@ -119,16 +119,29 @@ class EvidenceTests(unittest.TestCase):
                 git("commit", "-qm", value)
                 return git("rev-parse", "HEAD")
             initial = commit("initial")
+            common = commit("common")
             main = commit("main")
             head = commit("packet")
-            self.assertEqual(verify.resolve_source_baseline(root, initial, head, main), main)
+            self.assertEqual(verify.resolve_source_baseline(root, initial, head, main, "P01"), main)
             with self.assertRaises(ValueError):
-                verify.resolve_source_baseline(root, main, head, initial)
-            git("checkout", "-q", "--detach", initial)
+                verify.resolve_source_baseline(root, main, head, initial, "P01")
+            git("checkout", "-q", "--detach", common)
+            pin = root / "scripts/ci/qodana-packets/selection.json"
+            pin.parent.mkdir(parents=True)
+            pin.write_text(json.dumps({"packet": "P01", "baseline_sha": initial}))
+            git("add", str(pin))
             unrelated_main = commit("unintegrated main")
             git("checkout", "-q", "--detach", head)
             self.assertIsNone(verify.integrated_pr_base(root, head, unrelated_main))
-            self.assertEqual(verify.resolve_source_baseline(root, initial, head, unrelated_main), initial)
+            for configured in (main, head, common, "main"):
+                with self.subTest(configured=configured), self.assertRaises(ValueError):
+                    verify.resolve_source_baseline(root, configured, head, unrelated_main, "P01")
+            historical = verify.resolve_source_baseline(root, initial, head, unrelated_main, "P01")
+            self.assertEqual(historical, initial)
+            changed = git("diff", "--name-only", historical, head).splitlines()
+            with self.assertRaisesRegex(ValueError, "Out-of-packet"):
+                verify.require_packet_paths(changed, {"approved.cs"})
+            verify.require_packet_paths(changed, {"file"})
             with self.assertRaises(ValueError):
                 verify.integrated_pr_base(root, main, initial)
             with self.assertRaises(ValueError):
