@@ -211,6 +211,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 SchemaDigest = repinned.GetProperty("schemaDigest").GetString()!,
             };
 
+            using (var acceptedReplacement = await SubmitAsync(guest, fixture.TargetCode, "replacement-branch", newIdentity))
+                await ReadMinimalReceiptAsync(acceptedReplacement);
+
             var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == fixture.SettingsId);
             var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == fixture.TargetId);
             target.Configure(target.VersionNo, settings, null, null, enabled: true, resultsStopped: false, receptionStopped: true);
@@ -225,9 +228,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await AssertErrorAsync(stopped, HttpStatusCode.Conflict, "InvalidStateTransition");
             var savedSubmissions = await db.Set<FormSubmission>().AsNoTracking()
                 .Where(row => row.SurveyTargetId == fixture.TargetId).ToArrayAsync();
-            Assert.Equal(3, savedSubmissions.Length);
+            Assert.Equal(4, savedSubmissions.Length);
             Assert.Equal(1, savedSubmissions.Count(row => row.PublishedSurveySchemaId == original.Id));
             Assert.Equal(2, savedSubmissions.Count(row => row.PublishedSurveySchemaId == branchSchemaId));
+            Assert.Equal(1, savedSubmissions.Count(row => row.PublishedSurveySchemaId == newSchemaId));
             Assert.Equal(3, await db.Set<PublishedSurveySchema>().CountAsync(row => row.SurveyTargetId == fixture.TargetId));
 
             async Task<JsonElement> PostBranchCommandAsync<T>(string route, T request)

@@ -269,18 +269,23 @@ public sealed class AqManagementOpenApiTests
         Assert.True(EnvelopeData(root, graphBind.GetProperty("responses"), "200").TryGetProperty("snapshotDigest", out _));
 
         var composition = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/branch-review-composition");
-        Assert.True(EnvelopeData(root, composition.GetProperty("get").GetProperty("responses"), "200")
-            .TryGetProperty("supplementalVersionId", out _));
+        var compositionBinding = EnvelopeData(root, composition.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(compositionBinding.TryGetProperty("supplementalVersionId", out _));
+        Assert.True(compositionBinding.TryGetProperty("isPublicBranch", out _));
         var compositionPreview = composition.GetProperty("post");
         Assert.True(JsonSchema(root, compositionPreview.GetProperty("requestBody")).TryGetProperty("snapshotDigest", out _));
-        Assert.True(EnvelopeData(root, compositionPreview.GetProperty("responses"), "200")
-            .TryGetProperty("candidateSchemaDigest", out _));
+        var compositionResult = EnvelopeData(root, compositionPreview.GetProperty("responses"), "200");
+        Assert.True(compositionResult.TryGetProperty("candidateSchemaDigest", out _));
+        Assert.True(compositionResult.TryGetProperty("candidateVersions", out _));
 
         var branchPublication = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/branch-publication")
             .GetProperty("post");
         var branchRequest = JsonSchema(root, branchPublication.GetProperty("requestBody"));
-        Assert.Equal(["binding", "branchGraphVersionId", "candidateSchemaDigest", "confirmPublicPublication", "snapshotDigest"],
+        Assert.Equal(["binding", "branchGraphVersionId", "candidateSchemaDigest", "candidateVersions", "confirmPublicPublication", "snapshotDigest"],
             branchRequest.EnumerateObject().Select(item => item.Name).Order());
+        Assert.Equal(["commonVersionId", "supplementalVersionId"],
+            Resolve(root, branchRequest.GetProperty("candidateVersions")).GetProperty("properties")
+                .EnumerateObject().Select(item => item.Name).Order());
         var publicationResponses = branchPublication.GetProperty("responses");
         Assert.Equal(["branchGraphVersionId", "id", "schemaDigest", "targetVersionNo"],
             EnvelopeData(root, publicationResponses, "201").EnumerateObject().Select(item => item.Name).Order());
