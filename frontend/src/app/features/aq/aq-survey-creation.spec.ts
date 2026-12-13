@@ -69,6 +69,17 @@ describe('AQ survey creation', () => {
     fixture.detectChanges();
     expect(root.querySelector('form')).not.toBeNull();
   });
+  it('creates a survey using the submitted input values', () => {
+    const command = vi.fn().mockReturnValue(of({ id: 'form-a' }));
+    const { root, submit } = render(undefined, command);
+    root.querySelector<HTMLInputElement>('.confirmation input')!.value = 'Workshop survey';
+    root.querySelector<HTMLTextAreaElement>('.confirmation textarea')!.value = 'Choose an activity.';
+    submit();
+    expect(command).toHaveBeenCalledWith('POST', 'forms', expect.objectContaining({
+      title: 'Workshop survey', description: 'Choose an activity.',
+    }));
+  });
+
   it('creates a blank survey once and opens the exact returned editor', () => {
     const pending = new Subject<{ id: string }>();
     const command = vi.fn().mockReturnValue(pending);

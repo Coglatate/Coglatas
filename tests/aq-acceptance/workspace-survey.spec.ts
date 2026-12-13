@@ -67,12 +67,14 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(draftTitle);
   const creatingForm = responseFor(page, 'POST', forms);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
-  const form = await read<{ id: string; title: string }>(await creatingForm, 201);
-  expect(form.title).toBe(draftTitle);
+  const creationResponse = await creatingForm;
+  expect(creationResponse.request().postDataJSON()?.title).toBe(draftTitle);
+  const form = await read<{ id: string }>(creationResponse, 201);
   const formPath = forms + '/' + form.id;
   checkpoint('save-metadata');
   const editorUrl = new URL(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit`, page.url()).href;
   await expect(page).toHaveURL(editorUrl);
+  await expect(page.getByRole('heading', { name: draftTitle, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '設定', exact: true }).click();
   await page.getByRole('button', { name: `下書きの詳細を編集 · ${draftTitle}` }).click();
   const metadata = page.locator('form').filter({ has: page.getByRole('button', { name: '下書きの詳細を保存' }) });
