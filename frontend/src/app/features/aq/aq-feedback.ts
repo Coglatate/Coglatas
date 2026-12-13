@@ -83,6 +83,9 @@ interface ExportStatus {
   state: 'queued' | 'building' | 'ready' | 'failed' | 'cancelled' | 'expired' | 'revoked';
   attemptCount?: number;
 }
+interface ExportStatusReceipt extends ExportStatus {
+  exportRequestId: string;
+}
 function isExportPending(state: ExportStatus['state']): boolean {
   return state === 'queued' || state === 'building';
 }
@@ -884,11 +887,11 @@ export class AqFeedbackDetail {
   protected checkDurableExport(): void {
     const prepared = this.preparedExport();
     if (prepared?.execution !== 'durable' || !this.exportId()) return;
-    const path = this.exportPath(prepared.id);
     this.exportPoll?.unsubscribe();
-    this.exportPoll = this.api.read<ExportStatus>(path).pipe(
+    this.actionFailed.set(false);
+    this.exportPoll = this.readExportStatus(prepared.id).pipe(
       expand(status => isExportPending(status.state)
-        ? timer(2000).pipe(switchMap(() => this.api.read<ExportStatus>(path)))
+        ? timer(2000).pipe(switchMap(() => this.readExportStatus(prepared.id)))
         : EMPTY),
       take(12),
       takeUntilDestroyed(this.destroyRef),
@@ -909,23 +912,47 @@ export class AqFeedbackDetail {
   protected cancelDurableExport(): void {
     const id = this.exportId();
     if (!id || !this.exportPending() || !this.confirmExportCancel() || this.actionBusy()) return;
-    this.perform(this.api.command('POST', this.exportPath(id) + '/cancel', {}),
-      { exportStatus: 'cancelled' }, () => {
-        this.exportPoll?.unsubscribe();
-        this.confirmExportCancel.set(false);
-        this.durableStatus.update(status => ({ ...status, state: 'cancelled' }));
-      }, this.handleExportError);
+    const cancel = this.api.command<ExportStatusReceipt>('POST', this.exportPath(id) + '/cancel', {}).pipe(
+      throwIfEmpty(() => new Error('Missing AQ export cancellation receipt')),
+      map(receipt => {
+        const status = this.validateExportStatusReceipt(receipt, id);
+        if (status.state !== 'cancelled') throw new Error('Invalid AQ export cancellation receipt');
+        return status;
+      }),
+    );
+    this.perform(cancel, { exportStatus: 'cancelled' }, status => {
+      this.exportPoll?.unsubscribe();
+      this.confirmExportCancel.set(false);
+      this.durableStatus.set(status);
+    }, this.handleExportError);
   }
 
   private exportPath(id: string): string {
     return 'presentation-feedback-exports/' + aqSegment(id);
   }
 
+  private validateExportStatusReceipt(status: ExportStatusReceipt, id: string): ExportStatus {
+    if (!status || status.exportRequestId !== id ||
+        !['queued', 'building', 'ready', 'failed', 'cancelled', 'expired', 'revoked'].includes(status.state) ||
+        (status.attemptCount !== undefined &&
+          (!Number.isSafeInteger(status.attemptCount) || status.attemptCount < 0))) {
+      throw new Error('Invalid AQ export status receipt');
+    }
+    return status;
+  }
+
+  private readExportStatus(id: string): Observable<ExportStatus> {
+    return this.api.read<ExportStatusReceipt>(this.exportPath(id)).pipe(
+      throwIfEmpty(() => new Error('Missing AQ export status receipt')),
+      map(status => this.validateExportStatusReceipt(status, id)),
+    );
+  }
+
   protected receiveExport(format: ExportFormat): void {
     const exportId = this.exportId();
     if (!exportId || this.actionBusy()) return;
     const path = this.exportPath(exportId);
-    this.perform(this.api.read<ExportStatus>(path), { exportStatus: 'checked' }, result => {
+    this.perform(this.readExportStatus(exportId), { exportStatus: 'checked' }, result => {
       if (result.state !== 'ready') {
         const preparing = isExportPending(result.state);
         if (this.durableStatus()) this.durableStatus.set(result);
