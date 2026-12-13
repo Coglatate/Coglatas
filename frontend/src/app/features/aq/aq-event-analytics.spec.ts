@@ -79,3 +79,17 @@ it('does not show a prior summary or expose a response link when the next presen
   expect(root.textContent).not.toContain('Responses 17');
   expect(root.querySelector('[href^="/aq/feedback/"]')).toBeNull();
 });
+
+it('retries the same authorized presentation after a summary error and restores focus to the picker', async () => {
+  const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Design')] }))
+    .mockReturnValueOnce(throwError(() => new Error('temporary'))).mockReturnValueOnce(of({ responses: 12, questions: [] }));
+  const { root, harness, select } = await open(read);
+  select('first');
+  const retry = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Retry presentation summary')!;
+  retry.focus();
+  retry.click();
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary');
+  expect(root.querySelector('[role=status]')?.textContent).toContain('Responses 12');
+  expect(document.activeElement).toBe(root.querySelector('select'));
+});

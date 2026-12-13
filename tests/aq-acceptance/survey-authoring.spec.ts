@@ -1678,12 +1678,17 @@ test('publishes an Event Survey, exports its results and closes reception throug
     checkpoint('event-csv-grant');
     expect((await downloadGrant).status()).toBe(201);
     checkpoint('event-csv-content');
-    expect((await downloadContent).status()).toBe(200);
+    const content = await downloadContent;
+    expect(content.status()).toBe(200);
+    const receivedBytes = await content.body();
+    expect(receivedBytes.length).toBeGreaterThan(0);
     checkpoint('event-csv-browser-save');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
     expect(await csv.failure()).toBeNull();
-    expect(await readFile(await csv.path(), 'utf8')).toContain('Choose a workshop');
+    const savedBytes = await readFile(await csv.path());
+    expect(savedBytes.equals(receivedBytes)).toBe(true);
+    expect(savedBytes.toString('utf8')).toContain('Choose a workshop');
     await csv.delete();
 
     checkpoint('event-first-use-close');

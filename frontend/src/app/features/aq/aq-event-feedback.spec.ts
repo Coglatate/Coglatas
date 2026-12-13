@@ -101,6 +101,7 @@ it('separates review access from aggregate access and export capability', async 
   expect(root.querySelector('[role=alert]')?.textContent).toContain('You do not have access to review individual responses');
   expect(root.querySelector('a[href="/aq/manage/event/analytics"]')).not.toBeNull();
   expect(root.querySelector('a[href^="/aq/feedback/"]')).toBeNull();
+  expect(root.querySelector<HTMLSelectElement>('app-aq-feedback-inbox select')?.disabled).toBe(true);
   expect(read.mock.calls.map(([path]) => path)).toEqual([catalogue, inbox]);
 });
 

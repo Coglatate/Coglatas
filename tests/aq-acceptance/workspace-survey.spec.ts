@@ -227,11 +227,15 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     const content = await readingContent;
     expect(new URL(content.url()).pathname).toBe(grantPath + '/' + grantId + '/content');
     expect(content.status()).toBe(200);
+    const receivedBytes = await content.body();
+    expect(receivedBytes.length).toBeGreaterThan(0);
     checkpoint('save-export-download');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('workspace-survey.csv');
     expect(await csv.failure()).toBeNull();
-    const contents = await readFile(await csv.path(), 'utf8');
+    const savedBytes = await readFile(await csv.path());
+    expect(savedBytes.equals(receivedBytes)).toBe(true);
+    const contents = savedBytes.toString('utf8');
     expect(contents).toContain('Choose an activity');
     expect(contents).toContain('Robotics');
     await csv.delete();

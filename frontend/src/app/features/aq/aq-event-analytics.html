@@ -18,6 +18,10 @@
       <option value="">{{ labels().choose }}</option>
       @for (row of presentations(); track row.id) { <option [value]="row.id">{{ row.title }}</option> }
     </select>
+    @if (summaryState() === 'unavailable') {
+      <p role="alert">{{ labels().summaryUnavailable }}</p>
+      <button type="button" (click)="presentation.focus(); select(presentation.value)">{{ labels().retrySummary }}</button>
+    }
   } @else if (catalogState() === 'ready' && !cursor()) {
     <p role="status">{{ labels().empty }}</p>
   }
@@ -25,7 +29,6 @@
     <button type="button" [disabled]="catalogState() === 'loading'" (click)="load(next)">{{ labels().more }}</button>
   }
   @if (summaryState() === 'loading') { <p role="status">{{ labels().loadingSummary }}</p> }
-  @if (summaryState() === 'unavailable') { <p role="alert">{{ labels().summaryUnavailable }}</p> }
   @if (summary(); as current) {
     <section class="aq-panel aq-analytics-results" aria-labelledby="aq-event-analytics-presentation-heading">
       <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>

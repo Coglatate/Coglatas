@@ -1032,7 +1032,8 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
       }
       <div class="aq-actions aq-feedback-inbox-filters">
         <label>{{ copy.readStatus }}
-          <select (change)="readFilter.set($any($event.target).value); load()">
+          <select [value]="readFilter()" [disabled]="!!presentationId() && denied()"
+            (change)="readFilter.set($any($event.target).value); load()">
             <option value="">{{ copy.all }}</option>
             <option value="unread">{{ copy.unread }}</option>
             <option value="read">{{ copy.read }}</option>
