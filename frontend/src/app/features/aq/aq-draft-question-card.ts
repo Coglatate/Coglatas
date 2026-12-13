@@ -1,6 +1,6 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { Component, ElementRef, computed, inject, input, output, viewChild } from '@angular/core';
-import { LucideGripVertical } from '@lucide/angular';
+import { LucideArrowDown, LucideArrowUp, LucideCopy, LucideGripVertical, LucideTrash2 } from '@lucide/angular';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import type { SurveyField } from './aq-api';
 import { AqCommonQuestionRow } from './aq-common-question-row';
@@ -14,7 +14,7 @@ export interface AqDraftMove {
 
 @Component({
   selector: 'app-aq-draft-question-card',
-  imports: [AqCommonQuestionRow, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
+  imports: [AqCommonQuestionRow, CdkDrag, CdkDragHandle, CdkDropList, LucideArrowDown, LucideArrowUp, LucideCopy, LucideGripVertical, LucideTrash2],
   templateUrl: './aq-draft-question-card.html',
   styleUrls: ['./aq-page.css', './aq-draft-card.css'],
 })

@@ -132,36 +132,40 @@
             (typeChanged)="questionType.set($event)" (undone)="undo()" (redone)="redo()"
             (questionAdded)="addQuestion()" (sectionAdded)="addSection()" />
           @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
-          @for (section of sections(); track section.sectionKey; let sectionIndex = $index) {
-            <app-aq-draft-section-card [section]="section" [position]="sectionIndex + 1"
-              [first]="$first" [last]="$last" [used]="sectionUsed(section.sectionKey)"
-              [pendingDeletion]="sectionHasUnsavedDeletion(section.sectionKey)"
-              [selected]="activeSection()?.sectionKey === section.sectionKey"
-              (propertiesOpened)="openProperties('section', section.sectionKey)"
-              (selectedByFocus)="selectSection(section.sectionKey)" (renamed)="renameSection(section, $event)"
-              (translated)="translateSection(section, $event.language, $event.label)"
-              (moved)="moveSection(sectionIndex, $event)" (removed)="removeSection(section.sectionKey)" />
-          }
           @if (incompleteSections()) { <p role="status">{{ copy().sectionIncomplete }}</p> }
           <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
-            (cdkDropListDropped)="dropQuestion($event)">
-            @for (field of fields(); track field.fieldKey; let index = $index) {
-              <app-aq-draft-question-card cdkDrag [cdkDragData]="field.fieldKey"
-                [field]="field" [position]="index + 1" [selected]="activeQuestion()?.field?.fieldKey === field.fieldKey"
-                [editingBlocked]="editingBlocked()" [questionLimitReached]="questionLimitReached()"
-                [canMoveUp]="canMoveQuestion(index, index - 1)" [canMoveDown]="canMoveQuestion(index, index + 1)"
-                [referenced]="branchReferencedQuestions().has(field.fieldKey)" [removableOption]="canRemoveOption(field)"
-                (propertiesOpened)="openProperties('question', field.fieldKey)"
-                (selectedByFocus)="selectQuestion(field.fieldKey)" (questionMoved)="moveQuestion(field.fieldKey, $event)"
-                (inserted)="addQuestion(field.fieldKey)" (duplicated)="duplicateQuestion(field.fieldKey)" (removed)="removeQuestion(field.fieldKey)"
-                (renamed)="rename(field.fieldKey, $event)"
-                (translated)="translateQuestion(field.fieldKey, $event.language, $event.label)"
-                (optionAdded)="addOption(field.fieldKey)" (optionDropped)="dropOption(field.fieldKey, $event)"
-                (optionRenamed)="renameOption(field.fieldKey, $event.key, $event.label)"
-                (optionRemoved)="removeOption(field.fieldKey, $event)" (optionMoved)="moveOption(field.fieldKey, $event)"
-                (optionTranslated)="translateOption(field.fieldKey, $event.key, $event.language, $event.label)" />
-            } @empty { <p>{{ copy().empty }}</p> }
+            [cdkDropListSortPredicate]="canSortQuestion" (cdkDropListDropped)="dropQuestion($event)">
+            @for (row of canvasRows(); track row.key) {
+              @if (row.kind === 'section') {
+                @let section = row.section;
+                <app-aq-draft-section-card [section]="section" [position]="row.index + 1"
+                  [first]="row.index === 0" [last]="row.index === sections().length - 1" [used]="sectionUsed(section.sectionKey)"
+                  [pendingDeletion]="sectionHasUnsavedDeletion(section.sectionKey)"
+                  [selected]="activeSection()?.sectionKey === section.sectionKey"
+                  (propertiesOpened)="openProperties('section', section.sectionKey)"
+                  (selectedByFocus)="selectSection(section.sectionKey)" (renamed)="renameSection(section, $event)"
+                  (translated)="translateSection(section, $event.language, $event.label)"
+                  (moved)="moveSection(row.index, $event)" (removed)="removeSection(section.sectionKey)" />
+              } @else {
+                @let field = row.field;
+                <app-aq-draft-question-card cdkDrag [cdkDragData]="field.fieldKey"
+                  [field]="field" [position]="row.index + 1" [selected]="activeQuestion()?.field?.fieldKey === field.fieldKey"
+                  [editingBlocked]="editingBlocked()" [questionLimitReached]="questionLimitReached()"
+                  [canMoveUp]="canMoveQuestion(row.index, row.index - 1)" [canMoveDown]="canMoveQuestion(row.index, row.index + 1)"
+                  [referenced]="branchReferencedQuestions().has(field.fieldKey)" [removableOption]="canRemoveOption(field)"
+                  (propertiesOpened)="openProperties('question', field.fieldKey)"
+                  (selectedByFocus)="selectQuestion(field.fieldKey)" (questionMoved)="moveQuestion(field.fieldKey, $event)"
+                  (inserted)="addQuestion(field.fieldKey)" (duplicated)="duplicateQuestion(field.fieldKey)" (removed)="removeQuestion(field.fieldKey)"
+                  (renamed)="rename(field.fieldKey, $event)"
+                  (translated)="translateQuestion(field.fieldKey, $event.language, $event.label)"
+                  (optionAdded)="addOption(field.fieldKey)" (optionDropped)="dropOption(field.fieldKey, $event)"
+                  (optionRenamed)="renameOption(field.fieldKey, $event.key, $event.label)"
+                  (optionRemoved)="removeOption(field.fieldKey, $event)" (optionMoved)="moveOption(field.fieldKey, $event)"
+                  (optionTranslated)="translateOption(field.fieldKey, $event.key, $event.language, $event.label)" />
+              }
+            }
           </div>
+          @if (!fields().length) { <p>{{ copy().empty }}</p> }
           @if (fields().length && !questionLimitReached()) {
             <button type="button" (click)="toolbar()?.focusQuestionType()">{{ copy().chooseNewQuestion }}</button>
           }
