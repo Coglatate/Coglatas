@@ -110,6 +110,34 @@ describe('Workspace survey draft editor', () => {
     expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
   });
 
+  it('keeps a branch proposal through tab navigation and warns before leaving the document', () => {
+    const read = vi.fn().mockReturnValue(of(draft(4, field)));
+    const command = vi.fn();
+    const fixture = render(read, command, true);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => Array.from(root.querySelectorAll('button')).find(node =>
+      node.textContent?.trim() === label)!;
+    button('Branching').click();
+    fixture.detectChanges();
+    const source = Array.from(root.querySelectorAll<HTMLSelectElement>('app-aq-workspace-branch-preview select'))
+      .find(select => select.closest('label')?.textContent?.trim().startsWith('Branch question'))!;
+    source.value = field.fieldKey;
+    source.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    expect(root.textContent).not.toContain('Review first publication');
+    button('Questions').click();
+    fixture.detectChanges();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    button('Branching').click();
+    fixture.detectChanges();
+    expect(source.value).toBe(field.fieldKey);
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('inserts a new question immediately after the selected card and in its section', () => {
     vi.useFakeTimers();
     const section = { sectionKey: 'experience', label: 'Experience' };
