@@ -59,16 +59,16 @@ async function readSavedWorkspaceDraft(page: Page, formId: string) {
   return data;
 }
 
-async function editWithKeyboard(row: Locator, label: string) {
+async function editWithKeyboard(row: Locator, label: string, settings = row) {
   const input = row.getByRole('textbox', { name: '設問 1', exact: true });
   await input.fill(label.slice(0, -1));
   await input.press('End');
   await input.press(label.at(-1)!);
   await expect(input).toHaveValue(label);
-  const summary = row.locator('summary');
+  const summary = settings.locator('summary');
   await summary.press('Enter');
-  await expect(row.locator('details')).toHaveAttribute('open', '');
-  const minimum = row.locator('[data-setting="minLength"]');
+  await expect(settings.locator('details')).toHaveAttribute('open', '');
+  const minimum = settings.locator('[data-setting="minLength"]');
   await minimum.press('3');
   await expect(minimum).toHaveValue('3');
 }
@@ -139,7 +139,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(page).toHaveURL(editorUrl);
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
-  await editWithKeyboard(workspaceRow, 'Workspace common review');
+  await editWithKeyboard(workspaceRow, 'Workspace common review', page.locator('app-aq-draft-inspector'));
   await readSavedWorkspaceDraft(page, workspaceForm.id);
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true }).fill('First after reorder');
@@ -174,7 +174,9 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('textbox', { name: 'セクション 1', exact: true }).fill('Introduction');
   await addSection.click();
   await page.getByRole('textbox', { name: 'セクション 2', exact: true }).fill('Details');
+  await page.getByRole('button', { name: '設問のプロパティ 2', exact: true }).click();
   await page.getByRole('combobox', { name: '設問 2 · セクション', exact: true }).selectOption({ label: 'Details' });
+  await page.getByRole('button', { name: '設問のプロパティ 1', exact: true }).click();
   await page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }).selectOption({ label: 'Introduction' });
   const sectionSave = observe(page, 'PUT', draftPath);
   await page.getByRole('button', { name: 'セクション 2 上へ移動', exact: true }).press('Enter');
@@ -195,6 +197,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }))
     .toHaveValue(sectioned.sections![0].sectionKey);
   await expect(page.getByRole('button', { name: 'セクションを削除 1', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'プレビュー', exact: true }).click();
   await page.getByRole('button', { name: 'フォームの表示をプレビュー', exact: true }).click();
   const preview = page.locator('app-aq-design-preview');
   await expect(preview.getByRole('heading', { name: 'Details' })).toBeVisible();
