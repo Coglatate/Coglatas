@@ -124,12 +124,14 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
 
   checkpoint('submit-public');
   const guest = await browser.newPage({ locale: 'ja-JP' });
+  const lateGuest = await browser.newPage({ locale: 'ja-JP' });
   try {
     await guest.goto(url.href, { waitUntil: 'domcontentloaded' });
     await expect(guest.getByRole('heading', { name: title })).toBeVisible();
     await expect(guest.getByText(instructions, { exact: true })).toBeVisible();
     await guest.getByRole('radio', { name: 'Robotics', exact: true }).check();
-    const submitting = responseFor(guest, 'POST', '/api/v1/public/surveys/' + url.pathname.split('/').at(-1) + '/submissions');
+    const submissionPath = '/api/v1/public/surveys/' + url.pathname.split('/').at(-1) + '/submissions';
+    const submitting = responseFor(guest, 'POST', submissionPath);
     await guest.getByRole('button', { name: '送信', exact: true }).click();
     expect(await read(await submitting, 201)).toMatchObject({ accepted: true });
 
@@ -156,14 +158,21 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await csv.delete();
 
     checkpoint('close-reception');
+    await lateGuest.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await lateGuest.getByRole('radio', { name: 'Drawing', exact: true }).check();
+    await expect(lateGuest.getByRole('button', { name: '送信', exact: true })).toBeEnabled();
     await panel.getByRole('button', { name: '回答受付を終了', exact: true }).click();
     const closing = responseFor(page, 'PATCH', formPath + '/workspace-publication/reception');
     await panel.getByRole('button', { name: '受付状態の変更を確定' }).click();
     expect(await read(await closing, 200)).toMatchObject({ receptionOpen: false });
+    const rejected = responseFor(lateGuest, 'POST', submissionPath);
+    await lateGuest.getByRole('button', { name: '送信', exact: true }).click();
+    expect((await rejected).status()).toBe(409);
+    await expect(lateGuest.getByRole('alert')).toContainText('このアンケートの受付は停止中です。');
     await guest.reload({ waitUntil: 'domcontentloaded' });
     await expect(guest.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
   } finally {
-    await guest.close();
+    await Promise.all([guest.close(), lateGuest.close()]);
   }
 });
