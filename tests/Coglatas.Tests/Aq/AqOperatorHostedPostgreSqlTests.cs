@@ -191,7 +191,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 using (var foreign = AqPostgreSqlScenario.CreateGuestClient(host))
                 {
-                    var foreignTenantId = await db.TenantUsers.Where(item => item.UserId == host.ForeignRecipient.Id)
+                    var foreignRecipientId = host.ForeignRecipient.Id;
+                    var foreignTenantId = await db.TenantUsers.Where(item => item.UserId == foreignRecipientId)
                         .Select(item => item.TenantId).SingleAsync();
                     var foreignSlug = await db.Tenants.Where(item => item.Id == foreignTenantId)
                         .Select(item => item.Slug).SingleAsync();
@@ -369,9 +370,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     await db.FormSubmissions.CountAsync(row => row.FormVersionId == nextVersionId));
                 Assert.Equal(1, await db.FormSubmissions.CountAsync(row => row.FormVersionId == versionId));
 
-                var managementGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
-                    grant.SubjectUserId == host.Actor.Id && grant.ScopeId == host.Workspace.Id &&
-                    grant.CapabilityKey == "survey.manage");
+                var operatorId = host.Actor.Id;
+                var managedWorkspaceId = host.Workspace.Id;
+                var managementGrant = await db.Set<CapabilityGrant>().SingleAsync(candidate =>
+                    candidate.SubjectUserId == operatorId && candidate.ScopeId == managedWorkspaceId &&
+                    candidate.CapabilityKey == "survey.manage");
                 managementGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
                 var afterRevocation = await GetAsync(host.Client, workspaceRoute);
