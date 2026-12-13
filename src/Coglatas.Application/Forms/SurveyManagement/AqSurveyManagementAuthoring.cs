@@ -9,6 +9,15 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed partial class AqSurveyManagementService
 {
+    public async Task<Result<AqProjectEventCreationAccess>> GetProjectEventCreationAccessAsync(
+        Guid workspaceId, Guid projectId, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqProjectEventCreationAccess>(new("AuthenticationRequired", "Sign in to continue."));
+        return Success(new AqProjectEventCreationAccess(
+            await eventAuthorization.CanCreateProjectEventAsync(actor, workspaceId, projectId, token)));
+    }
+
     public async Task<Result<AqWorkspaceSurveyAccess>> GetWorkspaceSurveyAccessAsync(
         Guid workspaceId, CancellationToken token)
     {
