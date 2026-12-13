@@ -1,0 +1,101 @@
+name: OIDC Workspace Survey upstream reconciliation inventory (temporary)
+on:
+  push:
+    branches: ['verification/google-oidc-main-reconciliation-20261213']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce exact local merge and capture bounded conflict evidence
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess
+          checkpoint='7913f48d0d7ada147f24d60a188e7e8e72bece08'
+          upstream='99c01cd1aa9e871692607724769a5f8e5db3f37f'
+          base='a84edc9174300b1880b90af8765a36bac9dd89fb'
+          workflow='.github/workflows/temporary-google-oidc-main-reconciliation-20261213.yml'
+          expected_overlap={
+              'frontend/src/app/core/i18n/i18n.service.ts',
+              'frontend/src/app/features/auth/invite-registration-page/invite-registration-page.component.spec.ts',
+              'src/Coglatas.Application/Auth/AuthService.cs',
+              'src/Coglatas.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs',
+              'src/Coglatas.Web/Program.cs',
+              'tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.Bootstrap.cs',
+              'tests/Coglatas.Tests/Auth/AuthServiceTests.cs',
+              'tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRelationCatalogue.cs',
+              'tests/Coglatas.Tests/SecurityArchitecture/SecurityArchitectureRlsRowFixtures.cs',
+          }
+          def git(*args):
+              return subprocess.check_output(['git',*args],text=True).strip()
+          def changes(a,b):
+              return set(git('diff','--no-renames','--name-only',a,b).splitlines())
+          assert changes(checkpoint,'HEAD')=={workflow}
+          assert git('merge-base',checkpoint,upstream)==base
+          left=changes(base,checkpoint)
+          right=changes(base,upstream)
+          overlap=left&right
+          assert overlap==expected_overlap,(sorted(overlap),sorted(expected_overlap))
+          scope={'base':base,'checkpoint':checkpoint,'upstream':upstream,
+                 'upstreamCommits':int(git('rev-list','--count',base+'..'+upstream)),
+                 'upstreamFiles':len(right),'oidcFiles':len(left),'overlap':sorted(overlap)}
+          print('OIDC_RECONCILIATION_SCOPE '+json.dumps(scope,sort_keys=True))
+          def migrations(ref):
+              return {p for p in git('ls-tree','-r','--name-only',ref,'src/Coglatas.Infrastructure/Persistence/Migrations').splitlines() if re.search(r'/\d{14}_[^/]+\.cs$',p) and not p.endswith('.Designer.cs')}
+          before=migrations(base)
+          local=migrations(checkpoint)-before
+          incoming=migrations(upstream)-before
+          assert not local&incoming
+          ids=lambda paths:{path.rsplit('/',1)[-1].split('_',1)[0] for path in paths}
+          assert not ids(local)&ids(incoming),'Conflicting migration IDs'
+          migration_scope={'upstreamAdded':sorted(incoming),'oidcAdded':sorted(local),'baseCount':len(before)}
+          print('OIDC_MIGRATION_INVENTORY '+json.dumps(migration_scope,sort_keys=True))
+          git('switch','--detach',checkpoint)
+          result=subprocess.run(['git','-c','user.name=OIDC qualification','-c','user.email=oidc-qualification@example.invalid','merge','--no-commit','--no-ff',upstream],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          try:
+              assert git('rev-parse','MERGE_HEAD')==upstream
+              conflicts=set(git('diff','--name-only','--diff-filter=U').splitlines())
+              assert result.returncode in (0,1)
+              assert bool(conflicts)==(result.returncode==1)
+              assert conflicts<=overlap
+              stages={}
+              diagnostics={}
+              print('OIDC_RECONCILIATION_CONFLICTS '+json.dumps({'count':len(conflicts),'paths':sorted(conflicts),'autoMergedOverlap':sorted(overlap-conflicts)},sort_keys=True))
+              for path in sorted(conflicts):
+                  stages[path]=git('ls-files','-u','--',path).splitlines()
+                  print('OIDC_CONFLICT_STAGES '+json.dumps({'path':path,'stages':stages[path]},sort_keys=True))
+                  # Finite tracked-source conflict hunks, not environment/configuration dumps.
+                  diff=git('diff','--cc','--unified=3','--',path)
+                  assert len(diff.encode())<=131072,path
+                  diagnostics[path]=diff
+                  print('OIDC_CONFLICT_HUNKS '+json.dumps({'path':path,'diff':diff},sort_keys=True))
+              tree=None
+              if not conflicts:
+                  tree=git('write-tree')
+                  print('OIDC_CLEAN_MERGE_TREE '+tree)
+              receipt={'schemaVersion':1,'scope':scope,'migrations':migration_scope,
+                       'conflicts':sorted(conflicts),'stages':stages,'cleanTree':tree,
+                       'diagnostics':diagnostics,'qualificationClaim':False}
+          finally:
+              git('merge','--abort')
+              assert git('rev-parse','HEAD')==checkpoint
+              assert not git('status','--porcelain')
+          output=pathlib.Path('artifacts/oidc-reconciliation/inventory.json')
+          output.parent.mkdir(parents=True,exist_ok=True)
+          output.write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          print('RESULT='+('RECONCILIATION_REQUIRED' if conflicts else 'CLEAN_MERGE_REQUIRES_QUALIFICATION'))
+          PY
+      - name: Upload finite source conflict inventory
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: oidc-reconciliation-inventory
+          path: artifacts/oidc-reconciliation/inventory.json
+          if-no-files-found: error
+          retention-days: 7
