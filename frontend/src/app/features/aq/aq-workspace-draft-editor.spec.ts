@@ -148,7 +148,7 @@ describe('Workspace survey draft editor', () => {
     TestBed.resetTestingModule();
     const reopened = render(read, command);
     const reloadedRoot = reopened.nativeElement as HTMLElement;
-    [...reloadedRoot.querySelectorAll('button')].find(candidate => candidate.textContent?.trim() === 'Design')!.click();
+    reopened.componentRef.setInput('routeView', 'design');
     reopened.detectChanges();
     expect(reloadedRoot.querySelector('button[data-theme="event"]')?.getAttribute('aria-pressed')).toBe('true');
     const shown = reloadedRoot.querySelector<HTMLElement>('.preview-surface.aq-themed')!;

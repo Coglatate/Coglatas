@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
@@ -35,7 +36,7 @@ public sealed partial class AqSurveyManagementService
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
         Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null,
-        bool createdByMe = false)
+        bool createdByMe = false, string? sort = null)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
@@ -43,22 +44,29 @@ public sealed partial class AqSurveyManagementService
             return NotFound<AqManagementPage<AqFormSummary>>();
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (query.Length > 100 || state is not (null or "draft" or "published"))
-            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and a valid survey state.");
+        if (query.Length > 100 || state is not (null or "draft" or "published") ||
+            sort is not (null or "title-asc" or "title-desc"))
+            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters, a valid survey state and a supported sort.");
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
         var cursorContext = createdByMe
             ? $"workspace-surveys-created-by-me:{actor:D}:{state}:{query}"
             : query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
-        return await PageAsync<FormDefinition, AqFormSummary>(
+        Expression<Func<FormDefinition, bool>> filter =
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
                 && (!createdByMe || form.CreatedByUserId == actor)
                 && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
                 && (query.Length == 0 || form.Title.ToLower().Contains(query)
-                    || (form.Description != null && form.Description.ToLower().Contains(query))),
-            workspaceId, cursor, pageSize,
-            form => ToWorkspaceFormSummary(form, actor, canManage),
-            token, cursorContext);
+                    || (form.Description != null && form.Description.ToLower().Contains(query)));
+        if (sort is null)
+            return await PageAsync<FormDefinition, AqFormSummary>(filter, workspaceId, cursor, pageSize,
+                form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext);
+
+        var descending = sort == "title-desc";
+        return await PageAsync<FormDefinition, AqFormSummary>(
+            (after, take, ct) => store.PageWorkspaceFormsByTitleAsync(filter, after, take, descending, ct),
+            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage),
+            token, $"{sort}:{cursorContext}");
     }
 
     public async Task<Result<AqFormSummary>> ReadWorkspaceFormAsync(

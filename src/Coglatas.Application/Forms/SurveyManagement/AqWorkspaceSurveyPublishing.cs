@@ -55,8 +55,13 @@ public sealed partial class AqSurveyManagementService
                 publication.SelectVersion(expectedVersionNo, form, version);
             }
 
-            await AuditAsync(currentUser.UserId!.Value, "aq.workspace-survey.publish", formId, token,
-                new Dictionary<string, object?> { ["formVersionId"] = version.Id, ["versionNo"] = publication.VersionNo });
+            await AuditAsync(currentUser.UserId!.Value, WorkspacePublicationAction, formId, token,
+                new Dictionary<string, object?>
+                {
+                    ["formVersionId"] = version.Id,
+                    ["versionNo"] = publication.VersionNo,
+                    ["questionVersionNo"] = version.Number,
+                });
             return Success(await ToWorkspacePublicationAsync(publication, token));
         }, cancellationToken);
 
@@ -79,7 +84,7 @@ public sealed partial class AqSurveyManagementService
                 return stale;
 
             publication.SetReception(request.ExpectedVersionNo, receptionOpen);
-            await AuditAsync(currentUser.UserId!.Value, "aq.workspace-survey.reception", formId, token,
+            await AuditAsync(currentUser.UserId!.Value, WorkspaceReceptionAction, formId, token,
                 new Dictionary<string, object?> { ["receptionOpen"] = receptionOpen, ["versionNo"] = publication.VersionNo });
             return Success(await ToWorkspacePublicationAsync(publication, token));
         }, cancellationToken);
@@ -104,7 +109,8 @@ public sealed partial class AqSurveyManagementService
             publication.AdvancePublicEntryVersion(request.ExpectedVersionNo);
             var code = NewOpaqueToken();
             store.Add(SurveyPublicCode.ForWorkspaceSurvey(publication, AqPublicSurveyService.Hash(code), codec.ProtectEntry(code)));
-            await AuditAsync(currentUser.UserId!.Value, "aq.workspace-survey.code.rotate", formId, token);
+            await AuditAsync(currentUser.UserId!.Value, WorkspaceCodeAction, formId, token,
+                new Dictionary<string, object?> { ["versionNo"] = publication.VersionNo, ["replaced"] = current is not null });
             return Success(new AqChangedCode(publication.VersionNo, "active", code));
         }, cancellationToken);
 

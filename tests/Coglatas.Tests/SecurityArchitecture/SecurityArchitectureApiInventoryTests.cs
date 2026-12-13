@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 73),
+        (typeof(AqSurveyManagementController), 76),
         (typeof(FeedbackCsvController), 10),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -191,7 +191,7 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(rollout.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", rollout.GetProperty("policySource").GetString());
             }
-            foreach (var suffix in new[] { "history", "history/publications/{publicationId}" })
+            foreach (var suffix in new[] { "history", "history/publications/{publicationId}", "workspace-publication/history" })
             {
                 var history = Assert.Single(protectedHttp, row =>
                     row.GetProperty("normalizedPath").GetString() == $"/api/v1/core/forms/{{formId}}/{suffix}" &&

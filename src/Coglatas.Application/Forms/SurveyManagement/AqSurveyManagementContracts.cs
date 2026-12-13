@@ -16,6 +16,10 @@ public interface IAqSurveyManagementStore
         Expression<Func<T, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
         where T : Entity, ITenantEntity;
 
+    Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
+        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
+        CancellationToken cancellationToken);
+
     Task<bool> AnyAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken)
         where T : Entity, ITenantEntity;
 
