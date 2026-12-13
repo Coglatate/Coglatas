@@ -1507,6 +1507,24 @@ test('publishes an Event Survey, exports its results and closes reception throug
 
     checkpoint('first-use-presentation');
     await openEventReception(page, draft.id);
+    const receptionPath = core + '/events/' + draft.id + '/feedback-settings';
+    const receptionRead = observe(page, 'GET', receptionPath);
+    await page.getByRole('link', { name: '受付', exact: true }).click();
+    const reception = page.locator('app-aq-event-reception');
+    const initialReception = await readData<{ versionNo: number }>(await receptionRead, 200);
+    await reception.getByRole('button', { name: 'イベントの回答受付を停止', exact: true }).click();
+    const pausingReception = observe(page, 'PATCH', receptionPath);
+    await reception.getByRole('button', { name: '受付停止を確定', exact: true }).click();
+    expect(await readData(await pausingReception, 200)).toMatchObject({
+      versionNo: initialReception.versionNo + 1, settings: { receptionStopped: true },
+    });
+    await reception.getByRole('button', { name: 'イベントの回答受付を再開', exact: true }).click();
+    const resumingReception = observe(page, 'PATCH', receptionPath);
+    await reception.getByRole('button', { name: '受付再開を確定', exact: true }).click();
+    expect(await readData(await resumingReception, 200)).toMatchObject({
+      versionNo: initialReception.versionNo + 2, settings: { receptionStopped: false },
+    });
+    await reception.getByRole('link', { name: 'イベント管理', exact: true }).click();
     checkpoint('event-first-use-distribution');
     const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
     await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);
