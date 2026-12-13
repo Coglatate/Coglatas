@@ -663,9 +663,10 @@ describe('AqPublicSurvey', () => {
 
   it.each([
     ['anonymous', 'anonymousNotice'],
+    ['anonymous', 'workspaceAnonymousNotice'],
     ['optionalName', 'namedNotice'],
     ['requiredName', 'namedNotice'],
-  ] as const)('localizes the platform privacy notice in the %s flow', (nameMode, noticeKey) => {
+  ] as const)('localizes the %s platform privacy notice (%s)', (nameMode, noticeKey) => {
     const i18n = TestBed.inject(I18nService);
     const originalLocale = i18n.locale();
     const fixture = TestBed.createComponent(AqPublicSurvey);
