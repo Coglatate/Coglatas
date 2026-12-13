@@ -1447,6 +1447,12 @@ The shared public Survey page uses the opaque code to resolve the active publica
 
 `GET /responses` and `GET /summary` require the current Workspace `feedback.read.managed` grant and an explicit `versionId` query parameter. Responses use the bounded cursor and page-size conventions. The summary uses the selected version's questions and the responses attached to that version.
 
+The dedicated `GET /response-catalogue` and `GET /responses/{responseId}` use the same current Workspace results grant. The catalogue can span all versions. Its metadata rows expose only the response ID, submission time, immutable question-version ID and number, and submitted status. The response includes the total submitted count before filters and the matching count before paging.
+
+Use `versionId` to select a question version, `submittedFrom` and `submittedBefore` for an inclusive lower and exclusive upper timestamp bound, and `order=newest|oldest` for stable ordering by submission time and response ID. `questionKey` limits matches to responses with a visible answer for that key. `search` matches a full response ID or a case-insensitive literal substring in visible free-text answers. With a question filter, text matches must come from that question. Cursors are bound to the current actor, publication, filters, and ordering. Page size is 1 through 100 and defaults to 25.
+
+Response detail resolves labels and choice values against the response's stored version. Hidden answers and respondent identity are excluded. Out-of-scope publications and responses use the same not-found boundary as the other Workspace result endpoints.
+
 Where `AQ:EnableWorkspaceSurveyExports` is enabled, `POST /exports?versionId={versionId}` creates a durable request and returns `202`. The client supplies the existing `Idempotency-Key` and retains it if receipt delivery is uncertain. The selected `aggregate` or `detail` mode also requires the corresponding Workspace `feedback.export.aggregate` or `feedback.export.detail` grant. `GET /exports/{id}` reads the status. `POST /exports/{id}/retry` explicitly attempts generation. A ready export uses `POST /exports/{id}/download-grants` with an idempotency key, followed by `GET /exports/{id}/download-grants/{grantId}/content` for the CSV. The server rechecks the requesting actor, Workspace scope, and current permissions at grant creation and download.
 
 ## Protected survey form history
