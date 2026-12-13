@@ -1,7 +1,54 @@
-<button type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">{{ copy.preview }}</button>
-@if (open()) {
-  <section [attr.aria-label]="copy.preview">
-    <p>{{ copy.only }}</p>
+@if (!editingDesign()) {
+  <button type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">{{ copy.preview }}</button>
+}
+@if (open() || editingDesign()) {
+  <section [attr.aria-label]="editingDesign() ? copy.design : copy.preview">
+    @if (editingDesign()) {
+      <h3>{{ copy.design }}</h3>
+      <p>{{ copy.designHint }}</p>
+      <fieldset class="design-gallery" [disabled]="appearanceBlocked()">
+        <legend>{{ copy.theme }}</legend>
+        <button type="button" [attr.aria-pressed]="appearance()?.publicThemePreset === null" (click)="chooseAppearance(null)">
+          {{ copy.inherit }}
+        </button>
+        @for (option of builtInPresets; track option) {
+          <button type="button" [attr.data-theme]="option" [attr.aria-pressed]="appearance()?.publicThemePreset === option"
+            (click)="chooseAppearance(option)">
+            <span class="theme-swatch" [style.background-color]="builtInThemes[option].actionBackground" aria-hidden="true"></span>{{ copy[option] }}
+          </button>
+        }
+        <button type="button" [attr.aria-pressed]="appearance()?.publicThemePreset === 'custom'" (click)="chooseAppearance('custom')">
+          {{ copy.custom }}
+        </button>
+      </fieldset>
+      @if (appearance()?.publicThemePreset === 'custom') {
+        <fieldset class="preview-controls" [disabled]="appearanceBlocked()">
+          <legend>{{ copy.customize }}</legend>
+          @for (role of colorRoles; track role) {
+            <label>{{ copy[role] }}
+              <input type="color" [value]="effectiveTheme()[role]" (change)="editAppearance(role, $any($event.target).value.toUpperCase())">
+            </label>
+          }
+          <label>{{ copy.font }}
+            <select [value]="effectiveTheme().font" (change)="editAppearance('font', $any($event.target).value)">
+              @for (option of fontOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+            </select>
+          </label>
+          <label>{{ copy.corners }}
+            <select [value]="effectiveTheme().radius" (change)="editAppearance('radius', $any($event.target).value)">
+              @for (option of radiusOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+            </select>
+          </label>
+          <label>{{ copy.spacing }}
+            <select [value]="effectiveTheme().spacing" (change)="editAppearance('spacing', $any($event.target).value)">
+              @for (option of spacingOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+            </select>
+          </label>
+        </fieldset>
+      }
+    } @else if (!publishedStylePreview()) {
+      <p>{{ copy.only }}</p>
+    }
     @if (persistedDescription() === undefined) {
       <label>
         {{ copy.description }}
@@ -11,13 +58,15 @@
       <p id="aq-preview-description-hint">{{ copy.descriptionHint }}</p>
     }
     <div class="preview-controls">
-      <label>{{ copy.theme }}
-        <select [value]="preset()" (change)="setPreset($any($event.target).value)">
-          @for (option of presetOptions; track option) {
-            <option [value]="option">{{ copy[option] }}</option>
-          }
-        </select>
-      </label>
+      @if (!editingDesign() && !publishedStylePreview()) {
+        <label>{{ copy.theme }}
+          <select [value]="preset()" (change)="setPreset($any($event.target).value)">
+            @for (option of presetOptions; track option) {
+              <option [value]="option">{{ copy[option] }}</option>
+            }
+          </select>
+        </label>
+      }
       <label>{{ copy.width }}
         <select [value]="viewport()" (change)="setViewport($any($event.target).value)">
           <option value="desktop">{{ copy.desktop }}</option>
@@ -26,6 +75,7 @@
         </select>
       </label>
     </div>
+    @if (!editingDesign() && !publishedStylePreview()) {
     <details>
       <summary>{{ copy.customize }}</summary>
       <div class="preview-controls">
@@ -51,6 +101,7 @@
         </label>
       </div>
     </details>
+    }
     <div role="status" aria-atomic="true">
       @if (contrastFailures().length) {
         <p>{{ copy.contrast }}</p>
@@ -61,9 +112,9 @@
         </ul>
       }
     </div>
-    <div class="preview-surface" [attr.data-preset]="preset()" [class.preview-tablet]="viewport() === 'tablet'"
+    <div class="preview-surface" [attr.data-preset]="appearance() ? appearance()?.publicThemePreset : preset()" [class.preview-tablet]="viewport() === 'tablet'"
       [class.preview-phone]="viewport() === 'phone'"
-      [aqSurveyTheme]="theme()">
+      [aqSurveyTheme]="effectiveTheme()">
       <h4>{{ title() || copy.title }}</h4>
       @if (visibleDescription().trim()) {
         <app-aq-description [source]="visibleDescription()" [interactiveLinks]="false" />

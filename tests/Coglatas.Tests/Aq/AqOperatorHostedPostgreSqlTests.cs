@@ -102,7 +102,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var original = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
                     new AqReplaceQuestionDraftRequest(0, [firstQuestion, secondQuestion]));
                 var originalRevision = original.GetProperty("revision").GetInt64();
-                var reorder = new AqReplaceQuestionDraftRequest(originalRevision, [secondQuestion, firstQuestion]);
+                var appearance = new AqCustomDraftTheme("#FFFFFF", "#29374C", "#143C75", "#F0F4FA",
+                    "light", "systemSerif", "large", "spacious");
+                var reorder = new AqReplaceQuestionDraftRequest(originalRevision, [secondQuestion, firstQuestion],
+                    Appearance: new AqDraftAppearanceChange("custom", appearance));
                 using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
                 guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
                 using (var denied = await SendAsync(guest, HttpMethod.Put, questionsRoute, reorder))
@@ -114,7 +117,15 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var stale = await SendAsync(host.Client, HttpMethod.Put, questionsRoute,
                     new AqReplaceQuestionDraftRequest(originalRevision, [firstQuestion, secondQuestion])))
                     Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+                using (var contrast = await SendAsync(host.Client, HttpMethod.Put, questionsRoute, reorder with
+                {
+                    ExpectedVersionNo = reorderedRevision,
+                    Appearance = new AqDraftAppearanceChange("custom", appearance with { ActionText = appearance.ActionBackground })
+                }))
+                    Assert.Equal(HttpStatusCode.BadRequest, contrast.StatusCode);
                 var reloaded = await GetAsync(host.Client, questionsRoute);
+                Assert.Equal(appearance.ActionBackground, reloaded.GetProperty("customTheme").GetProperty("actionBackground").GetString());
+                Assert.True(reloaded.TryGetProperty("inheritedTheme", out _));
                 Assert.Collection(reloaded.GetProperty("questions").EnumerateArray(),
                     second => Assert.Equal("second", second.GetProperty("field").GetProperty("fieldKey").GetString()),
                     first => Assert.Equal("question", first.GetProperty("field").GetProperty("fieldKey").GetString()));
@@ -167,6 +178,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var publicRoute = $"/api/v1/public/surveys/{code}";
                 var survey = await GetAsync(guest, publicRoute);
                 Assert.Equal(versionId.ToString("D"), survey.GetProperty("versionRef").GetString());
+                Assert.Equal(appearance.ActionBackground, survey.GetProperty("theme").GetProperty("actionBackground").GetString());
+                Assert.Equal(appearance.Font, survey.GetProperty("theme").GetProperty("font").GetString());
                 Assert.Equal("open", survey.GetProperty("receptionState").GetString());
                 Assert.Equal("second", survey.GetProperty("fields")[0].GetProperty("fieldKey").GetString());
                 var answer = new
@@ -286,11 +299,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var restored = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
                     new AqReplaceQuestionDraftRequest(0, null, RestoreFromVersionId: versionId));
                 var revision = restored.GetProperty("revision").GetInt64();
+                Assert.Equal(appearance.ActionBackground, restored.GetProperty("customTheme").GetProperty("actionBackground").GetString());
                 var editedQuestion = new AqFormField("question", "Edited question", "text", true, null,
                     new SurveyFieldConstraints(MinLength: 5));
                 var edited = await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
-                    new AqReplaceQuestionDraftRequest(revision, [editedQuestion]));
+                    new AqReplaceQuestionDraftRequest(revision, [editedQuestion], Appearance: new AqDraftAppearanceChange(null)));
                 Assert.True(edited.GetProperty("revision").GetInt64() > revision);
+                Assert.False(edited.TryGetProperty("customTheme", out _));
+                var renewedPublicRoute = $"/api/v1/public/surveys/{renewedCode.GetProperty("entryRef").GetString()}";
+                var activeAppearance = await GetAsync(guest, renewedPublicRoute);
+                Assert.Equal(appearance.ActionBackground, activeAppearance.GetProperty("theme").GetProperty("actionBackground").GetString());
                 using (var stale = await SendAsync(host.Client, HttpMethod.Put, questionsRoute,
                     new AqReplaceQuestionDraftRequest(revision, [editedQuestion])))
                     Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -328,6 +346,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new AqWorkspaceSurveyPublishRequest(nextVersionId, publicationRevision));
                 Assert.False(nextWorkspacePublication.GetProperty("receptionOpen").GetBoolean());
                 Assert.Equal(nextVersionId, nextWorkspacePublication.GetProperty("formVersionId").GetGuid());
+                var inherited = saved.GetProperty("inheritedTheme").GetProperty("actionBackground").GetString();
+                Assert.Equal(inherited, (await GetAsync(guest, renewedPublicRoute))
+                    .GetProperty("theme").GetProperty("actionBackground").GetString());
+                var pinnedFirst = await db.FormVersions.SingleAsync(item => item.Id == versionId);
+                Assert.Equal(appearance.ActionBackground, pinnedFirst.ReadWorkspaceAppearance()?.Theme.ActionBackground.ToString());
                 Assert.Equal(1, (await GetAsync(host.Client, responseSummary)).GetProperty("responses").GetInt64());
                 Assert.Equal(0, (await GetAsync(host.Client,
                     workspacePublicationRoute + $"/summary?versionId={nextVersionId:D}")).GetProperty("responses").GetInt64());

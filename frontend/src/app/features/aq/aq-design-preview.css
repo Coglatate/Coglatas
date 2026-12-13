@@ -1,6 +1,31 @@
 :host { display: block; margin-block: 1rem; }
 button, select, input { font: inherit; min-block-size: var(--coglatas-touch-target); }
 button { padding-inline: 1rem; }
+.design-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--coglatas-space-2);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: var(--coglatas-radius-md);
+}
+.design-gallery button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--coglatas-space-2);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: var(--coglatas-radius-sm);
+  background-color: var(--coglatas-color-bg-surface);
+  color: var(--coglatas-color-text-heading);
+}
+.design-gallery button[aria-pressed='true'] {
+  outline: 2px solid var(--coglatas-color-action-primary);
+  outline-offset: -2px;
+}
+.theme-swatch {
+  inline-size: 1em;
+  block-size: 1em;
+  border-radius: 50%;
+}
 .preview-controls { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-4); margin-block: 1rem; }
 .preview-controls label { display: grid; gap: var(--coglatas-space-1); }
 .preview-surface {

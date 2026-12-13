@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -119,6 +120,36 @@ public sealed class AqQuestionDraftTests
         Assert.Equal(5, draft.Revision);
         Assert.Equal(edited.VersionNo, Assert.Single(draft.ReadQuestions()).VersionNo);
         Assert.Null(draft.ReadPublicThemePreset());
+    }
+
+    [Fact]
+    public void CommonDraftAppearanceAndBranchingSurviveIndependentEdits()
+    {
+        var first = First with { Type = SurveyFieldType.Boolean };
+        var fields = new[] { first, Second };
+        var draft = SurveyQuestionDraft.Create(CreateForm());
+        using var source = JsonDocument.Parse("""
+            [{"fieldKey":"first","transitions":[
+                {"condition":{"kind":"comparison","fieldKey":"first","comparison":"equal","operand":false},
+                 "destination":{"kind":"complete"}}
+            ]}]
+            """);
+        var theme = FormDesignSnapshot.Publish(null, null, null, FormDesignSnapshot.Preset(FormDesignPreset.Business)).Theme;
+
+        draft.ReplaceQuestionsAndBranchRules(fields, null, source.RootElement);
+        draft.ReplaceQuestionsAndCustomTheme(fields, null, theme);
+        Assert.Equal(theme, draft.ReadCustomTheme());
+        Assert.True(draft.HasBranchRules());
+
+        var question = draft.ReadQuestions()[0];
+        Assert.True(draft.TryUpdateQuestion(first with { Label = "Changed label" }, question.VersionNo));
+        Assert.Equal(theme, draft.ReadCustomTheme());
+        Assert.True(draft.HasBranchRules());
+
+        var updated = draft.ReadQuestions().Select(item => item.Field).ToArray();
+        draft.ReplaceQuestionsAndBranchRules(updated, null, null);
+        Assert.Equal(theme, draft.ReadCustomTheme());
+        Assert.False(draft.HasBranchRules());
     }
 
     private static FormDefinition CreateForm() =>

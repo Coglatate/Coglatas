@@ -53,6 +53,22 @@ public sealed class WorkspaceSurveyPublicationTests
         Assert.Equal(1, publication.VersionNo);
     }
 
+    [Fact]
+    public void PinsCustomAppearanceSeparatelyFromQuestionSchemaAndRestoresTheDraftChoice()
+    {
+        var workspace = new Workspace { TenantId = Guid.NewGuid() };
+        var definition = CreateForm(workspace, FormPurpose.Survey);
+        var theme = FormDesignSnapshot.Publish(null, null, null, FormDesignSnapshot.Preset(FormDesignPreset.Event)).Theme;
+        var first = FormVersion.Publish(definition, 1, [Question], DateTimeOffset.UtcNow,
+            workspaceAppearance: new WorkspaceFormAppearance(theme, null, Custom: true));
+        var second = Publish(definition, 2);
+
+        Assert.Equal(first.SnapshotJson, second.SnapshotJson);
+        Assert.Equal(theme, first.ReadWorkspaceAppearance()?.Theme);
+        Assert.Null(second.ReadWorkspaceAppearance());
+        Assert.Equal(theme, SurveyQuestionDraft.CreateFromPublication(definition, first).ReadCustomTheme());
+    }
+
     private static FormDefinition CreateForm(Workspace workspace, FormPurpose purpose) =>
         FormDefinition.Create(workspace.TenantId, Guid.NewGuid(), workspace.Id, null, null, purpose, "Synthetic form");
 

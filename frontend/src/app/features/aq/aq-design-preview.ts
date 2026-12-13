@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
 import type { AnswerValue, SurveyField, SurveySection } from './aq-api';
 import { AqDescriptionView } from './aq-description-view';
@@ -7,7 +7,7 @@ import { AqSurveyQuestion } from './aq-survey-question';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { surveyPages, validSurveyAnswer } from './aq-survey-pages';
 import { aqBuiltInThemes, aqThemeContrastFailures, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
-  AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
+  AqSurveyThemeStyle, resolveAqDraftTheme, type AqCustomTheme, type AqDraftAppearance, type AqThemePalette } from './aq-survey-theme';
 
 type Viewport = 'desktop' | 'tablet' | 'phone';
 type ColorRole = keyof AqThemePalette;
@@ -20,6 +20,8 @@ const colors: readonly ColorRole[] = ['background', 'text', 'actionBackground', 
 const text = {
   ja: {
     preview: 'フォームの表示をプレビュー', only: '編集中の設問を表示します。プレビューの設定は保存されません。',
+    inherit: 'ワークスペースの既定値', custom: 'カスタム', design: 'フォームのデザイン',
+    designHint: '保存したデザインは次に公開するバージョンに反映されます。',
     description: '説明文（プレビュー用）',
     descriptionHint: '改行、リスト、強調、HTTPS リンクのラベルをプレビューできます。入力した説明文は保存されません。',
     theme: 'テーマ', standard: '標準', school: '学校', event: 'イベント', business: 'ビジネス', dark: 'ダーク',
@@ -35,6 +37,8 @@ const text = {
   },
   en: {
     preview: 'Preview form appearance', only: 'Preview the current draft questions. Preview settings are temporary.',
+    inherit: 'Workspace defaults', custom: 'Custom', design: 'Form design',
+    designHint: 'Your saved design takes effect in the next published version.',
     description: 'Sample description',
     descriptionHint: 'Preview line breaks, lists, emphasis, and HTTPS link labels. The sample is temporary.',
     theme: 'Theme', standard: 'Standard', school: 'School', event: 'Event', business: 'Business', dark: 'Dark',
@@ -64,6 +68,12 @@ export class AqDesignPreview {
   readonly persistedDescription = input<string | null>();
   readonly fields = input.required<readonly SurveyField[]>();
   readonly interactive = input(false);
+  readonly appearance = input<AqDraftAppearance>();
+  readonly inheritedTheme = input<AqCustomTheme | null>(null);
+  readonly publishedStylePreview = input(false);
+  readonly appearanceBlocked = input(false);
+  readonly appearanceChanged = output<AqDraftAppearance>();
+  protected readonly editingDesign = computed(() => !!this.appearance() && !!this.inheritedTheme() && !this.publishedStylePreview());
   protected readonly i18n = inject(I18nService);
   protected get copy() { return text[this.i18n.locale()]; }
   protected get navigation() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
@@ -89,6 +99,8 @@ export class AqDesignPreview {
   private readonly customColors = signal<Partial<AqThemePalette>>({});
   protected readonly colorRoles = colors;
   protected readonly presetOptions = Object.keys(presets) as Preset[];
+  protected readonly builtInThemes = aqBuiltInThemes;
+  protected readonly builtInPresets = Object.keys(aqBuiltInThemes) as (keyof typeof aqBuiltInThemes)[];
   protected readonly fontOptions = Object.keys(fonts) as (keyof typeof fonts)[];
   protected readonly radiusOptions = Object.keys(radii) as (keyof typeof radii)[];
   protected readonly spacingOptions = Object.keys(spacing) as (keyof typeof spacing)[];
@@ -96,7 +108,32 @@ export class AqDesignPreview {
   protected readonly theme = computed(() => ({
     ...this.palette(), font: this.font(), radius: this.radius(), spacing: this.gap(),
   }));
-  protected readonly contrastFailures = computed(() => aqThemeContrastFailures(this.palette()));
+  protected readonly effectiveTheme = computed(() => {
+    const appearance = this.appearance();
+    const inherited = this.inheritedTheme();
+    return appearance && inherited ? resolveAqDraftTheme(appearance, inherited) : this.theme();
+  });
+  protected readonly contrastFailures = computed(() => aqThemeContrastFailures(this.effectiveTheme()));
+
+  protected chooseAppearance(preset: AqDraftAppearance['publicThemePreset']): void {
+    if (preset === this.appearance()?.publicThemePreset) return;
+    if (preset === 'custom') {
+      const inherited = this.inheritedTheme();
+      const current = this.appearance();
+      if (inherited && current) this.appearanceChanged.emit({
+        publicThemePreset: 'custom', customTheme: resolveAqDraftTheme(current, inherited),
+      });
+    } else {
+      this.appearanceChanged.emit({ publicThemePreset: preset });
+    }
+  }
+
+  protected editAppearance<K extends keyof AqCustomTheme>(key: K, value: AqCustomTheme[K]): void {
+    const appearance = this.appearance();
+    if (appearance?.publicThemePreset === 'custom') {
+      this.appearanceChanged.emit({ publicThemePreset: 'custom', customTheme: { ...appearance.customTheme, [key]: value } });
+    }
+  }
 
   protected contrastDetail(ratio: number, minimum: number): string {
     // Round down so a near-threshold failure never displays as a passing ratio.

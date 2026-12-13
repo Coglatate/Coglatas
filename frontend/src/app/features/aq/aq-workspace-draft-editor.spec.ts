@@ -7,6 +7,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { aqBuiltInThemes } from './aq-survey-theme';
 import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
 
 describe('Workspace survey draft editor', () => {
@@ -108,6 +109,51 @@ describe('Workspace survey draft editor', () => {
       expectedVersionNo: 4, fields: [field, updated], sections: [section],
     });
     expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('saves appearance with the question draft and previews the restored selection after reload', () => {
+    vi.useFakeTimers();
+    const inheritedTheme = { ...aqBuiltInThemes.standard, mode: 'light' };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field), inheritedTheme }));
+    const savedDraft = { ...draft(5, field), publicThemePreset: 'event', inheritedTheme };
+    const command = vi.fn().mockReturnValue(of(savedDraft));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(candidate =>
+      candidate.textContent?.trim() === label)!;
+
+    button('Design').click();
+    fixture.detectChanges();
+    const panel = root.querySelector('section[aria-label="Design"]')!;
+    expect(panel.textContent).toContain(field.label);
+    expect(button('Workspace defaults').getAttribute('aria-pressed')).toBe('true');
+
+    button('Event').click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    button('Undo edit').click();
+    fixture.detectChanges();
+    expect(button('Workspace defaults').getAttribute('aria-pressed')).toBe('true');
+    button('Redo edit').click();
+    fixture.detectChanges();
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [field], appearance: { publicThemePreset: 'event' },
+    });
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+
+    read.mockReturnValue(of(savedDraft));
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    const reopened = render(read, command);
+    const reloadedRoot = reopened.nativeElement as HTMLElement;
+    [...reloadedRoot.querySelectorAll('button')].find(candidate => candidate.textContent?.trim() === 'Design')!.click();
+    reopened.detectChanges();
+    expect(reloadedRoot.querySelector('button[data-theme="event"]')?.getAttribute('aria-pressed')).toBe('true');
+    const shown = reloadedRoot.querySelector<HTMLElement>('.preview-surface.aq-themed')!;
+    expect(shown.style.getPropertyValue('--coglatas-color-action-primary')).toBe('#6753BD');
+    expect(reopened.componentInstance.hasUnsavedChanges()).toBe(false);
   });
 
   it('keeps a branch proposal through tab navigation and warns before leaving the document', () => {

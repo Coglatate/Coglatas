@@ -290,11 +290,15 @@ public sealed partial class AqSurveyManagementService
                 return Conflict<AqVersionSummary>("Review the saved draft and supply a reason to publish without analytical compatibility.");
             }
 
+            var appearance = await PinWorkspaceFormAppearanceAsync(form, draft, token);
+            if (!appearance.IsSuccess)
+                return Failure<AqVersionSummary>(appearance.ErrorDetail!);
+
             var nextNumber = checked((int)form.VersionNo);
             var now = clock.UtcNow;
             var version = previous is null
-                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason)
-                : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!);
+                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason, appearance.Value)
+                : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!, appearance.Value);
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
             draft?.AdvancePublicationRevision();
             store.Add(version);

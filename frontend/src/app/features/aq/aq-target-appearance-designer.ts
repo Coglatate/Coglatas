@@ -3,11 +3,11 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
 import {
   aqBuiltInThemes, aqThemeContrastFailures, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle,
-  type AqBuiltInTheme, type AqSurveyTheme,
+  type AqBuiltInTheme, type AqCustomTheme, type AqSurveyTheme,
 } from './aq-survey-theme';
 import { targetThemeCopy } from './aq-target-theme-copy';
 
-export type CustomDraftTheme = AqSurveyTheme & { mode: 'light' | 'dark' };
+export type CustomDraftTheme = AqCustomTheme;
 export type DraftThemeSelection = AqBuiltInTheme | 'custom' | '';
 type DraftThemeStatus = 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' | 'unsavedCustom' | 'savedCustom';
 type ThemeEdit = { [K in keyof CustomDraftTheme]: { key: K; value: CustomDraftTheme[K] } }[keyof CustomDraftTheme];

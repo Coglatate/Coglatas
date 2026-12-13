@@ -81,6 +81,11 @@
       <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="view.set('questions')">
         {{ copy().questions }}
       </button>
+      @if (readyToEdit() && inheritedTheme()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'design'" (click)="view.set('design')">
+          {{ copy().design }}
+        </button>
+      }
       @if (readyToEdit() && fields().length) {
         <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="view.set('preview')">
           {{ copy().preview }}
@@ -190,10 +195,24 @@
         (sectionAssigned)="assignSection($event.field, $event.sectionKey)"
         (questionFocused)="focusQuestion($event)" (sectionFocused)="focusSection($event)" />
     </div>
+    @if (activeView() === 'design') {
+      <section [attr.aria-label]="copy().design">
+        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)" />
+        <div class="aq-actions">
+          <button type="button" [disabled]="editingBlocked() || !undoStack().length" (click)="undo()">{{ copy().undoDesign }}</button>
+          <button type="button" [disabled]="editingBlocked() || !redoStack().length" (click)="redo()">{{ copy().redoDesign }}</button>
+          <button type="button" [disabled]="busy() || editingBlocked() || !changed() || invalid() || customAppearanceInvalid()"
+            (click)="save($event)">{{ copy().save }}</button>
+        </div>
+      </section>
+    }
     @if (fields().length) {
       <section [hidden]="activeView() !== 'preview'" [attr.aria-label]="copy().preview">
         <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
-          [fields]="fields()" [interactive]="true" />
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [publishedStylePreview]="!!inheritedTheme()" />
       </section>
     }
     @if (revision(); as savedRevision) {

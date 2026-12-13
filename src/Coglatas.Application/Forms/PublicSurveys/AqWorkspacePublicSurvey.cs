@@ -19,7 +19,8 @@ public sealed partial class AqPublicSurveyService
             survey.Version.Fields.OrderBy(field => field.SortOrder).Select(ToPublicField).ToArray(),
             "anonymous", false, open ? "open" : "closed", Hash(survey.Publication.Id.ToString("D")),
             "回答は閲覧権限のある担当者に表示されます。自由記述には個人情報を書かないでください。",
-            open ? null : "manualStop", DescriptionMarkdown: survey.Definition.Description);
+            open ? null : "manualStop", DescriptionMarkdown: survey.Definition.Description,
+            Theme: ToPublicTheme(survey.Version.ReadWorkspaceAppearance()?.Theme));
     }
 
     private AqPublicWriteDecision DecideWorkspaceSubmission(AqWorkspacePublicSurvey survey, SubmissionIdempotency? receipt,
