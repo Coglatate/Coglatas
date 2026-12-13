@@ -24,7 +24,8 @@ is published. Private reports and process output are not uploaded.
 
 The Workspace Survey profile runs the public lifecycle in both browser engines.
 It uses a separate disposable Compose project with migrated PostgreSQL and
-the guarded Test-only Durable Export storage. The test creates the Workspace,
+enables the normal Workspace durable export pipeline on dedicated local test
+storage. The test creates the Workspace,
 grants operator capabilities and completes the Survey and respondent
 operations through the UI.
 

@@ -55,6 +55,18 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                LOCK TABLE workspace_survey_publications IN ACCESS EXCLUSIVE MODE;
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM workspace_survey_publications) THEN
+                        RAISE EXCEPTION 'Cannot remove Workspace Survey publication history while publications exist'
+                            USING ERRCODE = '23514';
+                    END IF;
+                END;
+                $$;
+                """);
+
             migrationBuilder.DropTable(
                 name: "workspace_survey_publications");
         }
