@@ -121,7 +121,7 @@ const copy = {
                   {{ labels()[item.mode] }} · {{ labels().requested }}
                   <time [attr.datetime]="item.createdAtUtc">{{ i18n.formatDateTime(item.createdAtUtc, dateOptions) }}</time>
                   <span>{{ labels().recorded }} {{ labels().states[item.recordedState] }} · {{ labels().attempts(item.attemptCount) }}</span>
-                  <button type="button" [disabled]="busy()" (click)="selectHistory(item.exportRequestId)">
+                  <button type="button" [disabled]="busy() || requestUncertain()" (click)="selectHistory(item.exportRequestId)">
                     {{ labels().open }}
                   </button>
                 </li>
@@ -192,7 +192,7 @@ export class AqWorkspaceSurveyExport {
   }
 
   protected selectHistory(id: string): void {
-    if (!this.history()?.items.some(item => item.exportRequestId === id)) return;
+    if (this.requestUncertain() || !this.history()?.items.some(item => item.exportRequestId === id)) return;
     this.run(this.api.read<ExportStatus>(this.exportPath(id)), result => {
       if (!this.acceptStatus(id, result)) return false;
       this.confirmCancel.set(false);
