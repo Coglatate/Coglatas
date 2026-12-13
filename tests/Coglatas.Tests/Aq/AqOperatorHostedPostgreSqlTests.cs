@@ -2475,6 +2475,28 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         using var wrongScope = await host.Client.GetAsync($"/api/v1/core/forms/{projectFormId:D}" + asset + file.Id.ToString("D"));
         Assert.Equal(HttpStatusCode.NotFound, wrongScope.StatusCode);
 
+        using var upload = new MultipartFormDataContent();
+        upload.Add(new StringContent("Workspace"), "OwnerType");
+        upload.Add(new StringContent(project.WorkspaceId.ToString("D")), "OwnerId");
+        using var imageBytes = new ByteArrayContent(png);
+        imageBytes.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        upload.Add(imageBytes, "File", "workspace-header.png");
+        using var uploadRequest = new HttpRequestMessage(HttpMethod.Post, "/api/files") { Content = upload };
+        uploadRequest.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(host.Client));
+        using var uploadResponse = await host.Client.SendAsync(uploadRequest);
+        var uploadBody = await uploadResponse.Content.ReadAsStringAsync();
+        Assert.True(uploadResponse.IsSuccessStatusCode, uploadBody);
+        using var uploadReceipt = JsonDocument.Parse(uploadBody);
+        var uploadedFile = uploadReceipt.RootElement.GetProperty("fileObjectId").GetGuid();
+        Assert.Equal(project.WorkspaceId, uploadReceipt.RootElement.GetProperty("ownerId").GetGuid());
+        Assert.Equal(png.Length, uploadReceipt.RootElement.GetProperty("fileSize").GetInt64());
+        Assert.Equal(FileScanStatus.Skipped, (await db.Attachments.AsNoTracking()
+            .SingleAsync(item => item.FileObjectId == uploadedFile)).ScanStatus);
+        using var uploadedPreview = await host.Client.GetAsync(
+            $"{workspaceFormPath}/design-image-candidates/{uploadedFile:D}/versions/{uploadedFile:D}");
+        Assert.Equal(HttpStatusCode.OK, uploadedPreview.StatusCode);
+        Assert.Equal(png, await uploadedPreview.Content.ReadAsByteArrayAsync());
+
         var draftPath = workspaceFormPath + "/question-draft";
         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png)).ToLowerInvariant();
         var crop = new AqDraftHeaderCrop(.1m, .2m, .7m, .6m);

@@ -121,6 +121,53 @@ it('selects an authorized Workspace version with its exact digest, crop and alte
   http.verify();
 });
 
+it('uploads a bounded image to Workspace Files and still requires a successful protected version read', async () => {
+  const { fixture, http, root, select, toggle } = render(true);
+  const selected = vi.fn();
+  fixture.componentInstance.headerSelected.subscribe(selected);
+  toggle(true);
+  http.expectOne(request => request.url === '/api/files' && request.method === 'GET')
+    .flush({ items: [], page: 1, pageSize: 20, totalCount: 0 });
+  fixture.detectChanges();
+  const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+  const upload = (candidate: File) => {
+    Object.defineProperty(input, 'files', { configurable: true, value: [candidate] });
+    input.dispatchEvent(new Event('change'));
+  };
+  upload(new File(['invalid PNG'], 'invalid.png', { type: mime }));
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Choose a valid PNG or JPEG');
+  });
+  http.expectNone(request => request.method === 'POST');
+
+  const selectedFile = new File([source], 'header.png', { type: mime });
+  upload(selectedFile);
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Uploading to Workspace Files');
+  });
+  const post = await vi.waitFor(() => http.expectOne({ method: 'POST', url: '/api/files' }));
+  const data: FormData = post.request.body;
+  expect(data.get('OwnerType')).toBe('Workspace');
+  expect(data.get('OwnerId')).toBe('workspace');
+  expect(data.get('File')).toMatchObject({ name: 'header.png', size: source.size, type: mime });
+  post.flush({ fileObjectId: 'uploaded', ownerId: 'workspace', originalFileName: '[redacted:file]',
+    contentType: mime, fileSize: source.size, createdAt: file.createdAt });
+  http.expectOne('/api/files/uploaded/activity').flush({ fileObjectId: 'uploaded', items: [{ version: version('initial', 1) }] });
+  fixture.detectChanges();
+  expect(root.textContent).toContain('Image uploaded to Files');
+  expect(root.querySelector('img')).toBeNull();
+  select(1, 'initial');
+  http.expectOne('/api/v1/core/forms/survey/design-image-candidates/uploaded/versions/initial')
+    .flush(new Blob(), { status: 404, statusText: 'Not Found' });
+  fixture.detectChanges();
+  expect(root.textContent).toContain('The image could not be loaded for review.');
+  expect(normalizeImage).not.toHaveBeenCalled();
+  expect(selected).not.toHaveBeenCalled();
+  http.verify();
+});
+
 it('normalizes the selected exact version and clears the preview on a concealed denial', async () => {
   normalizeImage.mockResolvedValue(normalized);
   const { fixture, http, root, select, open } = render();

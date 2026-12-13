@@ -1522,6 +1522,12 @@ bytes before saving. A null selection removes the draft header. Omitting
 saved selection and content digest for authorized editor preview. Public
 Survey rendering continues to use the separately published appearance.
 
+The draft editor can upload a PNG or JPEG through the existing signed-in
+`POST /api/files` route with the current Workspace as owner. The normal Files
+admission, storage and scan-state policies apply. The editor opens the
+authorized version list, then uses the protected candidate route to read
+the selected version. An upload receipt alone cannot select a draft header.
+
 The private, non-cacheable attachment accepts PNG or JPEG metadata and
 checks the signature, stored length and existing content hash against at
 most 2 MiB of bytes. Clients must decode, bound the dimensions and normalize
