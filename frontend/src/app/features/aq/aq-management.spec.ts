@@ -2124,6 +2124,63 @@ describe('AqManagement workspace navigation', () => {
     }
   });
 
+  it('displays the selected campaign and target when their options load after creation', async () => {
+    const campaign = { id: 'created-campaign', eventId: 'event', formDefinitionId: 'form',
+      enabled: false, published: false, versionNo: 1 };
+    const target = { id: 'created-target', campaignId: campaign.id, presentationId: 'presentation', versionNo: 1,
+      settings: { enabled: true, resultsStopped: false } };
+    const campaigns = new Subject<{ items: typeof campaign[] }>();
+    const targets = new Subject<{ items: typeof target[] }>();
+    let campaignCreated = false;
+    let targetCreated = false;
+    let campaignListLoaded = false;
+    read.mockImplementation(path => {
+      if (path === 'events/event/survey-campaigns') {
+        if (campaignListLoaded) return of({ items: [campaign] });
+        return campaignCreated ? campaigns : of({ items: [] });
+      }
+      if (path === 'survey-campaigns/' + campaign.id + '/targets') return targetCreated ? targets : of({ items: [] });
+      return readDefault(path);
+    });
+    command.mockImplementation((_method, path) => {
+      if (path === 'events/event/survey-campaigns') {
+        campaignCreated = true;
+        return of(campaign);
+      }
+      targetCreated = true;
+      return of(target);
+    });
+
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const getButton = (name: string) => Array.from(root.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === name)!;
+    const choose = (label: string, value: string) => {
+      const control = Array.from(root.querySelectorAll('label')).find(item =>
+        item.firstChild?.textContent?.trim() === label)!.querySelector('select')!;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+    select(harness, 'aq-common-form', 'form');
+    getButton('このフォームでアンケートを作る').click();
+    harness.detectChanges();
+    campaignListLoaded = true;
+    campaigns.next({ items: [campaign] });
+    campaigns.complete();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-campaign"]')?.value).toBe(campaign.id);
+
+    choose('割り当て先の発表', 'presentation');
+    choose('共通フォーム公開版', 'version');
+    getButton('発表に割り当てる').click();
+    harness.detectChanges();
+    targets.next({ items: [target] });
+    targets.complete();
+    harness.detectChanges();
+    expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-target"]')?.value).toBe(target.id);
+  });
+
   it('downloads a campaign PDF in the selected layout in either display language without filtering by the selected target', async () => {
     download.mockReturnValue(of(new Blob(['%PDF-1.4'], { type: 'application/pdf' })));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
