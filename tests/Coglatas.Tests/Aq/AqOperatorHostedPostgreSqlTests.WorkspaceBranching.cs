@@ -2,7 +2,9 @@ using System.Net;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
+using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Tests.Aq;
 
@@ -13,6 +15,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, _) =>
         {
             await host.LoginAsync();
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var membership = await db.WorkspaceMembers.SingleAsync(row =>
+                    row.WorkspaceId == project.WorkspaceId && row.UserId == host.Actor.Id);
+                membership.Role = WorkspaceRole.Admin;
+                await db.SaveChangesAsync();
+            }
             await GrantOperatorAsync(database, host, project);
             const string forms = "/api/v1/core/forms";
             var created = await WriteAsync(host.Client, HttpMethod.Post, forms,
