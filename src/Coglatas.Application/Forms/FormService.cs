@@ -510,8 +510,21 @@ public sealed class FormService(
             return Result<IReadOnlyList<UnansweredUserResponse>>.Failure("You are not allowed to view unanswered users for this form.");
         }
 
+        // Anonymous forms retain respondent IDs only for duplicate-submission enforcement. Listing the
+        // complementary set of nonrespondents would disclose who participated, so the report is refused.
+        if (form.IsAnonymous)
+        {
+            return Result<IReadOnlyList<UnansweredUserResponse>>.Failure("Unanswered users are not available for anonymous forms.");
+        }
+
+        var storedResponses = await forms.ListResponsesAsync(form.Id, cancellationToken);
+        if (storedResponses.Any(response => response.MaskRespondent))
+        {
+            return Result<IReadOnlyList<UnansweredUserResponse>>.Failure("Unanswered users are not available for anonymous forms.");
+        }
+
         var members = await forms.ListScopeMembersAsync(form, cancellationToken);
-        var respondentIds = (await forms.ListResponsesAsync(form.Id, cancellationToken))
+        var respondentIds = storedResponses
             .Select(response => response.RespondentUserId)
             .Where(id => id.HasValue)
             .Select(id => id!.Value)
@@ -519,7 +532,7 @@ public sealed class FormService(
 
         var unanswered = members
             .Where(member => !respondentIds.Contains(member.UserId))
-            .OrderBy(member => member.DisplayName)
+            .OrderBy(member => member.DisplayName, StringComparer.CurrentCulture)
             .Select(member => new UnansweredUserResponse(member.UserId, member.DisplayName, member.ScopeRole))
             .ToList();
 
