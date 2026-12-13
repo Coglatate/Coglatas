@@ -22,11 +22,21 @@ decision and grant inventory. A rejected or uncertain command must be
 reconciled through Reload permissions before retrying. A direct route, a
 SystemAdmin label, or the presence of a sidebar entry alone confers no access.
 
-This is signed-in authoring discoverability and operator setup only. It does
-not activate public surveys, public branching, Durable Export or held
-features, or change RELEASE_NO_GO. Before enabling public entry, follow the
-restricted pilot admission worksheet and independently verify the exact
-target configuration. No production account or grant was modified by the PR.
+Before enabling public entry in a deployment, follow the restricted pilot
+admission worksheet and verify the target configuration. Formal service release
+remains `RELEASE_NO_GO` until owner approval.
+
+## Publish a Workspace Survey
+
+1. Open the Workspace Survey catalogue. Create a draft, set its title and description, and save the questions and answer options in the common editor.
+2. Review and save an immutable question version. Open the public Survey controls on the catalogue row, select that version, and confirm publication.
+3. Create a public entry code. Copy the URL or save the QR image. Open the URL in an independent browser context to verify the respondent's view.
+4. Select the question version in the results view. Use the response list or summary if you have `feedback.read.managed`. With `feedback.export.aggregate`, request the aggregate CSV, check the request status, and save it when ready. If receipt delivery is uncertain, use the recovery action on the same request. If generation fails, review the status and use the displayed retry action.
+5. Close reception and confirm the change. The operator can reopen reception later. Published versions and their accepted responses remain available to authorized readers.
+
+The public lifecycle runs in both Chromium and WebKit against the real backend
+and disposable PostgreSQL. The [API contract](../API_CONTRACTS.md#workspace-survey-public-lifecycle)
+describes revision checks, versioned results and download authorization.
 
 Regression scope: component tests cover explicit grants, non-manager denial,
 malformed inventory, existing slots and stale access responses. The existing
