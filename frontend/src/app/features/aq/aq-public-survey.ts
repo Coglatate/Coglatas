@@ -373,7 +373,9 @@ export class AqPublicSurvey {
           if (!sameSchema || offered.title !== previous.title || offered.nameMode !== previous.nameMode ||
               offered.accountOptInAvailable !== previous.accountOptInAvailable) {
             this.answers.set(new Map());
-            this.displayName.set('');
+            this.pageIndex.set(0);
+            this.invalidFields.set(new Set());
+            this.setDisplayName('');
             this.consent.set(false);
             this.formChanged.set(true);
             this.showOutcome('ready');

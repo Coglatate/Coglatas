@@ -32,3 +32,12 @@ textarea { min-block-size: 5rem; resize: vertical; }
 }
 .aq-question-number { color: var(--coglatas-color-text-secondary); }
 .aq-required { color: var(--coglatas-color-danger); font-size: .8em; }
+
+.aq-question-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin: .25rem 0 .5rem;
+  padding-inline-start: 1.15rem;
+  color: var(--coglatas-color-text-secondary);
+}

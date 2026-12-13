@@ -20,6 +20,37 @@ export class AqSurveyQuestion {
   private readonly i18n = inject(I18nService);
   protected get copy() { return AQ_PUBLIC_COPY[this.i18n.locale()]; }
   protected readonly controlName = computed(() => this.identifierPrefix() + '-' + this.index());
+  protected readonly hintId = computed(() => this.identifierPrefix() + '-field-hints-' + this.index());
+  protected readonly hints = computed(() => {
+    const field = this.field();
+    const rule = field.constraints;
+    if (!rule) return [];
+    const formatter = new Intl.NumberFormat(this.i18n.locale(), { maximumSignificantDigits: 16 });
+    const numeric = (value?: number) => value == null ? undefined : formatter.format(value);
+    const hints: [string, string | undefined][] = [];
+    switch (field.type) {
+      case 'text':
+        hints.push([this.copy.minimumCharacters, numeric(rule.minLength)], [this.copy.maximumCharacters, numeric(rule.maxLength)]);
+        break;
+      case 'number':
+      case 'scale':
+        hints.push([this.copy.minimumValue, numeric(rule.minimum)], [this.copy.maximumValue, numeric(rule.maximum)],
+          [this.copy.valueIncrement, numeric(rule.step)]);
+        break;
+      case 'date':
+        hints.push([this.copy.earliestDate, rule.minimumDate], [this.copy.latestDate, rule.maximumDate]);
+        break;
+      case 'multipleChoice':
+        hints.push([this.copy.minimumChoices, numeric(rule.minChoices)], [this.copy.maximumChoices, numeric(rule.maxChoices)]);
+        break;
+    }
+    return hints.filter(([, value]) => value !== undefined);
+  });
+  protected readonly describedBy = computed(() => {
+    const hints = this.hints().length ? this.hintId() : '';
+    const error = this.invalid() ? this.errorId() : '';
+    return [hints, error].filter(Boolean).join(' ') || null;
+  });
   protected readonly errorId = computed(() => this.identifierPrefix() + '-field-error-' + this.index());
   protected readonly label = computed(() => this.displayLabel(this.field().label, this.field().constraints?.labelTranslations));
 

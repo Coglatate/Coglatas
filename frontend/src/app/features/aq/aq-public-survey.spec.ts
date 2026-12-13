@@ -192,7 +192,7 @@ describe('AqPublicSurvey', () => {
       fields: [
         { fieldKey: 'choice', label: 'Preferences', type: 'multipleChoice', required: true,
           options: [{ optionKey: 'email', label: 'Email' }],
-          constraints: { section: { sectionKey: 'intro', label: 'Introduction' } } },
+          constraints: { minChoices: 1, maxChoices: 1, section: { sectionKey: 'intro', label: 'Introduction' } } },
         { ...survey.fields[0], constraints: { section: { sectionKey: 'finish', label: 'Finish' } } },
       ],
     } });
@@ -216,7 +216,10 @@ describe('AqPublicSurvey', () => {
     await submit();
     const invalid = root.querySelector('fieldset[aria-invalid="true"]')!;
     expect(root.ownerDocument.activeElement).toBe(invalid);
-    expect(root.ownerDocument.getElementById(invalid.getAttribute('aria-describedby')!)?.textContent).toBe(AQ_PUBLIC_COPY.ja.invalid);
+    const [hintId, errorId] = invalid.getAttribute('aria-describedby')!.split(' ');
+    expect(root.ownerDocument.getElementById(hintId)?.textContent).toContain(AQ_PUBLIC_COPY.ja.minimumChoices);
+    expect(root.ownerDocument.getElementById(hintId)?.textContent).toContain(AQ_PUBLIC_COPY.ja.maximumChoices);
+    expect(root.ownerDocument.getElementById(errorId)?.textContent).toBe(AQ_PUBLIC_COPY.ja.invalid);
     expect(name.hasAttribute('aria-invalid')).toBe(false);
 
     root.querySelector<HTMLInputElement>('form input[type="checkbox"]')!.click();
@@ -737,6 +740,35 @@ describe('AqPublicSurvey', () => {
     sent.flush({ data: { accepted: true } }, { status: 201, statusText: 'Created' });
     fixture.detectChanges();
     expect(localStorage.getItem('coglatas.aq.submitted.fixture-marker')).toBe('1');
+  });
+
+  it('returns to the first question after the publication changes during review on a later page', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root: HTMLElement = fixture.nativeElement;
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/v1/public/surveys/survey-code';
+    const fields = ['First section', 'Second section'].map((label, index) => ({
+      ...survey.fields[0], fieldKey: String(index),
+      constraints: { section: { sectionKey: String(index), label } },
+    }));
+    http.expectOne(endpoint).flush({ data: { ...survey, requiresConfirmation: true, fields } });
+    fixture.detectChanges();
+
+    for (const field of fields) {
+      const input = root.querySelector('textarea')!;
+      input.value = field.constraints.section.label;
+      input.dispatchEvent(new Event('input'));
+      root.querySelector('form')!.requestSubmit();
+      fixture.detectChanges();
+    }
+    root.querySelectorAll<HTMLButtonElement>('[aria-labelledby="aq-review-title"] button')[1].click();
+    http.expectOne(endpoint).flush({ data: { ...survey, schemaDigest: 'new-digest', fields: [fields[0]] } });
+    fixture.detectChanges();
+
+    expect(root.querySelector('form h2')?.textContent).toBe('First section');
+    expect(root.querySelector<HTMLTextAreaElement>('form textarea')?.value).toBe('');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(AQ_PUBLIC_COPY.ja.formChanged);
+    http.expectNone('/api/security/csrf-token');
   });
 
   it('keeps the review in memory when the reception check fails and sends nothing after closure', () => {

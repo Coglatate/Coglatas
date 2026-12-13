@@ -39,6 +39,7 @@
 .aq-review-answers dd {
   margin: 0 0 .75rem;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .aq-name-error {
