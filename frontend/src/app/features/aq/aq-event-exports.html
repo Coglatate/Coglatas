@@ -1,0 +1,33 @@
+<section class="aq-page" [attr.lang]="localeTag()" [attr.aria-busy]="loading()">
+  <nav class="aq-actions" [attr.aria-label]="copy().navigation">
+    <a [routerLink]="['/aq/manage', eventId()]">{{ copy().back }}</a>
+  </nav>
+  <h1>{{ copy().title }}</h1>
+  @if (unavailable()) {
+    <p role="alert">{{ copy().unavailable }}</p>
+    <button type="button" (click)="load()">{{ copy().retry }}</button>
+  } @else {
+    @if (event(); as event) {
+      <h2>{{ event.title }}</h2>
+      @if (items().length) {
+        <ul class="aq-list">
+          @for (item of items(); track item.id) {
+            <li class="aq-panel">
+              <h3>{{ item.title }}</h3>
+              <p>@if (item.aggregate) { {{ copy().aggregate }} }@if (item.aggregate && item.detail) { · }@if (item.detail) { {{ copy().detail }} }</p>
+              <a [routerLink]="['/aq/feedback', item.id]" fragment="aq-feedback-export"
+                [state]="{ presentationFeedback: { presentationId: item.id, cursor: item.cursor } }"
+                [attr.aria-label]="copy().open + ' · ' + item.title">{{ copy().open }}</a>
+            </li>
+          }
+        </ul>
+      } @else if (!nextCursor() && !loading()) {
+        <p>{{ copy().empty }}</p>
+      }
+      @if (nextCursor()) {
+        <button type="button" [disabled]="loading()" (click)="load(nextCursor())">{{ copy().more }}</button>
+      }
+    }
+    @if (loading()) { <p role="status">{{ copy().loading }}</p> }
+  }
+</section>

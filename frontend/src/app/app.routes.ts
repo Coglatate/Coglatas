@@ -79,8 +79,25 @@ export const routes: Routes = [
         loadComponent: () => import('./features/aq/aq-presentation-detail').then(module => module.AqPresentationDetail),
       },
       {
+        path: 'aq/manage/:eventId/general',
+        loadComponent: () => import('./features/aq/aq-event-general').then(module => module.AqEventGeneral),
+      },
+      {
         path: 'aq/manage/:eventId/schedule',
         loadComponent: () => import('./features/aq/aq-event-schedule').then(module => module.AqEventSchedule),
+      },
+      {
+        path: 'aq/manage/:eventId/reception',
+        loadComponent: () => import('./features/aq/aq-event-reception').then(module => module.AqEventReception),
+        canDeactivate: [confirmAqDraftExit],
+      },
+      {
+        path: 'aq/manage/:eventId/participants',
+        loadComponent: () => import('./features/aq/aq-event-participants').then(module => module.AqEventParticipants),
+      },
+      {
+        path: 'aq/manage/:eventId/exports',
+        loadComponent: () => import('./features/aq/aq-event-exports').then(module => module.AqEventExports),
       },
       {
         path: 'aq/manage/:eventId',

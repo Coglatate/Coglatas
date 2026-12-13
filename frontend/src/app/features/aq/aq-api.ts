@@ -102,6 +102,12 @@ export interface Submission {
   accountOptIn?: boolean;
 }
 export interface Page<T> { items: T[]; nextCursor?: string }
+
+export const AQ_FEEDBACK_WORKSPACES_PAGE_SIZE = '100';
+export interface AqFeedbackWorkspaceRef {
+  presentation: { id: string; eventId: string; title: string };
+  capabilities?: { exportAggregate: boolean; exportDetail: boolean };
+}
 interface Envelope<T> { data: T }
 export interface AqEventScope {
   id?: string;

@@ -226,7 +226,7 @@
     @if (mayExport()) {
       <section class="aq-feedback-section" aria-labelledby="aq-feedback-export">
         <header class="aq-feedback-section-header">
-          <h2 id="aq-feedback-export" tabindex="-1">{{ exportCopy.title }}</h2>
+          <h2 id="aq-feedback-export" #exportHeading tabindex="-1">{{ exportCopy.title }}</h2>
           <p>{{ copy.exportScope }}</p>
         </header>
         <div class="aq-feedback-export-body">

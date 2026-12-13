@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, of, Subject, throwError, type Observable } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -57,11 +57,13 @@ describe('AQ historical answer labels', () => {
     ? { grantId: 'grant' } : { exportRequestId: 'export', ...(durableExport ? { execution: 'durable' } : {}) }));
   const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
   const queriedFeedback = vi.fn();
+  const queriedActions = vi.fn();
 
   beforeEach(() => {
     command.mockClear();
     download.mockClear();
     queriedFeedback.mockClear();
+    queriedActions.mockClear();
     feedbackClearer = undefined;
     feedbackCatchUp = undefined;
     exportCapabilities = { exportAggregate: true, exportDetail: false };
@@ -128,6 +130,7 @@ describe('AQ historical answer labels', () => {
                   }
                   return of({ responses: 1, questions: [] });
                 case 'me/presentation-feedback':
+                  queriedActions(path, query);
                   if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
@@ -151,6 +154,20 @@ describe('AQ historical answer labels', () => {
     // Every case starts in the same locale, independent of a preceding language switch.
     TestBed.inject(I18nService).setLocale('ja');
     TestBed.tick();
+  });
+
+  it('reauthorizes the selected export page before focusing the linked export section', async () => {
+    const harness = await RouterTestingHarness.create('/inbox');
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/feedback/presentation#aq-feedback-export', {
+      state: { presentationFeedback: { presentationId: 'presentation', cursor: 'authorized-page' } },
+    });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    expect(queriedActions).toHaveBeenCalledWith('me/presentation-feedback', { pageSize: '100', cursor: 'authorized-page' });
+    const heading = harness.routeNativeElement!.querySelector('#aq-feedback-export');
+    expect(heading).not.toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it.each(['/feedback/presentation', '/inbox'])('shows published choice labels and omits internal keys on %s', async path => {
