@@ -1148,6 +1148,7 @@ test('selects a published Workspace template and opens an independent draft', as
   await page.goto('/app/aq/forms');
   await page.getByRole('searchbox', { name: '名前または説明で検索', exact: true }).fill(sourceTitle);
   await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+  await page.locator('summary').and(page.getByLabel('フォームの操作 · ' + sourceTitle, { exact: true })).click();
   await page.getByRole('link', { name: '複製 · ' + sourceTitle, exact: true }).click();
   await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms/new?from=${sourceForm.id}`, page.url()).href);
   const duplicate = page.getByRole('button', { name: '下書きを作成', exact: true });
