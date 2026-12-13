@@ -44,13 +44,15 @@
         <p id="aq-reception-window-hint">{{ current.settings.timeZone }} · {{ copy().receptionWindowHint }}</p>
         <label>{{ copy().receptionStart }}
           <input required [value]="start()" (input)="start.set($any($event.target).value)"
-            aria-describedby="aq-reception-window-hint" [attr.aria-invalid]="status() === 'invalid' || null">
+            [attr.aria-describedby]="status() === 'invalid' ? 'aq-reception-window-hint aq-reception-window-error' : 'aq-reception-window-hint'"
+            [attr.aria-invalid]="status() === 'invalid' || null">
         </label>
         <label>{{ copy().receptionEnd }}
           <input required [value]="end()" (input)="end.set($any($event.target).value)"
-            aria-describedby="aq-reception-window-hint" [attr.aria-invalid]="status() === 'invalid' || null">
+            [attr.aria-describedby]="status() === 'invalid' ? 'aq-reception-window-hint aq-reception-window-error' : 'aq-reception-window-hint'"
+            [attr.aria-invalid]="status() === 'invalid' || null">
         </label>
-        @if (status() === 'invalid') { <p role="alert">{{ copy().invalidReceptionWindow }}</p> }
+        @if (status() === 'invalid') { <p id="aq-reception-window-error" role="alert">{{ copy().invalidReceptionWindow }}</p> }
         <button type="submit" class="aq-primary" [disabled]="!hasUnsavedChanges()">{{ copy().saveReceptionWindow }}</button>
       </fieldset>
     </form>

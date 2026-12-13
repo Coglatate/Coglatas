@@ -52,6 +52,11 @@ export class AqEventReception {
   protected readonly copy = computed(() => RECEPTION_DATE_COPY[this.i18n.locale()]);
   protected readonly pageCopy = computed(() => labels[this.i18n.locale()]);
   protected readonly localeTag = this.i18n.localeTag;
+  private readonly savedWindow = computed(() => {
+    const settings = this.reception()?.settings;
+    if (!settings) return null;
+    return { start: formatReceptionTime(settings.startAt, settings.timeZone), end: formatReceptionTime(settings.endAt, settings.timeZone) };
+  });
 
   constructor() {
     const realtime = inject(RealtimeFacade);
@@ -63,7 +68,7 @@ export class AqEventReception {
       if (!this.hasUnsavedChanges() && !this.reviewing()) await this.load();
     }));
     inject(ActivatedRoute).paramMap.pipe(
-      map(params => params.get('eventId') ?? ''), distinctUntilChanged(), takeUntilDestroyed(this.destroy),
+      map(params => (params.get('eventId') ?? '').toLowerCase()), distinctUntilChanged(), takeUntilDestroyed(this.destroy),
     ).subscribe(eventId => {
       this.eventId.set(eventId);
       void this.load();
@@ -71,9 +76,8 @@ export class AqEventReception {
   }
 
   hasUnsavedChanges(): boolean {
-    const window = this.reception()?.settings;
-    return this.saving() || !!window && (this.start() !== formatReceptionTime(window.startAt, window.timeZone) ||
-      this.end() !== formatReceptionTime(window.endAt, window.timeZone));
+    const window = this.savedWindow();
+    return this.saving() || !!window && (this.start() !== window.start || this.end() !== window.end);
   }
 
   protected async load(): Promise<void> {
