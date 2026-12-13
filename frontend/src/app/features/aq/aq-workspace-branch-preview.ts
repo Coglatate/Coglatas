@@ -1,9 +1,12 @@
-import { Component, DestroyRef, computed, inject, input, linkedSignal, output } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, input, linkedSignal, output, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
+import {
+  AqBranchExpressionEditor, type BranchExpression, type BranchGroup, readRoundTripExpression, updateBranchExpression,
+} from './aq-branch-expression-editor';
 import { BranchLayoutIssue, inspectBranchLayout } from './aq-branch-layout';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
@@ -81,16 +84,6 @@ function destinationId(destination: BranchDestination | null | undefined): strin
   return destination.kind === 'complete' ? 'complete' : destination.kind + ':' + destination.key;
 }
 
-function canRoundTripCondition(condition: unknown): boolean {
-  if (!condition || typeof condition !== 'object' || !('kind' in condition)) return false;
-  if ((condition.kind === 'all' || condition.kind === 'any') && 'children' in condition && Array.isArray(condition.children)) {
-    return condition.children.length > 0 && condition.children.every(canRoundTripCondition);
-  }
-  // A parsed server decimal may have lost precision before JavaScript received it.
-  return condition.kind === 'comparison' && (!('operand' in condition) ||
-    typeof condition.operand === 'string' || typeof condition.operand === 'boolean');
-}
-
 export interface AqDraftBranchRule {
   fieldKey: string;
   transitions: readonly { condition: unknown; destination: BranchDestination }[];
@@ -113,6 +106,15 @@ interface RuleReplacement {
   submitted: boolean;
 }
 
+interface ExpressionEdit {
+  readonly rule: AqDraftBranchRule;
+  readonly index: number;
+  readonly original: BranchExpression;
+  readonly proposed: BranchExpression;
+  readonly target: BranchGroup | null;
+  readonly trigger: HTMLButtonElement;
+}
+
 interface BranchPreview {
   draftRevision: number;
   reachedFields: string[];
@@ -122,6 +124,8 @@ interface BranchPreview {
 
 const copy = {
   en: {
+    expression: 'Edit expression', expressionHeading: 'Condition expression', comparisonQuestion: 'Comparison question',
+    addToExpression: 'Add comparison to group', saveExpression: 'Save expression', expressionGroupSelected: 'Choose a comparison below.',
     routes: 'Route map', otherwise: 'Otherwise', next: 'Continue in question order', always: 'Default path',
     all: 'All conditions', any: 'Any condition', unknownCondition: 'Stored condition', containsOption: 'Includes option',
     selectedRoute: 'Show routes after', allRoutes: 'All questions', author: 'Routing rules', previewHeading: 'Test a response path',
@@ -158,6 +162,8 @@ const copy = {
     },
   },
   ja: {
+    expression: '条件式を編集', expressionHeading: '条件式', comparisonQuestion: '比較する設問',
+    addToExpression: 'グループに比較条件を追加', saveExpression: '条件式を保存', expressionGroupSelected: '以下で比較条件を選択してください。',
     routes: '経路マップ', otherwise: 'それ以外の場合', next: '設問の順序に沿って進む', always: '既定の経路',
     all: 'すべての条件', any: 'いずれかの条件', unknownCondition: '保存済みの条件', containsOption: '選択肢を含む',
     selectedRoute: '表示する分岐元', allRoutes: 'すべての設問', author: '分岐ルール', previewHeading: '回答経路をテスト',
@@ -197,7 +203,7 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-branch-preview',
-  imports: [AqSurveyQuestion, NgTemplateOutlet],
+  imports: [AqSurveyQuestion, NgTemplateOutlet, AqBranchExpressionEditor],
   templateUrl: './aq-workspace-branch-preview.html',
   styleUrl: './aq-workspace-branch-preview.css',
 })
@@ -214,6 +220,9 @@ export class AqWorkspaceBranchPreview {
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly expressionHeading = viewChild<ElementRef<HTMLHeadingElement>>('expressionHeading');
+  private readonly ruleSourceControl = viewChild<ElementRef<HTMLSelectElement>>('ruleSource');
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
   protected readonly filterSource = linkedSignal({ source: this.context, computation: () => '' });
@@ -223,7 +232,27 @@ export class AqWorkspaceBranchPreview {
     computation: (): { fieldKey: string; index: number } | null => null,
   });
   protected readonly editingBlocked = computed(() => this.disabled() || this.loading() ||
-    !!this.replacement() || this.confirmClear() || !!this.pendingRemoval() || !!this.pendingConditionRemoval());
+    !!this.replacement() || !!this.expressionEdit() || this.confirmClear() || !!this.pendingRemoval() || !!this.pendingConditionRemoval());
+  protected readonly expressionEdit = linkedSignal({
+    source: this.context,
+    computation: (): ExpressionEdit | null => null,
+  });
+  protected readonly expressionChanged = computed(() => {
+    const edit = this.expressionEdit();
+    return edit !== null && edit.proposed !== edit.original;
+  });
+  protected readonly expressionStale = computed(() => {
+    const edit = this.expressionEdit();
+    return edit !== null && this.rulesBySource().get(edit.rule.fieldKey) !== edit.rule;
+  });
+  protected readonly expressionLabel = (expression: BranchExpression) => this.conditionLabel(expression);
+  protected readonly authoringSources = computed(() => {
+    const fields = this.fields();
+    const edit = this.expressionEdit();
+    if (!edit) return fields;
+    const index = fields.findIndex(field => field.fieldKey === edit.rule.fieldKey);
+    return fields.slice(0, index + 1);
+  });
   protected readonly proposedIssues = linkedSignal({ source: this.context, computation: (): BranchLayoutIssue[] => [] });
   protected readonly visibleIssues = computed(() => this.proposedIssues().length
     ? this.proposedIssues()
@@ -245,7 +274,7 @@ export class AqWorkspaceBranchPreview {
     })
     .filter(node => !this.filterSource() || node.field.fieldKey === this.filterSource()));
   protected readonly canRewriteSavedRules = computed(() => this.rules().every(rule =>
-    rule.transitions.every(transition => canRoundTripCondition(transition.condition))));
+    rule.transitions.every(transition => readRoundTripExpression(transition.condition) !== null)));
   private readonly fieldByKey = computed(() => new Map(this.fields().map(field => [field.fieldKey, field])));
   protected readonly source = linkedSignal({ source: this.context, computation: () => '' });
   protected readonly selectedSource = computed(() => this.fieldByKey().get(this.source()));
@@ -527,13 +556,65 @@ export class AqWorkspaceBranchPreview {
   }
 
   hasUnsavedChanges(): boolean {
-    return this.designer() && (this.replacementChanged() || this.fallbackChanged() || this.hasPendingTransition());
+    return this.designer() && (this.replacementChanged() || this.expressionChanged() || this.fallbackChanged() || this.hasPendingTransition());
   }
 
   protected setSource(key: string): void {
     this.source.set(key);
     this.proposedIssues.set([]);
-    this.hasPendingTransition.set(!!key);
+    this.hasPendingTransition.set(!!key && !this.expressionEdit());
+  }
+
+  protected openExpression(rule: AqDraftBranchRule, index: number, trigger: HTMLButtonElement): void {
+    if (this.editingBlocked() || !this.canRewriteSavedRules() || this.hasPendingTransition() ||
+        this.rulesBySource().get(rule.fieldKey) !== rule) return;
+    const expression = readRoundTripExpression(rule.transitions[index]?.condition);
+    if (!expression) return;
+    this.expressionEdit.set({ rule, index, original: expression, proposed: expression, target: null, trigger });
+    this.setSource(rule.fieldKey);
+    afterNextRender({ write: () => this.expressionHeading()?.nativeElement.focus() }, { injector: this.injector });
+  }
+
+  protected closeExpression(): void {
+    const trigger = this.expressionEdit()?.trigger;
+    this.expressionEdit.set(null);
+    this.setSource('');
+    afterNextRender({ write: () => trigger?.focus() }, { injector: this.injector });
+  }
+
+  protected updateExpression(proposed: BranchExpression): void {
+    if (this.disabled() || this.loading() || this.expressionStale()) return;
+    this.proposedIssues.set([]);
+    this.expressionEdit.update(edit => edit ? { ...edit, proposed, target: null } : null);
+  }
+
+  protected chooseExpressionGroup(target: BranchGroup): void {
+    if (this.disabled() || this.loading() || this.expressionStale()) return;
+    this.expressionEdit.update(edit => edit ? { ...edit, target } : null);
+    afterNextRender({ write: () => this.ruleSourceControl()?.nativeElement.focus() }, { injector: this.injector });
+  }
+
+  protected appendComparison(): void {
+    const edit = this.expressionEdit();
+    const field = this.selectedSource();
+    const predicate = this.selectedPredicate();
+    if (!edit?.target || !field || !predicate ||
+        !this.authoringSources().some(item => item.fieldKey === field.fieldKey)) return;
+    const proposed = updateBranchExpression(edit.proposed, edit.target, {
+      ...edit.target,
+      children: [...edit.target.children, { kind: 'comparison', fieldKey: field.fieldKey, ...predicate }],
+    });
+    if (proposed) this.updateExpression(proposed);
+  }
+
+  protected saveExpression(): void {
+    const edit = this.expressionEdit();
+    if (!edit || this.disabled() || this.loading() || this.expressionStale() ||
+        !this.expressionChanged() || !this.canRewriteSavedRules()) return;
+    const rule = edit.rule;
+    const transitions = rule.transitions.map((transition, index) => index === edit.index
+      ? { ...transition, condition: edit.proposed } : transition);
+    this.saveRoutes(rule.fieldKey, { ...rule, transitions });
   }
 
   protected conditionLabel(condition: unknown): string {
@@ -585,7 +666,7 @@ export class AqWorkspaceBranchPreview {
 
   protected canRemoveCondition(rule: AqDraftBranchRule, index: number): boolean {
     return rule.transitions.every((transition, position) => position === index ||
-      canRoundTripCondition(transition.condition)) && this.canRemoveSource(rule.fieldKey);
+      readRoundTripExpression(transition.condition) !== null) && this.canRemoveSource(rule.fieldKey);
   }
 
   protected requestConditionRemoval(rule: AqDraftBranchRule, index: number): void {
@@ -621,7 +702,7 @@ export class AqWorkspaceBranchPreview {
 
   protected canRemoveSource(key: string): boolean {
     return this.rules().every(rule => rule.fieldKey === key ||
-      rule.transitions.every(transition => canRoundTripCondition(transition.condition)));
+      rule.transitions.every(transition => readRoundTripExpression(transition.condition) !== null));
   }
 
   private saveRoutes(key: string, replacement?: AqDraftBranchRule): void {
@@ -652,7 +733,7 @@ export class AqWorkspaceBranchPreview {
     const field = this.selectedSource();
     const destination = this.selectedDestination();
     const predicate = this.selectedPredicate();
-    if (this.disabled() || this.loading() || this.replacement() || !field || !destination || !predicate) return;
+    if (this.disabled() || this.loading() || this.replacement() || this.expressionEdit() || !field || !destination || !predicate) return;
     const transition = {
       condition: { kind: 'comparison', fieldKey: field.fieldKey, ...predicate },
       destination: destination.destination,
