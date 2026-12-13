@@ -85,6 +85,18 @@
             <option value="published">{{ text.published }}</option>
           </select>
         </label>
+        @if (canFilterReception()) {
+          <label>{{ text.receptionFilter }}
+            <select #receptionChoice [value]="reception()" (change)="setReception(receptionChoice.value)">
+              <option value="">{{ text.allReception }}</option>
+              <option value="open">{{ text.reception.open }}</option>
+              <option value="manualStop">{{ text.reception.manualStop }}</option>
+              <option value="notStarted">{{ text.reception.notStarted }}</option>
+              <option value="windowExpired">{{ text.reception.windowExpired }}</option>
+              <option value="awaitingLink">{{ text.reception.awaitingLink }}</option>
+            </select>
+          </label>
+        }
         <label>{{ text.creator }}
           <select #creatorChoice [value]="createdByMe() ? 'me' : ''" (change)="createdByMe.set(creatorChoice.value === 'me')">
             <option value="">{{ text.allCreators }}</option>
