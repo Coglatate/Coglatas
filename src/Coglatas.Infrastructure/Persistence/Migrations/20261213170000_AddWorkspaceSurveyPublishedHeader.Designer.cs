@@ -6965,8 +6965,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("RevokedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("SourceClassification")
-                        .HasColumnType("integer");
+                    b.Property<string>("SourceClassification")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<string>("SourceContentSha256")
                         .IsRequired()

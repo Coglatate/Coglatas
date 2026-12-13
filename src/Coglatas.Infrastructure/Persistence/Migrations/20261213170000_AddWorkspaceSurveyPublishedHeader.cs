@@ -25,7 +25,7 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     SourceFileObjectId = table.Column<Guid>(type: "uuid", nullable: false),
                     SourceFileVersionId = table.Column<Guid>(type: "uuid", nullable: false),
                     SourceSharingVersion = table.Column<long>(type: "bigint", nullable: false),
-                    SourceClassification = table.Column<int>(type: "integer", nullable: false),
+                    SourceClassification = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     SourceContentSha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     RepresentationSha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     IsDecorative = table.Column<bool>(type: "boolean", nullable: false),

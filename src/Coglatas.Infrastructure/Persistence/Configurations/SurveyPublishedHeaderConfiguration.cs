@@ -12,6 +12,7 @@ public sealed class SurveyPublishedHeaderConfiguration : IEntityTypeConfiguratio
         builder.ToTable("survey_published_headers", table => table.HasCheckConstraint("CK_survey_published_headers_representation",
             """octet_length("Representation") BETWEEN 1 AND 2097152"""));
         builder.ConfigureEntity();
+        builder.Property(header => header.SourceClassification).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(header => header.SourceContentSha256).HasMaxLength(64).IsRequired();
         builder.Property(header => header.RepresentationSha256).HasMaxLength(64).IsRequired();
         builder.Property(header => header.AlternativeText).HasMaxLength(500).IsRequired();

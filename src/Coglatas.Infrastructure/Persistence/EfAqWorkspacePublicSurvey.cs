@@ -60,11 +60,12 @@ public sealed partial class EfAqPublicSurveyStore
     }
 
     private IQueryable<SurveyPublishedHeader> CurrentWorkspaceHeaders(PublicCodeBinding code) =>
-        from scope in CurrentWorkspaceSurveys(code)
-        join header in context.Set<SurveyPublishedHeader>().AsNoTracking() on scope.Publication.Id equals header.WorkspaceSurveyPublicationId
+        from publication in CurrentWorkspacePublications(code)
+        join definition in context.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals definition.Id
+        join header in context.Set<SurveyPublishedHeader>().AsNoTracking() on publication.Id equals header.WorkspaceSurveyPublicationId
         join file in context.FileObjects.AsNoTracking() on header.SourceFileObjectId equals file.Id
-        where header.RevokedAtUtc == null && header.FormDefinitionId == scope.Definition.Id &&
-              header.FormVersionId == scope.Publication.FormVersionId && header.WorkspaceId == scope.Definition.WorkspaceId &&
+        where header.RevokedAtUtc == null && header.FormDefinitionId == definition.Id &&
+              header.FormVersionId == publication.FormVersionId && header.WorkspaceId == definition.WorkspaceId &&
               file.Status == FileObjectStatus.Active && file.DeletedAt == null && file.WorkspaceId == header.WorkspaceId &&
               file.Classification == header.SourceClassification && file.SharingVersion == header.SourceSharingVersion &&
               context.Attachments.Any(attachment => attachment.FileObjectId == file.Id &&
@@ -128,7 +129,9 @@ public sealed partial class EfAqPublicSurveyStore
 
     private async Task<AqWorkspacePublicSurvey?> FindWorkspaceSurveyAsync(PublicCodeBinding code, CancellationToken token)
     {
-        var scope = await CurrentWorkspaceSurveys(code).SingleOrDefaultAsync(token);
+        var scope = await (from publication in CurrentWorkspacePublications(code)
+                           join definition in context.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals definition.Id
+                           select new { Publication = publication, Definition = definition }).SingleOrDefaultAsync(token);
         if (scope is null)
             return null;
 
@@ -137,7 +140,7 @@ public sealed partial class EfAqPublicSurveyStore
         return version is null ? null : new AqWorkspacePublicSurvey(scope.Publication, scope.Definition, version);
     }
 
-    private IQueryable<WorkspaceSurveyReadScope> CurrentWorkspaceSurveys(PublicCodeBinding code) =>
+    private IQueryable<WorkspaceSurveyPublication> CurrentWorkspacePublications(PublicCodeBinding code) =>
                            from entry in context.SurveyPublicCodes.AsNoTracking()
                            join publication in context.WorkspaceSurveyPublications.AsNoTracking()
                                on entry.WorkspaceSurveyPublicationId equals publication.Id
@@ -148,9 +151,7 @@ public sealed partial class EfAqPublicSurveyStore
                                  definition.Purpose == FormPurpose.Survey && definition.Status != FormStatus.Archived &&
                                  definition.DeletedAt == null && workspace.DeletedAt == null && workspace.Status == WorkspaceStatus.Active &&
                                  tenant.Status == TenantStatus.Active && tenant.DeletedAt == null
-                           select new WorkspaceSurveyReadScope(publication, definition);
-
-    private sealed record WorkspaceSurveyReadScope(WorkspaceSurveyPublication Publication, FormDefinition Definition);
+                           select publication;
 
     private Task<int> LockWorkspaceSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token) =>
         context.Database.ExecuteSqlInterpolatedAsync($"""
