@@ -1483,7 +1483,7 @@ A current AQ target manager can GET `/api/v1/core/survey-targets/{targetId}/inhe
 
 ## Protected AQ Workspace appearance overrides
 
-A current Workspace manager with an active `survey.manage` grant for that exact Workspace can GET or PUT `/api/v1/core/workspaces/{workspaceId}/survey-appearance`. The no-store response supplies the independently versioned Workspace overrides, effective preview tokens, per-token sources and contrast feedback. Use the current `expectedRevision` to replace the allowed scalar overrides. An empty `overrides` object restores Workspace inheritance. Saves are audited and affect protected preview only.
+A current Workspace manager with an active `survey.manage` grant for that exact Workspace can GET or PUT `/api/v1/core/workspaces/{workspaceId}/survey-appearance`. The no-store response supplies the independently versioned Workspace overrides, effective preview tokens, per-token sources and contrast feedback. Use the current `expectedRevision` to replace the allowed scalar overrides. An empty `overrides` object restores Workspace inheritance. Saves are audited. They affect protected preview and future Workspace question versions that inherit those settings. Existing pinned versions retain their appearance.
 
 ## Protected AQ design image candidates
 
