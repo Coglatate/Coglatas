@@ -502,12 +502,20 @@ export class AqWorkspaceSurveys {
   protected readonly unavailable = signal(false);
   protected readonly uncertainCreation = signal(false);
   protected readonly publishedVersion = signal<number | null>(null);
+  private creationPending = false;
 
   constructor() {
+    let previousScope: CatalogueScope | null = null;
     effect(() => {
       const scope = this.scope();
       const formId = this.routeForm();
       this.retainDraftOnRecheck(scope, this.pendingIdentity(), formId);
+      const route = scope ?? this.pendingIdentity();
+      const sameScope = route !== null && previousScope !== null && route.workspaceId === previousScope.workspaceId &&
+        route.tenantId === previousScope.tenantId && route.actorId === previousScope.actorId;
+      const creationNeedsReconciliation = sameScope &&
+        (this.creationPending || untracked(() => this.uncertainCreation()));
+      previousScope = scope ?? (sameScope ? previousScope : null);
       this.revision++;
       this.page.set(null);
       this.createAllowed.set(false);
@@ -516,8 +524,12 @@ export class AqWorkspaceSurveys {
       this.selectedState.set('');
       this.catalogueFilters.set({ search: '', state: '' });
       this.resetMetadata();
-      this.title.set('');
-      this.description.set('');
+      // Locally authored details can survive a same-scope recheck before submission.
+      if (!sameScope || this.creationPending) {
+        this.title.set('');
+        this.description.set('');
+      }
+      this.creationPending = false;
       this.templateVersion.set('');
       this.selectedTemplate.set(null);
       this.templateLibraryOpen.set(false);
@@ -533,7 +545,7 @@ export class AqWorkspaceSurveys {
       this.templateGeneration++;
       this.failed.set(false);
       this.unavailable.set(!scope);
-      this.uncertainCreation.set(false);
+      this.uncertainCreation.set(creationNeedsReconciliation);
       this.created.set(false);
       this.publishedVersion.set(null);
       this.busy.set(false);
@@ -640,6 +652,7 @@ export class AqWorkspaceSurveys {
       return;
     }
     this.editing.set(null);
+    this.draftRecovery.set(undefined);
     this.load();
   }
 
@@ -806,10 +819,12 @@ export class AqWorkspaceSurveys {
         this.templateIntent = { title, description, versionId: selected.versionId, id: createCryptographicUuid() };
       body = { ...body, template: { templateId: selected.id, templateVersionId: selected.versionId, intentId: this.templateIntent.id } };
     }
+    this.creationPending = true;
     this.api.command<{ id: string; versionNo: number }>('POST', 'forms', body)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
           if (!this.current(scope, revision)) return;
+          this.creationPending = false;
           if (this.view === 'create' && !result?.id) {
             this.uncertainCreation.set(true);
             this.busy.set(false);
@@ -835,6 +850,7 @@ export class AqWorkspaceSurveys {
             return;
           }
           if (!this.current(scope, revision)) return;
+          this.creationPending = false;
           this.busy.set(false);
           const { httpStatus } = normalizeApiError(error);
           if (isTemplateAccessLost(error)) {
@@ -1053,6 +1069,9 @@ export class AqWorkspaceSurveys {
 
   private fail(scope: CatalogueScope, revision: number): void {
     if (!this.current(scope, revision)) return;
+    this.draftRecovery.set(undefined);
+    this.publicationReviewRecovery.set(undefined);
+    this.creationPending = false;
     this.page.set(null);
     this.failed.set(true);
     this.busy.set(false);

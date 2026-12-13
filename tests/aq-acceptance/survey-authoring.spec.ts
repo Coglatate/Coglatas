@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { devices, expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -47,8 +47,8 @@ async function readData<T>(response: Response, status: number): Promise<T> {
   return (await response.json() as { data: T }).data;
 }
 
-async function readSavedWorkspaceDraft(page: Page, formId: string) {
-  await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
+async function readSavedWorkspaceDraft(page: Page, formId: string, waitForSaveMessage = true) {
+  if (waitForSaveMessage) await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
   const response = await page.request.get(`${formPath}/${formId}/question-draft`);
   expect(response.status()).toBe(200);
   const { data } = await response.json() as { data: {
@@ -122,15 +122,20 @@ test('authors and publishes a generic survey and Event common survey through the
   const workspaceTitle = `Synthetic workspace survey ${suffix}`;
   const eventTitle = `Synthetic Event survey ${suffix}`;
   checkpoint('authenticate');
-  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  const operator = await loginViaApi(page.request, credentials('SYNTHETIC'));
+  expect(typeof operator.userId).toBe('string');
   const primaryTenant = await readTenant(page.request, primaryTenantSlug);
 
   checkpoint('workspace-draft');
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(workspaceTitle);
   const workspaceCreate = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
   const workspaceCreated = await workspaceCreate;
+  if (workspaceCreated.status() !== 201) {
+    testInfo.annotations.push({ type: 'aq-workspace-draft-http-status', description: String(workspaceCreated.status()) });
+  }
   const workspaceForm = await readData<{ id: string }>(workspaceCreated, 201);
   expect(workspaceCreated.request().postDataJSON()).toEqual({
     owner: { scopeType: 'workspace', scopeId: workspaceId }, purpose: 'survey', title: workspaceTitle,
@@ -138,16 +143,35 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
   const editorUrl = new URL(`/app/workspaces/${workspaceId}/survey-forms/${workspaceForm.id}/edit`, page.url()).href;
   await expect(page).toHaveURL(editorUrl);
+  const workspaceEditor = page.locator('app-aq-workspace-draft-editor');
+  const workspaceRow = workspaceEditor.locator('app-aq-common-question-row');
+  let previousDraftRevision = 0;
+  const readWorkspaceSave = async (stage: string, editor: ElementHandle) => {
+    checkpoint(stage);
+    const saved = await readSavedWorkspaceDraft(page, workspaceForm.id).catch(async (error: unknown) => {
+      if (await editor.evaluate(node => node.isConnected)) throw error;
+      checkpoint('workspace-editor-reset');
+      await expect(workspaceEditor.getByRole('heading', { name: workspaceTitle, exact: true })).toBeVisible();
+      return readSavedWorkspaceDraft(page, workspaceForm.id, false);
+    });
+    expect(saved.revision).toBeGreaterThan(previousDraftRevision);
+    previousDraftRevision = saved.revision;
+    return saved;
+  };
+  const firstEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
-  const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
   await editWithKeyboard(workspaceRow, 'Workspace common review', page.locator('app-aq-draft-inspector'));
-  await readSavedWorkspaceDraft(page, workspaceForm.id);
+  const firstSave = await readWorkspaceSave('workspace-first-save', firstEditor);
+  expect(firstSave.questions[0].field).toMatchObject({ label: 'Workspace common review', constraints: { minLength: 3 } });
+  const secondEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true }).fill('First after reorder');
-  const beforeMove = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  const beforeMove = await readWorkspaceSave('workspace-second-save', secondEditor);
+  expect(beforeMove.questions[1].field.label).toBe('First after reorder');
+  const reorderEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '設問 2 上へ移動', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: '設問 1 下へ移動', exact: true })).toBeFocused();
-  const workspaceDraft = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  const workspaceDraft = await readWorkspaceSave('workspace-reorder-save', reorderEditor);
   const reorderedFields = [beforeMove.questions[1].field, beforeMove.questions[0].field];
   expect(workspaceDraft.questions.map(question => question.field)).toEqual(reorderedFields);
 
@@ -291,7 +315,35 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(targetResponse.status()).toBe(201);
   const { data: target } = await targetResponse.json();
 
-  await page.reload();
+  const eventManagementUrl = page.url();
+  await page.goto('/app/aq/manage/' + eventId + '/presentations/' + createdPresentation.presentation.id, { waitUntil: 'domcontentloaded' });
+  const participantPath = `${core}/presentations/${createdPresentation.presentation.id}/participants`;
+  const participantRead = observe(page, 'GET', participantPath);
+  await page.getByRole('button', { name: '参加者を割り当てる', exact: true }).click();
+  const initialParticipants = await readData<{ versionNo: number; assignments: unknown[] }>(await participantRead, 200);
+  expect(initialParticipants.assignments).toHaveLength(0);
+  const participantEditor = page.getByRole('region', { name: `参加者を割り当てる · ${createdPresentation.presentation.title}`, exact: true });
+  const participant = participantEditor.getByRole('combobox', { name: '参加者', exact: true });
+  await expect(participant.locator(`option[value="${operator.userId}"]`)).toHaveCount(1);
+  await participant.selectOption(String(operator.userId));
+  await participantEditor.getByRole('button', { name: '割り当てを追加', exact: true }).click();
+  const participantSave = observe(page, 'PUT', participantPath);
+  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
+  expect(await readData(await participantSave, 200)).toMatchObject({
+    versionNo: initialParticipants.versionNo + 1,
+    assignments: [{ personRef: operator.userId, role: 'presenter' }],
+  });
+  await expect(participantEditor.getByText('参加者の割り当てを保存しました。')).toBeVisible();
+  await participantEditor.getByRole('button', { name: '割り当てを外す', exact: true }).click();
+  const participantRemoval = observe(page, 'PUT', participantPath);
+  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
+  expect(await readData(await participantRemoval, 200)).toMatchObject({
+    versionNo: initialParticipants.versionNo + 2,
+    assignments: [],
+  });
+  await participantEditor.getByRole('button', { name: '編集を閉じる', exact: true }).click();
+  await page.goto(eventManagementUrl, { waitUntil: 'domcontentloaded' });
+
   await page.getByTestId('aq-campaign').selectOption(linked.id);
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').press('Enter');
@@ -1148,6 +1200,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
   const admin = await browser.newPage({ locale: 'ja-JP', viewport: page.viewportSize() });
   const audience = await browser.newPage({ locale: 'ja-JP' });
   try {
+    checkpoint('event-first-use-login');
     await admin.goto('/app/login', { waitUntil: 'domcontentloaded' });
     await admin.getByTestId('login-email').fill(email);
     await admin.getByTestId('login-password').fill(password);
@@ -1174,6 +1227,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const inviteUrl = new URL((await inviteLink.textContent())!.trim(), admin.url());
     expect(inviteUrl.origin).toBe(new URL(admin.url()).origin);
 
+    checkpoint('event-first-use-tenant-join');
     await page.goto(inviteUrl.href, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('invite-email')).toHaveValue(operatorEmail);
     await page.getByTestId('invite-display-name').fill('Synthetic AQ operator');
@@ -1197,7 +1251,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     expect(joinedTenant).toMatchObject({ tenantSlug: fixture('SYNTHETIC_TENANT_SLUG'), isAvailable: true });
     expect([3, 'Member']).toContain(joinedTenant.currentUserRole);
 
-    checkpoint('first-use-workspace');
+    checkpoint('event-first-use-workspace');
     const createWorkspace = page.getByTestId('create-workspace-action');
     await expect(createWorkspace).toHaveCount(0);
     await openTenantGrantAdministration(admin);
@@ -1213,6 +1267,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
     expect(workspace.name).toBe(workspaceName);
     await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
+    checkpoint('event-first-use-project');
     const switcher = page.getByTestId('workspace-switcher');
     await switcher.selectOption(workspace.id);
     await expect(switcher).toHaveValue(workspace.id);
@@ -1239,6 +1294,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
 
     checkpoint('first-use-grants');
     await admin.reload({ waitUntil: 'domcontentloaded' });
+    checkpoint('event-first-use-grants');
     const workspaceScope = { selection: workspace.id, id: workspace.id };
     await issueCapability(admin, page, operator.userId, 'survey.questions.edit', workspaceScope);
     await issueCapability(admin, page, operator.userId, 'survey.manage', workspaceScope);
@@ -1250,6 +1306,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     checkpoint('first-use-event');
     await page.getByTestId('aq-event-create-toggle').click();
     await page.getByTestId('aq-event-project').selectOption(project.id);
+    checkpoint('event-first-use-event-editing');
     const eventTitle = `AQ first-use Event ${randomUUID()}`;
     await page.getByTestId('aq-event-title').fill(eventTitle);
     await page.getByTestId('aq-event-start').fill('2030-01-02T09:00');
@@ -1281,6 +1338,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await page.getByTestId('mobile-nav-toggle').click();
     await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
     await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
+    checkpoint('event-first-use-survey-authoring');
     const catalogue = page.getByTestId('aq-open-catalogue');
     await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspace.id}/survey-forms`);
     await catalogue.click();
@@ -1343,6 +1401,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
 
     checkpoint('first-use-presentation');
     await openEventReception(page, draft.id);
+    checkpoint('event-first-use-distribution');
     const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
     await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);
     await page.getByLabel('開始日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:15');
@@ -1398,12 +1457,14 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const qr = targetShare.getByRole('img', { name: 'アンケート回答ページのQRコード' });
     await expect(qr).toHaveJSProperty('complete', true);
     await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
+    checkpoint('event-first-use-response');
     await audience.goto(url.href, { waitUntil: 'domcontentloaded' });
     await audience.getByRole('radio', { name: 'Engineering', exact: true }).check();
     const submission = observe(audience, 'POST', `/api/v1/public/surveys/${code}/submissions`);
     await audience.getByRole('button', { name: '送信', exact: true }).click();
     expect(await readData<{ accepted: boolean }>(await submission, 201)).toMatchObject({ accepted: true });
 
+    checkpoint('event-first-use-results');
     const readGrantId = await issueCapability(admin, page, operator.userId, 'feedback.read.managed', workspaceScope);
     await issueCapability(admin, page, operator.userId, 'feedback.export.aggregate', workspaceScope);
 
@@ -1417,6 +1478,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(responseRow).toContainText('Choose a workshop');
     await expect(responseRow).toContainText('Engineering');
 
+    checkpoint('event-csv-receipt');
     const exportRequest = observe(page, 'POST', feedbackPath + '/feedback-export');
     await page.getByRole('button', { name: '集計を準備', exact: true }).click();
     const { exportRequestId } = await readData<{ exportRequestId: string }>(await exportRequest, 202);
@@ -1429,16 +1491,21 @@ test('publishes an Event Survey, exports its results and closes reception throug
         url.pathname.endsWith('/content') && url.searchParams.get('format') === 'csv';
     });
     const downloading = page.waitForEvent('download');
+    checkpoint('event-csv-status');
     await page.getByRole('button', { name: 'CSVを確認・保存', exact: true }).click();
     expect(await readData<{ state: string }>(await exportStatus, 200)).toMatchObject({ state: 'ready' });
+    checkpoint('event-csv-grant');
     expect((await downloadGrant).status()).toBe(201);
+    checkpoint('event-csv-content');
     expect((await downloadContent).status()).toBe(200);
+    checkpoint('event-csv-browser-save');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
     expect(await csv.failure()).toBeNull();
     expect(await readFile(await csv.path(), 'utf8')).toContain('Choose a workshop');
     await csv.delete();
 
+    checkpoint('event-first-use-close');
     await page.goto(managementUrl, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'イベントの回答受付を停止', exact: true }).click();
     await expect(page.getByTestId('aq-event-reception-impact')).toBeVisible();
@@ -1451,14 +1518,27 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(audience.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(audience.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
 
+    checkpoint('event-first-use-revocation');
+    const permitted = observe(page, 'GET', feedbackPath + '/feedback-summary');
+    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    expect((await permitted).status()).toBe(200);
+    await expect(page.locator('.aq-response-total')).toBeVisible();
+    await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+
+    checkpoint('event-first-use-revoke-command');
     const grantRow = admin.getByRole('listitem').filter({ hasText: 'feedback.read.managed' })
       .filter({ hasText: workspaceName });
     await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
     const revocation = observe(admin, 'POST', `/api/tenant/capability-grants/${readGrantId}/revoke`);
+    // The page cancels its parallel feedback read once either protected request is denied.
+    const protectedPaths = new Set([feedbackPath + '/feedback', feedbackPath + '/feedback-summary']);
+    const denied = page.waitForResponse(response =>
+      response.request().method() === 'GET' &&
+      protectedPaths.has(new URL(response.url()).pathname) &&
+      response.status() === 404, { timeout: 25_000 });
     await admin.getByRole('button', { name: '取り消しを確定' }).click();
     expect((await revocation).status()).toBe(200);
-    const denied = observe(page, 'GET', feedbackPath + '/feedback-summary');
-    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    checkpoint('event-first-use-revoke-denial');
     expect((await denied).status()).toBe(404);
     await expect(page.getByText('フィードバックを表示できません。', { exact: true })).toBeVisible();
     await expect(page.locator('.aq-response-total')).toHaveCount(0);

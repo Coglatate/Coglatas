@@ -54,3 +54,16 @@ Each path below resolves to the UI/UX version after comparing the shared publica
 - tests/aq-acceptance/basic-ci-evidence.mjs
 - tests/aq-acceptance/basic-ci-evidence.node-test.mjs
 - tests/aq-acceptance/workspace-survey.spec.ts
+
+## Follow-up synchronization for Main browser qualification
+
+Main advanced to `19e0b2b53cdb94748020262de73fe655af4c2705` with #2893 and #2958. The integration parent for this synchronization is `52c71d74f5679986620d395bb39f40e8fd4153cc`. Seven paths required resolution.
+
+| Paths | Reconciliation |
+| --- | --- |
+| `aq-workspace-draft-editor.ts`, `aq-workspace-surveys.ts`, `aq-workspace-surveys.spec.ts` | Kept the direct editor route, publication review, and appearance controls. Integrated Main's form and version recovery checks and same-scope unsent creation behavior. Adapted coverage to the routed editor. |
+| `basic-ci-evidence.mjs`, `basic-ci-evidence.node-test.mjs` | Kept the complete integration case inventory along with the allowlisted Main diagnostics, bounded HTTP status, and first-use case restrictions. |
+| `workspace-survey.spec.ts` | Used the grant controls, Workspace membership readiness, and realtime reconnect checks from Main with the existing Forms routes and parameterized cases. |
+| `survey-authoring.spec.ts` | Kept the inspector and direct Workspace editor, verified persisted revisions after an editor reset, moved Main's participant assign and remove checks to Presentation Details, and retained first-use realtime revocation and CSV checkpoints. |
+
+The remaining cleanly merged paths carry Main's security fixture gating, bounded evidence, compose configuration, and documentation. The migrations and EF model snapshot are byte-identical to the integration parent.

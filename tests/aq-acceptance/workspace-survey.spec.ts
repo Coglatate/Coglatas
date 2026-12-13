@@ -30,23 +30,39 @@ async function provisionWorkspace(page: Page, checkpoint: (description: string) 
   expect(session.status()).toBe(200);
   const { userId } = await session.json() as { userId: string };
   await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
+  const connection = page.getByTestId('realtime-connection-state');
+  await expect(connection).toHaveText('Realtime updates connected.');
 
   checkpoint('create-workspace');
   const workspaceName = 'Synthetic Workspace Survey ' + randomUUID();
   await page.getByTestId('create-workspace-action').click();
   await page.getByTestId('workspace-create-name').fill(workspaceName);
   const workspaceCreate = responseFor(page, 'POST', '/api/workspaces');
+  // Creating a Workspace also grants membership to its creator. Wait for that
+  // authorization change on this document before reviewing a capability grant.
+  const workspaceAuthority = responseFor(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('dialog').locator('button[type=submit]').click();
   const workspace = await read<{ id: string; name: string }>(await workspaceCreate, 201);
   expect(workspace.name).toBe(workspaceName);
+  expect((await workspaceAuthority).status()).toBe(200);
+  await expect(connection).toHaveText('Realtime updates connected.');
   await page.getByTestId('workspace-switcher').selectOption(workspace.id);
 
   checkpoint('grant-operator');
-  for (const capabilityKey of capabilities) {
-    const granting = await csrfAwareRequest(page.request, 'POST', '/api/tenant/capability-grants', {
-      data: { subjectUserId: userId, capabilityKey, scopeType: 1, scopeId: workspace.id, expiresAt: null },
-    });
-    expect(await read(granting, 200)).toMatchObject({ capabilityKey, scopeId: workspace.id });
+  await page.goto('/app/account', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
+  for (const capability of capabilities) {
+    await expect(connection).toHaveText('Realtime updates connected.');
+    await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
+    await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capability);
+    await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspace.id);
+    await page.getByRole('button', { name: '付与内容を確認' }).click();
+    const issuing = responseFor(page, 'POST', '/api/tenant/capability-grants');
+    const refreshed = responseFor(page, 'POST', '/hubs/app/negotiate');
+    await page.getByRole('button', { name: '権限を付与', exact: true }).click();
+    expect(await read(await issuing, 200)).toMatchObject({ capabilityKey: capability, scopeId: workspace.id });
+    expect((await refreshed).status()).toBe(200);
   }
   return workspace;
 }

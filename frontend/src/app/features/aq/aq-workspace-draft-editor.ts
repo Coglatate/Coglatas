@@ -48,6 +48,8 @@ function draftAppearance(draft: QuestionDraft): AqDraftAppearance {
     : { publicThemePreset: draft.publicThemePreset ?? null };
 }
 export interface AqDraftRecovery {
+  readonly formId: string;
+  readonly formVersionNo: number | undefined;
   revision: number;
   content: DraftContent;
   savedContent: DraftContent;
@@ -252,7 +254,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
     const revision = this.revision();
     if (revision === null || !this.changed()) return undefined;
     return {
-      revision, content: this.draftContent(), savedContent: this.savedContent, savedQuestions: this.savedQuestions,
+      formId: this.formId(), formVersionNo: this.formVersionNo(), revision,
+      content: this.draftContent(), savedContent: this.savedContent, savedQuestions: this.savedQuestions,
       undo: this.undoStack(), redo: this.redoStack(),
     };
   }
@@ -261,15 +264,21 @@ export class AqWorkspaceDraftEditor implements OnInit {
     const recovery = this.recovery();
     if (!recovery) return;
     this.recoveryConsumed.emit();
-    if (JSON.stringify(recovery.content) === JSON.stringify(this.savedContent)) return;
+    if (recovery.formId !== this.formId()) return;
+    if (JSON.stringify(recovery.content) === JSON.stringify(this.savedContent)) {
+      this.saved.set(true);
+      return;
+    }
 
     this.draftContent.set(recovery.content);
     this.changed.set(true);
     this.undoStack.set(recovery.undo);
     this.redoStack.set(recovery.redo);
-    if (recovery.revision !== draft.revision || JSON.stringify(recovery.savedContent) !== JSON.stringify(this.savedContent)) {
+    if (recovery.formVersionNo !== this.formVersionNo() || recovery.revision !== draft.revision ||
+        JSON.stringify(recovery.savedContent) !== JSON.stringify(this.savedContent) || !this.readyToEdit()) {
       this.savedContent = recovery.savedContent;
       this.savedQuestions = recovery.savedQuestions;
+      this.hasSavedSections = recovery.savedContent.sections.length > 0;
       this.conflictDraft.set(draft);
       this.status.set('conflict');
       return;

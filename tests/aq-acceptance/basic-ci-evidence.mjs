@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
+
 export const suites = Object.freeze({
   authoring: Object.freeze([
     'issues and revokes Workspace survey access through Tenant grant administration',
@@ -10,7 +12,7 @@ export const suites = Object.freeze({
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
-    'publishes an Event Survey, exports its results and closes reception through the first-use UI',
+    eventFirstUseCase,
   ]),
   public: Object.freeze([
     'guest program and direct survey resolve to the same form and commit an answer',
@@ -84,16 +86,12 @@ export function verifyPlaywrightReport(suite, report) {
 
 
 // Only checked-in case/project identities, fixed status values and bounded
-// source coordinates and checked-in checkpoints may leave the isolated browser's private report.
+// source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
 const suiteCheckpoints = Object.freeze({
-  'cross-tenant': [
-    'authenticate', 'workspace-draft', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
-    'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
-  ],
   'workspace-survey': [
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
-    'save-metadata', 'author-questions', 'distribute', 'submit-public', 'view-results',
+    'save-metadata', 'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception',
     'publish-branch-version', 'complete-long-branch', 'change-path-and-complete-short-branch',
     'review-header-draft', 'publish-header', 'render-header', 'revoke-header',
@@ -104,8 +102,32 @@ const suiteCheckpoints = Object.freeze({
   ],
 });
 
-function isKnownCheckpoint(suite, checkpoint) {
-  return suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
+const crossTenantCheckpoints = Object.freeze([
+  'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
+  'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
+  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
+]);
+
+const eventFirstUseCheckpoints = Object.freeze([
+  'event-first-use-login', 'event-first-use-tenant-join', 'event-first-use-workspace',
+  'event-first-use-project', 'event-first-use-grants', 'event-first-use-event-editing',
+  'event-first-use-survey-authoring', 'event-first-use-distribution', 'event-first-use-response',
+  'event-first-use-results', 'event-csv-receipt', 'event-csv-status',
+  'event-csv-grant', 'event-csv-content', 'event-csv-browser-save',
+  'event-first-use-close', 'event-first-use-revocation',
+  'event-first-use-revoke-command', 'event-first-use-revoke-denial',
+]);
+
+function isKnownCheckpoint(suite, title, checkpoint) {
+  if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
+  const known = suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
+  if (suite !== 'authoring') return known;
+  return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
+}
+
+function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
+  return suite === 'cross-tenant' && checkpoint === 'workspace-draft' &&
+    Number.isInteger(status) && status >= 200 && status <= 599 && status !== 201;
 }
 
 const failureFiles = Object.freeze({
@@ -165,9 +187,14 @@ export function browserFailureSummary(suite, report) {
     const annotations = result?.annotations;
     const checkpoint = Array.isArray(annotations) ? annotations.findLast(annotation =>
       annotation?.type === 'aq-journey-checkpoint')?.description : undefined;
+    const observedStatus = Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === 'aq-workspace-draft-http-status')?.description : undefined;
+    const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
+      ? Number(observedStatus) : null;
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
-      ...(isKnownCheckpoint(suite, checkpoint) ? { checkpoint } : {}) });
+      ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
+      ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -186,10 +213,12 @@ export function validatedBrowserFailureSummary(value, profile) {
     if (!match || !failureStatuses.includes(item.status) ||
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
-        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, item.checkpoint))) return null;
+        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
+        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
-      ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }) });
+      ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
+      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }
