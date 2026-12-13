@@ -299,6 +299,45 @@ describe('AQ workspace survey forms', () => {
     expect(dirty()).toBe(false);
   });
 
+
+  it.each(['allow', 'deny', 'replace actor'] as const)('handles unsaved questions during an authorization recheck (%s)', result => {
+    const form = { id: 'survey', title: 'Original', versionNo: 1, canReadHistory: true };
+    const draft = { revision: 1, questions: [], sections: [] };
+    const recheck = new Subject<typeof form>();
+    let checking = false;
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/question-draft')) return of(draft);
+      if (path === 'workspaces/workspace/survey-forms/survey') return checking ? recheck : of(form);
+      return of({ items: [] });
+    });
+    const fixture = render(read, undefined, undefined, 'edit', form.id);
+    const root: HTMLElement = fixture.nativeElement;
+    const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Add text question')!;
+    button.click();
+    fixture.detectChanges();
+    let question = root.querySelector<HTMLInputElement>('app-aq-draft-question-card input')!;
+    question.value = 'Retain my question';
+    question.dispatchEvent(new Event('input'));
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    checking = true;
+    authorizationRevision.update(revision => revision + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-draft-question-card')).toBeNull();
+
+    if (result === 'replace actor') {
+      currentUser.set({ userId: 'different', displayName: 'Replacement' });
+      fixture.detectChanges();
+    }
+    if (result === 'deny') recheck.error(new HttpErrorResponse({ status: 403 }));
+    else recheck.next(form);
+    fixture.detectChanges();
+
+    question = root.querySelector<HTMLInputElement>('app-aq-draft-question-card input')!;
+    expect(question?.value).toBe(result === 'allow' ? 'Retain my question' : undefined);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(result === 'allow');
+  });
+
   it('offers Workspace theme settings only after the protected read and clears inherited overrides by revision', () => {
     const path = 'workspaces/workspace/survey-appearance';
     const tokens = {

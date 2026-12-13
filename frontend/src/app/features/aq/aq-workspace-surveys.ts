@@ -14,7 +14,7 @@ import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
 import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
-import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
 import { AqWorkspaceResults } from './aq-workspace-results';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
@@ -185,6 +185,7 @@ const copy = {
           [responses]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formResponses : undefined"
           [analytics]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formAnalytics : undefined"
           [routeView]="editorView()" (viewChanged)="setEditorView($event)"
+          [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if (view === 'catalogue' && page()) {
@@ -399,6 +400,8 @@ export class AqWorkspaceSurveys {
       key: JSON.stringify([scope.workspaceId, scope.tenantId, scope.actorId, scope.authorizationRevision]) }] : [];
   });
   private revision = 0;
+  private previousEditorScope?: { workspaceId: string; tenantId: string; actorId: string; formId: string };
+  protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly createAllowed = signal(false);
   protected readonly searchText = signal('');
@@ -447,7 +450,8 @@ export class AqWorkspaceSurveys {
   constructor() {
     effect(() => {
       const scope = this.scope();
-      this.routeForm();
+      const formId = this.routeForm();
+      this.retainDraftOnRecheck(scope, formId);
       this.revision++;
       this.page.set(null);
       this.createAllowed.set(false);
@@ -479,12 +483,32 @@ export class AqWorkspaceSurveys {
     });
   }
 
+  private retainDraftOnRecheck(scope: CatalogueScope | null, formId: string | null): void {
+    const previous = this.previousEditorScope;
+    if (this.view !== 'edit' || !scope || !formId) {
+      this.previousEditorScope = undefined;
+      this.draftRecovery.set(undefined);
+      return;
+    }
+
+    this.previousEditorScope = { ...scope, formId };
+    if (previous?.formId !== formId || previous?.actorId !== scope.actorId ||
+        previous.tenantId !== scope.tenantId || previous.workspaceId !== scope.workspaceId) {
+      this.draftRecovery.set(undefined);
+      return;
+    }
+
+    // While authority is checked, retain authored edits in memory and remove the protected view.
+    const recovery = untracked(() => this.editor()?.captureRecovery());
+    if (recovery) this.draftRecovery.set(recovery);
+  }
+
   hasUnsavedChanges(): boolean {
-    return this.metadataDirty() || this.metadataSaving() || (this.editor()?.hasUnsavedChanges() ?? false);
+    return this.metadataDirty() || this.metadataSaving() || !!this.draftRecovery() || (this.editor()?.hasUnsavedChanges() ?? false);
   }
 
   protected warnBeforeMetadataUnload(event: BeforeUnloadEvent): void {
-    if (!this.metadataDirty() && !this.metadataSaving()) return;
+    if (!this.metadataDirty() && !this.metadataSaving() && !this.draftRecovery()) return;
     event.preventDefault();
     event.returnValue = true;
   }
@@ -617,12 +641,14 @@ export class AqWorkspaceSurveys {
         } else if (result && 'id' in result && result.id === formId) {
           this.editing.set(result);
         } else {
+          this.draftRecovery.set(undefined);
           this.unavailable.set(true);
         }
       },
       error: error => {
         if (!this.current(scope, revision)) return;
         if (isTemplateAccessLost(error)) {
+          this.draftRecovery.set(undefined);
           this.editing.set(null);
           this.unavailable.set(true);
           this.busy.set(false);

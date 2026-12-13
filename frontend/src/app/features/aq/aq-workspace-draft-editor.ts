@@ -32,6 +32,14 @@ interface QuestionDraft {
   branch?: { rules: AqDraftBranchRule[] };
 }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
+export interface AqDraftRecovery {
+  revision: number;
+  content: DraftContent;
+  savedContent: DraftContent;
+  savedQuestions: DraftQuestion[];
+  undo: DraftContent[];
+  redo: DraftContent[];
+}
 type CanvasRow =
   | { kind: 'section'; key: string; index: number; section: SurveySection }
   | { kind: 'question'; key: string; index: number; field: SurveyField };
@@ -62,6 +70,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly analytics = input<TemplateRef<unknown>>();
   readonly routeView = input<DraftView>('questions');
   readonly viewChanged = output<DraftView>();
+  readonly recovery = input<AqDraftRecovery>();
+  readonly recoveryConsumed = output();
   readonly canPublishFirstVersion = input(false);
   readonly canPublishNextVersion = input(false);
   readonly closed = output();
@@ -211,6 +221,35 @@ export class AqWorkspaceDraftEditor implements OnInit {
     return this.changed() || this.status() === 'saving' || this.status() === 'publishing' || !!this.publicationReason().trim() || (this.branchPreview()?.hasUnsavedChanges() ?? false);
   }
 
+  captureRecovery(): AqDraftRecovery | undefined {
+    const revision = this.revision();
+    if (revision === null || !this.changed()) return undefined;
+    return {
+      revision, content: this.draftContent(), savedContent: this.savedContent, savedQuestions: this.savedQuestions,
+      undo: this.undoStack(), redo: this.redoStack(),
+    };
+  }
+
+  private recoverDraft(draft: QuestionDraft): void {
+    const recovery = this.recovery();
+    if (!recovery) return;
+    this.recoveryConsumed.emit();
+    if (JSON.stringify(recovery.content) === JSON.stringify(this.savedContent)) return;
+
+    this.draftContent.set(recovery.content);
+    this.changed.set(true);
+    this.undoStack.set(recovery.undo);
+    this.redoStack.set(recovery.redo);
+    if (recovery.revision !== draft.revision || JSON.stringify(recovery.savedContent) !== JSON.stringify(this.savedContent)) {
+      this.savedContent = recovery.savedContent;
+      this.savedQuestions = recovery.savedQuestions;
+      this.conflictDraft.set(draft);
+      this.status.set('conflict');
+      return;
+    }
+    this.scheduleAutosave();
+  }
+
   protected warnBeforeUnload(event: BeforeUnloadEvent): void {
     if (!this.hasUnsavedChanges()) return;
     event.preventDefault();
@@ -244,7 +283,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.api.read<QuestionDraft>(this.path() + '/question-draft').pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: draft => {
         this.receive(draft);
-        if (draft.revision === 0) this.loadVersions();
+        if (draft.revision === 0) this.loadVersions(undefined, () => this.recoverDraft(draft));
+        else this.recoverDraft(draft);
       },
       error: error => this.fail(error),
     });
@@ -284,7 +324,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.write(proposal, field.fieldKey);
   }
 
-  protected loadVersions(cursor?: string): void {
+  protected loadVersions(cursor?: string, loaded?: () => void): void {
     this.status.set('loading');
     this.api.read<Page<SurveyVersion>>(this.path() + '/versions', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -292,6 +332,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
           this.versions.set(cursor ? { ...page, items: [...this.versions().items, ...page.items] } : page);
           this.historyLoaded.set(true);
           this.status.set('ready');
+          loaded?.();
         },
         error: error => this.fail(error),
       });
@@ -754,6 +795,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected fail(error: unknown): void {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
+        if (this.recovery()) this.recoveryConsumed.emit();
         this.resetEditHistory();
         this.conflictDraft.set(null);
         this.revision.set(null);
