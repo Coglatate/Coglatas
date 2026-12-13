@@ -104,6 +104,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/aq/aq-event-analytics').then(module => module.AqEventAnalytics),
       },
       {
+        path: 'aq/manage/:eventId/feedback',
+        loadComponent: () => import('./features/aq/aq-event-feedback').then(module => module.AqEventFeedback),
+      },
+      {
         path: 'aq/manage/:eventId/exports',
         loadComponent: () => import('./features/aq/aq-event-exports').then(module => module.AqEventExports),
       },

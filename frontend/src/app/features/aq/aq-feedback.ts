@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Location } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -409,6 +409,8 @@ export class AqFeedbackDetail {
   private id = '';
   private actionsCursor?: string;
   private readonly focusExport = signal(false);
+  private readonly focusIndividual = signal(false);
+  private readonly individualHeading = viewChild<ElementRef<HTMLHeadingElement>>('individualHeading');
   private readonly exportHeading = viewChild<ElementRef<HTMLHeadingElement>>('exportHeading');
 
   constructor() {
@@ -422,6 +424,7 @@ export class AqFeedbackDetail {
     ).subscribe(id => {
       this.id = id;
       this.focusExport.set(route.snapshot.fragment === 'aq-feedback-export');
+      this.focusIndividual.set(route.snapshot.fragment === 'aq-feedback-individual');
       const state = (router.currentNavigation()?.extras.state ?? location.getState()) as {
         presentationFeedback?: { presentationId?: unknown; cursor?: unknown };
       } | null;
@@ -438,6 +441,14 @@ export class AqFeedbackDetail {
       this.focusExport.set(false);
       afterNextRender({ write: () => {
         if (this.exportHeading()?.nativeElement === heading) heading.focus();
+      } }, { injector: this.injector });
+    });
+    effect(() => {
+      const heading = this.individualHeading()?.nativeElement;
+      if (!this.focusIndividual() || !heading || this.loading() || this.failed()) return;
+      this.focusIndividual.set(false);
+      afterNextRender({ write: () => {
+        if (this.individualHeading()?.nativeElement === heading) heading.focus();
       } }, { injector: this.injector });
     });
     bindFeedbackRefresh(
@@ -969,7 +980,7 @@ export class AqFeedbackDetail {
   }
 }
 
-export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string, clear = refresh): void {
+export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => string | undefined, clear = refresh): void {
   const realtime = inject(RealtimeFacade);
   const destroy = inject(DestroyRef);
   const key = createLocalOpaqueId('aq');
@@ -980,12 +991,17 @@ export function bindFeedbackRefresh(refresh: () => void, presentationId?: () => 
     takeUntilDestroyed(destroy),
   ).subscribe(refresh);
   realtime.durableEvents$.pipe(
-    filter(event => event.eventType === 'Feedback.PresentationInvalidated.v1' &&
-      (!presentationId || presentationId() === event.aggregateId)),
+    filter(event => {
+      const id = presentationId?.();
+      return event.eventType === 'Feedback.PresentationInvalidated.v1' && (!id || id === event.aggregateId);
+    }),
     takeUntilDestroyed(destroy),
   ).subscribe(refresh);
   effect(() => {
-    if (realtime.initialSynchronizationSettled()) untracked(refresh);
+    if (realtime.initialSynchronizationSettled()) {
+      presentationId?.();
+      untracked(refresh);
+    }
   });
 }
 
@@ -997,12 +1013,18 @@ interface InboxEntry {
 interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedReportCount?: number }
 
 @Component({
+  selector: 'app-aq-feedback-inbox',
   imports: [RouterLink],
   styleUrl: './aq-page.css',
+  styles: '.aq-page.aq-feedback-inbox-embedded { padding: 0; margin-block-start: 1rem; }',
   template: `
-    <section [attr.lang]="i18n.localeTag()" class="aq-page">
-      <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
-      <h1>{{ copy.title }}</h1>
+    <section [attr.lang]="i18n.localeTag()" class="aq-page" [class.aq-feedback-inbox-embedded]="presentationId()" aria-labelledby="aq-feedback-inbox-heading">
+      @if (presentationId()) {
+        <h2 id="aq-feedback-inbox-heading">{{ copy.title }}</h2>
+      } @else {
+        <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
+        <h1 id="aq-feedback-inbox-heading">{{ copy.title }}</h1>
+      }
       <div class="aq-actions">
         <label>{{ copy.readStatus }}
           <select (change)="readFilter.set($any($event.target).value); load()">
@@ -1011,17 +1033,20 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
             <option value="read">{{ copy.read }}</option>
           </select>
         </label>
-        <label>{{ copy.reports }}
-          <select (change)="reportFilter.set($any($event.target).value); load()">
-            <option value="">{{ copy.all }}</option>
-            <option value="open">{{ copy.open }}</option>
-            <option value="resolved">{{ copy.resolved }}</option>
-          </select>
-        </label>
+        @if (!presentationId() || canFilterReports()) {
+          <label>{{ copy.reports }}
+            <select [value]="reportFilter()" (change)="reportFilter.set($any($event.target).value); load()">
+              <option value="">{{ copy.all }}</option>
+              <option value="open">{{ copy.open }}</option>
+              <option value="resolved">{{ copy.resolved }}</option>
+            </select>
+          </label>
+        }
         <button type="button" [disabled]="loading()" (click)="load()">{{ copy.refresh }}</button>
       </div>
       @if (loading()) { <p role="status">{{ copy.loading }}</p> }
       @if (failed()) { <p role="alert">{{ copy.failed }}</p> }
+      @if (denied()) { <p role="alert">{{ copy.individualUnavailable }}</p> }
       @if (inbox(); as data) {
         <p>
           {{ copy.unreadCount(i18n.formatNumber(data.unreadCount)) }}
@@ -1032,7 +1057,8 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
         <ul class="aq-list">
           @for (entry of data.items; track entry.submission.id) {
             <li>
-              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]">{{ copy.feedback }}</a>
+              <a [routerLink]="['/aq/feedback', entry.submission.presentationId]"
+                [fragment]="presentationId() ? 'aq-feedback-individual' : undefined">{{ copy.feedback }}</a>
               <p>
                 <time [attr.datetime]="entry.submission.submittedAt">{{ i18n.formatDateTime(entry.submission.submittedAt, dateOptions) }}</time>
                 · {{ entry.readerState.isRead ? copy.read : copy.unread }}
@@ -1052,6 +1078,7 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
   `,
 })
 export class AqFeedbackInbox {
+  readonly presentationId = input<string>();
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);
@@ -1068,40 +1095,73 @@ export class AqFeedbackInbox {
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
   protected readonly busy = signal(false);
+  protected readonly denied = signal(false);
+  protected readonly canFilterReports = signal(false);
   private generation = 0;
+  private readRequest?: Subscription;
+  private mutationRequest?: Subscription;
 
   constructor() {
-    bindFeedbackRefresh(() => this.load());
+    bindFeedbackRefresh(() => this.load(), () => this.presentationId(), () => {
+      if (this.presentationId()) {
+        this.readRequest?.unsubscribe();
+        this.mutationRequest?.unsubscribe();
+        ++this.generation;
+        this.inbox.set(null);
+        this.loading.set(false);
+        this.busy.set(false);
+        this.failed.set(false);
+        this.denied.set(true);
+        this.canFilterReports.set(false);
+        this.readFilter.set('');
+        this.reportFilter.set('');
+      } else {
+        this.load();
+      }
+    });
   }
 
   protected load(cursor?: string): void {
     const generation = ++this.generation;
+    const presentation = this.presentationId();
+    this.readRequest?.unsubscribe();
     this.loading.set(true);
     this.failed.set(false);
+    this.denied.set(false);
     if (!cursor) this.inbox.set(null);
     const params: Record<string, string> = {};
+    if (presentation) params['presentationId'] = presentation;
     if (cursor) params['cursor'] = cursor;
     if (this.readFilter()) params['isRead'] = this.readFilter() === 'read' ? 'true' : 'false';
     if (this.reportFilter()) params['reportStatus'] = this.reportFilter();
-    this.api.read<InboxPage>('feedback/inbox', params).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.readRequest = this.api.read<InboxPage>('feedback/inbox', params).pipe(
+      map(data => {
+        if (presentation && data.items.some(row => row.submission.presentationId !== presentation)) {
+          throw new Error('Unexpected presentation feedback response.');
+        }
+        return data;
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: data => {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || presentation !== this.presentationId()) return;
         this.inbox.set(cursor ? { ...data, items: [...this.inbox()?.items ?? [], ...data.items] } : data);
+        this.canFilterReports.set(data.unresolvedReportCount !== undefined);
         this.loading.set(false);
       },
-      error: () => {
-        if (generation !== this.generation) return;
+      error: error => {
+        if (generation !== this.generation || presentation !== this.presentationId()) return;
         this.inbox.set(null);
         this.loading.set(false);
-        this.failed.set(true);
+        this.handleFailure(error);
       },
     });
   }
 
   protected toggle(entry: InboxEntry): void {
-    if (this.busy()) return;
+    if (this.busy() || !this.inbox()?.items.includes(entry)) return;
     this.busy.set(true);
-    this.api.command('PATCH', 'feedback/submissions/' + aqSegment(entry.submission.id) + '/read-state', {
+    this.mutationRequest = this.api.command('PATCH', 'feedback/submissions/' + aqSegment(entry.submission.id) + '/read-state', {
       isRead: !entry.readerState.isRead,
       observedRevision: entry.readerState.observedRevision,
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -1109,11 +1169,22 @@ export class AqFeedbackInbox {
         this.busy.set(false);
         this.load();
       },
-      error: () => {
+      error: error => {
         this.busy.set(false);
         this.inbox.set(null);
-        this.failed.set(true);
+        this.handleFailure(error);
       },
     });
+  }
+
+  private handleFailure(error: unknown): void {
+    const { httpStatus } = normalizeApiError(error);
+    const denied = !!this.presentationId() && (httpStatus === 401 || httpStatus === 403 || httpStatus === 404);
+    this.denied.set(denied);
+    this.failed.set(!denied);
+    if (denied) {
+      this.canFilterReports.set(false);
+      this.reportFilter.set('');
+    }
   }
 }

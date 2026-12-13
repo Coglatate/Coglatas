@@ -170,6 +170,15 @@ describe('AQ historical answer labels', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
+
+  it('focuses the linked individual response section after the authorized presentation loads', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation#aq-feedback-individual');
+    await harness.fixture.whenStable();
+    const heading = harness.routeNativeElement!.querySelector('#aq-feedback-individual');
+    expect(heading).not.toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
   it.each(['/feedback/presentation', '/inbox'])('shows published choice labels and omits internal keys on %s', async path => {
     const harness = await RouterTestingHarness.create(path);
     const text = harness.routeNativeElement?.textContent;

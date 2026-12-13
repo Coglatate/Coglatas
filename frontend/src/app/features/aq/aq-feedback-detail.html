@@ -69,7 +69,7 @@
       [attr.aria-busy]="loading()"
     >
       <header class="aq-feedback-section-header">
-        <h2 id="aq-feedback-individual" tabindex="-1">{{ copy.individual }}</h2>
+        <h2 #individualHeading id="aq-feedback-individual" tabindex="-1">{{ copy.individual }}</h2>
       </header>
       @if (questionFilters().length) {
         <div class="aq-feedback-filter">
