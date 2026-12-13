@@ -128,6 +128,12 @@ export class AqDesignPreview {
     }
   }
 
+  protected setAppearanceColor(role: ColorRole, control: HTMLInputElement): void {
+    if (control.reportValidity() && /^#[0-9a-f]{6}$/iu.test(control.value)) {
+      this.editAppearance(role, control.value.toUpperCase());
+    }
+  }
+
   protected editAppearance<K extends keyof AqCustomTheme>(key: K, value: AqCustomTheme[K]): void {
     const appearance = this.appearance();
     if (appearance?.publicThemePreset === 'custom') {

@@ -26,7 +26,8 @@
           <legend>{{ copy.customize }}</legend>
           @for (role of colorRoles; track role) {
             <label>{{ copy[role] }}
-              <input type="color" [value]="effectiveTheme()[role]" (change)="editAppearance(role, $any($event.target).value.toUpperCase())">
+              <input type="color" required pattern="#[0-9A-Fa-f]{6}" [value]="effectiveTheme()[role]" #color
+                (change)="setAppearanceColor(role, color)">
             </label>
           }
           <label>{{ copy.font }}

@@ -107,7 +107,9 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const appearanceSaved = page.waitForResponse(response => response.request().method() === 'PUT' &&
     new URL(response.url()).pathname === formPath + '/question-draft' &&
     response.request().postDataJSON()?.appearance?.customTheme?.actionBackground === '#143C75');
-  await design.getByLabel('送信ボタンの背景色', { exact: true }).fill('#143c75');
+  const accent = design.getByLabel('送信ボタンの背景色', { exact: true });
+  await accent.fill('#143c75');
+  await accent.blur();
   expect(await read(await appearanceSaved, 200)).toMatchObject({ customTheme: { actionBackground: '#143C75' } });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(editorUrl + '?view=design');
