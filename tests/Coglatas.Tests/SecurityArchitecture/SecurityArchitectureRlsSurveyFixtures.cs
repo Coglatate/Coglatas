@@ -30,21 +30,37 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         typeof(PublishedSurveySchemaField),
         typeof(SharedTeacherFeedback),
         typeof(SubmissionIdempotency),
+        typeof(SurveyBranchReviewSnapshot),
         typeof(SurveyCampaign),
+        typeof(SurveyCommonBranchGraphVersion),
+        typeof(SurveyEventAppearance),
+        typeof(SurveyEventReceptionNoticeSequence),
+        typeof(SurveyFeedbackExportArtifactReservation),
+        typeof(SurveyFeedbackExportStoredGrant),
         typeof(SurveyFeedbackExportGrant),
         typeof(SurveyFeedbackExportRequest),
         typeof(SurveyProgramEntry),
         typeof(SurveyPublicCode),
+        typeof(SurveyQuestionDraft),
+        typeof(SurveyReceptionNoticeSubscription),
+        typeof(SurveyReceptionStopNoticeIntent),
+        typeof(SurveyWorkspaceAppearance),
         typeof(SurveyRespondentIdentity),
         typeof(SurveyTarget),
+        typeof(SurveyTestPublicationBinding),
+        typeof(SurveyTemplate),
+        typeof(SurveyTemplateInstantiation),
+        typeof(SurveyTemplateVersion),
         typeof(TargetQuestionSetVersion),
         typeof(TeacherPrivateNote)
     ];
 
     private sealed record SurveySourceRows(
-        IReadOnlyList<AuditableEntity> Rows, SurveyTarget PublishedTarget, User FeedbackRecipient);
+        IReadOnlyList<Entity> Rows, SurveyTarget PublishedTarget, User FeedbackRecipient);
 
-    private static SurveySourceRows CreateSurveySourceRows(Dictionary<string, object> rows, Guid tenant)
+    private static SurveySourceRows CreateSurveySourceRows(
+        Dictionary<string, object> rows, Guid tenant, bool hasQuestionDrafts, bool hasArtifactReservations,
+        bool hasStoredGrants)
     {
         var project = (Project)rows["projects"];
         var user = (User)rows["users"];
@@ -107,7 +123,40 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         foreach (var entity in entities)
             entity.CreatedAt = startsAt;
         publishedTarget.CreatedAt = target.CreatedAt;
-        return new SurveySourceRows(entities, publishedTarget, recipient);
+        var draft = SurveyQuestionDraft.Create(definition);
+        draft.ReplaceQuestions([field]);
+        var sourceRows = new List<Entity>(entities);
+        if (hasQuestionDrafts)
+            sourceRows.Add(draft);
+        if (hasArtifactReservations)
+        {
+            // One canonical relation probe, not a complete package. The export
+            // execution tests separately verify atomic four-format reservation.
+            var export = entities.OfType<SurveyFeedbackExportRequest>().Single();
+            var now = submission.SubmittedAtUtc;
+            var claim = SurveyFeedbackExportExecution.Queue(export, now)
+                .TryClaim(now, TimeSpan.FromMinutes(1))
+                ?? throw new InvalidOperationException("The synthetic export claim could not be acquired.");
+            var claimToken = claim.ClaimToken!.Value;
+            var manifests = Enum.GetValues<SurveyFeedbackExportArtifactFormat>().Select(format =>
+                new SurveyFeedbackExportArtifactManifest(tenant, export.Id, claimToken, format,
+                    Guid.NewGuid(), 100, SurveyDigest(tenant, "artifact-" + format), export.SourceDigest)).ToArray();
+            var reserved = SurveyFeedbackExportArtifactReservation.TryReserve(claim, claimToken, now, manifests)
+                ?? throw new InvalidOperationException("The synthetic export reservations are invalid.");
+            sourceRows.Add(reserved.Single(item => item.Format == SurveyFeedbackExportArtifactFormat.Csv));
+            if (hasStoredGrants)
+            {
+                // Bind the synthetic relation probe to the same request and
+                // claim. Grant admission itself is exercised by native AQ tests.
+                var ready = claim.TryComplete(claimToken, now, manifests)
+                    ?? throw new InvalidOperationException("The synthetic export completion is invalid.");
+                var storedGrant = SurveyFeedbackExportStoredGrant.TryIssue(Guid.NewGuid(), ready,
+                    SurveyDigest(tenant, "stored-grant-manifest"), "rls-fixture-receipt", now, now.AddSeconds(30))
+                    ?? throw new InvalidOperationException("The synthetic export stored grant is invalid.");
+                sourceRows.Add(storedGrant);
+            }
+        }
+        return new SurveySourceRows(sourceRows, publishedTarget, recipient);
     }
 
     private static IReadOnlyList<AuditableEntity> CreateFeedbackSourceRows(Guid tenant, ActivityEvent activityEvent,

@@ -348,8 +348,8 @@ global_json = JSON.parse((ROOT / 'global.json').read)
 sdk = global_json.fetch('sdk', {})
 sdk_version = sdk['version']
 stable_sdk = sdk_version.is_a?(String) && sdk_version.match?(/\A10\.0\.\d{3}\z/)
-ga11_sdk = sdk_version == '11.0.100'
-abort('SDK must pin stable .NET 10 or exact .NET 11 GA') unless
+ga11_sdk = sdk_version == '11.0.101'
+abort('SDK must pin stable .NET 10 or exact .NET 11 servicing candidate') unless
   (stable_sdk || ga11_sdk) && sdk['rollForward'] == 'disable' && sdk['allowPrerelease'] == false
 
 root_npm = JSON.parse((ROOT / 'package.json').read)

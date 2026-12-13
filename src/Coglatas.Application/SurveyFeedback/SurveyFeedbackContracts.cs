@@ -47,7 +47,8 @@ public sealed record FeedbackValueSnapshot(
     string ValueJson,
     bool IsHidden,
     long VisibilityVersionNo = 1,
-    string? Label = null);
+    string? Label = null,
+    string? OptionsJson = null);
 
 public sealed record SurveyFeedbackSnapshot(
     Guid Id,
@@ -61,16 +62,20 @@ public sealed record FeedbackAnswer(
     string Visibility,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Value,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? VisibilityVersionNo,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string?>? ChoiceLabels = null);
 
 public sealed record FeedbackRow(Guid Id, Guid PresentationId, DateTimeOffset SubmittedAt,
     IReadOnlyList<FeedbackAnswer> Answers);
 
-public sealed record FeedbackOptionCount(string OptionKey, long Responses);
+public sealed record FeedbackOptionCount(string OptionKey, long Responses,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null);
 
 public sealed record FeedbackQuestionSummary(string FieldKey, long Denominator,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FeedbackOptionCount>? Distribution,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Mean);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Mean,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackNumericStatistics? Statistics = null);
 
 public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions);
 
@@ -88,7 +93,7 @@ public interface ISurveyFeedbackRepository
     Task<IReadOnlyList<Guid>> GetActiveGrantIssuersAsync(Guid tenantId, Guid presentationId, Guid userId,
         DateTimeOffset now, CancellationToken cancellationToken);
     Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        string visibility, FeedbackPagePosition? after, int take, CancellationToken cancellationToken);
+        string visibility, FeedbackPagePosition? after, int take, string? versionRef, CancellationToken cancellationToken);
     Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        CancellationToken cancellationToken);
+        string? versionRef, CancellationToken cancellationToken);
 }
