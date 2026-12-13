@@ -79,6 +79,10 @@ export const routes: Routes = [
         loadComponent: () => import('./features/aq/aq-presentation-detail').then(module => module.AqPresentationDetail),
       },
       {
+        path: 'aq/manage/:eventId/general',
+        loadComponent: () => import('./features/aq/aq-event-general').then(module => module.AqEventGeneral),
+      },
+      {
         path: 'aq/manage/:eventId/schedule',
         loadComponent: () => import('./features/aq/aq-event-schedule').then(module => module.AqEventSchedule),
       },

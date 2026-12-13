@@ -7,6 +7,7 @@
     <a routerLink="/aq/feedback">{{ managementCopy().feedback }}</a>
     @if (eventScope(); as scope) {
       @if (scope.id === id) {
+        <a [routerLink]="['/aq/manage', id, 'general']">{{ managementCopy().general }}</a>
         <a [routerLink]="['/aq/manage', id, 'schedule']">{{ managementCopy().schedule }}</a>
         @if (data()) {
           <a [routerLink]="['/aq/manage', id, 'reception']">{{ receptionCopy.eventReception }}</a>
