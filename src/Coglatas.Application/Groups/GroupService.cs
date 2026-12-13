@@ -1,5 +1,6 @@
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -10,6 +11,7 @@ public sealed class GroupService(
     IWorkspaceRepository workspaces,
     IUserRepository users,
     IGroupAuthorizationService authorization,
+    IWorkspaceAuthorizationService workspaceAuthorization,
     ICurrentUser currentUser,
     IClock clock,
     IAuditLogger auditLogger,
@@ -18,21 +20,9 @@ public sealed class GroupService(
     public async Task<Result<IReadOnlyList<GroupListItemResponse>>> ListByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (!TryCurrentUser(out var userId) ||
-            (currentUser.SystemRole != SystemRole.SystemAdmin &&
-             await workspaces.GetMemberAsync(workspaceId, userId, cancellationToken) is not { Status: MembershipStatus.Active }))
+            !await workspaceAuthorization.CanViewWorkspace(userId, workspaceId, cancellationToken))
         {
             return Result<IReadOnlyList<GroupListItemResponse>>.Failure("Workspace not found.");
-        }
-
-        if (currentUser.SystemRole != SystemRole.SystemAdmin)
-        {
-            // Mirror WorkspaceAuthorizationService.CanViewWorkspace: a soft-deleted workspace is
-            // inaccessible to members even when their membership rows remain Active.
-            var workspace = await workspaces.GetByIdAsync(workspaceId, cancellationToken);
-            if (workspace is null || workspace.DeletedAt.HasValue || workspace.Status == WorkspaceStatus.Deleted)
-            {
-                return Result<IReadOnlyList<GroupListItemResponse>>.Failure("Workspace not found.");
-            }
         }
 
         var items = await groups.ListByWorkspaceAsync(workspaceId, cancellationToken);

@@ -1,6 +1,7 @@
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Groups;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
@@ -155,8 +156,10 @@ public sealed partial class GroupServiceUpdateValidationTests
             OldParent = oldParent; NewParent = newParent; Subject = subject; ForeignParent = foreignParent;
             Actor = new Actor(user.Id);
             Unit = new CountingUnitOfWork(context);
-            Service = new GroupService(new GroupRepository(context), new WorkspaceRepository(context),
-                new UserRepository(context), Authorization, Actor, new FixedClock(), Audit, Unit);
+            var workspaces = new WorkspaceRepository(context);
+            var users = new UserRepository(context);
+            Service = new GroupService(new GroupRepository(context), workspaces, users, Authorization,
+                new WorkspaceAuthorizationService(users, workspaces), Actor, new FixedClock(), Audit, Unit);
         }
 
         public static async Task<Fixture> CreateAsync(string? connection)
@@ -229,7 +232,7 @@ public sealed partial class GroupServiceUpdateValidationTests
         public Guid? UserId => userId;
         public Guid? SessionId => null;
         public string? Email => null;
-        public SystemRole? SystemRole => null;
+        public SystemRole? SystemRole { get; set; }
         public bool IsAuthenticated { get; set; } = true;
     }
 

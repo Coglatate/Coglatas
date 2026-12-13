@@ -23,7 +23,33 @@ public sealed partial class GroupServiceUpdateValidationTests
     private static async Task AssertGroupListingWorkspaceDeletionAsync(string? connection)
     {
         await using var fixture = await Fixture.CreateAsync(connection);
+        async Task AssertHiddenAsync(Guid workspaceId)
+        {
+            var denied = await fixture.Service.ListByWorkspaceAsync(workspaceId);
+            Assert.False(denied.IsSuccess);
+            Assert.Null(denied.Value);
+            Assert.Equal("Workspace not found.", denied.Error);
+        }
+
+        fixture.Workspace.Status = WorkspaceStatus.Archived;
+        await fixture.Context.SaveChangesAsync();
+        await AssertHiddenAsync(fixture.Workspace.Id);
+
+        fixture.Actor.SystemRole = SystemRole.SystemAdmin;
+        fixture.User.SystemRole = SystemRole.SystemAdmin;
+        await fixture.Context.SaveChangesAsync();
+        await AssertHiddenAsync(Guid.NewGuid());
+        await AssertHiddenAsync(fixture.Workspace.Id);
+
         fixture.Workspace.Status = WorkspaceStatus.Active;
+        await fixture.Context.SaveChangesAsync();
+        var admin = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(admin.IsSuccess);
+        Assert.NotNull(admin.Value);
+        Assert.Contains(admin.Value, group => group.Id == fixture.Subject.Id);
+
+        fixture.Actor.SystemRole = SystemRole.User;
+        fixture.User.SystemRole = SystemRole.User;
         fixture.Context.WorkspaceMembers.Add(new WorkspaceMember
         {
             WorkspaceId = fixture.Workspace.Id, UserId = fixture.User.Id,
@@ -44,7 +70,20 @@ public sealed partial class GroupServiceUpdateValidationTests
         Assert.NotNull(archived.Value);
         Assert.Contains(archived.Value, group => group.Id == fixture.Subject.Id);
 
+        fixture.Actor.SystemRole = SystemRole.SystemAdmin;
+        fixture.User.SystemRole = SystemRole.SystemAdmin;
+        await fixture.Context.SaveChangesAsync();
+        var archivedAdmin = await fixture.Service.ListByWorkspaceAsync(fixture.Workspace.Id);
+        Assert.True(archivedAdmin.IsSuccess);
+        Assert.NotNull(archivedAdmin.Value);
+        Assert.Contains(archivedAdmin.Value, group => group.Id == fixture.Subject.Id);
+
         fixture.Workspace.Status = WorkspaceStatus.Deleted;
+        await fixture.Context.SaveChangesAsync();
+        await AssertHiddenAsync(fixture.Workspace.Id);
+
+        fixture.Actor.SystemRole = SystemRole.User;
+        fixture.User.SystemRole = SystemRole.User;
         await fixture.Context.SaveChangesAsync();
         var membership = await fixture.Context.WorkspaceMembers.AsNoTracking().SingleAsync(member =>
             member.WorkspaceId == fixture.Workspace.Id && member.UserId == fixture.User.Id);
