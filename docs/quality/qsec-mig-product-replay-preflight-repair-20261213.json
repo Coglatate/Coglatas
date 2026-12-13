@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "status": "PRODUCT_REPLAY_CONTRACT_DRIFT_REPAIRED_REQUALIFICATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-13",
+  "sourceSha": "4bcbb579542650b38a37abec509405746fbec018",
+  "treeSha": "9e7c7c485c849ac04b4695daa4accf1f9c16e5d4",
+  "baseSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+  "failedReplay": {
+    "runId": 49045645157,
+    "windows": {
+      "jobId": 150862272700,
+      "passedTests": 161,
+      "status": "SUCCESS",
+      "artifactId": 16646827514
+    },
+    "linux": {
+      "jobId": 150863843546,
+      "backendPassed": 5082,
+      "angularPassed": 2650,
+      "trxVerification": "SUCCESS",
+      "productEvidenceControls": "FAIL_1_OF_12",
+      "artifactId": 16648850618,
+      "angularArtifactId": 16648332454,
+      "combinedReceipt": "NOT_CREATED"
+    },
+    "artifactBytesIndependentlyVerified": false,
+    "rootCause": "Prior comparison SHA update did not update exact workflow parity test fixture."
+  },
+  "qualification": {
+    "runId": 49045645197,
+    "passedJobs": 6,
+    "failedJobs": 2,
+    "toolingFailureJob": 150862273194,
+    "lintFailureJob": 150862273166
+  },
+  "lint": {
+    "candidateRunId": 49045645226,
+    "eslintFindings": 95012,
+    "stylelintFindings": 3036,
+    "overCeilingRules": 133,
+    "mainEslintFindings": 95114,
+    "mainStylelintFindings": 3485,
+    "mainOverCeilingRules": 170,
+    "ruleUnion": 200,
+    "sharedRuleIncreases": 0,
+    "sharedCeilingMismatches": 0,
+    "source": "hosted rule rows, no independent native archive validation",
+    "absoluteStatus": "FAIL"
+  },
+  "repair": {
+    "fixedExpectedBase": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+    "exactParityPreserved": true,
+    "preflight": "Both canonical and temporary workflow execute existing full product evidence control suite on Windows before product restore/build/instrumentation; Linux post-collection check retained.",
+    "staticParityChecked": true,
+    "negativeParityControls": {
+      "wrongBaseRejected": true,
+      "removedPreflightRejected": true,
+      "unrelatedTimeoutChangeRejected": true
+    },
+    "localPythonSuite": "NOT_EXECUTED",
+    "hostedValidation": "PENDING"
+  },
+  "pythonProductCoverageTarget": false,
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO"
+}

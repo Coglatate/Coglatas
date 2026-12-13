@@ -27,6 +27,12 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
         self.assertIn('--filter "Portability=CrossPlatform"', source)
         self.assertIn('--collect "XPlat Code Coverage;Format=opencover"', source)
         self.assertIn("python3 -B scripts/ci/verify_product_coverage_evidence.py", source)
+        # Refuse workflow drift before restoring or instrumenting product binaries.
+        preflight = "      - name: Fail fast on product evidence contract drift\n        run: python -B scripts/ci/test-product-coverage-evidence.py"
+        self.assertEqual(source.count(preflight), 1)
+        self.assertLess(source.index("      - name: Set up Python for original report verification"), source.index(preflight))
+        self.assertLess(source.index(preflight), source.index("      - name: Restore and freshly build revision-stamped Windows binaries"))
+        self.assertIn("      - name: Test product scope and evidence refusal controls\n        run: python3 -B scripts/ci/test-product-coverage-evidence.py", source)
         for forbidden in ("coverage run", "NODE_V8_COVERAGE", "COVERAGE_PROCESS_START",
                           "artifacts/sonar-python/", "artifacts/sonar-gcp/", "secrets.",
                           "github/codeql-action/init", "github/codeql-action/analyze",
@@ -41,7 +47,7 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
             ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
             ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"", 1),
             ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
-            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"13fbd61d8d4d6710558bbcabad7f38b7901c316d\"", 1),
+            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"a84edc9174300b1880b90af8765a36bac9dd89fb\"", 1),
             ("# Product-only evidence; not a required gate or release authorization.",
              "# Temporary exact-branch, path-triggered replay; remove before Main merge.\n"
              "# Product-only evidence; not a required gate or release authorization.", 1),

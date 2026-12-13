@@ -50,6 +50,9 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Fail fast on product evidence contract drift
+        run: python -B scripts/ci/test-product-coverage-evidence.py
+
       - name: Set up Node for the existing portable cohort contract
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
