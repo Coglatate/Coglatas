@@ -1633,7 +1633,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
 
     const feedbackUrl = `/app/aq/feedback/${presentation.id}`;
     const feedbackPath = `${core}/presentations/${presentation.id}`;
-    await page.goto(managementUrl + '/analytics', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('navigation', { name: '発表イベントのナビゲーション' }).getByRole('link', { name: '分析', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'イベント分析', exact: true })).toBeVisible();
     const analyticsRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
@@ -1642,7 +1642,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('heading', { name: 'Choose a workshop', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'イベントのエクスポート', exact: true })).toBeVisible();
 
-    await page.goto(managementUrl + '/feedback', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: 'イベントのフィードバック', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'イベントのフィードバック', exact: true })).toBeVisible();
     const inboxRead = observe(page, 'GET', core + '/feedback/inbox');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
@@ -1652,7 +1652,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('region', { name: 'レビュー受信箱' }).getByText('Engineering', { exact: true })).toBeVisible();
 
     const summaryRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
-    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('region', { name: 'レビュー受信箱' }).getByRole('link', { name: '発表のフィードバック', exact: true }).click();
     expect(await readData<{ responses: number }>(await summaryRead, 200)).toMatchObject({ responses: 1 });
     await expect(page.locator('.aq-response-total')).toHaveText('回答数 1');
     const responseRow = page.getByRole('listitem').filter({ has: page.locator('time') });

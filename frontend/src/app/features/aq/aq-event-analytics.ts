@@ -13,7 +13,7 @@ interface Summary { responses: number; questions: QuestionSummary[] }
 
 const copy = {
   en: {
-    title: 'Event analytics', back: 'Event management', exports: 'Event exports',
+    title: 'Event analytics', back: 'Event management', exports: 'Event exports', eventFeedback: 'Event feedback',
     selector: 'Presentation', choose: 'Select a presentation', more: 'Show more presentations',
     loading: 'Loading event analytics…', unavailable: 'Event analytics are unavailable.',
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
@@ -21,7 +21,7 @@ const copy = {
     responses: 'Responses', noQuestions: 'No question summaries are available.', feedback: 'Open presentation feedback',
   },
   ja: {
-    title: 'イベント分析', back: 'イベント管理', exports: 'イベントのエクスポート',
+    title: 'イベント分析', back: 'イベント管理', exports: 'イベントのエクスポート', eventFeedback: 'イベントのフィードバック',
     selector: '発表', choose: '発表を選択', more: '他の発表を表示',
     loading: 'イベント分析を読み込んでいます…', unavailable: 'イベント分析を取得できません。',
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',

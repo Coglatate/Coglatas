@@ -2,6 +2,7 @@
   <div class="aq-actions">
     <a [routerLink]="['/aq/manage', eventId()]">{{ labels().back }}</a>
     @if (event()) {
+      <a [routerLink]="['/aq/manage', eventId(), 'feedback']">{{ labels().eventFeedback }}</a>
       <a [routerLink]="['/aq/manage', eventId(), 'exports']">{{ labels().exports }}</a>
     }
   </div>

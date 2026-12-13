@@ -56,7 +56,7 @@ export class AqEventFeedback {
       this.clear();
       this.unavailable.set(true);
     }));
-    this.destroy.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('event-feedback-catch-up'), () => this.load()));
+    this.destroy.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('event-feedback-catch-up'), () => this.load(true)));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => (params.get('eventId') ?? '').toLowerCase()),
       distinctUntilChanged(),
@@ -68,10 +68,11 @@ export class AqEventFeedback {
     });
   }
 
-  protected load(): Promise<void> {
+  protected load(keepSelection = false): Promise<void> {
     const eventId = this.eventId();
     if (!eventId) return Promise.resolve();
-    this.clear();
+    if (keepSelection) this.request?.unsubscribe();
+    else this.clear();
     this.loading.set(true);
     return new Promise(resolve => {
       this.request = forkJoin({ event: this.api.eventScope(eventId), page: this.readPage() })
@@ -79,14 +80,17 @@ export class AqEventFeedback {
           next: ({ event, page }) => {
             this.loading.set(false);
             if (event.id !== eventId) {
+              this.clear();
               this.unavailable.set(true);
               return;
             }
             this.event.set(event);
             this.acceptPage(page, eventId);
+            this.select(this.selected()?.id ?? '');
+            this.unavailable.set(false);
           },
           error: () => {
-            this.loading.set(false);
+            this.clear();
             this.unavailable.set(true);
           },
         });
@@ -125,7 +129,7 @@ export class AqEventFeedback {
   }
 
   private acceptPage(page: Page<AqFeedbackWorkspaceRef>, eventId: string, cursor?: string): void {
-    const byId = new Map(this.presentations().map(row => [row.id, row]));
+    const byId = new Map((cursor ? this.presentations() : []).map(row => [row.id, row]));
     for (const { presentation } of page.items) {
       if (presentation.eventId === eventId) byId.set(presentation.id, presentation);
     }
