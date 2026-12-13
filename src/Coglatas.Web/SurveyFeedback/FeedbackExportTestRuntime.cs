@@ -37,7 +37,10 @@ public static class FeedbackExportTestRuntime
 
         FeedbackExportRequestHosting.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
         if (creationMode == FeedbackExportCreationMode.Durable)
+        {
             services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
+            services.AddScoped<WorkspaceSurveyExportRuntime>();
+        }
         FeedbackExportRequestHosting.AddRuntime(services, creationMode);
     }
 }

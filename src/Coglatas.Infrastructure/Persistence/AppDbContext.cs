@@ -89,6 +89,7 @@ public sealed class AppDbContext(
     public DbSet<EventFeedbackSettings> EventFeedbackSettings => Set<EventFeedbackSettings>();
     public DbSet<PresentationFeedbackSettings> PresentationFeedbackSettings => Set<PresentationFeedbackSettings>();
     public DbSet<SurveyCampaign> SurveyCampaigns => Set<SurveyCampaign>();
+    public DbSet<WorkspaceSurveyPublication> WorkspaceSurveyPublications => Set<WorkspaceSurveyPublication>();
     public DbSet<SurveyTarget> SurveyTargets => Set<SurveyTarget>();
     public DbSet<SurveyProgramEntry> SurveyProgramEntries => Set<SurveyProgramEntry>();
     public DbSet<TargetQuestionSetVersion> TargetQuestionSetVersions => Set<TargetQuestionSetVersion>();

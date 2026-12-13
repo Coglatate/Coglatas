@@ -649,7 +649,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             values.Select(row => row.FormSubmissionId).Order());
 
         var receipts = await db.Set<SubmissionIdempotency>()
-            .Where(row => Enumerable.Contains(targetIds, row.SurveyTargetId)).OrderBy(row => row.FormSubmissionId)
+            .Where(row => row.SurveyTargetId.HasValue && Enumerable.Contains(targetIds, row.SurveyTargetId.Value))
+            .OrderBy(row => row.FormSubmissionId)
             .Select(row => new
             {
                 row.Id, row.FormSubmissionId, row.SurveyTargetId, row.KeyDigest, row.IntentDigest,

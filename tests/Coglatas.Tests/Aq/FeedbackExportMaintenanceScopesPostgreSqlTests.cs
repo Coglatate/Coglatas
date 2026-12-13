@@ -24,7 +24,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
                 var presentationId = await seed.Set<SurveyFeedbackExportRequest>()
                     .Where(row => row.Id == expiring.ExportRequestId)
                     .Select(row => row.PresentationId).SingleAsync(token);
-                var request = SurveyFeedbackExportRequest.Prepare(Guid.NewGuid(), tenant, presentationId,
+                var request = SurveyFeedbackExportRequest.Prepare(Guid.NewGuid(), tenant, Assert.IsType<Guid>(presentationId),
                     requester, "aggregate", "[\"questionLabel\"]", SourceDigest,
                     "synthetic-maintenance-scope", expiry);
                 seed.Add(request);
