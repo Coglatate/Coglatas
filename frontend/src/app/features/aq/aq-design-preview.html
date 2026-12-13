@@ -30,18 +30,24 @@
             </label>
           }
           <label>{{ copy.font }}
-            <select [value]="effectiveTheme().font" (change)="editAppearance('font', $any($event.target).value)">
-              @for (option of fontOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+            <select (change)="editAppearance('font', $any($event.target).value)">
+              @for (option of fontOptions; track option) {
+                <option [value]="option" [selected]="effectiveTheme().font === option">{{ copy[option] }}</option>
+              }
             </select>
           </label>
           <label>{{ copy.corners }}
-            <select [value]="effectiveTheme().radius" (change)="editAppearance('radius', $any($event.target).value)">
-              @for (option of radiusOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+            <select (change)="editAppearance('radius', $any($event.target).value)">
+              @for (option of radiusOptions; track option) {
+                <option [value]="option" [selected]="effectiveTheme().radius === option">{{ copy[option] }}</option>
+              }
             </select>
           </label>
           <label>{{ copy.spacing }}
-            <select [value]="effectiveTheme().spacing" (change)="editAppearance('spacing', $any($event.target).value)">
-              @for (option of spacingOptions; track option) { <option [value]="option">{{ copy[option] }}</option> }
+            <select (change)="editAppearance('spacing', $any($event.target).value)">
+              @for (option of spacingOptions; track option) {
+                <option [value]="option" [selected]="effectiveTheme().spacing === option">{{ copy[option] }}</option>
+              }
             </select>
           </label>
         </fieldset>
@@ -113,7 +119,7 @@
       }
     </div>
     <div class="preview-surface" [attr.data-preset]="appearance() ? appearance()?.publicThemePreset : preset()" [class.preview-tablet]="viewport() === 'tablet'"
-      [class.preview-phone]="viewport() === 'phone'"
+      [class.preview-phone]="viewport() === 'phone'" [class.design-surface]="editingDesign() || publishedStylePreview()"
       [aqSurveyTheme]="effectiveTheme()">
       <h4>{{ title() || copy.title }}</h4>
       @if (visibleDescription().trim()) {

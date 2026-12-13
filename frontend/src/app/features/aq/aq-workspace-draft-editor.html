@@ -198,15 +198,15 @@
     </div>
     @if (activeView() === 'design') {
       <section [attr.aria-label]="copy().design">
-        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
-          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
-          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)" />
         <div class="aq-actions">
           <button type="button" [disabled]="editingBlocked() || !undoStack().length" (click)="undo()">{{ copy().undoDesign }}</button>
           <button type="button" [disabled]="editingBlocked() || !redoStack().length" (click)="redo()">{{ copy().redoDesign }}</button>
           <button type="button" [disabled]="busy() || editingBlocked() || !changed() || invalid() || customAppearanceInvalid()"
             (click)="save($event)">{{ copy().save }}</button>
         </div>
+        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)" />
       </section>
     }
     @if (fields().length) {
