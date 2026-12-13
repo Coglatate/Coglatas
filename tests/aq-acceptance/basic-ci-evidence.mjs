@@ -6,6 +6,7 @@ export const suites = Object.freeze({
     'issues and revokes Workspace survey access through Tenant grant administration',
     'renders pinned public sections and distributes the authorized target QR',
     'publishes reviewed Event branching and submits both pinned respondent paths',
+    'reschedules an Event and reorders its presentation agenda',
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',

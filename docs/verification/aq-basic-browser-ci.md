@@ -7,8 +7,8 @@ Events, forms, public program, survey links and feedback are created through
 existing authorized HTTP routes. Only the Test stack enables public surveys.
 No new production seed or endpoint is introduced.
 
-The fixed manifest runs eleven cases in Chromium and WebKit mobile
-viewport projects (22 executions). It includes four authoring, QR, and template cases and one
+The fixed manifest runs twelve cases in Chromium and WebKit mobile
+viewport projects (24 executions). It includes four authoring, QR, and template cases and one
 first-use case where a newly invited Tenant member receives an explicit
 Workspace creation grant, creates a Workspace and Project, and edits the
 Event and Survey metadata with Workspace grants issued by a separate
@@ -20,6 +20,7 @@ a distinct multi-Tenant fixture;
 it is not deleted or weakened, and this single-Tenant lane does not claim it.
 The Event branching case reviews and publishes a pinned composition through the operator UI,
 then verifies the supplemental path and abandonment of supplemental answers in the respondent UI.
+The Event Schedule case edits Event dates and reschedules a presentation in the agenda, then verifies the saved order after reload.
 
 The report validator rejects missing cases, retries, skips, unexpected results,
 duplicates and runner errors. The host requires successful harness cleanup
@@ -33,7 +34,7 @@ storage. The test creates the Workspace,
 grants operator capabilities and completes the Survey and respondent
 operations through the UI.
 
-The canonical changed-file router selects basic (22 cases), cross-Tenant
+The canonical changed-file router selects basic (24 cases), cross-Tenant
 (2 cases) and Workspace Survey (2 cases) for AQ and Forms owners, relevant shared
 runtime inputs, non-documentation AQ integration changes, or an unresolved diff.
 The existing `functional-fast` aggregate requires the selected matrix to succeed;

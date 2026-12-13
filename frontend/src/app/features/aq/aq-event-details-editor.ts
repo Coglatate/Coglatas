@@ -9,12 +9,14 @@ const copy = {
   en: {
     edit: 'Edit event details', title: 'Event title', description: 'Description', location: 'Location',
     start: 'Start (UTC)', end: 'End (UTC)', save: 'Save event details', cancel: 'Cancel',
+    editSchedule: 'Edit event dates', saveSchedule: 'Save event dates', invalidSchedule: 'Enter an end time after the start time.',
     invalid: 'Enter an event title and an end time after the start time.',
     failed: 'The update could not be confirmed. Refresh event management before making another change.',
   },
   ja: {
     edit: 'イベントの詳細を編集', title: 'イベント名', description: '説明', location: '場所',
     start: '開始日時（UTC）', end: '終了日時（UTC）', save: 'イベントの詳細を保存', cancel: 'キャンセル',
+    editSchedule: '開催日時を変更', saveSchedule: '開催日時を保存', invalidSchedule: '終了日時を開始日時より後にしてください。',
     invalid: 'イベント名を入力し、終了日時を開始日時より後にしてください。',
     failed: '更新結果を確認できませんでした。再編集する前にイベント管理を更新してください。',
   },
@@ -31,27 +33,30 @@ function utcInput(value: string | undefined): string {
   template: `
     <section class="aq-panel" [attr.lang]="i18n.localeTag()">
       @if (!open()) {
-        <button type="button" [disabled]="failed()" (click)="invalid.set(false); open.set(true)">{{ labels().edit }}</button>
+        <button type="button" [disabled]="failed()" (click)="invalid.set(false); open.set(true)">{{ scheduleOnly() ? labels().editSchedule : labels().edit }}</button>
       } @else {
-        <form (submit)="save($event, title.value, description.value, location.value, start.value, end.value)">
-          <fieldset [disabled]="pending() || failed()">
-            <label>{{ labels().title }} <input #title required maxlength="240" [value]="event().title ?? ''"></label>
-            <label>{{ labels().description }} <textarea #description maxlength="4000" [value]="event().description ?? ''"></textarea></label>
-            <label>{{ labels().location }} <input #location maxlength="500" [value]="event().location ?? ''"></label>
+        <form (submit)="save($event, start.value, end.value)">
+          <fieldset class="aq-grid" [disabled]="pending() || failed()">
+            @if (!scheduleOnly()) {
+              <label>{{ labels().title }} <input name="title" required maxlength="240" [value]="event().title ?? ''"></label>
+              <label>{{ labels().description }} <textarea name="description" maxlength="4000" [value]="event().description ?? ''"></textarea></label>
+              <label>{{ labels().location }} <input name="location" maxlength="500" [value]="event().location ?? ''"></label>
+            }
             <label>{{ labels().start }} <input #start type="datetime-local" step="0.001" required [value]="startsAt()"></label>
             <label>{{ labels().end }} <input #end type="datetime-local" step="0.001" required [value]="endsAt()"></label>
-            <button type="submit">{{ labels().save }}</button>
+            <button type="submit">{{ scheduleOnly() ? labels().saveSchedule : labels().save }}</button>
           </fieldset>
           <button type="button" [disabled]="pending()" (click)="open.set(false)">{{ labels().cancel }}</button>
         </form>
       }
-      @if (invalid() && open()) { <p role="alert">{{ labels().invalid }}</p> }
+      @if (invalid() && open()) { <p role="alert">{{ scheduleOnly() ? labels().invalidSchedule : labels().invalid }}</p> }
       @if (failed()) { <p role="alert">{{ labels().failed }}</p> }
     </section>
   `,
 })
 export class AqEventDetailsEditor {
   readonly event = input.required<AqEventScope>();
+  readonly scheduleOnly = input(false);
   readonly saved = output<void>();
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
@@ -64,19 +69,28 @@ export class AqEventDetailsEditor {
   protected readonly startsAt = computed(() => utcInput(this.event().startsAt));
   protected readonly endsAt = computed(() => utcInput(this.event().endsAt));
 
-  protected save(submit: Event, title: string, description: string, location: string, start: string, end: string): void {
+  protected save(submit: SubmitEvent, start: string, end: string): void {
     submit.preventDefault();
     const event = this.event();
     if (!event.id || event.canManage !== true || this.pending() || this.failed()) return;
     const startsAt = Date.parse(start + 'Z');
     const endsAt = Date.parse(end + 'Z');
-    this.invalid.set(!title.trim() || !Number.isFinite(startsAt) || !Number.isFinite(endsAt) || startsAt >= endsAt);
-    if (this.invalid()) return;
-
     const patch: AqEventDetailsPatch = {};
-    if (title.trim() !== event.title) patch.title = title.trim();
-    if (description.trim() !== (event.description ?? '')) patch.description = description.trim();
-    if (location.trim() !== (event.location ?? '')) patch.location = location.trim();
+    this.invalid.set(!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || startsAt >= endsAt);
+    if (this.invalid()) return;
+    if (!this.scheduleOnly()) {
+      const details = new FormData(submit.currentTarget as HTMLFormElement);
+      const title = String(details.get('title') ?? '').trim();
+      const description = String(details.get('description') ?? '').trim();
+      const location = String(details.get('location') ?? '').trim();
+      if (!title) {
+        this.invalid.set(true);
+        return;
+      }
+      if (title !== event.title) patch.title = title;
+      if (description !== (event.description ?? '')) patch.description = description;
+      if (location !== (event.location ?? '')) patch.location = location;
+    }
     if (startsAt !== Date.parse(event.startsAt ?? '')) patch.startsAt = new Date(startsAt).toISOString();
     if (endsAt !== Date.parse(event.endsAt ?? '')) patch.endsAt = new Date(endsAt).toISOString();
     if (!Object.keys(patch).length) {

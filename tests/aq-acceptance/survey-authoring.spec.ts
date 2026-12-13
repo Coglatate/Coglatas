@@ -323,6 +323,64 @@ test('authors and publishes a generic survey and Event common survey through the
   ]);
 });
 
+test('reschedules an Event and reorders its presentation agenda', async ({ page }) => {
+  test.setTimeout(90_000);
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  const now = Date.now();
+  const title = 'Synthetic schedule ' + randomUUID();
+  const created = await csrfAwareRequest(page.request, 'POST', '/api/events', {
+    data: {
+      projectId: fixture('EVENT_PROJECT_ID'), title, status: 1,
+      startsAt: new Date(now - 30 * 60_000).toISOString(),
+      endsAt: new Date(now + 4 * 60 * 60_000).toISOString(),
+    },
+  });
+  expect(created.status()).toBe(200);
+  const event = await created.json() as { id: string };
+  const presentations = core + '/events/' + event.id + '/presentations';
+  async function addPresentation(name: string, start: number): Promise<string> {
+    const response = await csrfAwareRequest(page.request, 'POST', presentations, {
+      data: { schedule: { title: name, venue: 'Hall', startAt: new Date(start).toISOString(),
+        endAt: new Date(start + 20 * 60_000).toISOString() } },
+    });
+    expect(response.status()).toBe(201);
+    return (await response.json() as { data: { presentation: { id: string } } }).data.presentation.id;
+  }
+  await addPresentation('Later session', now + 90 * 60_000);
+  const first = await addPresentation('Earlier session', now + 30 * 60_000);
+
+  await page.goto('/app/aq/manage/' + event.id);
+  await page.getByRole('link', { name: 'スケジュール', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp('/aq/manage/' + event.id + '/schedule$'));
+  await expect(page.getByRole('heading', { name: 'イベントスケジュール', exact: true })).toBeVisible();
+  const agenda = page.getByRole('region', { name: '発表スケジュール' });
+  await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Earlier session', 'Later session']);
+
+  await page.getByRole('button', { name: '開催日時を変更', exact: true }).click();
+  const eventDates = page.getByRole('region', { name: 'イベントの開催日時' });
+  const eventEnd = new Date(now + 5 * 60 * 60_000).toISOString().slice(0, 16);
+  await eventDates.getByLabel('終了日時（UTC）').fill(eventEnd);
+  const savedEvent = observe(page, 'PATCH', '/api/events/' + event.id);
+  await eventDates.getByRole('button', { name: '開催日時を保存' }).click();
+  expect((await savedEvent).status()).toBe(200);
+  await expect(page.getByRole('status').filter({ hasText: 'イベントの開催日時を保存しました。' })).toBeVisible();
+
+  await agenda.getByRole('button', { name: '発表日時を変更 · Earlier session' }).click();
+  const editing = agenda.getByRole('group', { name: '発表日時を変更', exact: true });
+  const lateStart = new Date(now + 120 * 60_000).toISOString().slice(0, 16);
+  const lateEnd = new Date(now + 140 * 60_000).toISOString().slice(0, 16);
+  await editing.getByLabel('開始日時（協定世界時 UTC）').fill(lateStart);
+  await editing.getByLabel('終了日時（協定世界時 UTC）').fill(lateEnd);
+  await editing.getByLabel('会場').fill('Updated Hall');
+  const savedPresentation = observe(page, 'PATCH', presentations + '/' + first);
+  await editing.getByRole('button', { name: '変更を保存' }).click();
+  expect((await savedPresentation).status()).toBe(200);
+  await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
+  await page.reload();
+  await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
+  await expect(agenda.getByText('Updated Hall', { exact: true })).toBeVisible();
+});
+
 test('publishes reviewed Event branching and submits both pinned respondent paths', async ({ page, browser, browserName }) => {
   test.setTimeout(120_000);
   const eventId = fixture('EVENT_ID');

@@ -1,0 +1,82 @@
+<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-event-schedule-title">
+  <nav class="aq-actions" [attr.aria-label]="labels().navigation">
+    <a [routerLink]="['/aq/manage', eventId()]">{{ labels().management }}</a>
+  </nav>
+  <header class="aq-header">
+    <h1 id="aq-event-schedule-title">{{ labels().title }}</h1>
+    @if (scope()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
+  </header>
+  @if (initialLoading()) { <p role="status">{{ labels().loading }}</p> }
+  @if (status(); as result) {
+    <p role="status">{{ result === 'saved' ? labels().saved : presentationLabels().presentationSaved }}</p>
+  }
+  @if (unavailable()) {
+    <p role="alert">{{ labels().unavailable }}</p>
+    <button type="button" (click)="load()">{{ labels().retry }}</button>
+  }
+  @if (scope(); as event) {
+    <section aria-labelledby="aq-schedule-dates">
+      <h2 id="aq-schedule-dates">{{ labels().dates }}</h2>
+      <p class="aq-actions">
+        <time [attr.datetime]="event.startsAt">{{ display(event.startsAt) }}</time> –
+        <time [attr.datetime]="event.endsAt">{{ display(event.endsAt) }}</time>
+      </p>
+      @if (event.canManage) {
+        <app-aq-event-details-editor [event]="event" [scheduleOnly]="true" (saved)="reloadSavedEvent()" />
+        <button type="button" [disabled]="saving()" (click)="load()">{{ labels().retry }}</button>
+      }
+    </section>
+    <section aria-labelledby="aq-schedule-agenda">
+      <h2 #agendaHeading id="aq-schedule-agenda" tabindex="-1">{{ labels().agenda }}</h2>
+      @if (error(); as failure) {
+        <p role="alert">{{ presentationLabels()[failure] }}</p>
+        @if (failure === 'presentationConflict') {
+          <button type="button" (click)="load()">{{ presentationLabels().presentationReload }}</button>
+        }
+      }
+      @if (agenda(); as page) {
+        @if (page.items.length) {
+          <ol class="aq-list">
+            @for (entry of page.items; track entry.presentation.id) {
+              @let item = entry.presentation;
+              <li>
+                <h3>{{ item.title }}</h3>
+                <p class="aq-actions">
+                  <time [attr.datetime]="item.startAt">{{ display(item.startAt) }}</time> –
+                  <time [attr.datetime]="item.endAt">{{ display(item.endAt) }}</time>
+                </p>
+                @if (item.venue) { <p>{{ item.venue }}</p> }
+                @if (editing()?.presentation?.id === item.id && editDates(); as dates) {
+                  <form (submit)="savePresentation($event, editStart.value, editEnd.value, venue.value)">
+                    <fieldset class="aq-grid" [disabled]="saving() || error() === 'presentationConflict'">
+                      <legend>{{ labels().reschedule }}</legend>
+                      <label>{{ presentationLabels().presentationStart }}
+                        <input #editStart type="datetime-local" required step="0.001" [value]="dates.start">
+                      </label>
+                      <label>{{ presentationLabels().presentationEnd }}
+                        <input #editEnd type="datetime-local" required step="0.001" [value]="dates.end">
+                      </label>
+                      <label>{{ presentationLabels().presentationVenue }} <input #venue [value]="item.venue ?? ''" maxlength="300"></label>
+                      <button type="submit" class="aq-primary">{{ presentationLabels().presentationSave }}</button>
+                    </fieldset>
+                    <button type="button" [disabled]="saving()" (click)="cancelEdit()">{{ presentationLabels().presentationCancel }}</button>
+                  </form>
+                } @else {
+                  <button #trigger type="button" [disabled]="saving() || error() === 'presentationConflict'" [attr.aria-label]="labels().reschedule + ' · ' + item.title"
+                    (click)="startEdit(entry, trigger)">{{ labels().reschedule }}</button>
+                }
+              </li>
+            }
+          </ol>
+        } @else {
+          <p>{{ presentationLabels().presentationEmpty }}</p>
+        }
+        @if (page.nextCursor) {
+          <button type="button" class="aq-more" [disabled]="agendaLoading() || saving()"
+            (click)="loadNext()">{{ presentationLabels().morePresentations }}</button>
+        }
+        @if (agendaLoading()) { <p role="status">{{ labels().loading }}</p> }
+      }
+    </section>
+  }
+</section>

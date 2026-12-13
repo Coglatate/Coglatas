@@ -1481,6 +1481,10 @@ which applies the same current authorization. History reflects the audit events
 that were actually persisted. Audit payloads, template-source metadata, and
 submitted answers are excluded from the history response.
 
+## Protected Event Schedule
+
+`GET /api/v1/core/events/{eventId}/presentations?order=schedule` returns presentation pages ordered by start time and presentation ID. Schedule cursors apply to the same actor, Event and search. Existing callers can omit `order` to retain the original presentation listing order. The Schedule workspace updates Event dates through `PATCH /api/events/{eventId}` and reschedules presentations through the revision-checked `PATCH /api/v1/core/events/{eventId}/presentations/{presentationId}` command.
+
 ## Protected AQ QR history after archival
 
 The Event program and survey campaign `qr-history` routes return existing distribution audit entries after Event archival. The caller needs current access to the Event's project and an active `survey.manage` grant for its workspace. Campaign history remains scoped to that campaign and, when supplied, its selected target. Responses contain audit timestamps, formats, outcomes, actor references and code generation references. Public entries and QR generation close when the Event is archived.
