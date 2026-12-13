@@ -1037,7 +1037,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     member.Role = TenantUserRole.Member;
                     await db.SaveChangesAsync();
                     var downgraded = await GetAsync(host.Client, templateAccessRoute);
-                    Assert.False(downgraded.TryGetProperty("canManageTenantTemplates", out _));
+                    Assert.False(downgraded.TryGetProperty("canManageTenantTemplates", out JsonElement _));
                     using var denied = await SendAsync(host.Client, HttpMethod.Post, route + "/retire", new AqTemplateRetireRequest(2));
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                     member.Role = TenantUserRole.Admin;
