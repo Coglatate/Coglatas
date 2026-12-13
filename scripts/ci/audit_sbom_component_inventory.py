@@ -177,14 +177,38 @@ def audit(document: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def fresh_output(root: Path, path: Path) -> Path:
+    """Confine new generated evidence to the caller's selected artifact directory."""
+    anchor = root.absolute()
+    resolved = anchor.resolve(strict=True)
+    try:
+        relative = path.absolute().relative_to(anchor)
+    except ValueError:
+        fail("output must remain in the artifact directory")
+    if not relative.parts or ".." in relative.parts:
+        fail("output must name a file in the artifact directory")
+    target = resolved
+    for part in relative.parts:
+        target = target / part
+        if target.is_symlink():
+            fail("output must not traverse symlinks")
+    if target.exists():
+        fail("output must be a new file")
+    return target
+
+
 def command(args: argparse.Namespace) -> None:
-    report = audit(read_sbom(Path(args.sbom).resolve()))
-    output = Path(args.out).resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    source = Path(args.sbom)
+    if source.is_symlink():
+        fail("SBOM must not be a symlink")
+    report = audit(read_sbom(source.resolve()))
+    output = fresh_output(source.parent, Path(args.out))
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        raise InventoryAuditError("could not create fresh inventory evidence") from exc
     print(
         "SEC-10 SBOM component inventory: "
         f"components={report['componentCount']} warnings={report['warningCount']}"
