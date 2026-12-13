@@ -740,6 +740,97 @@ describe('AQ historical answer labels', () => {
     expect(download).not.toHaveBeenCalled();
   });
 
+  it.each(['status', 'grant', 'content'] as const)('reports an interrupted %s save after routine catch-up and permits an explicit retry', async stage => {
+    durableExport = true;
+    summaryMode = 'available';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const pendingStatus = new Subject<{ exportRequestId: string; state: string }>();
+    const pendingGrant = new Subject<{ grantId: string }>();
+    const pendingBytes = new Subject<Blob>();
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-interrupted-save');
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      if (stage === 'status') exportStatusOverride = pendingStatus;
+      if (stage === 'grant') command.mockReturnValueOnce(pendingGrant);
+      if (stage === 'content') download.mockReturnValueOnce(pendingBytes);
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+      expect(button('CSVを確認・保存')?.disabled).toBe(true);
+      const commandsBefore = command.mock.calls.length;
+      const downloadsBefore = download.mock.calls.length;
+      expect(commandsBefore).toBe(stage === 'status' ? 1 : 2);
+      expect(downloadsBefore).toBe(stage === 'content' ? 1 : 0);
+
+      feedbackCatchUp!();
+      exportStatusOverride = undefined;
+      harness.detectChanges();
+      expect(root.textContent).toContain('表示の更新により保存処理が中断されました。');
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+
+      pendingStatus.next({ exportRequestId: 'export', state: 'ready' });
+      pendingStatus.complete();
+      pendingGrant.next({ grantId: 'stale-grant' });
+      pendingGrant.complete();
+      pendingBytes.next(new Blob(['synthetic'], { type: 'text/csv' }));
+      pendingBytes.complete();
+      harness.detectChanges();
+      expect(command).toHaveBeenCalledTimes(commandsBefore);
+      expect(download).toHaveBeenCalledTimes(downloadsBefore);
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(linkClick).not.toHaveBeenCalled();
+      expect(root.textContent).not.toContain('出力を保存しました。');
+      expect(root.textContent).toContain('表示の更新により保存処理が中断されました。');
+
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+      expect(command).toHaveBeenCalledTimes(commandsBefore + 1);
+      if (stage === 'grant') expect(command.mock.calls[1]).toEqual(command.mock.calls[2]);
+      if (stage === 'content') expect(command.mock.calls[1]).not.toEqual(command.mock.calls[2]);
+      expect(download).toHaveBeenCalledTimes(downloadsBefore + 1);
+      expect(download).toHaveBeenLastCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format: 'csv' });
+      expect(linkClick).toHaveBeenCalledTimes(1);
+      expect(root.textContent).toContain('出力を保存しました。');
+      expect(root.textContent).not.toContain('表示の更新により保存処理が中断されました。');
+    } finally {
+      linkClick.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
+  it('removes the interrupted save notice and intent when detail authority is withdrawn during catch-up', async () => {
+    durableExport = true;
+    summaryMode = 'available';
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('詳細を準備')!.click();
+    harness.detectChanges();
+    const pendingGrant = new Subject<{ grantId: string }>();
+    command.mockReturnValueOnce(pendingGrant);
+    button('CSVを確認・保存')!.click();
+    exportCapabilities = { exportAggregate: true, exportDetail: false };
+    feedbackCatchUp!();
+    pendingGrant.next({ grantId: 'stale-grant' });
+    pendingGrant.complete();
+    harness.detectChanges();
+
+    expect(button('CSVを確認・保存')).toBeUndefined();
+    expect(root.textContent).not.toContain('表示の更新により保存処理が中断されました。');
+    expect(download).not.toHaveBeenCalled();
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('詳細を準備')).toBeDefined();
+    expect(button('CSVを確認・保存')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it('discards a prepared detail export when only aggregate authority remains', async () => {
     summaryMode = 'available';
     exportCapabilities = { exportAggregate: true, exportDetail: true };
