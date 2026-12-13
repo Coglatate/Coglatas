@@ -1,3 +1,9 @@
+.aq-audience.aq-themed {
+  --coglatas-color-danger: var(--coglatas-color-text-heading);
+  --coglatas-color-danger-subtle: var(--coglatas-color-bg-surface);
+  --coglatas-color-focus: var(--coglatas-color-action-primary);
+}
+
 .aq-display-controls {
   display: flex;
   flex-wrap: wrap;
@@ -25,6 +31,15 @@
 
 .aq-page .aq-response-actions button:not(.aq-primary, :disabled):is(:hover, :focus-visible) {
   background-color: var(--coglatas-color-bg-hover);
+}
+
+.aq-audience.aq-themed .aq-response-actions {
+  --coglatas-color-text-primary: var(--coglatas-color-text-heading);
+}
+
+.aq-audience.aq-themed .aq-response-actions button:not(.aq-primary, :disabled):is(:hover, :focus-visible) {
+  color: var(--coglatas-color-action-primary-text);
+  background-color: var(--coglatas-color-action-primary-fill);
 }
 
 .aq-page .aq-response-section, .aq-page-position {
