@@ -201,6 +201,54 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['same actor', 'replacement actor', 'submitted draft'])(
+    'keeps only unsubmitted same-scope Survey details during Workspace authorization loading for %s', outcome => {
+      const read = vi.fn().mockReturnValue(of({ items: [] }));
+      const command = vi.fn().mockReturnValue(new Subject());
+      const selected: WorkspaceSelectionSnapshot = { status: 'selected', workspaceId: 'workspace', source: 'route' };
+      const selection = signal<WorkspaceSelectionSnapshot>(selected);
+      const fixture = render(read, command, selection);
+      const root = fixture.nativeElement as HTMLElement;
+      const creation = () => root.querySelector('form')!;
+      const title = creation().querySelector('input')!;
+      const description = creation().querySelector('textarea')!;
+      title.value = 'New Workspace Survey';
+      title.dispatchEvent(new Event('input'));
+      description.value = 'Locally entered description';
+      description.dispatchEvent(new Event('input'));
+
+      if (outcome === 'submitted draft') {
+        creation().dispatchEvent(new Event('submit', { cancelable: true }));
+        expect(command).toHaveBeenCalledOnce();
+      }
+      selection.set({ status: 'loading', workspaceId: null, source: null });
+      authorizationRevision.update(value => value + 1);
+      fixture.detectChanges();
+      expect(root.querySelector('form')).toBeNull();
+
+      if (outcome === 'replacement actor') {
+        currentUser.set({ userId: 'replacement', displayName: 'Replacement Operator' });
+        fixture.detectChanges();
+      }
+      selection.set(selected);
+      fixture.detectChanges();
+
+      const retainedTitle = creation().querySelector('input')!.value;
+      const retainedDescription = creation().querySelector('textarea')!.value;
+      if (outcome === 'same actor') {
+        expect(retainedTitle).toBe(title.value);
+        expect(retainedDescription).toBe(description.value);
+        creation().dispatchEvent(new Event('submit', { cancelable: true }));
+        expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+          owner: { scopeType: 'workspace', scopeId: 'workspace' },
+          purpose: 'survey', title: 'New Workspace Survey', description: 'Locally entered description',
+        });
+      } else {
+        expect(retainedTitle).toBe('');
+        expect(retainedDescription).toBe('');
+      }
+    });
+
   it('discards an old Workspace list response after same-route actor replacement', () => {
     const stale = new Subject();
     const read = vi.fn().mockReturnValueOnce(stale).mockReturnValue(of({ items: [] }));

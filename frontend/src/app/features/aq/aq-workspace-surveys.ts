@@ -333,6 +333,7 @@ export class AqWorkspaceSurveys {
   protected readonly created = signal(false);
   protected readonly publishedVersion = signal<number | null>(null);
   private draftToReopen?: string;
+  private creationPending = false;
 
   constructor() {
     let previousScope: CatalogueScope | null = null;
@@ -354,8 +355,12 @@ export class AqWorkspaceSurveys {
       this.searchText.set('');
       this.selectedState.set('');
       this.catalogueFilters.set({ search: '', state: '' });
-      this.title.set('');
-      this.description.set('');
+      // Locally authored details can survive a same-scope recheck until a create is sent.
+      if (!sameScope || this.creationPending) {
+        this.title.set('');
+        this.description.set('');
+      }
+      this.creationPending = false;
       this.templateVersion.set('');
       this.selectedTemplate.set(null);
       this.templateLibraryOpen.set(false);
@@ -482,10 +487,12 @@ export class AqWorkspaceSurveys {
         this.templateIntent = { title, description, versionId: selected.versionId, id: createCryptographicUuid() };
       body = { ...body, template: { templateId: selected.id, templateVersionId: selected.versionId, intentId: this.templateIntent.id } };
     }
+    this.creationPending = true;
     this.api.command<{ id: string; versionNo: number }>('POST', 'forms', body)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: () => {
           if (!this.current(scope, revision)) return;
+          this.creationPending = false;
           this.title.set('');
           this.description.set('');
           this.templateVersion.set('');
@@ -666,6 +673,7 @@ export class AqWorkspaceSurveys {
   private fail(scope: CatalogueScope, revision: number): void {
     if (!this.current(scope, revision)) return;
     this.draftToReopen = undefined;
+    this.creationPending = false;
     this.page.set(null);
     this.failed.set(true);
     this.busy.set(false);
