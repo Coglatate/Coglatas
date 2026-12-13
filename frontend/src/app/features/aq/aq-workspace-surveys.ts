@@ -17,7 +17,7 @@ import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
 import { AqWorkspaceResults } from './aq-workspace-results';
-import { AqWorkspacePublication } from './aq-workspace-publication';
+import { AqPublicationReviewRecovery, AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
   readonly workspaceId: string;
@@ -174,7 +174,8 @@ const copy = {
           </div>
         </ng-template>
         <ng-template #formPublication>
-          <app-aq-workspace-publication [formId]="form.id" />
+          <app-aq-workspace-publication [formId]="form.id" [reviewRecovery]="publicationReviewRecovery()"
+            (reviewRecoveryConsumed)="publicationReviewRecovery.set(undefined)" />
         </ng-template>
         <ng-template #formResponses>
           <app-aq-workspace-results [formId]="form.id" mode="responses" />
@@ -396,6 +397,7 @@ export class AqWorkspaceSurveys {
 
   protected setEditorView(view: string): void {
     if (this.view !== 'edit' || this.editorView() === view) return;
+    if (view !== 'publication') this.publicationReviewRecovery.set(undefined);
     void this.router.navigate([], {
       relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { view: view === 'questions' ? null : view },
       replaceUrl: true,
@@ -432,6 +434,7 @@ export class AqWorkspaceSurveys {
   private revision = 0;
   private previousEditorScope?: { workspaceId: string; tenantId: string; actorId: string; formId: string };
   protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
+  protected readonly publicationReviewRecovery = signal<AqPublicationReviewRecovery | undefined>(undefined);
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly createAllowed = signal(false);
   protected readonly searchText = signal('');
@@ -530,12 +533,15 @@ export class AqWorkspaceSurveys {
         ? { ...scope, formId }
         : undefined;
       this.draftRecovery.set(undefined);
+      this.publicationReviewRecovery.set(undefined);
       return;
     }
 
     // Keep edits during the same identity's temporary Workspace loading state, without restoring access.
     const recovery = untracked(() => this.editor()?.captureRecovery());
     if (recovery) this.draftRecovery.set(recovery);
+    const publicationReview = untracked(() => this.publicationEditor()?.captureReview());
+    if (publicationReview) this.publicationReviewRecovery.set(publicationReview);
   }
 
   hasUnsavedChanges(): boolean {
@@ -675,9 +681,11 @@ export class AqWorkspaceSurveys {
         if (result && 'canOpenCatalogue' in result && result.canOpenCatalogue) {
           this.createAllowed.set(true);
         } else if (result && 'id' in result && result.id === formId) {
+          if (result.canReadHistory !== true) this.publicationReviewRecovery.set(undefined);
           this.editing.set(result);
         } else {
           this.draftRecovery.set(undefined);
+          this.publicationReviewRecovery.set(undefined);
           this.unavailable.set(true);
         }
       },
@@ -685,6 +693,7 @@ export class AqWorkspaceSurveys {
         if (!this.current(scope, revision)) return;
         if (isTemplateAccessLost(error)) {
           this.draftRecovery.set(undefined);
+          this.publicationReviewRecovery.set(undefined);
           this.editing.set(null);
           this.unavailable.set(true);
           this.busy.set(false);

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, Observable, throwIfEmpty } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -15,6 +15,12 @@ interface Publication {
   receptionOpensAtUtc?: string | null;
   receptionClosesAtUtc?: string | null;
   receptionReason?: 'manualStop' | 'notStarted' | 'windowExpired' | null;
+}
+export interface AqPublicationReviewRecovery {
+  formId: string;
+  formVersionId: string;
+  publicationRevision: number;
+  action: 'entry' | 'reception';
 }
 interface QuestionVersion { id: string; versionNo: number }
 interface QuestionVersionDetail extends QuestionVersion {
@@ -202,6 +208,8 @@ const copy = {
 })
 export class AqWorkspacePublication {
   readonly formId = input.required<string>();
+  readonly reviewRecovery = input<AqPublicationReviewRecovery>();
+  readonly reviewRecoveryConsumed = output<void>();
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);
@@ -233,9 +241,18 @@ export class AqWorkspacePublication {
     return this.windowDirty() || this.windowSaving();
   }
 
+  captureReview(): AqPublicationReviewRecovery | undefined {
+    const current = this.publication();
+    const action = this.review();
+    if (this.busy() || this.failed() || !current?.formVersionId || (action !== 'entry' && action !== 'reception')) return undefined;
+    return { formId: this.formId(), formVersionId: current.formVersionId, publicationRevision: current.versionNo, action };
+  }
+
   ngOnInit(): void { this.load(); }
 
   protected load(): void {
+    const recovery = this.reviewRecovery();
+    if (recovery) this.reviewRecoveryConsumed.emit();
     this.publication.set(null);
     this.windowInvalid.set(false);
     this.showShare.set(false);
@@ -248,6 +265,9 @@ export class AqWorkspacePublication {
       this.versions.set(value.versions.items);
       this.nextCursor.set(value.versions.nextCursor ?? null);
       this.selected.set(value.publication.formVersionId ?? '');
+      if (recovery?.formId === this.formId() && recovery.formVersionId === value.publication.formVersionId &&
+          recovery.publicationRevision === value.publication.versionNo &&
+          (recovery.action === 'entry' || value.publication.hasActivePublicCode)) this.beginReview(recovery.action);
     });
   }
 
