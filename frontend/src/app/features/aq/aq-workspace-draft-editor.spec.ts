@@ -160,6 +160,42 @@ describe('Workspace survey draft editor', () => {
     expect(command.mock.calls[0][2].fields[1].fieldKey).not.toBe(first.fieldKey);
   });
 
+  it('places each section before its questions while keeping unassigned and empty rows reachable', () => {
+    vi.useFakeTimers();
+    const introduction = { sectionKey: 'intro', label: 'Introduction' };
+    const empty = { sectionKey: 'empty', label: 'Follow-up' };
+    const details = { sectionKey: 'details', label: 'Details' };
+    const intro = { ...field, fieldKey: 'intro-question', constraints: { section: introduction } };
+    const detail = { ...field, fieldKey: 'detail-question', constraints: { section: details } };
+    const sections = [introduction, empty, details];
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, intro, detail), sections }));
+    const command = vi.fn().mockReturnValue(new Subject());
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const headings = () => Array.from(root.querySelectorAll('.aq-form-canvas h3'), heading => heading.textContent?.trim());
+    const detailCard = root.querySelectorAll('app-aq-draft-question-card')[2];
+    expect(headings()).toEqual(['Question 1', 'Section 1', 'Question 2', 'Section 2', 'Section 3', 'Question 3']);
+
+    const dropList = fixture.debugElement.query(By.directive(CdkDropList)).injector.get(CdkDropList);
+    const drag = fixture.debugElement.queryAll(By.directive(CdkDrag))[2].injector.get(CdkDrag);
+    expect(dropList.getSortedItems().map(item => item.data)).toEqual([field.fieldKey, intro.fieldKey, detail.fieldKey]);
+    expect(dropList.sortPredicate(0, drag, dropList)).toBe(false);
+    expect(dropList.sortPredicate(2, drag, dropList)).toBe(true);
+
+    const move = root.querySelector<HTMLButtonElement>('[aria-label="Section 3 Move up"]')!;
+    move.focus();
+    move.click();
+    fixture.detectChanges();
+    expect(headings()).toEqual(['Question 1', 'Section 1', 'Question 2', 'Section 2', 'Question 3', 'Section 3']);
+    expect(root.querySelectorAll('app-aq-draft-question-card')[2]).toBe(detailCard);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Section 2 Move up');
+
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [field, intro, detail], sections: [introduction, details, empty],
+    });
+  });
+
   it('keeps outline navigation aligned with reordered question cards', () => {
     const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
     const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));

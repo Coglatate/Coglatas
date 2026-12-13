@@ -88,3 +88,37 @@
 aside label + button {
   margin-block-start: .65rem;
 }
+
+.aq-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .5rem;
+}
+
+.aq-card-heading :is(h3, p) {
+  margin: 0;
+}
+
+.aq-card-heading .aq-meta {
+  margin-inline-start: auto;
+}
+
+.aq-draft-card button.aq-icon-action {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2.75rem;
+  padding: .35rem;
+}
+
+.aq-section-card {
+  border-block-start: .2rem solid var(--coglatas-color-border-strong);
+}
+
+.aq-section-card .aq-card-heading {
+  margin-block-end: .6rem;
+}
+
+.aq-draft-card .aq-question-tools {
+  gap: .35rem;
+}

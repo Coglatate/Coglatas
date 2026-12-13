@@ -32,6 +32,9 @@ interface QuestionDraft {
   branch?: { rules: AqDraftBranchRule[] };
 }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
+type CanvasRow =
+  | { kind: 'section'; key: string; index: number; section: SurveySection }
+  | { kind: 'question'; key: string; index: number; field: SurveyField };
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftView = 'questions' | 'preview' | 'branching' | 'settings';
@@ -69,6 +72,31 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly fields = computed(() => this.draftContent().fields);
+  protected readonly canvasRows = computed(() => {
+    const { fields, sections } = this.draftContent();
+    const firstQuestion = new Map<string, number>();
+    fields.forEach((field, index) => {
+      const key = field.constraints?.section?.sectionKey;
+      if (key && !firstQuestion.has(key)) firstQuestion.set(key, index);
+    });
+    const sectionRows = new Map<number, CanvasRow[]>();
+    let position = fields.length;
+    for (let index = sections.length - 1; index >= 0; index--) {
+      const section = sections[index];
+      position = firstQuestion.get(section.sectionKey) ?? position;
+      const atPosition = sectionRows.get(position) ?? [];
+      atPosition.unshift({ kind: 'section', key: 'section:' + section.sectionKey, index, section });
+      sectionRows.set(position, atPosition);
+    }
+    const rows = fields.flatMap<CanvasRow>((field, index) => [
+      ...(sectionRows.get(index) ?? []),
+      { kind: 'question', key: 'question:' + field.fieldKey, index, field },
+    ]);
+    rows.push(...(sectionRows.get(fields.length) ?? []));
+    return rows;
+  });
+  protected readonly canSortQuestion = (index: number, item: CdkDrag<string>): boolean =>
+    this.canMoveQuestion(this.fields().findIndex(field => field.fieldKey === item.data), index);
   protected readonly toolbar = viewChild(AqDraftToolbar);
   private readonly inspector = viewChild(AqDraftInspector);
   private readonly branchPreview = viewChild(AqWorkspaceBranchPreview);
@@ -328,9 +356,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected focusSection(sectionKey: string): void {
-    const index = this.sections().findIndex(section => section.sectionKey === sectionKey);
     this.selectSection(sectionKey);
-    this.sectionCards()[index]?.focus();
+    this.sectionCards().find(card => card.section().sectionKey === sectionKey)?.focus();
   }
 
   protected removeQuestion(fieldKey: string): void {
@@ -492,7 +519,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected dropQuestion(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
-    if (event.previousContainer !== event.container) return;
+    if (!event.isPointerOverContainer || event.previousContainer !== event.container) return;
     const index = this.fields().findIndex(field => field.fieldKey === event.item.data);
     this.reorderQuestion(index, event.currentIndex);
   }
@@ -518,8 +545,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     const section = { sectionKey: createLocalOpaqueId('section'), label: '' };
     if (this.updateContent({ fields: this.fields(), sections: [...this.sections(), section] })) {
       afterNextRender(() => {
-        const index = this.sections().findIndex(item => item.sectionKey === section.sectionKey);
-        this.sectionCards()[index]?.focusLabel();
+        this.sectionCards().find(card => card.section().sectionKey === section.sectionKey)?.focusLabel();
       }, { injector: this.injector });
     }
   }

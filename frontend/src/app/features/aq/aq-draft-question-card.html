@@ -1,31 +1,41 @@
 <section class="aq-management-section aq-question-card aq-draft-card" [class.is-selected]="selected()" (focusin)="selectedByFocus.emit()">
-  <h3 #questionHeading tabindex="-1">{{ copy().question }} {{ position() }}</h3>
-  <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
-    <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
-  </span>
-  <div class="aq-actions">
-    <button #up type="button" [disabled]="!canMoveUp()"
+  <header class="aq-card-heading">
+    <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+      <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+    </span>
+    <h3 #questionHeading tabindex="-1">{{ copy().question }} {{ position() }}</h3>
+    <p class="aq-meta">{{ copy().types[field().type] }}</p>
+  </header>
+  <div class="aq-actions aq-question-tools">
+    <button #up class="aq-icon-action" type="button" [disabled]="!canMoveUp()" [title]="copy().moveUp"
       [attr.aria-label]="copy().question + ' ' + position() + ' ' + copy().moveUp"
-      (click)="questionMoved.emit({ offset: -1, trigger: up, opposite: down })">{{ copy().moveUp }}</button>
-    <button #down type="button" [disabled]="!canMoveDown()"
+      (click)="questionMoved.emit({ offset: -1, trigger: up, opposite: down })">
+      <svg lucideArrowUp width="18" height="18" aria-hidden="true"></svg>
+    </button>
+    <button #down class="aq-icon-action" type="button" [disabled]="!canMoveDown()" [title]="copy().moveDown"
       [attr.aria-label]="copy().question + ' ' + position() + ' ' + copy().moveDown"
-      (click)="questionMoved.emit({ offset: 1, trigger: down, opposite: up })">{{ copy().moveDown }}</button>
+      (click)="questionMoved.emit({ offset: 1, trigger: down, opposite: up })">
+      <svg lucideArrowDown width="18" height="18" aria-hidden="true"></svg>
+    </button>
     <button type="button" [attr.aria-label]="copy().questionProperties + ' ' + position()"
       (click)="propertiesOpened.emit()">{{ copy().inspector }}</button>
     <button type="button" [disabled]="questionLimitReached()"
       [attr.aria-label]="copy().insertAfter + ' ' + position()" (click)="inserted.emit()">{{ copy().insertAfter }}</button>
-    <button type="button" [disabled]="questionLimitReached()"
+    <button class="aq-icon-action" type="button" [disabled]="questionLimitReached()" [title]="copy().duplicateQuestion"
       [attr.aria-label]="copy().duplicateQuestion + ' ' + position()"
-      (click)="duplicated.emit()">{{ copy().duplicateQuestion }}</button>
-    <button type="button" [disabled]="referenced()"
+      (click)="duplicated.emit()">
+      <svg lucideCopy width="18" height="18" aria-hidden="true"></svg>
+    </button>
+    <button class="aq-icon-action" type="button" [disabled]="referenced()" [title]="copy().removeQuestion"
       [attr.aria-label]="copy().removeQuestion + ' ' + position()"
-      (click)="removed.emit()">{{ copy().removeQuestion }}</button>
+      (click)="removed.emit()">
+      <svg lucideTrash2 width="18" height="18" aria-hidden="true"></svg>
+    </button>
   </div>
   @if (referenced()) { <p class="aq-meta">{{ copy().referencedQuestion }}</p> }
   <app-aq-common-question-row [label]="copy().question + ' ' + position()"
     [field]="field()" [busy]="editingBlocked()" [showSettings]="false"
     (labelChanged)="renamed.emit($event)" />
-  <p class="aq-meta">{{ copy().types[field().type] }}</p>
   @if (field().type === 'singleChoice' || field().type === 'multipleChoice') {
     <div cdkDropList [cdkDropListData]="field().options ?? []" [cdkDropListDisabled]="editingBlocked()"
       (cdkDropListDropped)="optionDropped.emit($event)">

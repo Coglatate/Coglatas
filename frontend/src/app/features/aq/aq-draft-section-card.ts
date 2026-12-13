@@ -1,4 +1,5 @@
 import { Component, ElementRef, computed, inject, input, output, viewChild } from '@angular/core';
+import { LucideArrowDown, LucideArrowUp } from '@lucide/angular';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import type { SurveySection } from './aq-api';
 import { aqDraftEditorLabels } from './aq-draft-editor-copy';
@@ -6,6 +7,7 @@ import type { AqDraftMove } from './aq-draft-question-card';
 
 @Component({
   selector: 'app-aq-draft-section-card',
+  imports: [LucideArrowDown, LucideArrowUp],
   templateUrl: './aq-draft-section-card.html',
   styleUrls: ['./aq-page.css', './aq-draft-card.css'],
 })

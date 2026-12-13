@@ -7,11 +7,12 @@ import { AqApi, type SurveyField, type SurveySection } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
 const section: SurveySection = { sectionKey: 'workshop', label: 'Workshop experience' };
+const followUp: SurveySection = { sectionKey: 'follow-up', label: 'Follow-up' };
 const questions: SurveyField[] = [
   { fieldKey: 'workshop', label: 'Which workshop did you attend?', type: 'singleChoice', required: true,
     constraints: { section }, options: [{ optionKey: 'design', label: 'Design' }, { optionKey: 'engineering', label: 'Engineering' }] },
   { fieldKey: 'improvement', label: 'How could we make the next workshop more useful?', type: 'text', required: false,
-    constraints: { section, maxLength: 500 } },
+    constraints: { section: followUp, maxLength: 500 } },
 ];
 
 function draftFixture(fields: SurveyField[], sections: SurveySection[] = [], loading = false) {
@@ -46,7 +47,7 @@ const meta: Meta<AqWorkspaceDraftEditor> = {
 export default meta;
 type Story = StoryObj<AqWorkspaceDraftEditor>;
 
-export const Ready: Story = { decorators: [draftFixture(questions, [section])] };
+export const Ready: Story = { decorators: [draftFixture(questions, [section, followUp])] };
 export const Empty: Story = { decorators: [draftFixture([])] };
 export const Loading: Story = { decorators: [draftFixture([], [], true)] };
 export const LongForm: Story = {
