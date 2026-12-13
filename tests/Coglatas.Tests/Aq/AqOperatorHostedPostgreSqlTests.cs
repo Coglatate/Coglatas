@@ -148,10 +148,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.BadRequest, missingRevision.StatusCode);
                 var workspacePublication = await WriteAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
                     new AqWorkspaceSurveyPublishRequest(versionId, 0));
+                Assert.Equal(versionId, workspacePublication.GetProperty("formVersionId").GetGuid());
+                Assert.True(workspacePublication.GetProperty("receptionOpen").GetBoolean());
                 var publishedScope = Assert.IsType<AqWorkspaceSurveyPublication>(
                     workspacePublication.Deserialize<AqWorkspaceSurveyPublication>(JsonSerializerOptions.Web));
                 Assert.Equal(versionId, publishedScope.FormVersionId);
                 Assert.True(publishedScope.ReceptionOpen);
+                Assert.Equal(workspacePublication.GetProperty("versionNo").GetInt64(), publishedScope.VersionNo);
                 using (var staleWorkspacePublication = await SendAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
                     new AqWorkspaceSurveyPublishRequest(versionId, 0)))
                     Assert.Equal(HttpStatusCode.Conflict, staleWorkspacePublication.StatusCode);
@@ -217,18 +220,27 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Grant("feedback.read.managed");
                 await db.SaveChangesAsync();
                 var results = await GetAsync(host.Client, responseList);
+                var responseRow = Assert.Single(results.GetProperty("items").EnumerateArray());
+                var responseAnswer = Assert.Single(responseRow.GetProperty("answers").EnumerateArray());
+                var responseText = responseAnswer.GetProperty("value").GetString();
+                Assert.Equal("Synthetic response", responseText);
                 var responsePage = Assert.IsType<FeedbackPage<AqWorkspaceSurveyResponse>>(
                     results.Deserialize<FeedbackPage<AqWorkspaceSurveyResponse>>(JsonSerializerOptions.Web));
-                var responseRow = Assert.Single(responsePage.Items);
-                Assert.Equal(persistedResponse.Id, responseRow.Id);
-                Assert.Equal(persistedResponse.SubmittedAtUtc, responseRow.SubmittedAt);
-                var responseAnswer = Assert.Single(responseRow.Answers);
-                Assert.Equal("Synthetic response", responseAnswer.Value?.GetString());
+                var typedResponse = Assert.Single(responsePage.Items);
+                Assert.Equal(persistedResponse.Id, typedResponse.Id);
+                Assert.Equal(persistedResponse.SubmittedAtUtc, typedResponse.SubmittedAt);
+                Assert.Equal(responseText, Assert.Single(typedResponse.Answers).Value?.GetString());
+
                 var aggregate = await GetAsync(host.Client, responseSummary);
+                var responseCount = aggregate.GetProperty("responses").GetInt64();
+                var question = Assert.Single(aggregate.GetProperty("questions").EnumerateArray());
+                var denominator = question.GetProperty("denominator").GetInt64();
+                Assert.Equal(1, responseCount);
+                Assert.Equal(1, denominator);
                 var responseAggregate = Assert.IsType<AqWorkspaceSurveySummary>(
                     aggregate.Deserialize<AqWorkspaceSurveySummary>(JsonSerializerOptions.Web));
-                Assert.Equal(1, responseAggregate.Responses);
-                Assert.Equal(1, Assert.Single(responseAggregate.Questions).Denominator);
+                Assert.Equal(responseCount, responseAggregate.Responses);
+                Assert.Equal(denominator, Assert.Single(responseAggregate.Questions).Denominator);
                 Assert.False(responseAggregate.CanExportAggregate);
 
                 Grant("feedback.export.aggregate");
