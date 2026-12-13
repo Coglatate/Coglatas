@@ -1029,8 +1029,11 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page).toHaveURL(new URL(`/app/workspaces/${workspace.id}/survey-forms`, page.url()).href);
     await page.getByRole('link', { name: '新しいアンケート', exact: true }).click();
     checkpoint('first-use-survey');
+    await expect(page).toHaveURL(new URL(`/app/workspaces/${workspace.id}/survey-forms/new`, page.url()).href);
     const surveyTitle = `AQ first-use Survey ${randomUUID()}`;
-    await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(surveyTitle);
+    const titleField = page.getByRole('textbox', { name: 'アンケート名', exact: true });
+    await titleField.fill(surveyTitle);
+    await expect(titleField).toHaveValue(surveyTitle);
     const surveyCreation = observe(page, 'POST', formPath);
     await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
     const surveyResponse = await surveyCreation;
