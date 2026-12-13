@@ -104,11 +104,11 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
 
                     // New HTTP client, cookie jar and login. Never transfer the
                     // old cookie, principal, session ID or service scope.
-                    using var returning = new HttpClient(new HttpClientHandler
-                    {
-                        CookieContainer = new CookieContainer(),
-                        AllowAutoRedirect = false
-                    }) { BaseAddress = second.Client.BaseAddress };
+                    using var returningHandler = new HttpClientHandler();
+                    returningHandler.CookieContainer = new CookieContainer();
+                    returningHandler.AllowAutoRedirect = false;
+                    using var returning = new HttpClient(returningHandler, disposeHandler: false);
+                    returning.BaseAddress = second.Client.BaseAddress;
                     returning.DefaultRequestHeaders.Add("X-Tenant-Slug", tenantSlug);
                     using (var anonymous = await returning.GetAsync(persistedContent))
                         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);

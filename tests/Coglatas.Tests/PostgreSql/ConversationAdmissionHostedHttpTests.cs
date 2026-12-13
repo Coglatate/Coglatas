@@ -110,8 +110,11 @@ public sealed class ConversationAdmissionHostedHttpTests
             bool enableDurableFeedbackExports = false,
             Action<WebApplication>? configureFixture = null,
             FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable,
+            IFeedbackExportRequestObservations? feedbackExportObservations = null,
             string? sharedDurableFixtureRoot = null)
         {
+            if (feedbackExportObservations is not null && !enableDurableFeedbackExports)
+                throw new ArgumentException("Export observation requires the guarded durable fixture.", nameof(feedbackExportObservations));
             if (sharedDurableFixtureRoot is not null &&
                 (!enableDurableFeedbackExports || !Path.IsPathFullyQualified(sharedDurableFixtureRoot) ||
                  !Directory.Exists(sharedDurableFixtureRoot)))
@@ -150,8 +153,12 @@ public sealed class ConversationAdmissionHostedHttpTests
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
             if (enableDurableFeedbackExports)
+            {
                 FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration,
                     sharedDurableFixtureRoot ?? temporaryRoot, feedbackExportCreationMode);
+                if (feedbackExportObservations is not null)
+                    builder.Services.AddSingleton(feedbackExportObservations);
+            }
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
