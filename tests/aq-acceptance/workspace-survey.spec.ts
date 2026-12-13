@@ -428,7 +428,9 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   const panel = page.getByRole('region', { name: '公開アンケート', exact: true });
   await panel.getByRole('combobox', { name: '保存済みの設問の版' }).selectOption(version.id);
   await panel.getByRole('button', { name: '選択した版を確認', exact: true }).click();
+  const reviewingHeader = responseFor(page, 'GET', formPath + '/workspace-publication/header-review');
   await panel.getByRole('button', { name: 'ヘッダー画像を確認', exact: true }).click();
+  expect((await reviewingHeader).status()).toBe(200);
   const reviewed = panel.getByRole('img', { name: alt, exact: true });
   await expect(reviewed).toHaveJSProperty('naturalWidth', 150);
   const publicationPath = formPath + '/workspace-publication';
