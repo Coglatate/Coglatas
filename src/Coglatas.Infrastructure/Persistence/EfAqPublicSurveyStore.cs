@@ -262,7 +262,7 @@ public sealed partial class EfAqPublicSurveyStore(
                 PublicEntry.WorkspaceSurvey => candidates.Where(row => row.WorkspaceSurveyPublicationId != null),
                 _ => throw new ArgumentOutOfRangeException(nameof(entry))
             })
-            .Select(row => new PublicCodeBinding(row.Id, row.TenantId, row.EventId, row.SurveyTargetId, row.WorkspaceSurveyPublicationId))
+            .Select(row => new PublicCodeBinding(row.Id, row.TenantId, row.EventId, row.SurveyTargetId))
             .SingleOrDefaultAsync(cancellationToken);
         if (code is null || currentTenant.IsPlatformScope ||
             currentTenant.IsAvailable && currentTenant.TenantId != code.TenantId)
@@ -500,7 +500,7 @@ public sealed partial class EfAqPublicSurveyStore(
     }
 
     private enum PublicEntry { Program, EventSurvey, WorkspaceSurvey }
-    private sealed record PublicCodeBinding(Guid Id, Guid TenantId, Guid? EventId, Guid? SurveyTargetId, Guid? WorkspaceSurveyPublicationId);
+    private sealed record PublicCodeBinding(Guid Id, Guid TenantId, Guid? EventId, Guid? SurveyTargetId);
     private sealed record PublicParent(string EventTitle, Guid ProjectId, Guid WorkspaceId, bool CanReceive);
     private sealed record PublicTargetRow(
         SurveyTarget Target, SurveyCampaign Campaign, EventFeedbackSettings Settings, PublishedSurveySchema Schema,

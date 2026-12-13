@@ -74,7 +74,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     { Confirmation = new(null, replacementMessage) }))
                     Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
                 await WriteAsync(host.Client, HttpMethod.Patch, metadata, replace);
-                var firstAnswer = await GetAnswerBodyAsync();
+                var firstAnswer = await GetAnswerBodyAsync(guest);
                 const string idempotencyKey = "workspace-confirmation-first";
                 using var accepted = await SendAsync(guest, HttpMethod.Post, submissionPath, firstAnswer, idempotencyKey);
                 Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
@@ -91,7 +91,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var replay = await SendAsync(guest, HttpMethod.Post, submissionPath, firstAnswer, idempotencyKey);
                 Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
                 Assert.Equal(await accepted.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
-                using var nextAccepted = await SendAsync(guest, HttpMethod.Post, submissionPath, await GetAnswerBodyAsync(), "workspace-confirmation-second");
+                using var nextAccepted = await SendAsync(guest, HttpMethod.Post, submissionPath, await GetAnswerBodyAsync(guest), "workspace-confirmation-second");
                 Assert.Equal(HttpStatusCode.Created, nextAccepted.StatusCode);
                 Assert.Equal(replacementMessage, await ReadMessageAsync(nextAccepted));
 
@@ -105,9 +105,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
                 Assert.Contains("Workspace Survey confirmation messages exist", downgrade.MessageText);
 
-                async Task<object> GetAnswerBodyAsync()
+                async Task<object> GetAnswerBodyAsync(HttpClient client)
                 {
-                    var survey = await GetAsync(guest, publicPath);
+                    var survey = await GetAsync(client, publicPath);
                     Assert.False(survey.TryGetProperty("confirmationMessage", out _));
                     return new
                     {

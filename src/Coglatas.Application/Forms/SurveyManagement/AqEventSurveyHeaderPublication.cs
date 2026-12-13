@@ -127,7 +127,7 @@ public sealed partial class AqSurveyManagementService
             FileVersionId = selected.VersionId,
             source.SharingVersion,
             source.Classification,
-            Asset = selected.Asset,
+            selected.Asset,
             RepresentationDigest = Convert.ToHexStringLower(SHA256.HashData(source.Content))
         }));
         return new PreparedHeader(selected.Asset, selected.VersionId, source.SharingVersion, source.Classification,

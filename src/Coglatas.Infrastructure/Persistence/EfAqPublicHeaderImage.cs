@@ -20,7 +20,7 @@ public sealed partial class EfAqPublicSurveyStore
 
     private IQueryable<SurveyPublishedHeader> CurrentEventHeaders(PublicCodeBinding code, AqPublicSurveyTarget survey) =>
         from target in context.Set<SurveyTarget>().AsNoTracking()
-        join header in EligibleHeaderSources() on (Guid?)target.Id equals header.SurveyTargetId
+        join header in EligibleHeaderSources() on target.Id equals header.SurveyTargetId
         where target.Id == survey.Target.Id && target.FormDefinitionId == header.FormDefinitionId &&
               header.PublishedSurveySchemaId == survey.Schema.Id && target.PublishedSchemaId == survey.Schema.Id &&
               header.WorkspaceId == survey.WorkspaceId && header.FormVersionId == survey.Schema.FormVersionId &&

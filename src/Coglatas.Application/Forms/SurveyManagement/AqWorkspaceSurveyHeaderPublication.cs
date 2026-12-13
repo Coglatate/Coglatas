@@ -84,9 +84,9 @@ public sealed partial class AqSurveyManagementService
             ActorId = actor,
             DraftRevision = draft.Revision,
             FileVersionId = selected.VersionId,
-            SharingVersion = source.SharingVersion,
+            source.SharingVersion,
             classification = source.Classification,
-            Asset = selected.Asset,
+            selected.Asset,
             RepresentationDigest = Convert.ToHexStringLower(SHA256.HashData(source.Content))
         }));
         return new PreparedHeader(selected.Asset, selected.VersionId, source.SharingVersion, source.Classification,

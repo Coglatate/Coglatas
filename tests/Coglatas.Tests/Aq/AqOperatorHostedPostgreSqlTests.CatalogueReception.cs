@@ -36,13 +36,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 await db.SaveChangesAsync();
 
                 var catalogue = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
-                var linkPending = await CreateSurveyAsync("A without a link", issueCode: false);
-                var firstOpen = await CreateSurveyAsync("B open", issueCode: true);
-                var secondOpen = await CreateSurveyAsync("C open", issueCode: true);
+                var linkPending = await CreateSurveyAsync(host.Client, host.Workspace.Id, "A without a link", issueCode: false);
+                var firstOpen = await CreateSurveyAsync(host.Client, host.Workspace.Id, "B open", issueCode: true);
+                var secondOpen = await CreateSurveyAsync(host.Client, host.Workspace.Id, "C open", issueCode: true);
                 using (var invalid = await host.Client.GetAsync(catalogue + "?reception=unknown"))
                     Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
 
-                await AssertOnlyAsync("awaitingLink", linkPending.Id);
+                await AssertOnlyAsync(host.Client, "awaitingLink", linkPending.Id);
                 var firstPage = await GetAsync(host.Client, catalogue + "?reception=open&sort=title-asc&pageSize=1");
                 Assert.Equal(firstOpen.Id, Assert.Single(firstPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
                 var cursor = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
@@ -53,14 +53,14 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var now = DateTimeOffset.UtcNow;
                 var revision = firstOpen.Revision;
-                await SetWindowAsync(new(now.AddDays(1), now.AddDays(2)));
-                await AssertOnlyAsync("notStarted", firstOpen.Id);
-                await SetWindowAsync(new(now.AddDays(-2), now.AddDays(-1)));
-                await AssertOnlyAsync("windowExpired", firstOpen.Id);
+                await SetWindowAsync(host.Client, new(now.AddDays(1), now.AddDays(2)));
+                await AssertOnlyAsync(host.Client, "notStarted", firstOpen.Id);
+                await SetWindowAsync(host.Client, new(now.AddDays(-2), now.AddDays(-1)));
+                await AssertOnlyAsync(host.Client, "windowExpired", firstOpen.Id);
                 await WriteAsync(host.Client, HttpMethod.Patch, firstOpen.Path + "/reception",
                     new AqWorkspaceSurveyReceptionRequest(false, revision));
-                await AssertOnlyAsync("manualStop", firstOpen.Id);
-                await AssertOnlyAsync("open", secondOpen.Id);
+                await AssertOnlyAsync(host.Client, "manualStop", firstOpen.Id);
+                await AssertOnlyAsync(host.Client, "open", secondOpen.Id);
 
                 manager.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
@@ -71,38 +71,38 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.All(editable.GetProperty("items").EnumerateArray(), item =>
                     Assert.False(item.TryGetProperty("workspacePublicationState", out _)));
 
-                async Task SetWindowAsync(AqWorkspaceSurveyReceptionWindow window)
+                async Task SetWindowAsync(HttpClient client, AqWorkspaceSurveyReceptionWindow window)
                 {
-                    var result = await WriteAsync(host.Client, HttpMethod.Patch, firstOpen.Path + "/reception",
+                    var result = await WriteAsync(client, HttpMethod.Patch, firstOpen.Path + "/reception",
                         new AqWorkspaceSurveyReceptionRequest(null, revision, window));
                     revision = result.GetProperty("versionNo").GetInt64();
                 }
 
-                async Task AssertOnlyAsync(string state, Guid id)
+                async Task AssertOnlyAsync(HttpClient client, string state, Guid id)
                 {
-                    var filtered = await GetAsync(host.Client, catalogue + "?reception=" + state);
+                    var filtered = await GetAsync(client, catalogue + "?reception=" + state);
                     var item = Assert.Single(filtered.GetProperty("items").EnumerateArray());
                     Assert.Equal(id, item.GetProperty("id").GetGuid());
                     Assert.Equal(state, item.GetProperty("workspacePublicationState").GetString());
                 }
 
-                async Task<(Guid Id, string Path, long Revision)> CreateSurveyAsync(string title, bool issueCode)
+                async Task<(Guid Id, string Path, long Revision)> CreateSurveyAsync(HttpClient client, Guid workspaceId, string title, bool issueCode)
                 {
                     const string forms = "/api/v1/core/forms";
-                    var created = await WriteAsync(host.Client, HttpMethod.Post, forms,
-                        new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", title, null), HttpStatusCode.Created);
+                    var created = await WriteAsync(client, HttpMethod.Post, forms,
+                        new AqCreateFormRequest(new("workspace", workspaceId), "survey", title, null), HttpStatusCode.Created);
                     var id = created.GetProperty("id").GetGuid();
                     var formPath = $"{forms}/{id:D}";
-                    var version = await WriteAsync(host.Client, HttpMethod.Post, formPath + "/versions",
+                    var version = await WriteAsync(client, HttpMethod.Post, formPath + "/versions",
                         new AqPublishQuestionVersionRequest(1, "publish", [new("feedback", "Feedback", "text", true, null, null)],
                             null, null), HttpStatusCode.Created);
                     var path = formPath + "/workspace-publication";
-                    var publication = await WriteAsync(host.Client, HttpMethod.Put, path,
+                    var publication = await WriteAsync(client, HttpMethod.Put, path,
                         new AqWorkspaceSurveyPublishRequest(version.GetProperty("id").GetGuid(), 0));
                     var current = publication.GetProperty("versionNo").GetInt64();
                     if (issueCode)
                     {
-                        var rotated = await WriteAsync(host.Client, HttpMethod.Post, path + "/public-code/rotate", new AqChangeCodeRequest(current, null));
+                        var rotated = await WriteAsync(client, HttpMethod.Post, path + "/public-code/rotate", new AqChangeCodeRequest(current, null));
                         current = rotated.GetProperty("versionNo").GetInt64();
                     }
 

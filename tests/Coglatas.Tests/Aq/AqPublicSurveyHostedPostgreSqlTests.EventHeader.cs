@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
@@ -133,7 +132,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await ReadBranchCommandDataAsync(replaced);
             var replacement = await db.Set<SurveyTarget>().AsNoTracking().Where(row => row.Id == survey.TargetId)
                 .Select(row => new { row.VersionNo, row.PublishedSchemaId }).SingleAsync();
-            Assert.NotEqual<Guid?>(survey.SchemaId, replacement.PublishedSchemaId);
+            Assert.NotEqual(survey.SchemaId, replacement.PublishedSchemaId);
             using (var obsolete = await guest.GetAsync(imageRoute))
                 Assert.Equal(HttpStatusCode.NotFound, obsolete.StatusCode);
             using (var replacedForm = await GetDataAsync(guest, publicRoute))
@@ -172,7 +171,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             async Task<HttpResponseMessage> SendHeaderCommandAsync<T>(HttpMethod method, string path, T body,
                 HttpClient? client = null)
             {
-                using var command = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+                using var command = new HttpRequestMessage(method, path);
+                command.Content = JsonContent.Create(body);
                 return await SendAsync(client ?? host.Client, command, includeCsrf: true);
             }
         }, clock: clock);
