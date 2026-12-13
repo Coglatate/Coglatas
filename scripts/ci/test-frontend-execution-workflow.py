@@ -139,7 +139,7 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
                   if "COGLATAS_FRONTEND_EXECUTION_EVIDENCE" in step.get("env", {})]
         self.assertEqual(owners, [("frontend-test", "Run frontend checks in parallel")])
 
-    def test_compose_forwards_only_source_run_and_job_metadata_with_opt_in_default_off(self):
+    def test_compose_pins_all_runner_defaults_and_evidence_metadata(self):
         parser = ROOT / "scripts/ci/workflow-trust-boundaries-lib.rb"
         value = subprocess.run([
             "ruby", "-E", "UTF-8", "-r", str(parser), "-e",
@@ -148,12 +148,18 @@ class FrontendExecutionWorkflowTests(unittest.TestCase):
             capture_output=True, check=True, timeout=30)
         service = json.loads(value.stdout)["services"]["angular-playwright"]
         environment = service["environment"]
-        self.assertEqual(environment["COGLATAS_FRONTEND_EXECUTION_EVIDENCE"], "${COGLATAS_FRONTEND_EXECUTION_EVIDENCE:-0}")
-        for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"):
-            self.assertEqual(environment[name], "${" + name + ":-}")
-        self.assertEqual(set(environment), {
-            "CI", "PLAYWRIGHT_SKIP_BUILD", "NPM_CI_ATTEMPTS", "COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD",
-            "COGLATAS_FRONTEND_EXECUTION_EVIDENCE", "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB",
+        defaults = {
+            "COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD": "false",
+            "COGLATAS_STATIC_PLAYWRIGHT_WORKERS": "1",
+            "COGLATAS_STATIC_PLAYWRIGHT_SHARD": "",
+            "COGLATAS_STATIC_PLAYWRIGHT_SHARD_AUTH": "0",
+            "COGLATAS_PENPOT_PHASE_PROFILE": "0",
+            "COGLATAS_FRONTEND_EXECUTION_EVIDENCE": "0",
+            "GITHUB_SHA": "", "GITHUB_RUN_ID": "", "GITHUB_RUN_ATTEMPT": "", "GITHUB_JOB": "",
+        }
+        self.assertEqual(environment, {
+            "CI": "true", "PLAYWRIGHT_SKIP_BUILD": "1", "NPM_CI_ATTEMPTS": "2",
+            **{name: "${" + name + ":-" + default + "}" for name, default in defaults.items()},
         })
         self.assertIn("npm run test:ui:angular", service["command"])
         self.assertEqual(service["network_mode"], "bridge")
