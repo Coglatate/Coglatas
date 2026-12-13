@@ -9,15 +9,16 @@ No new production seed or endpoint is introduced.
 
 The fixed manifest runs ten cases in Chromium and WebKit mobile
 viewport projects (20 executions): four authoring/QR/template cases, one
-signed-in case covering invitation acceptance into the Tenant, Workspace
-and Project creation, explicit Workspace grants, draft Event creation, Survey
-question publication and Campaign and Target setup, three guest/receipt cases
-and one protected feedback reconnect case. The cross-Tenant authoring case
-still requires a distinct multi-Tenant fixture;
+first-use case where a newly invited Tenant member receives an explicit
+Workspace creation grant, creates a Workspace and Project, and edits the
+Event and Survey metadata with Workspace grants issued by a separate
+administrator. It verifies QR distribution, an independent response, results, CSV,
+reception closure and grant revocation. The suite also includes one
+Tenant grant administration case, three guest/receipt cases and one
+protected feedback reconnect case. The cross-Tenant authoring case uses
+a distinct multi-Tenant fixture;
 it is not deleted or weakened, and this single-Tenant lane does not claim it.
-The Tenant grant case exercises issuance, revocation and the subsequent
-Workspace access denial. Durable Export and public conditional branching
-remain outside this lane.
+Durable Export and public conditional branching remain outside this lane.
 
 The report validator rejects missing cases, retries, skips, unexpected results,
 duplicates and runner errors. The host requires successful harness cleanup
