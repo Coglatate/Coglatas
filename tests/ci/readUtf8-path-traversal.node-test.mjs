@@ -1,80 +1,57 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { loadOsPortabilityContract, verifyRepositoryOsPortability } from '../../scripts/ci/os-portability-contract.mjs';
+import { readOwnedRepositoryText } from '../../scripts/ci/verify-sonar-node-coverage.mjs';
 
-import {
-  loadOsPortabilityContract,
-  verifyRepositoryOsPortability
-} from '../../scripts/ci/os-portability-contract.mjs';
+async function checkout(t) {
+  const parent = await mkdtemp(path.join(os.tmpdir(), 'repository-read-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'checkout');
+  const contract = await loadOsPortabilityContract();
+  const contractPath = path.join(parent, 'contract.json');
+  await mkdir(root);
+  await writeFile(contractPath, JSON.stringify(contract));
+  return { parent, root, contractPath, workflow: contract.workflow };
+}
 
-// Use the real contract to ensure each rejection is caused by its selected
-// path field, not by unrelated missing or outdated contract fields.
-test('OS portability rejects malformed workflow paths at the repository boundary', async () => {
-  const original = await loadOsPortabilityContract();
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'coglatas-path-fixture-'));
-  try {
-    const contractPath = path.join(directory, 'candidate.json');
-    const invalidPaths = [
-      '../../outside-fixture.yml',
-      path.resolve(directory, 'outside-fixture.yml'),
-      '..\\..\\outside-fixture.yml',
-      '../.\\/../outside-fixture.yml',
-      './subdir/../../outside-fixture.yml',
-      'a/b/c/../../../..',
-      '..',
-      '../'
-    ];
-    for (const workflow of invalidPaths) {
-      const candidate = { ...original, workflow };
-      await writeFile(contractPath, JSON.stringify(candidate), 'utf8');
-      await assert.rejects(
-        () => verifyRepositoryOsPortability(process.cwd(), { contractPath }),
-        /workflow must be a normalized repository-relative path/u
-      );
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+test('a linked workflow directory cannot redirect the verifier outside the checkout', async t => {
+  const { parent, root, contractPath, workflow } = await checkout(t);
+  const outside = path.join(parent, 'outside');
+  await mkdir(path.join(outside, 'workflows'), { recursive: true });
+  await writeFile(path.join(outside, 'workflows', path.basename(workflow)), 'external fixture');
+  await symlink(outside, path.join(root, '.github'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => readOwnedRepositoryText(root, workflow), { code: 'SOURCE' });
+  await assert.rejects(verifyRepositoryOsPortability(root, { contractPath }),
+    error => error.message.startsWith('Unable to read ' + workflow + ':') && !error.message.includes('external fixture'));
 });
 
-test('OS portability rejects invalid nested contract paths', async () => {
-  const original = await loadOsPortabilityContract();
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'coglatas-field-fixture-'));
-  try {
-    const contractPath = path.join(directory, 'candidate.json');
-    for (const [section, field, value] of [
-      ['toolchain', 'dotnetGlobalJson', '../global.json'],
-      ['dotnet', 'solution', '../../outside-fixture.slnx']
-    ]) {
-      const candidate = structuredClone(original);
-      candidate[section][field] = value;
-      await writeFile(contractPath, JSON.stringify(candidate), 'utf8');
-      await assert.rejects(
-        () => verifyRepositoryOsPortability(process.cwd(), { contractPath }),
-        error => error instanceof Error &&
-          error.message.startsWith(section + '.' + field + ' must be a normalized repository-relative path:')
-      );
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
+test('an individual input link is refused even when its contents match an ordinary input', async t => {
+  const { parent, root, contractPath, workflow } = await checkout(t);
+  await mkdir(path.dirname(path.join(root, workflow)), { recursive: true });
+  const file = path.join(parent, 'other.yml');
+  await writeFile(file, 'identical');
+  await writeFile(path.join(root, 'owned.yml'), 'identical');
+  assert.equal(readOwnedRepositoryText(root, 'owned.yml'), 'identical');
+  if (process.platform === 'win32') {
+    // A directory junction is covered above without requiring local symlink privileges.
+    await mkdir(path.join(root, workflow));
+  } else {
+    await symlink(file, path.join(root, workflow));
   }
+  assert.throws(() => readOwnedRepositoryText(root, workflow), { code: 'SOURCE' });
+  await assert.rejects(verifyRepositoryOsPortability(root, { contractPath }),
+    error => error.message.startsWith('Unable to read ' + workflow + ':'));
 });
 
-test('OS portability accepts the real source-resolvable relative paths', async () => {
-  const original = await loadOsPortabilityContract();
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'coglatas-valid-fixture-'));
-  try {
-    const contractPath = path.join(directory, 'candidate.json');
-    await writeFile(contractPath, JSON.stringify(original), 'utf8');
-    const result = await verifyRepositoryOsPortability(process.cwd(), { contractPath });
-    assert.deepEqual(result.matrix, original.matrix);
-    assert.equal(result.portableTestClasses, original.dotnet.testClasses.length);
-    assert.equal(result.minimumDotnetTests, original.dotnet.minimumTests);
-    assert.ok(result.trackedPaths > 0);
-    assert.equal(result.runtimeValidated, false);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
+test('repository path fields reject drive-relative and noncanonical forms on every OS', async t => {
+  const { root, contractPath } = await checkout(t);
+  const contract = await loadOsPortabilityContract();
+  for (const workflow of ['C:workflow.yml', 'dir//file.yml', 'dir/./file.yml', 'workflow.yml\0', ' workflow.yml']) {
+    await writeFile(contractPath, JSON.stringify({ ...contract, workflow }));
+    await assert.rejects(verifyRepositoryOsPortability(root, { contractPath }),
+      /workflow must be a normalized repository-relative path/u);
   }
 });

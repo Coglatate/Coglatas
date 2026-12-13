@@ -38,9 +38,11 @@ export function extractStaticSpecFiles(text, ownerText) {
         sha256(text) !== SPLIT_RUNNER_SHA256 ||
         sha256(ownerText) !== SPLIT_OWNER_SHA256)
       deny('STATIC_INVOCATION_DRIFT');
-    const matches = [...ownerText.matchAll(/^export const staticSuiteFiles = Object\.freeze\(\[\r?\n([\s\S]*?)^\]\);/gm)];
-    if (matches.length !== 1) deny('STATIC_SELECTION_NOT_UNIQUE');
-    const files = extractLiteralSpecLines(matches[0][1]);
+    const sections = ownerText.split('\nexport const staticSuiteFiles = Object.freeze([\n');
+    if (sections.length !== 2) deny('STATIC_SELECTION_NOT_UNIQUE');
+    const end = sections[1].indexOf('\n]);');
+    if (end < 0) deny('STATIC_SELECTION_NOT_UNIQUE');
+    const files = extractLiteralSpecLines(sections[1].slice(0, end));
     if (sha256(JSON.stringify(files)) !== ORIGINAL_SPEC_ORDER_SHA256)
       deny('STATIC_SELECTION_MUTATION');
     return files;

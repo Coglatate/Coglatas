@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { readOwnedRepositoryText } from './verify-sonar-node-coverage.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -151,16 +152,16 @@ export async function verifyRepositoryOsPortability(repositoryRoot = process.cwd
   const root = path.resolve(repositoryRoot);
   const contractPath = path.resolve(root, options.contractPath ?? DEFAULT_CONTRACT);
   const contract = await loadOsPortabilityContract(contractPath);
-  const workflowText = await readUtf8(root, contract.workflow);
-  const allowlist = JSON.parse(await readUtf8(root, 'governance/github-actions-allowlist.json'));
-  const trustRegistry = JSON.parse(await readUtf8(root, TRUST_REGISTRY));
+  const workflowText = readUtf8(root, contract.workflow);
+  const allowlist = JSON.parse(readUtf8(root, 'governance/github-actions-allowlist.json'));
+  const trustRegistry = JSON.parse(readUtf8(root, TRUST_REGISTRY));
 
   validateWorkflowText(contract, workflowText, allowlist);
   validateRunnerRoutingRegistry(contract, trustRegistry);
-  const declaredToolchain = await validateToolchainDeclarations(root, contract);
-  await validatePortableTestSources(root, contract);
-  await validateCompatibilityProfile(root, contract);
-  await validateLinuxOwnedBoundaries(root, contract);
+  const declaredToolchain = validateToolchainDeclarations(root, contract);
+  validatePortableTestSources(root, contract);
+  validateCompatibilityProfile(root, contract);
+  validateLinuxOwnedBoundaries(root, contract);
 
   const trackedPaths = listTrackedPaths(root);
   const collisions = findCaseInsensitiveCollisions(trackedPaths);
@@ -414,8 +415,8 @@ export function npmVersionCommand(platform = process.platform) {
   return { command: 'npm', args: ['--version'] };
 }
 
-async function validateToolchainDeclarations(root, contract) {
-  const globalJson = JSON.parse(await readUtf8(root, contract.toolchain.dotnetGlobalJson));
+function validateToolchainDeclarations(root, contract) {
+  const globalJson = JSON.parse(readUtf8(root, contract.toolchain.dotnetGlobalJson));
   const sdkVersion = globalJson?.sdk?.version;
   if (typeof sdkVersion !== 'string' || !/^\d+\.\d+\.\d+$/u.test(sdkVersion)) {
     throw new Error(`${contract.toolchain.dotnetGlobalJson} must declare one exact sdk.version.`);
@@ -426,7 +427,7 @@ async function validateToolchainDeclarations(root, contract) {
 
   const expectedPackageManager = `npm@${contract.toolchain.npmVersion}`;
   for (const manifestPath of contract.toolchain.packageManagerManifests) {
-    const manifest = JSON.parse(await readUtf8(root, manifestPath));
+    const manifest = JSON.parse(readUtf8(root, manifestPath));
     if (manifest.packageManager !== expectedPackageManager) {
       throw new Error(`${manifestPath} packageManager is ${String(manifest.packageManager)}; expected ${expectedPackageManager}.`);
     }
@@ -434,10 +435,10 @@ async function validateToolchainDeclarations(root, contract) {
   return { dotnetSdk: sdkVersion };
 }
 
-async function validatePortableTestSources(root, contract) {
+function validatePortableTestSources(root, contract) {
   const trait = `[Trait("${contract.dotnet.trait.name}", "${contract.dotnet.trait.value}")]`;
   for (const entry of contract.dotnet.testClasses) {
-    const source = await readUtf8(root, entry.path);
+    const source = readUtf8(root, entry.path);
     const classDeclaration = `public sealed class ${entry.className}`;
     const classIndex = source.indexOf(classDeclaration);
     if (classIndex < 0) {
@@ -450,8 +451,8 @@ async function validatePortableTestSources(root, contract) {
   }
 }
 
-async function validateCompatibilityProfile(root, contract) {
-  const compat = JSON.parse(await readUtf8(root, contract.compatCritical.contract));
+function validateCompatibilityProfile(root, contract) {
+  const compat = JSON.parse(readUtf8(root, contract.compatCritical.contract));
   const profile = compat?.profiles?.[contract.compatCritical.profile];
   if (!profile || typeof profile !== 'object') {
     throw new Error(`COMPAT-04 profile is missing: ${contract.compatCritical.profile}.`);
@@ -464,9 +465,9 @@ async function validateCompatibilityProfile(root, contract) {
   }
 }
 
-async function validateLinuxOwnedBoundaries(root, contract) {
+function validateLinuxOwnedBoundaries(root, contract) {
   const ownerWorkflowPath = contract.boundaries.databaseIntegration.ownerWorkflow;
-  validateLinuxOwnedWorkflowText(await readUtf8(root, ownerWorkflowPath), ownerWorkflowPath);
+  validateLinuxOwnedWorkflowText(readUtf8(root, ownerWorkflowPath), ownerWorkflowPath);
 }
 
 export function validateLinuxOwnedWorkflowText(workflowText, ownerWorkflowPath = '.github/workflows/ci.yml') {
@@ -566,15 +567,10 @@ function hasOwn(value, key) {
   return Boolean(value) && Object.hasOwn(value, key);
 }
 
-async function readUtf8(root, relativePath) {
-  const baseFull = path.resolve(root);
-  const target = path.resolve(baseFull, relativePath);
-  const rel = path.relative(baseFull, target);
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    throw new Error('Invalid file path');
-  }
+function readUtf8(root, relativePath) {
   try {
-    return await readFile(target, 'utf8');
+    const name = readRepositoryPath(relativePath, 'repository input');
+    return readOwnedRepositoryText(root, name);
   } catch (error) {
     throw new Error(`Unable to read ${relativePath}: ${errorMessage(error)}`);
   }
@@ -605,7 +601,9 @@ function readUniqueStrings(value, label) {
 
 function readRepositoryPath(value, label) {
   const result = readNonEmptyString(value, label);
-  if (path.isAbsolute(result) || result.includes('..') || result.includes('\\')) {
+  if (result !== value || path.isAbsolute(result) || result.includes('..') ||
+      result.includes('\\') || result.includes(':') || result.includes('\0') ||
+      result.split('/').some(part => !part || part === '.')) {
     throw new Error(`${label} must be a normalized repository-relative path: ${result}.`);
   }
   return result;

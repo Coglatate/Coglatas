@@ -12,8 +12,10 @@ import {
 
 const SHA = 'a'.repeat(40);
 
+const gitExecutable = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
+
 const originalRunner = () => {
-  const result = spawnSync('git', [
+  const result = spawnSync(gitExecutable, [
     'show', '3865b09a2d3ea3cb82f450c6d19ec643ffbae01f:tests/ui/run-angular-playwright.mjs',
   ], { encoding: 'utf8', timeout: 15000, maxBuffer: 65536 });
   assert.equal(result.status, 0, 'Original source anchor unavailable');
@@ -52,6 +54,26 @@ test('exact original static spec inventory is extracted from its source, not cop
 
 test('duplicate source selectors, arbitrary JS and unknown test files are rejected', () => {
   const runner = originalRunner();
+  const selected = extractStaticSpecFiles(runner);
+  assert.equal(selected.length, 24);
+  assert.equal(new Set(selected).size, 24);
+  const literal = "'" + selected[0] + "'";
+  assert.ok(runner.includes(literal));
+  for (const invalid of [
+    '../../outside-fixture.spec.ts',
+    '..\\..\\outside-fixture.spec.ts',
+    './subdir/../../outside-fixture.spec.ts',
+    'a/b/c/../../../..',
+    '..',
+    '../'
+  ]) {
+    const candidate = runner.replace(literal, "'" + invalid + "'");
+    assert.notEqual(candidate, runner);
+    assert.throws(
+      () => extractStaticSpecFiles(candidate),
+      /DISCOVERY_REFUSED:INVALID_STATIC_SELECTION/
+    );
+  }
   for (const mutated of [
     runner.replace("'tests/ui/app.spec.ts'", "'tests/ui/app.spec.ts',\n  'tests/ui/app.spec.ts'"),
     runner.replace("'tests/ui/app.spec.ts'", "'tests/ui/../app.spec.ts'"),
@@ -133,7 +155,7 @@ test('pinned tracked source refuses same-size working-tree edits', () => {
     [ownerPath, 'const split = true;\n'],
   ]);
   const git = args => {
-    const result = spawnSync('git', args, {
+    const result = spawnSync(gitExecutable, args, {
       cwd: root, encoding: 'utf8', timeout: 15000, maxBuffer: 65536,
     });
     assert.equal(result.status, 0, 'Synthetic Git control failed');

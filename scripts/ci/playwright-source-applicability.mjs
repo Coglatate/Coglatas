@@ -1,7 +1,7 @@
 /** Bounded AST interpretation only. No eval, VM, transpilation or source execution. */
 import ts from '../../frontend/node_modules/typescript/lib/typescript.js';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readOwnedRepositoryText } from './verify-sonar-node-coverage.mjs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { hashPlaywrightTestId, constructSourceOnlyDiscovery } from '../../tests/ui/playwright-shard-evidence.mjs';
@@ -178,14 +178,8 @@ export function collectApplicability(root, sourceSha, config, suite) {
   const paths = [...selected, runner, 'playwright.config.ts'];
   const files = new Map(paths.map(file => [file, git(['show', sourceSha + ':' + file])]));
   const baselineFiles = new Map(paths.map(file => [file, git(['show', BASELINE + ':' + file])]));
-  const rootFull = path.resolve(root);
   for (const [file, text] of files) {
-    const target = path.join(rootFull, file);
-    const rel = path.relative(rootFull, target);
-    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-      throw new Error('Invalid file path');
-    }
-    check(normalize(readFileSync(target, 'utf8')) === normalize(text));
+    check(normalize(readOwnedRepositoryText(root, file)) === normalize(text));
   }
   check(config.projects.length === 2 && config.projects.every(project =>
     (project.use.browserName ?? project.use.defaultBrowserType) === 'chromium' &&
