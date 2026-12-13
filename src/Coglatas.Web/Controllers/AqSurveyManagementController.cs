@@ -377,8 +377,9 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 
     [HttpGet("forms/{formId:guid}/workspace-publication/summary")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySummary>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId, CancellationToken ct) =>
-        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, durableExports is not null, ct));
+    public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId,
+        DateTimeOffset? submittedFrom, DateTimeOffset? submittedBefore, CancellationToken ct) =>
+        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, submittedFrom, submittedBefore, durableExports is not null, ct));
 
     [HttpGet("events/{eventId:guid}/survey-campaigns")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCampaignSummary>>>(StatusCodes.Status200OK, "application/json")]

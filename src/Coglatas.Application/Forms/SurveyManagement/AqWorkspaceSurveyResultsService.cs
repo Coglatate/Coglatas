@@ -18,7 +18,8 @@ public sealed record AqWorkspaceResponseCatalogue(IReadOnlyList<AqWorkspaceRespo
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor);
 public sealed record AqWorkspaceResponseDetail(Guid Id, DateTimeOffset SubmittedAt, Guid VersionId,
     int VersionNo, string Status, IReadOnlyList<FeedbackAnswer> Answers);
-public sealed record AqWorkspaceSurveySummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions, bool CanExportAggregate);
+public sealed record AqWorkspaceSurveySummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions,
+    bool CanExportAggregate, IReadOnlyList<WorkspaceSurveyDay> Trend);
 public sealed record AqWorkspaceSurveyExportSource(WorkspaceSurveyExportScope Scope, WorkspaceSurveyPublication Publication, FormVersion Version);
 
 public sealed class AqWorkspaceSurveyResultsService(
@@ -120,19 +121,23 @@ public sealed class AqWorkspaceSurveyResultsService(
     }
 
     public async Task<Result<AqWorkspaceSurveySummary>> ReadSummaryAsync(
-        Guid formId, Guid versionId, bool exportAvailable, CancellationToken token)
+        Guid formId, Guid versionId, DateTimeOffset? submittedFrom, DateTimeOffset? submittedBefore,
+        bool exportAvailable, CancellationToken token)
     {
         var scope = await RequireScopeAsync(formId, versionId, token);
         if (!scope.IsSuccess)
             return Result<AqWorkspaceSurveySummary>.Failure(scope.ErrorDetail!);
         var (actor, workspaceId, publication, _) = scope.Value;
 
-        var input = await results.ReadWorkspaceSummaryAsync(actor.TenantId, publication.Id, versionId, token);
-        if (!await CanReadAsync(actor, workspaceId, token))
+        if (submittedFrom >= submittedBefore)
+            return SurveyFeedbackService.Invalid<AqWorkspaceSurveySummary>();
+        var input = await results.ReadWorkspaceSummaryAsync(actor.TenantId, publication.Id, versionId,
+            submittedFrom?.ToUniversalTime(), submittedBefore?.ToUniversalTime(), token);
+        if (!await CanReadCurrentAsync(actor, workspaceId, token))
             return SurveyFeedbackService.NotFound<AqWorkspaceSurveySummary>();
         var canExport = exportAvailable && await HasExportGrantAsync(actor, workspaceId, "aggregate", token);
-        var summary = SurveyFeedbackAggregation.Summarize(input);
-        return Result<AqWorkspaceSurveySummary>.Success(new(summary.Responses, summary.Questions, canExport));
+        var summary = SurveyFeedbackAggregation.Summarize(input.Summary);
+        return Result<AqWorkspaceSurveySummary>.Success(new(summary.Responses, summary.Questions, canExport, input.Trend));
     }
 
     public async Task<Result<AqWorkspaceSurveyExportSource>> AuthorizeExportAsync(FeedbackActor actor,

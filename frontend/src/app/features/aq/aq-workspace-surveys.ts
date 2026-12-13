@@ -14,7 +14,8 @@ import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
 import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
-import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
+import { AqWorkspaceResults } from './aq-workspace-results';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -105,7 +106,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqAppearanceSettings, AqFormHistory],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
   styles: [`
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
@@ -170,11 +171,21 @@ const copy = {
         <ng-template #formPublication>
           <app-aq-workspace-publication [formId]="form.id" />
         </ng-template>
+        <ng-template #formResponses>
+          <app-aq-workspace-results [formId]="form.id" mode="responses" />
+        </ng-template>
+        <ng-template #formAnalytics>
+          <app-aq-workspace-results [formId]="form.id" mode="analytics" />
+        </ng-template>
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
           [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
           [publication]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formPublication : undefined"
+          [responses]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formResponses : undefined"
+          [analytics]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formAnalytics : undefined"
+          [routeView]="editorView()" (viewChanged)="setEditorView($event)"
+          [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if (view === 'catalogue' && page()) {
@@ -348,6 +359,25 @@ export class AqWorkspaceSurveys {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly view: 'catalogue' | 'create' | 'edit' = this.route.snapshot?.data['surveyWorkspaceView'] ?? 'catalogue';
+  private readonly queryParams = toSignal(this.route.queryParamMap, { initialValue: null });
+  protected readonly editorView = computed(() => {
+    const view = this.queryParams()?.get('view');
+    switch (view) {
+      case 'preview': case 'branching': case 'settings': case 'publication': case 'responses': case 'analytics':
+        return view;
+      default:
+        return 'questions';
+    }
+  });
+
+  protected setEditorView(view: string): void {
+    if (this.view !== 'edit' || this.editorView() === view) return;
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { view: view === 'questions' ? null : view },
+      replaceUrl: true,
+    });
+  }
+
   private readonly routeParams = toSignal(this.route.paramMap, { initialValue: null });
   private readonly routeWorkspace = computed(() => this.routeParams()?.get('workspaceId') ?? null);
   private readonly routeForm = computed(() => this.routeParams()?.get('formId') ?? null);
@@ -370,6 +400,8 @@ export class AqWorkspaceSurveys {
       key: JSON.stringify([scope.workspaceId, scope.tenantId, scope.actorId, scope.authorizationRevision]) }] : [];
   });
   private revision = 0;
+  private previousEditorScope?: { workspaceId: string; tenantId: string; actorId: string; formId: string };
+  protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
   protected readonly page = signal<Page<SurveySummary> | null>(null);
   protected readonly createAllowed = signal(false);
   protected readonly searchText = signal('');
@@ -418,7 +450,8 @@ export class AqWorkspaceSurveys {
   constructor() {
     effect(() => {
       const scope = this.scope();
-      this.routeForm();
+      const formId = this.routeForm();
+      this.retainDraftOnRecheck(scope, formId);
       this.revision++;
       this.page.set(null);
       this.createAllowed.set(false);
@@ -450,12 +483,32 @@ export class AqWorkspaceSurveys {
     });
   }
 
+  private retainDraftOnRecheck(scope: CatalogueScope | null, formId: string | null): void {
+    const previous = this.previousEditorScope;
+    if (this.view !== 'edit' || !scope || !formId) {
+      this.previousEditorScope = undefined;
+      this.draftRecovery.set(undefined);
+      return;
+    }
+
+    this.previousEditorScope = { ...scope, formId };
+    if (previous?.formId !== formId || previous?.actorId !== scope.actorId ||
+        previous.tenantId !== scope.tenantId || previous.workspaceId !== scope.workspaceId) {
+      this.draftRecovery.set(undefined);
+      return;
+    }
+
+    // While authority is checked, retain authored edits in memory and remove the protected view.
+    const recovery = untracked(() => this.editor()?.captureRecovery());
+    if (recovery) this.draftRecovery.set(recovery);
+  }
+
   hasUnsavedChanges(): boolean {
-    return this.metadataDirty() || this.metadataSaving() || (this.editor()?.hasUnsavedChanges() ?? false);
+    return this.metadataDirty() || this.metadataSaving() || !!this.draftRecovery() || (this.editor()?.hasUnsavedChanges() ?? false);
   }
 
   protected warnBeforeMetadataUnload(event: BeforeUnloadEvent): void {
-    if (!this.metadataDirty() && !this.metadataSaving()) return;
+    if (!this.metadataDirty() && !this.metadataSaving() && !this.draftRecovery()) return;
     event.preventDefault();
     event.returnValue = true;
   }
@@ -588,12 +641,14 @@ export class AqWorkspaceSurveys {
         } else if (result && 'id' in result && result.id === formId) {
           this.editing.set(result);
         } else {
+          this.draftRecovery.set(undefined);
           this.unavailable.set(true);
         }
       },
       error: error => {
         if (!this.current(scope, revision)) return;
         if (isTemplateAccessLost(error)) {
+          this.draftRecovery.set(undefined);
           this.editing.set(null);
           this.unavailable.set(true);
           this.busy.set(false);

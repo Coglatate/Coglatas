@@ -81,6 +81,9 @@ public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuest
 
 public sealed record FeedbackSummaryInput(long Count, IReadOnlyList<FeedbackValueSnapshot> Values);
 
+public sealed record WorkspaceSurveyDay(DateOnly DateUtc, long Responses);
+public sealed record WorkspaceSurveySummaryInput(FeedbackSummaryInput Summary, IReadOnlyList<WorkspaceSurveyDay> Trend);
+
 public sealed record WorkspaceSurveyResponseSnapshot(Guid Id, DateTimeOffset SubmittedAt,
     IReadOnlyList<FeedbackValueSnapshot> Answers);
 
@@ -102,8 +105,8 @@ public interface IWorkspaceSurveyResultsRepository
         Guid tenantId, Guid publicationId, Guid responseId, CancellationToken token);
     Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadWorkspaceResponsesAsync(
         Guid tenantId, Guid publicationId, Guid versionId, FeedbackPagePosition? after, int take, CancellationToken token);
-    Task<FeedbackSummaryInput> ReadWorkspaceSummaryAsync(
-        Guid tenantId, Guid publicationId, Guid versionId, CancellationToken token);
+    Task<WorkspaceSurveySummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, DateTimeOffset? from, DateTimeOffset? before, CancellationToken token);
 }
 
 public interface ISurveyFeedbackRepository

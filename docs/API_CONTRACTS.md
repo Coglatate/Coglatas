@@ -1586,3 +1586,7 @@ The XLSX attachment contains a Feedback worksheet with a header and the selected
 An authenticated moderator who can create Tasks in the presentation's Project can call `POST /api/v1/core/feedback/reports/{id}/follow-up-task` with the open report's current `expectedVersionNo`. The operation creates one Task in the configured Project workflow and returns its `projectId` and `taskId` under `data.followUpTask`, alongside the report's new version. The Task starts with a generic title. Report text, reporter information and answers stay within moderation.
 
 The report remains open until a moderator uses the separate resolution operation. Repeating the Task command returns the same currently authorized Task reference. A concurrent modification can return a conflict and clients may refresh the report before retrying. Report detail includes optional `canCreateFollowUpTask` and `followUpTask` fields according to the caller's current permissions. The Task route evaluates access when opened.
+
+### Workspace Survey Analytics
+
+`GET /api/v1/core/forms/{formId}/workspace-publication/summary?versionId={versionId}` returns a version-scoped summary for authorized Workspace operators. Optional `submittedFrom` and `submittedBefore` are ISO 8601 timestamps and are inclusive and exclusive respectively. The bounds apply to the response count, per-question statistics, and trend. The `trend` contains at most the 90 most recent UTC dates with accepted submissions in scope, in ascending date order. CSV export remains scoped to the selected version.
