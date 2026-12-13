@@ -106,3 +106,24 @@ test('diagnoses missing reports and runner failures without accepting them', () 
   assert.ok(!JSON.stringify(summary).includes('PRIVATE_RUNNER_OUTPUT'));
   assert.throws(() => verifyPlaywrightReport('cross-tenant', r));
 });
+
+test('publishes a fixed cross-Tenant timeout checkpoint without exposing report contents', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const result = { status: 'timedOut', retry: 0, errors: [{ message: 'PRIVATE_ERROR' }], annotations: [
+    { type: 'other', description: 'PRIVATE_OTHER' },
+    { type: 'aq-journey-checkpoint', description: 'authenticate' },
+    { type: 'aq-journey-checkpoint', description: 'workspace-sections', extra: 'PRIVATE_EXTRA' },
+  ] };
+  item.tests[0].results[0] = result;
+  const summary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'workspace-sections',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  result.annotations.at(-1).description = 'PRIVATE_VALUE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+  summary.failures[0].checkpoint = 'PRIVATE_VALUE';
+  assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});

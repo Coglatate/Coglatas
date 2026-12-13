@@ -131,6 +131,7 @@ try {
     console.log('AQ browser failure: ' + receipt.browserFailure.suite + '; ' + receipt.browserFailure.reason);
     for (const item of receipt.browserFailure.failures)
       console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
-        + (item.line === undefined ? '' : '; test source line: ' + item.line));
+        + (item.line === undefined ? '' : '; test source line: ' + item.line)
+        + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint));
   }
 }

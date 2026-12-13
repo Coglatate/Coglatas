@@ -68,8 +68,17 @@ export function verifyPlaywrightReport(suite, report) {
 
 
 // Only checked-in case/project identities, fixed status values and bounded
-// source coordinates may leave the isolated browser's private report.
+// source coordinates and checked-in checkpoints may leave the isolated browser's private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
+const crossTenantCheckpoints = Object.freeze([
+  'authenticate', 'workspace-draft', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
+  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
+]);
+
+function isKnownCheckpoint(suite, checkpoint) {
+  return suite === 'cross-tenant' && crossTenantCheckpoints.includes(checkpoint);
+}
+
 const failureFiles = Object.freeze({
   authoring: 'survey-authoring.spec.ts',
   'cross-tenant': 'survey-authoring.spec.ts',
@@ -123,7 +132,12 @@ export function browserFailureSummary(suite, report) {
         test.results?.length === 1 && result?.status === 'passed' && result.retry === 0) continue;
     const status = failureStatuses.includes(result?.status) ? result.status : 'invalid-result';
     const line = sourceLine(result?.errors?.[0] ?? result?.error, suite);
-    failures.push({ title: item.title, project: item.project, status, ...(line === null ? {} : { line }) });
+    const annotations = result?.annotations;
+    const checkpoint = Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === 'aq-journey-checkpoint')?.description : undefined;
+    failures.push({ title: item.title, project: item.project, status,
+      ...(line === null ? {} : { line }),
+      ...(isKnownCheckpoint(suite, checkpoint) ? { checkpoint } : {}) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -141,9 +155,11 @@ export function validatedBrowserFailureSummary(value, profile) {
     const match = expected.find(row => row.title === item?.title && row.project === item?.project);
     if (!match || !failureStatuses.includes(item.status) ||
         failures.some(row => row.title === match.title && row.project === match.project) ||
-        (item.line !== undefined && boundedLine(item.line) === null)) return null;
+        (item.line !== undefined && boundedLine(item.line) === null) ||
+        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, item.checkpoint))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
-      ...(item.line === undefined ? {} : { line: item.line }) });
+      ...(item.line === undefined ? {} : { line: item.line }),
+      ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }
