@@ -81,6 +81,7 @@ it('lists only this Event across authorized pages and opens its scoped review in
 
   const review = root.querySelector('app-aq-feedback-inbox')!;
   expect(read).toHaveBeenLastCalledWith(inbox, { presentationId: 'inside' });
+  expect(review.querySelector('.aq-meta')?.textContent).toBe('Talk inside');
   expect(review.textContent).toContain('Visible response');
   expect(review.textContent).not.toContain('Hidden response text');
   expect(review.querySelector('a')?.getAttribute('href')).toBe('/aq/feedback/inside#aq-feedback-individual');

@@ -3,6 +3,9 @@
 @let eventDateError = dateError?.scope === 'event' ? dateError : null;
 <section lang="ja" class="aq-page aq-management">
   <nav class="aq-actions" [attr.lang]="i18n.localeTag()" [attr.aria-label]="managementCopy().eventNavigation">
+    @if (workspace !== 'overview') {
+      <a [routerLink]="['/aq/manage', id]">{{ managementCopy().management }}</a>
+    }
     <a routerLink="/aq/manage">{{ managementCopy().events }}</a>
     <a routerLink="/aq/feedback">{{ managementCopy().feedback }}</a>
     @if (eventScope(); as scope) {
@@ -16,13 +19,24 @@
         @if (scope.projectId) {
           <a [routerLink]="['/aq/manage', id, 'participants']">{{ managementCopy().participants }}</a>
         }
+        @if (workspace !== 'evaluation') {
+          <a [routerLink]="['/aq/manage', id, 'evaluation-forms']">{{ managementCopy().evaluation }}</a>
+        }
+        @if (workspace !== 'publication') {
+          <a [routerLink]="['/aq/manage', id, 'publication']">{{ managementCopy().publicationWorkspace }}</a>
+        }
         <a [routerLink]="['/aq/manage', id, 'analytics']">{{ managementCopy().analytics }}</a>
         <a [routerLink]="['/aq/manage', id, 'feedback']">{{ managementCopy().eventFeedback }}</a>
         <a [routerLink]="['/aq/manage', id, 'exports']">{{ managementCopy().exports }}</a>
       }
     }
   </nav>
-  <h1>{{ eventScope()?.title || managementCopy().management }}</h1>
+  @if (workspace === 'overview') {
+    <h1>{{ eventScope()?.title || managementCopy().management }}</h1>
+  } @else {
+    <h1 [attr.lang]="i18n.localeTag()">{{ workspace === 'evaluation' ? managementCopy().evaluation : managementCopy().publicationWorkspace }}</h1>
+    @if (eventScope()?.title; as title) { <p>{{ title }}</p> }
+  }
   @if (busy()) { <p role="status">処理中…</p> }
   @if (failed() && (!data() || !presentationError())) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
   @if (outcome(); as message) {
@@ -30,7 +44,7 @@
     @else { <p role="status" [attr.lang]="i18n.localeTag()">{{ qrExportCopy()[message.qrExport] }}</p> }
   }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
-  @if (eventScope(); as scope) {
+  @if (workspace === 'overview' && eventScope(); as scope) {
     @if (!busy() && !failed()) {
       <app-aq-event-overview [event]="scope" [receptionStopped]="data()?.settings?.receptionStopped ?? null"
         [programPublished]="data()?.settings?.programPublished ?? null" />
@@ -39,7 +53,7 @@
       <app-aq-event-details-editor [event]="scope" (saved)="load()" />
     }
   }
-  @if (canReviewEventPublication()) {
+  @if (workspace !== 'evaluation' && canReviewEventPublication()) {
     <section class="aq-panel" [attr.lang]="i18n.localeTag()">
       @if (eventPublicationUncertain()) {
         <p role="alert">{{ eventPublicationCopy().uncertain }}</p>
@@ -59,7 +73,7 @@
     <app-aq-participant-editor [presentationId]="selected.id" [projectId]="selected.projectId" [title]="selected.title"
       (closed)="closeParticipantEditor()" (accessLost)="load(true)" (assignmentsSaved)="participantAssignmentsSaved()" />
   }
-  @if (!busy() && !failed() && !data()) {
+  @if (workspace === 'overview' && !busy() && !failed() && !data()) {
     <h2 [attr.lang]="i18n.localeTag()">{{ receptionCopy.initialHeading }}</h2>
     <form [attr.lang]="i18n.localeTag()" (submit)="initializeReception($event)">
       <label>{{ receptionCopy.receptionStart }}
@@ -78,15 +92,21 @@
       <button type="submit">{{ receptionCopy.initialSave }}</button>
     </form>
   }
-  @if (data(); as event) {
+  @if (workspace !== 'overview' && !busy() && !failed() && (!data() || eventScope()?.id !== id)) {
+    <p role="status" [attr.lang]="i18n.localeTag()">{{ managementCopy().workspaceUnavailable }}</p>
+  }
+  @if ((workspace === 'overview' || eventScope()?.id === id) && data(); as event) {
+    @if (workspace === 'overview') {
     <nav class="aq-management-nav" [attr.aria-label]="copy.managementSections">
-      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(receptionHeading)">{{ receptionCopy.eventReception }}</button>
-      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(presentationsHeading)">{{ presentationCopy.presentations }}</button>
-      <button type="button" (click)="focusSection(questionsHeading)">{{ copy.questions }}</button>
-      <button type="button" (click)="focusSection(distributionHeading)">{{ copy.distribution }}</button>
-      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(programHeading)">{{ managementCopy().publication }}</button>
-      <button type="button" (click)="focusSection(invitationsHeading)">{{ copy.invitations }}</button>
+      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection('aq-management-reception')">{{ receptionCopy.eventReception }}</button>
+      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection('aq-management-presentations')">{{ presentationCopy.presentations }}</button>
+      <button type="button" (click)="focusSection('aq-management-questions')">{{ copy.questions }}</button>
+      <button type="button" (click)="focusSection('aq-management-distribution')">{{ copy.distribution }}</button>
+      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection('aq-management-program')">{{ managementCopy().publication }}</button>
+      <button type="button" (click)="focusSection('aq-management-invitations')">{{ copy.invitations }}</button>
     </nav>
+    }
+    @if (workspace === 'overview') {
     <section class="aq-management-section" aria-labelledby="aq-management-reception">
       <h2 id="aq-management-reception" #receptionHeading tabindex="-1" [attr.lang]="i18n.localeTag()">{{ receptionCopy.eventReception }}</h2>
       <div class="aq-panel aq-event-reception-state" [attr.lang]="i18n.localeTag()">
@@ -153,6 +173,8 @@
         <button type="submit" [disabled]="busy()">{{ receptionCopy.saveReceptionWindow }}</button>
       </form>
     </section>
+    }
+    @if (workspace !== 'evaluation') {
     <section class="aq-management-section" aria-labelledby="aq-management-program">
       <h2 id="aq-management-program" #programHeading tabindex="-1">{{ managementCopy().publication }}</h2>
       <p role="status">{{ event.settings.programPublished ? managementCopy().programLive : managementCopy().programDraft }}</p>
@@ -220,6 +242,8 @@
         </fieldset>
       </form>
     </section>
+    }
+    @if (workspace === 'overview') {
     <section class="aq-management-section" [attr.lang]="i18n.localeTag()" aria-labelledby="aq-management-presentations">
       <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ presentationCopy.presentations }}</h2>
       @if (presentationFeedback(); as feedback) {
@@ -362,6 +386,8 @@
         <button type="submit" [disabled]="busy()">{{ presentationCopy.presentationCreate }}</button>
       </form>
     </section>
+    }
+    @if (workspace === 'overview') {
     <section class="aq-management-section" aria-labelledby="aq-management-roster" [attr.lang]="i18n.localeTag()">
       <h2 id="aq-management-roster">{{ presentationCopy.rosterImport }}</h2>
       <p>{{ presentationCopy.rosterFileInstructions }}</p>
@@ -409,6 +435,8 @@
         <button type="button" [disabled]="busy() || !result.expectedSourceVersions?.length || !!result.diagnostics.length || !result.proposedAssignments.length" (click)="commitImport()">{{ presentationCopy.rosterConfirm }}</button>
       }
     </section>
+    }
+    @if (workspace !== 'publication') {
     <section class="aq-management-section" aria-labelledby="aq-management-questions">
       <h2 id="aq-management-questions" #questionsHeading tabindex="-1">{{ copy.questions }}</h2>
       @if (projectId()) {
@@ -796,6 +824,7 @@
         </div>
       }
     </section>
+    }
     <section class="aq-management-section" aria-labelledby="aq-management-distribution">
       <h2 id="aq-management-distribution" #distributionHeading tabindex="-1">{{ copy.distribution }}</h2>
       <label>アンケート
@@ -811,7 +840,9 @@
           (click)="loadMore(campaigns, eventPath() + '/survey-campaigns')">{{ copy.moreCampaigns }}</button>
       }
       @if (campaignId()) {
-        <button type="button" [disabled]="busy()" (click)="publishCampaign()">アンケートを公開</button>
+        @if (workspace !== 'evaluation') {
+          <button type="button" [disabled]="busy()" (click)="publishCampaign()">アンケートを公開</button>
+        }
         @for (campaign of campaigns.items(); track campaign.id) {
           @if (campaign.id === campaignId() && campaign.responseCapacity; as capacity) {
             @if (capacity.historyReconciled) {
@@ -830,6 +861,7 @@
             }
           }
         }
+        @if (workspace !== 'publication') {
         <div class="aq-panel aq-grid">
           <label>割り当て先の発表
             <select [value]="targetPresentation()" (change)="targetPresentation.set($any($event.target).value)">
@@ -886,6 +918,7 @@
           }
           <button type="button" [disabled]="busy() || !targetPresentation() || !commonVersion()" (click)="createTarget()">発表に割り当てる</button>
         </div>
+        }
         <label>発表
           <select data-testid="aq-target" [disabled]="busy()" (change)="selectTarget($any($event.target).value)">
             <option value="" [selected]="!targetId()">選択してください</option>
@@ -1006,7 +1039,8 @@
           }
           <div class="aq-panel aq-grid">
             <p>追加設問を使わない場合は、空の版を公開してください。</p>
-            <button type="button" data-testid="aq-edit-target-questions" [disabled]="busy()" (click)="editQuestions('target'); focusSection(questionsHeading)">この発表の追加設問を編集</button>
+            <button type="button" data-testid="aq-edit-target-questions" [disabled]="busy()" (click)="editQuestions('target'); focusSection('aq-management-questions')">この発表の追加設問を編集</button>
+            @if (workspace !== 'evaluation') {
             <button type="button" data-testid="aq-rotate-target" [disabled]="busy()" (click)="rotateTarget()">回答リンクを発行または更新</button>
             @if (programHasTarget()) {
               <button type="button" data-testid="aq-remove-program-target" [disabled]="busy()"
@@ -1015,8 +1049,10 @@
               <button type="button" data-testid="aq-add-program-target" [disabled]="busy()"
                 (click)="setProgramTarget(true)">{{ copy.programTargetAdd }}</button>
             }
+            }
           </div>
         }
+        @if (workspace !== 'evaluation') {
         @if (selectedTarget()) {
           <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
           <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" kind="target" />
@@ -1080,8 +1116,10 @@
           </fieldset>
         }
         <app-aq-qr-history [path]="campaignQrHistoryPath()" kind="batch" />
+        }
       }
     </section>
+    @if (workspace === 'overview') {
     <section class="aq-management-section" aria-labelledby="aq-management-invitations">
       <h2 id="aq-management-invitations" #invitationsHeading tabindex="-1">{{ copy.invitations }}</h2>
       <form (submit)="saveInvitationPolicy($event)">
@@ -1103,5 +1141,6 @@
           (click)="loadMore(approvals, eventPath() + '/feedback-invitations/approval-queue')">{{ copy.moreApprovals }}</button>
       }
     </section>
+    }
   }
 </section>

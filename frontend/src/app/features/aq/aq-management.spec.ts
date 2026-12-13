@@ -80,7 +80,11 @@ describe('AqManagement workspace navigation', () => {
     read.mockReset();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
+        provideRouter([
+          { path: 'manage/:eventId/evaluation-forms', component: AqManagement, data: { workspace: 'evaluation' } },
+          { path: 'manage/:eventId/publication', component: AqManagement, data: { workspace: 'publication' } },
+          { path: 'manage/:eventId', component: AqManagement },
+        ]),
         { provide: AqApi, useValue: { read, command, download, eventScope, updateEventDetails, publishDraftEvent, projectWorkspaceMembers: memberReader } },
         { provide: RealtimeFacade, useValue: {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
@@ -98,6 +102,34 @@ describe('AqManagement workspace navigation', () => {
         } },
       ],
     });
+  });
+
+  it('opens Evaluation forms with authoring and assignment while keeping publication actions separate', async () => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Sample' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('#aq-management-questions')).not.toBeNull();
+    expect(root.querySelector('#aq-management-distribution')).not.toBeNull();
+    expect(root.querySelector('#aq-management-program')).toBeNull();
+    expect(root.querySelector('#aq-management-presentations')).toBeNull();
+    expect(read).toHaveBeenCalledWith('forms', { eventId: 'event' });
+    expect(read.mock.calls.some(([path]) => path.endsWith('/approval-queue'))).toBe(false);
+  });
+
+  it('opens Publication and QR without loading question libraries or invitation approvals', async () => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Sample' }));
+    const harness = await RouterTestingHarness.create('/manage/event/publication');
+    const root = harness.routeNativeElement!;
+    expect(root.querySelector('#aq-management-program')).not.toBeNull();
+    expect(root.querySelector('#aq-management-distribution')).not.toBeNull();
+    expect(root.querySelector('#aq-management-questions')).toBeNull();
+    expect(root.querySelector('#aq-management-invitations')).toBeNull();
+    expect(read.mock.calls.some(([path]) => path === 'forms' || path.endsWith('/approval-queue'))).toBe(false);
+    clearSelectedQr?.('session');
+    harness.detectChanges();
+    expect(root.querySelector('#aq-management-program')).toBeNull();
   });
 
   function select(harness: RouterTestingHarness, testId: string, value: string): void {

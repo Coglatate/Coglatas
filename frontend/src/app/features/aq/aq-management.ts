@@ -4,7 +4,7 @@ import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, i
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
-import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqEventOverview } from './aq-event-overview';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
@@ -57,12 +57,12 @@ const SELECTED_QR_LIMIT = 100;
 const EVENT_MANAGEMENT_COPY = {
   en: {
     eventNavigation: 'Event navigation', events: 'Presentation events', feedback: 'Presentation feedback', eventFeedback: 'Event feedback', exports: 'Exports', analytics: 'Analytics',
-    management: 'Event management', general: 'General information', schedule: 'Schedule', participants: 'Participants', presentationDetails: 'Presentation details', publication: 'Program publication and QR', programSharing: 'Program distribution',
+    management: 'Event management', general: 'General information', schedule: 'Schedule', participants: 'Participants', presentationDetails: 'Presentation details', publication: 'Program publication and QR', programSharing: 'Program distribution', evaluation: 'Evaluation forms', publicationWorkspace: 'Publication and QR', workspaceUnavailable: 'This workspace is unavailable. Check Event access and initial reception settings in Event management.',
     programLive: 'The presentation program is published.', programDraft: 'The presentation program is unpublished.',
   },
   ja: {
     eventNavigation: '発表イベントのナビゲーション', events: '発表イベント一覧', feedback: '発表へのフィードバック', eventFeedback: 'イベントのフィードバック', exports: 'エクスポート', analytics: '分析',
-    management: '発表イベントの運営', general: '一般情報', schedule: 'スケジュール', participants: '参加者', presentationDetails: '発表の詳細', publication: '発表一覧の公開とQRコード', programSharing: '発表一覧の配布',
+    management: '発表イベントの運営', general: '一般情報', schedule: 'スケジュール', participants: '参加者', presentationDetails: '発表の詳細', publication: '発表一覧の公開とQRコード', programSharing: '発表一覧の配布', evaluation: '評価フォーム', publicationWorkspace: '公開とQRコード', workspaceUnavailable: 'このワークスペースを利用できません。イベント管理でアクセス権と受付の初期設定を確認してください。',
     programLive: '発表一覧を公開しています。', programDraft: '発表一覧は未公開です。',
   },
 } as const;
@@ -414,6 +414,8 @@ export class AqManagement {
   private readonly presentationEditTitle = viewChild<ElementRef<HTMLInputElement>>('presentationEditTitle');
   private readonly presentationHeading = viewChild<ElementRef<HTMLElement>>('presentationsHeading');
   private readonly questionsHeading = viewChild<ElementRef<HTMLElement>>('questionsHeading');
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+  protected readonly workspace: 'overview' | 'evaluation' | 'publication';
   private focusEvaluationOnLoad = false;
   private presentationEditTrigger: HTMLElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
@@ -769,6 +771,9 @@ export class AqManagement {
   private previewKey = '';
 
   constructor() {
+    const route = inject(ActivatedRoute);
+    const workspace = route.snapshot.data?.['workspace'];
+    this.workspace = workspace === 'evaluation' || workspace === 'publication' ? workspace : 'overview';
     effect(onCleanup => {
       const binding = this.pinnedAppearanceBinding();
       if (!binding) return;
@@ -793,6 +798,7 @@ export class AqManagement {
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-event-scope'), () => this.refreshEventScope()));
     this.destroyRef.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('aq-selected-qr'),
       reason => {
+        if (this.workspace !== 'overview' && reason !== 'authorization') this.clearEventAccess();
         this.resetSelectedQr();
         this.resetRollout(true);
         ++this.eventScopeGeneration;
@@ -801,7 +807,6 @@ export class AqManagement {
         this.reviewingEventPublication.set(false);
         this.eventPublicationUncertain.set(false);
       }));
-    const route = inject(ActivatedRoute);
     route.paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
@@ -908,6 +913,7 @@ export class AqManagement {
         }
       },
     });
+    if (this.workspace === 'publication') return;
     this.api.read<Page<FormSummary>>('forms', { eventId: this.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (generation === this.generation) this.forms.replace(page);
@@ -916,6 +922,7 @@ export class AqManagement {
         if (generation === this.generation) this.forms.reset();
       },
     });
+    if (this.workspace === 'evaluation') return;
     this.api.read<Page<Approval>>(root + '/feedback-invitations/approval-queue')
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: page => {
@@ -1028,11 +1035,13 @@ export class AqManagement {
     const scopeGeneration = ++this.eventScopeGeneration;
     const current = () => generation === this.generation && scopeGeneration === this.eventScopeGeneration;
     try {
-      const scope = await firstValueFrom(
-        this.api.eventScope(this.id).pipe(takeUntilDestroyed(this.destroyRef)),
-        { defaultValue: null },
-      );
-      if (!scope || !current()) return;
+      const event = this.api.eventScope(this.id);
+      const settings = this.workspace === 'overview' ? of(this.data()) : this.api.read<EventManagement>(this.eventPath() + '/feedback-settings');
+      const result = await firstValueFrom(combineLatest({ event, settings }).pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: null });
+      if (!result || !current()) return;
+      const scope = result.event;
+      if (this.workspace !== 'overview') this.data.set(result.settings);
       this.projectId.set(scope.projectId ?? '');
       this.eventScope.set(scope);
     } catch (error) {
@@ -2009,8 +2018,8 @@ export class AqManagement {
     this.fields.set(fields);
   }
 
-  protected focusSection(heading: HTMLElement): void {
-    heading.focus();
+  protected focusSection(headingId: string): void {
+    this.element.nativeElement.querySelector<HTMLElement>('#' + headingId)?.focus();
   }
 
   protected editQuestions(kind: 'common' | 'target'): void {

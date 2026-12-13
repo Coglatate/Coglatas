@@ -1016,16 +1016,21 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
   selector: 'app-aq-feedback-inbox',
   imports: [RouterLink],
   styleUrl: './aq-page.css',
-  styles: '.aq-page.aq-feedback-inbox-embedded { padding: 0; margin-block-start: 1rem; }',
+  styles: `
+    .aq-page.aq-feedback-inbox-embedded { padding: 0; margin-block-start: 1rem; }
+    .aq-feedback-inbox-embedded > .aq-meta { overflow-wrap: anywhere; }
+    .aq-feedback-inbox-embedded .aq-feedback-inbox-filters { align-items: end; }
+  `,
   template: `
     <section [attr.lang]="i18n.localeTag()" class="aq-page" [class.aq-feedback-inbox-embedded]="presentationId()" aria-labelledby="aq-feedback-inbox-heading">
       @if (presentationId()) {
         <h2 id="aq-feedback-inbox-heading">{{ copy.title }}</h2>
+        @if (presentationTitle(); as title) { <p class="aq-meta">{{ title }}</p> }
       } @else {
         <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
         <h1 id="aq-feedback-inbox-heading">{{ copy.title }}</h1>
       }
-      <div class="aq-actions">
+      <div class="aq-actions aq-feedback-inbox-filters">
         <label>{{ copy.readStatus }}
           <select (change)="readFilter.set($any($event.target).value); load()">
             <option value="">{{ copy.all }}</option>
@@ -1079,6 +1084,7 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
 })
 export class AqFeedbackInbox {
   readonly presentationId = input<string>();
+  readonly presentationTitle = input<string>();
   private readonly api = inject(AqApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly i18n = inject(I18nService);

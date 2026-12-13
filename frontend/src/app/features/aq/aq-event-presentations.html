@@ -2,7 +2,7 @@
   <nav class="aq-actions" [attr.aria-label]="labels().navigation">
     <a [routerLink]="['/aq/manage', eventId()]">{{ labels().management }}</a>
     @if (scope()) {
-      <a [routerLink]="['/aq/manage', eventId()]" fragment="aq-management-questions">{{ labels().evaluation }}</a>
+      <a [routerLink]="['/aq/manage', eventId(), 'evaluation-forms']">{{ labels().evaluation }}</a>
     }
   </nav>
   <header class="aq-header">
@@ -15,7 +15,7 @@
     <button type="button" (click)="load()">{{ labels().reload }}</button>
   }
   @if (scope(); as event) {
-    <form class="aq-actions" (submit)="submitSearch($event, searchInput)">
+    <form class="aq-actions aq-presentation-search" (submit)="submitSearch($event, searchInput)">
       <label>{{ presentationLabels().presentationSearchLabel }}
         <input #searchInput type="search" maxlength="100" [value]="search()">
       </label>

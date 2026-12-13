@@ -100,6 +100,16 @@ export const routes: Routes = [
         loadComponent: () => import('./features/aq/aq-event-participants').then(module => module.AqEventParticipants),
       },
       {
+        path: 'aq/manage/:eventId/evaluation-forms',
+        data: { workspace: 'evaluation' },
+        loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
+      },
+      {
+        path: 'aq/manage/:eventId/publication',
+        data: { workspace: 'publication' },
+        loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagement),
+      },
+      {
         path: 'aq/manage/:eventId/analytics',
         loadComponent: () => import('./features/aq/aq-event-analytics').then(module => module.AqEventAnalytics),
       },

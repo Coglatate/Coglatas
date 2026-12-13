@@ -35,6 +35,10 @@ const copy = {
   imports: [RouterLink, AqQuestionSummaryCard],
   templateUrl: './aq-event-analytics.html',
   styleUrls: ['./aq-page.css', './aq-feedback-detail.css'],
+  styles: `
+    .aq-analytics-results { margin-block-start: 1rem; }
+    .aq-analytics-results > h2 { margin-block-start: 0; overflow-wrap: anywhere; }
+  `,
 })
 export class AqEventAnalytics {
   private readonly api = inject(AqApi);

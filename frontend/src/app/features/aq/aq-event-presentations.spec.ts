@@ -58,7 +58,7 @@ it('uses the Event-scoped server search and chronological cursor while exposing 
     .toBe('/aq/manage/event/presentations/first');
   expect(root.querySelector('[aria-label="Open feedback · First talk"]')?.getAttribute('href'))
     .toBe('/aq/feedback/first');
-  expect(root.querySelector('a[href$="#aq-management-questions"]')?.textContent).toBe('Evaluation forms');
+  expect(root.querySelector('a[href="/aq/manage/event/evaluation-forms"]')?.textContent).toBe('Evaluation forms');
 
   const search = root.querySelector<HTMLInputElement>('input[type=search]')!;
   search.value = ' Hall ';

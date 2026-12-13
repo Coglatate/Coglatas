@@ -107,6 +107,32 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/manage/:eventId/evaluation-forms",
+      "kind": "screen",
+      "component": "AqManagement",
+      "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
+      "stateOwners": [
+        "AqManagement",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/publication",
+      "kind": "screen",
+      "component": "AqManagement",
+      "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
+      "stateOwners": [
+        "AqManagement",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/manage/:eventId/analytics",
       "kind": "screen",
       "component": "AqEventAnalytics",
