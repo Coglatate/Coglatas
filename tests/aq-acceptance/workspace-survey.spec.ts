@@ -148,7 +148,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await page.getByRole('button', { name: '回答', exact: true }).click();
     await expect(page).toHaveURL(editorUrl + '?view=responses');
     const responses = page.getByRole('region', { name: '回答', exact: true });
-    await expect(responses.getByRole('status')).toContainText('全 1 件中 1 件の回答');
+    await expect(responses.getByRole('status').filter({ hasText: /^全 1 件中 1 件の回答$/u })).toBeVisible();
     await responses.getByRole('button', { name: '回答を見る', exact: true }).click();
     await expect(responses.getByRole('region', { name: '回答の詳細' })).toContainText('Robotics');
 

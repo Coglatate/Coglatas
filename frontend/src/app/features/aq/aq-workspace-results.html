@@ -9,7 +9,7 @@
         }
       </select>
     </label>
-    @if (versionsBusy()) { <span role="status">{{ text().loading }}</span> }
+    @if (versionsBusy() && !busy()) { <span role="status">{{ text().loading }}</span> }
     @if (versionError()) {
       <span role="alert">{{ text().error }}</span>
       <button type="button" (click)="loadVersions(versionCursor())">{{ text().retry }}</button>
