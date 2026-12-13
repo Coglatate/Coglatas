@@ -718,7 +718,7 @@ test('creates independent Workspace drafts from the standard template version', 
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
 });
 
-test('sets up a Survey and assigns it to an Event presentation through the first-use UI', async ({ page }) => {
+test('publishes an Event Survey and receives an independent response through the first-use UI', async ({ page, browser }) => {
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -800,6 +800,17 @@ test('sets up a Survey and assigns it to an Event presentation through the first
   await manageEvent.click();
   await expect(page).toHaveURL(new URL(managementUrl, page.url()).href);
 
+  const eventDetails = page.locator('app-aq-event-details-editor');
+  await eventDetails.getByRole('button', { name: 'イベントの詳細を編集', exact: true }).click();
+  const eventLocation = 'Synthetic AQ hall';
+  await eventDetails.getByRole('textbox', { name: '場所', exact: true }).fill(eventLocation);
+  const eventEdit = observe(page, 'PATCH', `/api/events/${draft.id}`);
+  await eventDetails.getByRole('button', { name: 'イベントの詳細を保存', exact: true }).click();
+  const editedEvent = await eventEdit;
+  expect(editedEvent.status()).toBe(200);
+  expect(await editedEvent.json()).toMatchObject({ id: draft.id, location: eventLocation });
+
+
   await page.getByTestId('mobile-nav-toggle').click();
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
@@ -871,6 +882,45 @@ test('sets up a Survey and assigns it to an Event presentation through the first
   expect(target).toMatchObject({ presentationId: presentation.id, campaignId: campaign.id });
   expect(assigned.request().postDataJSON()).toMatchObject({ commonVersionId: publishedVersion.id });
   await expect(page.getByTestId('aq-target').locator('option').filter({ hasText: presentationTitle })).toHaveValue(target.id);
+
+  await page.getByTestId('aq-review-event-publication').click();
+  const eventPublication = observe(page, 'POST', eventPath + '/publish');
+  await page.getByTestId('aq-confirm-event-publication').click();
+  expect(await readData<{ id: string; status: string }>(await eventPublication, 200))
+    .toMatchObject({ id: draft.id, status: 'published' });
+
+  await page.getByTestId('aq-campaign').selectOption(campaign.id);
+  const campaignPublication = observe(page, 'PATCH', `${core}/survey-campaigns/${campaign.id}`);
+  await page.getByRole('button', { name: 'アンケートを公開', exact: true }).click();
+  expect(await readData<{ id: string; published: boolean; enabled: boolean }>(await campaignPublication, 200))
+    .toMatchObject({ id: campaign.id, published: true, enabled: true });
+  await page.getByTestId('aq-target').selectOption(target.id);
+  const issuing = observe(page, 'POST', `${core}/survey-targets/${target.id}/public-code/rotate`);
+  await page.getByTestId('aq-rotate-target').click();
+  expect((await issuing).status()).toBe(200);
+
+  const targetShare = page.getByRole('region', { name: '回答リンクとQRコード' });
+  const responseUrl = targetShare.getByRole('textbox', { name: '回答URL' });
+  await expect(responseUrl).toHaveValue(/\/app\/aq\/surveys\/[^/?#]+$/u);
+  const url = new URL(await responseUrl.inputValue());
+  expect(url.origin).toBe(new URL(page.url()).origin);
+  const code = url.pathname.split('/').at(-1);
+  const qr = targetShare.getByRole('img', { name: 'アンケート回答ページのQRコード' });
+  await expect(qr).toHaveJSProperty('complete', true);
+  await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
+
+  const guest = await browser.newContext({ locale: 'ja-JP' });
+  try {
+    const audience = await guest.newPage();
+    await audience.goto(url.href);
+    await audience.getByRole('radio', { name: 'Engineering', exact: true }).check();
+    const submission = observe(audience, 'POST', `/api/v1/public/surveys/${code}/submissions`);
+    await audience.getByRole('button', { name: '送信', exact: true }).click();
+    expect(await readData<{ accepted: boolean }>(await submission, 201)).toMatchObject({ accepted: true });
+  } finally {
+    await guest.close();
+  }
+
 
 
 });
