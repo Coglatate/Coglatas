@@ -239,7 +239,8 @@ export class AqWorkspaceSurveyExport {
         throw new Error('Invalid CSV download grant');
       return this.api.download(path + '/' + aqSegment(grant.grantId) + '/content');
     }), catchError(error => {
-      if (this.scope() === scope && normalizeApiError(error).httpStatus === 410) {
+      const { httpStatus } = normalizeApiError(error);
+      if (this.scope() === scope && (httpStatus === 404 || httpStatus === 410)) {
         this.keys().grant = undefined;
         this.grantExpired.set(true);
       }
