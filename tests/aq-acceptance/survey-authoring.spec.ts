@@ -135,6 +135,8 @@ test('authors and publishes a generic survey and Event common survey through the
     owner: { scopeType: 'workspace', scopeId: workspaceId }, purpose: 'survey', title: workspaceTitle,
   });
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
+  const editorUrl = new URL(`/app/workspaces/${workspaceId}/survey-forms/${workspaceForm.id}/edit`, page.url()).href;
+  await expect(page).toHaveURL(editorUrl);
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
   await editWithKeyboard(workspaceRow, 'Workspace common review');
@@ -156,13 +158,13 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('workspace-reopen');
   await page.evaluate(() => localStorage.setItem('coglatas.locale', 'en'));
   await page.reload();
-  await page.getByRole('button', { name: `Edit draft · ${workspaceTitle}`, exact: true }).click();
+  await expect(page).toHaveURL(editorUrl);
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: 'Question 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: 'Question 2', exact: true })).toHaveValue('Workspace common review');
   await expect(page.getByRole('button', { name: 'Question 1 Move up', exact: true })).toBeDisabled();
   await page.evaluate(() => localStorage.setItem('coglatas.locale', 'ja'));
   await page.reload();
-  await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
+  await expect(page).toHaveURL(editorUrl);
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('Workspace common review');
   checkpoint('workspace-sections');
@@ -189,7 +191,7 @@ test('authors and publishes a generic survey and Event common survey through the
   const redone = await readSavedWorkspaceDraft(page, workspaceForm.id);
   expect(redone.sections).toEqual(sectioned.sections);
   await page.reload();
-  await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
+  await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }))
     .toHaveValue(sectioned.sections![0].sectionKey);
   await expect(page.getByRole('button', { name: 'セクションを削除 1', exact: true })).toBeDisabled();

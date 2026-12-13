@@ -15,7 +15,9 @@ const discardDraft = {
 export const confirmAqDraftExit: CanDeactivateFn<AqDraftExitAware> = editor => {
   if (!editor.hasUnsavedChanges()) return true;
 
-  const document = inject(DOCUMENT);
-  const locale = inject(I18nService).locale();
-  return document.defaultView?.confirm(discardDraft[locale]) ?? false;
+  return confirmAqDraftDiscard(inject(DOCUMENT), inject(I18nService).locale());
 };
+
+export function confirmAqDraftDiscard(document: Document, locale: keyof typeof discardDraft): boolean {
+  return document.defaultView?.confirm(discardDraft[locale]) ?? false;
+}
