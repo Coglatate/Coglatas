@@ -11,6 +11,7 @@ interface Publication {
   formVersionId?: string | null;
   versionNo: number;
   receptionOpen: boolean;
+  requiresConfirmation?: boolean;
   headerImageRef?: string | null;
   hasActivePublicCode: boolean;
   receptionOpensAtUtc?: string | null;
@@ -65,6 +66,8 @@ const copy = {
     reviewReopen: 'The current link will accept new responses during its reception window.',
     notStarted: 'The response link is active. The reception window has not opened yet.',
     windowExpired: 'The response link is active. The reception window has ended.',
+    requireSubmissionReview: 'Require review before submission',
+    submissionReviewHint: 'Respondents review their answers before sending. Changes apply to the current response link.',
     window: 'Reception window', start: 'Opens at (UTC)', end: 'Closes at (UTC)',
     windowHint: 'Leave either date blank for no limit. Manually closing reception overrides these dates.',
     invalidWindow: 'Enter a valid closing time later than the opening time.',
@@ -99,6 +102,8 @@ const copy = {
     reviewReopen: '回答受付期間中は、現在のリンクから新しい回答を送信できるようになります。',
     notStarted: '回答リンクは有効です。回答受付期間はまだ始まっていません。',
     windowExpired: '回答リンクは有効です。回答受付期間が終了しました。',
+    requireSubmissionReview: '送信前に回答の確認を求める',
+    submissionReviewHint: '回答者が送信前に回答内容を確認します。変更は現在の回答リンクに反映されます。',
     window: '回答受付期間', start: '受付開始日時（UTC）', end: '受付終了日時（UTC）',
     windowHint: '日時を空欄にすると制限しません。手動で受付を終了すると、期間内でも回答を受け付けません。',
     invalidWindow: '開始日時より後の有効な終了日時を入力してください。',
@@ -242,6 +247,13 @@ const copy = {
               </div>
             </form>
           </details>
+          <div class="aq-panel">
+            <button type="button" [attr.aria-pressed]="current.requiresConfirmation === true"
+              [disabled]="busy() || failed() || windowDirty()" (click)="toggleSubmissionReview(current)">
+              {{ labels().requireSubmissionReview }}
+            </button>
+            <p>{{ labels().submissionReviewHint }}</p>
+          </div>
         }
         @if (!failed()) {
           <app-aq-workspace-publication-history [formId]="formId()" [revision]="current.versionNo" [versions]="versions()" />
@@ -281,10 +293,10 @@ export class AqWorkspacePublication {
   protected readonly startDraft = linkedSignal(() => this.startSaved());
   protected readonly endDraft = linkedSignal(() => this.endSaved());
   protected readonly windowDirty = computed(() => this.startDraft() !== this.startSaved() || this.endDraft() !== this.endSaved());
-  private readonly windowSaving = signal(false);
+  private readonly receptionSaving = signal(false);
 
   hasUnsavedChanges(): boolean {
-    return this.windowDirty() || this.windowSaving();
+    return this.windowDirty() || this.receptionSaving();
   }
 
   captureReview(): AqPublicationReviewRecovery | undefined {
@@ -342,10 +354,20 @@ export class AqWorkspacePublication {
     this.windowInvalid.set(invalid);
     if (invalid) return;
     this.review.set(null);
-    this.windowSaving.set(true);
+    this.receptionSaving.set(true);
     this.run(this.api.command<Publication>('PATCH', this.path() + '/reception', {
       expectedVersionNo: current.versionNo,
       window: { opensAtUtc: opensAt?.toISOString() ?? null, closesAtUtc: closesAt?.toISOString() ?? null },
+    }), this.setCurrent);
+  }
+
+  protected toggleSubmissionReview(current: Publication): void {
+    if (this.busy() || this.failed() || this.windowDirty() || this.publication() !== current || !current.formVersionId) return;
+    this.beginReview(null);
+    this.receptionSaving.set(true);
+    this.run(this.api.command<Publication>('PATCH', this.path() + '/reception', {
+      expectedVersionNo: current.versionNo,
+      requiresConfirmation: current.requiresConfirmation !== true,
     }), this.setCurrent);
   }
 
@@ -441,12 +463,12 @@ export class AqWorkspacePublication {
     operation.pipe(throwIfEmpty(), takeUntilDestroyed(this.destroy)).subscribe({
       next: value => {
         this.busy.set(false);
-        this.windowSaving.set(false);
+        this.receptionSaving.set(false);
         accept(value);
       },
       error: error => {
         this.busy.set(false);
-        this.windowSaving.set(false);
+        this.receptionSaving.set(false);
         this.failed.set(true);
         const { httpStatus } = normalizeApiError(error);
         if (httpStatus && [401, 403, 404].includes(httpStatus)) this.publication.set(null);

@@ -9,11 +9,12 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 public sealed record AqWorkspaceSurveyPublication(
     Guid? FormVersionId, long VersionNo, bool ReceptionOpen, bool HasActivePublicCode,
     DateTimeOffset? ReceptionOpensAtUtc = null, DateTimeOffset? ReceptionClosesAtUtc = null, string? ReceptionReason = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HeaderImageRef = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HeaderImageRef = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false);
 public sealed record AqWorkspaceSurveyPublishRequest(Guid FormVersionId, long? ExpectedVersionNo, string? HeaderReviewDigest = null);
 public sealed record AqWorkspaceSurveyReceptionWindow(DateTimeOffset? OpensAtUtc, DateTimeOffset? ClosesAtUtc);
 public sealed record AqWorkspaceSurveyReceptionRequest(bool? ReceptionOpen, long ExpectedVersionNo,
-    AqWorkspaceSurveyReceptionWindow? Window = null);
+    AqWorkspaceSurveyReceptionWindow? Window = null, bool? RequiresConfirmation = null);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -110,9 +111,10 @@ public sealed partial class AqSurveyManagementService
             var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
             if (!owner.IsSuccess)
                 return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
-            if ((request.ReceptionOpen is null) == (request.Window is null) ||
-                request.Window is { } window && window.OpensAtUtc >= window.ClosesAtUtc)
-                return Invalid<AqWorkspaceSurveyPublication>("Supply either the desired reception state or a valid reception window.");
+            var requestedChanges = (request.ReceptionOpen.HasValue ? 1 : 0) + (request.Window is not null ? 1 : 0) +
+                (request.RequiresConfirmation.HasValue ? 1 : 0);
+            if (requestedChanges != 1 || request.Window is { } window && window.OpensAtUtc >= window.ClosesAtUtc)
+                return Invalid<AqWorkspaceSurveyPublication>("Supply one reception state, valid window, or submission review setting.");
 
             var publication = await FindWorkspacePublicationAsync(formId, token);
             if (publication is null)
@@ -122,12 +124,22 @@ public sealed partial class AqSurveyManagementService
             if (stale is not null)
                 return stale;
 
+            string action;
             if (request.Window is { } schedule)
+            {
                 publication.SetReceptionWindow(request.ExpectedVersionNo, schedule.OpensAtUtc, schedule.ClosesAtUtc);
+                action = WorkspaceReceptionWindowAction;
+            }
+            else if (request.RequiresConfirmation is { } requiresConfirmation)
+            {
+                publication.SetSubmissionReview(request.ExpectedVersionNo, requiresConfirmation);
+                action = WorkspaceSubmissionReviewAction;
+            }
             else
+            {
                 publication.SetReception(request.ExpectedVersionNo, request.ReceptionOpen!.Value);
-
-            var action = request.Window is null ? WorkspaceReceptionAction : WorkspaceReceptionWindowAction;
+                action = WorkspaceReceptionAction;
+            }
             await AuditAsync(currentUser.UserId!.Value, action, formId, token,
                 new Dictionary<string, object?>
                 {
@@ -135,6 +147,7 @@ public sealed partial class AqSurveyManagementService
                     ["versionNo"] = publication.VersionNo,
                     ["opensAtUtc"] = publication.ReceptionOpensAtUtc,
                     ["closesAtUtc"] = publication.ReceptionClosesAtUtc,
+                    ["requiresConfirmation"] = publication.RequiresConfirmation,
                 });
             return Success(await ToWorkspacePublicationAsync(publication, token));
         }, cancellationToken);
@@ -224,5 +237,6 @@ public sealed partial class AqSurveyManagementService
             await FindWorkspaceCodeAsync(publication.Id, token) is not null,
             publication.ReceptionOpensAtUtc, publication.ReceptionClosesAtUtc,
             AqPublicSurveyService.WorkspaceReceptionReason(publication.ReceptionAt(clock.UtcNow)),
-            readHeader ? (await FindWorkspaceHeaderAsync(publication.Id, token))?.Id : headerImageRef);
+            readHeader ? (await FindWorkspaceHeaderAsync(publication.Id, token))?.Id : headerImageRef,
+            publication.RequiresConfirmation);
 }

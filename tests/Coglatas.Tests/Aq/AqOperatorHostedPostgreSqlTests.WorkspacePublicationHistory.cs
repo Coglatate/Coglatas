@@ -50,6 +50,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await host.Client.GetAsync(historyRoute))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
+                using (var deniedReview = await SendAsync(host.Client, HttpMethod.Patch, publicationRoute + "/reception",
+                    new AqWorkspaceSurveyReceptionRequest(null, 0, RequiresConfirmation: true)))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedReview.StatusCode);
+
                 Grant("survey.manage");
                 await db.SaveChangesAsync();
 
@@ -123,9 +127,33 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var late = await SendAsync(guest, HttpMethod.Post, publicRoute + "/submissions", answer, "late-workspace-response"))
                     Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
 
-                await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                var unscheduled = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
                     new AqWorkspaceSurveyReceptionRequest(null, expired.GetProperty("versionNo").GetInt64(), new(null, null)));
                 using (var accepted = await SendAsync(guest, HttpMethod.Post, publicRoute + "/submissions", answer, "accepted-workspace-response"))
                     Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+
+                Assert.False((await GetAsync(guest, publicRoute)).TryGetProperty("requiresConfirmation", out _));
+                var revision = unscheduled.GetProperty("versionNo").GetInt64();
+                using (var ambiguous = await SendAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(true, revision, RequiresConfirmation: true)))
+                    Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+                var requireReview = new AqWorkspaceSurveyReceptionRequest(null, revision, RequiresConfirmation: true);
+                var withReview = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute, requireReview);
+                Assert.True(withReview.GetProperty("requiresConfirmation").GetBoolean());
+                Assert.True((await GetAsync(host.Client, publicationRoute)).GetProperty("requiresConfirmation").GetBoolean());
+                var reviewForm = await GetAsync(guest, publicRoute);
+                Assert.True(reviewForm.GetProperty("requiresConfirmation").GetBoolean());
+                Assert.Equal(publicForm.GetProperty("schemaDigest").GetString(), reviewForm.GetProperty("schemaDigest").GetString());
+                using (var staleReview = await SendAsync(host.Client, HttpMethod.Patch, receptionRoute, requireReview))
+                    Assert.Equal(HttpStatusCode.Conflict, staleReview.StatusCode);
+                var reviewChange = Assert.Single((await GetAsync(host.Client, historyRoute + "?pageSize=1"))
+                    .GetProperty("items").EnumerateArray());
+                Assert.Equal("submission-review-changed", reviewChange.GetProperty("kind").GetString());
+                var revisedWindow = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(null, withReview.GetProperty("versionNo").GetInt64(), new(null, null)));
+                Assert.True((await GetAsync(guest, publicRoute)).GetProperty("requiresConfirmation").GetBoolean());
+                await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(null, revisedWindow.GetProperty("versionNo").GetInt64(), RequiresConfirmation: false));
+                Assert.False((await GetAsync(guest, publicRoute)).TryGetProperty("requiresConfirmation", out _));
             });
 }

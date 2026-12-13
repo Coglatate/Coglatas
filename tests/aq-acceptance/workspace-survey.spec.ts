@@ -159,6 +159,12 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   expect(await read(await publishing, 200)).toMatchObject({
     formVersionId: version.id, receptionOpen: true, hasActivePublicCode: false,
   });
+  const reviewSetting = panel.getByRole('button', { name: '送信前に回答の確認を求める', exact: true });
+  await expect(reviewSetting).toHaveAttribute('aria-pressed', 'false');
+  const requireReview = responseFor(page, 'PATCH', formPath + '/workspace-publication/reception');
+  await reviewSetting.click();
+  expect(await read(await requireReview, 200)).toMatchObject({ requiresConfirmation: true });
+  await expect(reviewSetting).toHaveAttribute('aria-pressed', 'true');
   await expect(panel.getByRole('button', { name: '回答リンクとQRコードを表示' })).toHaveCount(0);
   await panel.getByRole('button', { name: '回答リンクを発行' }).click();
   await panel.getByRole('button', { name: 'リンクの発行を確定' }).click();
@@ -183,12 +189,21 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await guest.goto(url.href, { waitUntil: 'domcontentloaded' });
     await expect(guest.getByRole('heading', { name: title })).toBeVisible();
     await expect(guest.getByText(instructions, { exact: true })).toBeVisible();
-    await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCSS('background-color', 'rgb(20, 60, 117)');
+    const reviewAnswers = guest.getByRole('button', { name: '回答を確認', exact: true });
+    await expect(reviewAnswers).toHaveCSS('background-color', 'rgb(20, 60, 117)');
     await guest.getByRole('radio', { name: 'Robotics', exact: true }).check();
+    await reviewAnswers.click();
+    const review = guest.getByRole('region', { name: '回答を確認', exact: true });
+    await expect(review.getByText('Robotics', { exact: true })).toBeVisible();
     const submissionPath = '/api/v1/public/surveys/' + url.pathname.split('/').at(-1) + '/submissions';
     const submitting = responseFor(guest, 'POST', submissionPath);
-    await guest.getByRole('button', { name: '送信', exact: true }).click();
+    await review.getByRole('button', { name: 'この内容で送信', exact: true }).click();
     expect(await read(await submitting, 201)).toMatchObject({ accepted: true });
+
+    const skipReview = responseFor(page, 'PATCH', formPath + '/workspace-publication/reception');
+    await reviewSetting.click();
+    expect((await skipReview).status()).toBe(200);
+    await expect(reviewSetting).toHaveAttribute('aria-pressed', 'false');
 
     checkpoint('view-results');
     await page.getByRole('button', { name: '回答', exact: true }).click();

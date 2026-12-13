@@ -147,11 +147,16 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             var version = FormVersion.Publish(definition, 1,
                 [new SurveyField("feedback", "Synthetic feedback", SurveyFieldType.Text, true, [])], now);
             var publication = WorkspaceSurveyPublication.Publish(workspace, definition, version);
+            var hasWorkspaceSubmissionReview = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'workspace_survey_publications'
+                      AND column_name = 'RequiresConfirmation')
+                """);
             foreach (var row in new AuditableEntity[] { definition, version, version.Fields.Single(), publication })
             {
                 row.CreatedAt = now;
                 await InsertAsync(database, InsertCommand(db.Model.FindEntityType(row.GetType())!, row, historicalForms,
-                    mainSurveyBaseline: mainSurveyBaseline));
+                    mainSurveyBaseline: mainSurveyBaseline, hasWorkspaceSubmissionReview: hasWorkspaceSubmissionReview));
             }
             byTable["workspace_survey_publications"] = publication;
             if (mainSurveyBaseline)
@@ -343,7 +348,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
     }
 
     private static RowSql InsertCommand(IEntityType type, object row, bool historicalForms,
-        bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false)
+        bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false, bool hasWorkspaceSubmissionReview = true)
     {
         var table = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
@@ -351,6 +356,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             && !(isSurveySource && property.IsShadowProperty() && property.TryGetDefaultValue(out _))
             && !(workspaceOnlyHeader && property.Name is
                 nameof(SurveyPublishedHeader.SurveyTargetId) or nameof(SurveyPublishedHeader.PublishedSurveySchemaId))
+            && !(!hasWorkspaceSubmissionReview && row is WorkspaceSurveyPublication &&
+                property.Name == nameof(WorkspaceSurveyPublication.RequiresConfirmation))
             && !(mainSurveyBaseline && (row, property.Name) is
                 (FormDefinition, nameof(FormDefinition.WorkspaceConfirmationMessage)) or
                 (FormVersion, nameof(FormVersion.WorkspaceConfirmationMessage) or nameof(FormVersion.WorkspaceAppearanceSnapshotJson)

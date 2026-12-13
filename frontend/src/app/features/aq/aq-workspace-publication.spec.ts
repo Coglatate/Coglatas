@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { AqApi } from './aq-api';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
@@ -84,6 +84,43 @@ describe('Workspace Survey public lifecycle', () => {
       expectedVersionNo: 2, receptionOpen: false,
     });
     expect(dom.textContent).toContain('回答の受付を終了しました。');
+  });
+
+  it('toggles pre-submit review with the current revision and keeps the confirmed state during saves', () => {
+    const current = { formVersionId: 'version', versionNo: 4, receptionOpen: true, hasActivePublicCode: true };
+    const changed = new Subject<typeof current & { requiresConfirmation: boolean }>();
+    const read = vi.fn((path: string) => of(path === root ? current : versions));
+    const command = vi.fn()
+      .mockReturnValueOnce(changed)
+      .mockReturnValueOnce(of({ ...current, versionNo: 6 }));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read, command } }] });
+    const fixture = TestBed.createComponent(AqWorkspacePublication);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.detectChanges();
+    const dom = fixture.nativeElement as HTMLElement;
+    const toggle = dom.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    expect(command).toHaveBeenNthCalledWith(1, 'PATCH', root + '/reception', {
+      expectedVersionNo: 4, requiresConfirmation: true,
+    });
+
+    changed.next({ ...current, versionNo: 5, requiresConfirmation: true });
+    changed.complete();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    toggle.click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenNthCalledWith(2, 'PATCH', root + '/reception', {
+      expectedVersionNo: 5, requiresConfirmation: false,
+    });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('publishes the reviewed image explicitly and revokes it using the latest revision', () => {
