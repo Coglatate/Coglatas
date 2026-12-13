@@ -210,8 +210,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("survey-templates")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqTemplateSummary>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> SurveyTemplates(string scopeType, Guid scopeId, CancellationToken ct,
-        string? cursor = null, int pageSize = 25) =>
-        Respond(await service.ListTemplatesAsync(new(scopeType, scopeId), cursor, pageSize, ct));
+        string? cursor = null, int pageSize = 25, string? search = null) =>
+        Respond(await service.ListTemplatesAsync(new(scopeType, scopeId), cursor, pageSize, ct, search));
 
     [HttpGet("survey-templates/{templateId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqTemplateVersionSummary>>>(StatusCodes.Status200OK, "application/json")]

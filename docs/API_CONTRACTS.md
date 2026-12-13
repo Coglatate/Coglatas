@@ -1445,6 +1445,10 @@ Common branch graph versions are available at `/api/v1/core/forms/{formId}/versi
 
 Branch-bearing drafts use version 1 storage when they have no appearance override and version 2 when they combine branching and a Workspace appearance override. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
 
+## Survey template discovery
+
+The existing `GET /api/v1/core/survey-templates` accepts a case-insensitive `search` of up to 100 characters against current template titles. It applies search before pagination and omits retired templates. Existing personal, Workspace, and Tenant requests keep their scope boundaries. To search across the creation library, set `scopeType=all` and use the selected Workspace as `scopeId`. This returns only current templates from that authorized Workspace, the signed-in actor’s personal library, and the current Tenant library. The cursor binds the search and scope. The version preview and form creation operations apply their existing authorization independently.
+
 ## Workspace Survey appearance and public lifecycle
 
 Workspace Survey question drafts expose an optional `inheritedTheme` on reads and accept the existing appearance payload on revision-checked draft saves. A null preset resets the selection to Workspace defaults. Built-in presets and custom palettes share the Event survey scalar tokens. Submit appearance and branching updates in separate revision-checked requests. Each update preserves the other saved settings. Workspace question-version publication validates contrast and pins the resolved appearance to that immutable version. The active Workspace survey projects its selected version's pinned appearance. Existing versions with no pin keep the default public rendering. The Workspace contract supports scalar theme tokens.

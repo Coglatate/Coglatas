@@ -85,6 +85,8 @@ h3 { font-size: 1rem; }
 .library-toolbar { justify-content: space-between; align-items: end; }
 .template-heading { flex-wrap: nowrap; }
 .template-heading svg { flex: 0 0 1.25rem; }
+.template-heading > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.template-heading small { color: var(--coglatas-color-text-secondary); }
 .template-card { display: grid; align-content: start; gap: .75rem; }
 .template-cards, .versions, fieldset { list-style: none; padding: 0; margin: 0; }
 .versions { display: grid; align-items: start; gap: .4rem; }

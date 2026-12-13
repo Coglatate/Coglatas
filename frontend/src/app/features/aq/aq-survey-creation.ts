@@ -15,6 +15,7 @@ import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
 type LibraryScope = 'workspace' | 'personal' | 'tenant';
+type LibraryFilter = LibraryScope | 'all';
 type Source = 'blank' | 'standard' | 'library' | 'copy';
 interface CopyFrom { formId: string; versionId: string }
 type CreateBody = ReturnType<typeof surveyFormCreateBody> & {
@@ -22,7 +23,7 @@ type CreateBody = ReturnType<typeof surveyFormCreateBody> & {
   copyFrom?: CopyFrom;
 };
 type Phase = 'loading' | 'ready' | 'denied' | 'error' | 'saving' | 'uncertain' | 'created';
-interface Template { id: string; title: string; versionId: string }
+interface Template { id: string; title: string; versionId: string; scope?: LibraryScope }
 interface Version { id: string; title: string; versionNo: number }
 interface TemplateChoice { template: Template; version?: Version }
 
@@ -36,8 +37,8 @@ const labels = {
     copyVersions: 'Choose a published version', copyUnavailable: 'This source survey is unavailable in this workspace.',
     copyError: 'Could not load this survey or version.',
     standardQuestions: ['What stood out from the presentation?', 'What would you suggest for the presentation?'],
-    scopes: { workspace: 'Workspace', personal: 'Personal', tenant: 'Tenant' },
-    search: 'Search loaded templates', empty: 'No templates in this library.', noMatches: 'No loaded templates match your search.',
+    scopes: { all: 'All libraries', workspace: 'Workspace', personal: 'Personal', tenant: 'Tenant' },
+    search: 'Search template titles', searchAction: 'Search', empty: 'No templates in this library.', noMatches: 'No templates match your search.',
     select: 'Select template', versions: 'Versions', latest: 'Latest version', version: 'Version', noVersions: 'No versions available.',
     more: 'Load more', preview: 'Starting point', required: 'Required', optional: 'Optional',
     details: 'Survey details', title: 'Survey title', description: 'Description (optional)', defaultTitle: 'Untitled survey',
@@ -58,8 +59,8 @@ const labels = {
     copyVersions: '公開版を選択', copyUnavailable: 'このワークスペースでは複製元のアンケートを利用できません。',
     copyError: 'アンケートまたは公開版を読み込めませんでした。',
     standardQuestions: ['発表で印象に残ったことは何ですか？', '発表への提案があればお書きください。'],
-    scopes: { workspace: 'ワークスペース', personal: '個人', tenant: 'テナント' },
-    search: '読み込み済みのテンプレートを検索', empty: 'この範囲にはテンプレートがありません。', noMatches: '読み込み済みのテンプレートに一致するものがありません。',
+    scopes: { all: 'すべてのライブラリ', workspace: 'ワークスペース', personal: '個人', tenant: 'テナント' },
+    search: 'テンプレート名を検索', searchAction: '検索', empty: 'この範囲にはテンプレートがありません。', noMatches: '検索条件に一致するテンプレートがありません。',
     select: 'テンプレートを選択', versions: '公開版', latest: '最新版', version: '版', noVersions: '利用できる公開版がありません。',
     more: 'さらに表示', preview: '作成内容', required: '必須', optional: '任意',
     details: 'アンケートの詳細', title: 'アンケート名', description: '説明（任意）', defaultTitle: '無題のアンケート',
@@ -133,9 +134,10 @@ export class AqSurveyCreation {
   protected readonly descriptionLimit = maximumAqDescriptionLength;
   protected readonly saveError = signal(false);
   protected readonly createdId = signal<string | null>(null);
-  protected readonly libraryScopes: readonly LibraryScope[] = ['workspace', 'personal', 'tenant'];
-  protected readonly libraryScope = signal<LibraryScope>('workspace');
+  protected readonly libraryScopes: readonly LibraryFilter[] = ['all', 'workspace', 'personal', 'tenant'];
+  protected readonly libraryScope = signal<LibraryFilter>('workspace');
   protected readonly search = signal('');
+  protected readonly appliedSearch = signal('');
   protected readonly templatePage = signal<Page<Template> | null>(null);
   protected readonly versions = signal<{ template: Template; page: Page<Version> | null } | null>(null);
   protected readonly selectedTemplate = signal<TemplateChoice | null>(null);
@@ -144,10 +146,6 @@ export class AqSurveyCreation {
   protected readonly templatePreviewFailed = signal(false);
   protected readonly libraryLoading = signal(false);
   protected readonly libraryError = signal(false);
-  protected readonly visibleTemplates = computed(() => {
-    const search = this.search().trim().toLocaleLowerCase(this.i18n.localeTag());
-    return this.templatePage()?.items.filter(item => item.title.toLocaleLowerCase(this.i18n.localeTag()).includes(search)) ?? [];
-  });
   private request = 0;
   private libraryRequest = 0;
   protected readonly suggestedTitle = computed(() => {
@@ -179,6 +177,7 @@ export class AqSurveyCreation {
       this.versions.set(null);
       this.libraryScope.set('workspace');
       this.search.set('');
+      this.appliedSearch.set('');
       this.libraryLoading.set(false);
       this.libraryError.set(false);
       this.saveError.set(false);
@@ -231,21 +230,28 @@ export class AqSurveyCreation {
     }
   }
 
-  protected loadTemplates(kind: LibraryScope, cursor?: string): void {
+  protected searchTemplates(event?: Event): void {
+    event?.preventDefault();
+    if (this.state() !== 'ready' || this.source() !== 'library') return;
+    this.appliedSearch.set(this.search().trim());
+    this.loadTemplates(this.libraryScope());
+  }
+
+  protected loadTemplates(kind: LibraryFilter, cursor?: string): void {
     const scope = this.scope();
     if (!scope || this.state() !== 'ready' || this.source() !== 'library') return;
     const request = ++this.libraryRequest;
-    if (kind !== this.libraryScope()) {
-      this.clearTemplateChoice();
-      this.search.set('');
-    }
+    if (!cursor) this.clearTemplateChoice();
     this.libraryScope.set(kind);
     this.versions.set(null);
     this.libraryError.set(false);
     this.libraryLoading.set(true);
     if (!cursor) this.templatePage.set(null);
-    const scopeId = { workspace: scope.workspaceId, personal: scope.actorId, tenant: scope.tenantId }[kind];
-    this.api.read<Page<Template>>('survey-templates', { scopeType: kind, scopeId, ...(cursor ? { cursor } : {}) })
+    const scopeId = { all: scope.workspaceId, workspace: scope.workspaceId, personal: scope.actorId, tenant: scope.tenantId }[kind];
+    const search = this.appliedSearch();
+    this.api.read<Page<Template>>('survey-templates', {
+      scopeType: kind, scopeId, ...(search ? { search } : {}), ...(cursor ? { cursor } : {}),
+    })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: page => {
           if (scope !== this.scope() || request !== this.libraryRequest) return;

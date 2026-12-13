@@ -168,6 +168,38 @@ describe('AQ survey creation', () => {
     );
   });
 
+  it('searches all authorized libraries on the server and carries the query into the next page', () => {
+    const found = { id: 'outside-loaded-page', title: 'Workshop archived process', scope: 'personal', versionId: 'published-version' };
+    const next = { ...found, id: 'another-match', title: 'Workshop facilitation', scope: 'tenant' };
+    const read = vi.fn()
+      .mockReturnValueOnce(access)
+      .mockReturnValueOnce(of({ items: [template] }))
+      .mockReturnValueOnce(of({ items: [template] }))
+      .mockReturnValueOnce(of({ items: [found], nextCursor: 'matching-page' }))
+      .mockReturnValueOnce(of({ items: [next] }));
+    const command = vi.fn();
+    const { root, click, fixture } = render(read, command, 'templates');
+    click('All libraries');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'all', scopeId: 'workspace-a' });
+
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = ' Workshop ';
+    search.dispatchEvent(new Event('input'));
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    search.dispatchEvent(enter);
+    fixture.detectChanges();
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(command).not.toHaveBeenCalled();
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'all', scopeId: 'workspace-a', search: 'Workshop' });
+    expect(root.textContent).toContain(found.title);
+    click('Load more');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', {
+      scopeType: 'all', scopeId: 'workspace-a', search: 'Workshop', cursor: 'matching-page',
+    });
+    expect(root.textContent).toContain(next.title);
+  });
+
   it('previews the standard template and locks ambiguous non-idempotent creation', () => {
     const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     const { root, click, submit, navigate } = render(undefined, command);
