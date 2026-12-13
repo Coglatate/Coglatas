@@ -204,6 +204,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await guest.getByRole('combobox', { name: '表示言語', exact: true }).selectOption('en');
     await expect(description).toHaveAttribute('lang', 'en');
     await expect(description.getByText(instructions, { exact: true })).toBeVisible();
+    await expect(guest.getByText('Authorized staff can see your answers. Keep personal information out of written responses.', { exact: true })).toBeVisible();
     await expect(robotics).toBeChecked();
     await guest.getByRole('combobox', { name: 'Display language', exact: true }).selectOption('ja');
     await expect(description.getByText(japaneseInstructions, { exact: true })).toBeVisible();

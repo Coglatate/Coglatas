@@ -35,6 +35,10 @@ const MESSAGES = {
     '回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。',
     'Authorized presenters, judges, and others with access can see your answers. Keep personal information out of written responses.',
   ],
+  workspaceAnonymousNotice: [
+    '回答は閲覧権限のある担当者に表示されます。自由記述には個人情報を書かないでください。',
+    'Authorized staff can see your answers. Keep personal information out of written responses.',
+  ],
   namedNotice: [
     '回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。',
     'Authorized presenters, judges, and others with access can see your answers. Only authorized staff with access to respondent identities can see the name you enter or information about your linked account. Keep personal information out of written responses.',
@@ -103,10 +107,11 @@ export const AQ_PUBLIC_COPY: Readonly<Record<AppLocale, AudienceCopy>> = {
   en: messagesFor('en'),
 };
 
-/** Translate the two legacy platform notices and retain any other published notice text. */
+/** Translate platform notices and retain other published notice text. */
 export function localizePublicNotice(notice: string, locale: AppLocale): string {
   const copy = AQ_PUBLIC_COPY[locale];
   if (notice === AQ_PUBLIC_COPY.ja.anonymousNotice) return copy.anonymousNotice;
   if (notice === AQ_PUBLIC_COPY.ja.namedNotice) return copy.namedNotice;
+  if (notice === AQ_PUBLIC_COPY.ja.workspaceAnonymousNotice) return copy.workspaceAnonymousNotice;
   return notice;
 }
