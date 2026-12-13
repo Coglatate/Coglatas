@@ -156,6 +156,22 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                         Assert.False(first.GetProperty("required").GetBoolean());
                     });
 
+                await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
+                    new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Second draft", "Workspace instructions"), HttpStatusCode.Created);
+                var filtered = await GetAsync(host.Client, workspaceRoute + "?search=WORKSPACE&state=published");
+                Assert.Equal(draft.GetProperty("id").GetGuid(),
+                    Assert.Single(filtered.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+                var draftMatches = await GetAsync(host.Client, workspaceRoute + "?search=workspace&state=draft");
+                Assert.Equal("Second draft",
+                    Assert.Single(draftMatches.GetProperty("items").EnumerateArray()).GetProperty("title").GetString());
+                var firstPage = await GetAsync(host.Client, workspaceRoute + "?search=workspace&pageSize=1");
+                var next = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+                var secondPage = await GetAsync(host.Client, workspaceRoute + $"?search=workspace&pageSize=1&cursor={next}");
+                Assert.NotEqual(Assert.Single(firstPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid(),
+                    Assert.Single(secondPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+                using (var mismatch = await host.Client.GetAsync(workspaceRoute + $"?search=workspace&state=draft&cursor={next}"))
+                    Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
                 Assert.False(await db.ActivityEvents.AnyAsync());
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");
                 Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);

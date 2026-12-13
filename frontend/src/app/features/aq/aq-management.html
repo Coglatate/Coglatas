@@ -11,6 +11,22 @@
     @else { <p role="status" [attr.lang]="i18n.localeTag()">{{ qrExportCopy()[message.qrExport] }}</p> }
   }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
+  @if (canReviewEventPublication()) {
+    <section class="aq-panel" [attr.lang]="i18n.localeTag()">
+      @if (eventPublicationUncertain()) {
+        <p role="alert">{{ eventPublicationCopy().uncertain }}</p>
+      } @else if (reviewingEventPublication()) {
+        <p>{{ eventPublicationCopy().notice }}</p>
+        <button type="button" data-testid="aq-confirm-event-publication" [disabled]="busy()" (click)="publishEvent()">
+          {{ eventPublicationCopy().confirm }}
+        </button>
+        <button type="button" (click)="reviewingEventPublication.set(false)">{{ eventPublicationCopy().cancel }}</button>
+      } @else {
+        <button type="button" data-testid="aq-review-event-publication" [disabled]="busy()"
+          (click)="reviewingEventPublication.set(true)">{{ eventPublicationCopy().review }}</button>
+      }
+    </section>
+  }
   @if (participantPresentation(); as selected) {
     <app-aq-participant-editor [presentationId]="selected.id" [projectId]="selected.projectId" [title]="selected.title"
       (closed)="closeParticipantEditor()" (accessLost)="load(true)" (assignmentsSaved)="participantAssignmentsSaved()" />
