@@ -353,7 +353,8 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await page.getByRole('link', { name: 'スケジュール', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('/aq/manage/' + event.id + '/schedule$'));
   await expect(page.getByRole('heading', { name: 'イベントスケジュール', exact: true })).toBeVisible();
-  const agenda = page.getByRole('region', { name: '発表スケジュール' });
+  await expect(page.getByRole('region', { name: '発表スケジュール' })).toBeVisible();
+  const agenda = page.locator('section[aria-labelledby="aq-schedule-agenda"]');
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Earlier session', 'Later session']);
 
   await page.getByRole('button', { name: '開催日時を変更', exact: true }).click();
