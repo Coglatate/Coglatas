@@ -2428,7 +2428,7 @@ export class AqManagement {
     const confirmReplacement = this.targetPublicationConfirmationAvailable() && this.incompatibleTargetPublication();
     this.incompatibleTargetPublication.set(false);
     const compatibility = this.previousFields().map(({ fieldKey }) => ({ previousFieldKey: fieldKey, fieldKey }));
-    this.act(this.api.command('POST', path, {
+    this.act(this.api.command<QuestionVersion>('POST', path, {
       expectedVersionNo: version, action: 'publish',
       ...(this.questionDraftRevision > 0
         ? { expectedDraftRevision: this.questionDraftRevision }
@@ -2436,7 +2436,12 @@ export class AqManagement {
       ...(reason ? { changeReason: reason } : {}),
       ...(this.compatibleCorrection() ? { compatibility } : {}),
       ...(confirmReplacement ? { acceptIncompatiblePublication: true } : {}),
-    }), '設問の版を公開しました。', () => {
+    }), '設問の版を公開しました。', result => {
+      if (result?.state === 'prepared') {
+        this.outcome.set(this.i18n.locale() === 'ja'
+          ? '追加設問の版を準備しました。公開するには分岐と設問の組み合わせをレビューしてください。'
+          : 'Supplemental questions prepared. Review the branch and question composition before publishing.');
+      }
       if (kind === 'common') this.selectForm(this.formId());
       else {
         const published = this.fields();

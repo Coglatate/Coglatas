@@ -10,7 +10,8 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqPublishEventSurveyBranchRequest(
     AqBranchReviewCompositionBinding? Binding, Guid BranchGraphVersionId,
-    string? SnapshotDigest, string? CandidateSchemaDigest, bool ConfirmPublicPublication);
+    string? SnapshotDigest, string? CandidateSchemaDigest, bool ConfirmPublicPublication,
+    AqBranchReviewCandidateVersions? CandidateVersions = null);
 
 public sealed record AqEventSurveyBranchPublication(
     Guid Id, long TargetVersionNo, Guid BranchGraphVersionId, string SchemaDigest);
@@ -49,18 +50,20 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqEventSurveyBranchPublication>("Confirm public publication of the reviewed branch composition.");
 
             var previous = await CurrentPublicationAsync(target, token);
-            if (previous is null || CompositionBinding(target, previous) != expected)
+            if (previous is null || !MatchesCompositionBinding(CompositionBinding(target, previous), expected))
                 return Failure<AqEventSurveyBranchPublication>(
                     new("RowVersionConflict", "Reload the current target binding before publishing."));
 
+            var versions = await ReadBranchReviewVersionsAsync(target, CompositionBinding(target, previous), request.CandidateVersions, token);
+            if (!versions.IsSuccess)
+                return Failure<AqEventSurveyBranchPublication>(versions.ErrorDetail!);
+            var (common, supplemental, previousCommon, previousSupplemental) = versions.Value!;
             var graph = await store.FindAsync<SurveyCommonBranchGraphVersion>(row => row.Id == request.BranchGraphVersionId &&
-                row.FormDefinitionId == target.FormDefinitionId && row.CommonVersionId == expected.CommonVersionId, token);
+                row.FormDefinitionId == target.FormDefinitionId && row.CommonVersionId == common.Id, token);
             if (graph is null)
                 return NotFound<AqEventSurveyBranchPublication>();
             var review = await FindBranchReviewSnapshotAsync(target.FormDefinitionId, graph.SnapshotId, token);
-            var common = await store.FindCommonVersionAsync(target.FormDefinitionId, expected.CommonVersionId, token);
-            var supplemental = await store.FindPublishedAdditionalVersionAsync(target.Id, expected.SupplementalVersionId, token);
-            if (review is null || common is null || supplemental is null ||
+            if (review is null ||
                 !string.Equals(graph.SnapshotDigest, request.SnapshotDigest, StringComparison.Ordinal))
                 return Conflict<AqEventSurveyBranchPublication>("The reviewed branch composition could not be verified.");
 
@@ -68,7 +71,7 @@ public sealed partial class AqSurveyManagementService
             try
             {
                 publication = PublishedSurveySchema.ComposeReviewedBranch(target, previous, common, supplemental, graph, review,
-                    request.CandidateSchemaDigest!, NewOpaqueToken(), clock.UtcNow);
+                    request.CandidateSchemaDigest!, NewOpaqueToken(), clock.UtcNow, previousCommon, previousSupplemental);
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or JsonException)
             {

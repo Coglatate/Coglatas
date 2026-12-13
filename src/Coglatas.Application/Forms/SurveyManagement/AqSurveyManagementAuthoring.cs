@@ -698,6 +698,18 @@ public sealed partial class AqSurveyManagementService
             var addition = previous is null
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
+            if (publication.PublicBranchGraphVersionId is not null)
+            {
+                store.Add(addition);
+                draft?.AdvancePublicationRevision();
+                await AuditQuestionVersionAsync(scope.Actor, "aq.target.questions.prepare-branch", addition.Id, targetId,
+                    nextNumber, request.ExpectedDraftRevision, token);
+                return Success(new AqVersionSummary(addition.Id, "prepared", addition.Number));
+            }
+
+            if (publication.BranchSnapshotJson is not null)
+                return Conflict<AqVersionSummary>("The current target publication could not be verified.");
+
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
             var preset = draft?.ReadPublicThemePreset();
             if (!TryCarryPublishedDesign(target, publication, composition, preset))

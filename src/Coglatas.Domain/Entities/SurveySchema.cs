@@ -314,7 +314,8 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
     public static PublishedSurveySchema ComposeReviewedBranch(
         SurveyTarget target, PublishedSurveySchema previous, FormVersion common, TargetQuestionSetVersion additional,
         SurveyCommonBranchGraphVersion graph, SurveyBranchReviewSnapshot review, string expectedSchemaDigest,
-        string versionRef, DateTimeOffset publishedAt)
+        string versionRef, DateTimeOffset publishedAt,
+        FormVersion? previousCommon = null, TargetQuestionSetVersion? previousAdditional = null)
     {
         if (graph.TenantId != target.TenantId || graph.FormDefinitionId != target.FormDefinitionId ||
             graph.CommonVersionId != common.Id || graph.SnapshotId != review.Id ||
@@ -322,7 +323,8 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
             publishedAt < graph.CreatedAtUtc || publishedAt < previous.PublishedAtUtc)
             throw new ArgumentException("The reviewed graph must match the exact common version.");
 
-        var snapshot = review.VerifyComposition(target, previous, common, additional, allowPublicBranch: true);
+        var snapshot = review.VerifyComposition(target, previous, common, additional, allowPublicBranch: true,
+            previousCommon, previousAdditional);
         if (!string.Equals(snapshot.Digest, expectedSchemaDigest, StringComparison.Ordinal))
             throw new ArgumentException("The reviewed composition digest does not match.");
 

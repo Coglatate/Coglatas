@@ -76,20 +76,25 @@ public sealed class SurveyBranchReviewSnapshot : Entity, ITenantEntity
 
     public (SurveyBranchSnapshot Branch, string Digest) VerifyComposition(
         SurveyTarget target, PublishedSurveySchema publication, FormVersion common, TargetQuestionSetVersion additional,
-        bool allowPublicBranch = false)
+        bool allowPublicBranch = false, FormVersion? previousCommon = null, TargetQuestionSetVersion? previousAdditional = null)
     {
+        var currentCommon = previousCommon ?? common;
+        var currentAdditional = previousAdditional ?? additional;
         if (TenantId != target.TenantId || FormDefinitionId != target.FormDefinitionId ||
             target.PublishedSchemaId != publication.Id || publication.TenantId != target.TenantId ||
             publication.SurveyTargetId != target.Id || publication.FormDefinitionId != FormDefinitionId ||
             (publication.BranchSnapshotJson is not null && (!allowPublicBranch || publication.PublicBranchGraphVersionId is null)) ||
             (publication.BranchSnapshotJson is null && publication.PublicBranchGraphVersionId is not null) ||
-            common.Id != publication.FormVersionId ||
+            currentCommon.Id != publication.FormVersionId || currentAdditional.Id != publication.TargetQuestionSetVersionId ||
+            currentCommon.TenantId != target.TenantId || currentCommon.FormDefinitionId != FormDefinitionId ||
+            currentAdditional.TenantId != target.TenantId || currentAdditional.SurveyTargetId != target.Id ||
             common.TenantId != target.TenantId || common.FormDefinitionId != FormDefinitionId ||
-            additional.Id != publication.TargetQuestionSetVersionId || additional.TenantId != target.TenantId ||
-            additional.SurveyTargetId != target.Id)
+            additional.TenantId != target.TenantId || additional.SurveyTargetId != target.Id ||
+            common.Number < currentCommon.Number || additional.Number < currentAdditional.Number ||
+            ((common.Id != currentCommon.Id || additional.Id != currentAdditional.Id) && publication.PublicBranchGraphVersionId is null))
             throw new ArgumentException("The reviewed branch must match the target's current publication.");
 
-        PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson, additional.SnapshotJson,
+        PublishedSurveySchema.ReadBranchSnapshot(currentCommon.SnapshotJson, currentAdditional.SnapshotJson,
             publication.BranchSnapshotJson, publication.SchemaDigest);
         if (publication.AppearanceSnapshotJson is { } appearance)
             PublishedSurveyAppearance.ReadSnapshot(target, publication, appearance);
