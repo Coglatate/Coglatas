@@ -113,7 +113,30 @@
 }
 
 .forms-catalogue > button { justify-self: start; }
-.duplicate-link { margin-inline-start: auto; padding: .5rem 0; }
+.forms-item-actions { margin-inline-start: auto; max-inline-size: 100%; }
+.forms-item-actions summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-block-size: 2.75rem;
+  list-style: none;
+  cursor: pointer;
+}
+.forms-item-actions summary::-webkit-details-marker { display: none; }
+.forms-item-actions ul {
+  list-style: none;
+  margin: .4rem 0 0;
+  padding: .25rem;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: .45rem;
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+.forms-item-actions a {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: .5rem;
+}
 .forms-home :focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
 
 @media (max-width: 30rem) {

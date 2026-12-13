@@ -165,36 +165,59 @@
                   @if (form.state === 'published' && form.versionNo; as revision) {
                     <span>{{ text.revision }} {{ revision }}</span>
                   }
-                  <a class="duplicate-link"
-                     [attr.aria-label]="text.preview + ' · ' + form.title"
-                     [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                     [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
                   @if (form.state === 'published') {
                     @if (form.workspacePublicationState; as reception) { <span>{{ text.reception[reception] }}</span> }
                     @if (form.canReadWorkspaceResponses && form.workspaceSubmittedResponseCount !== undefined) {
                       <span>{{ responseCountLabel(form.workspaceSubmittedResponseCount) }}</span>
                     }
-                    @if (form.canReadHistory) {
-                      <a class="duplicate-link"
-                         [attr.aria-label]="text.publication + ' · ' + form.title"
-                         [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                         [queryParams]="{ view: 'publication' }">{{ text.publication }}</a>
-                    }
-                    @if (form.canReadWorkspaceResponses) {
-                      <a class="duplicate-link"
-                         [attr.aria-label]="text.responses + ' · ' + form.title"
-                         [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                         [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
-                      <a class="duplicate-link"
-                         [attr.aria-label]="text.analytics + ' · ' + form.title"
-                         [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                         [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
-                    }
-                    <a class="duplicate-link"
-                       [attr.aria-label]="text.duplicate + ' · ' + form.title"
-                       [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
-                       [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
                   }
+                  <details class="forms-item-actions" name="workspace-form-actions" #actions
+                           (keydown.escape)="closeActions($event, actions, actionTrigger)">
+                    <summary #actionTrigger class="coglatas-button coglatas-button--secondary"
+                             [attr.aria-label]="text.actions + ' · ' + form.title">
+                      <svg lucideEllipsis aria-hidden="true"></svg>{{ text.actions }}
+                    </summary>
+                    <ul>
+                      <li>
+                        <a [attr.aria-label]="text.preview + ' · ' + form.title"
+                           [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                           [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
+                      </li>
+                      @if (form.canReadHistory) {
+                        <li>
+                          <a [attr.aria-label]="text.settings + ' · ' + form.title"
+                             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                             [queryParams]="{ view: 'settings' }">{{ text.settings }}</a>
+                        </li>
+                      }
+                      @if (form.state === 'published') {
+                        @if (form.canReadHistory) {
+                          <li>
+                            <a [attr.aria-label]="text.publication + ' · ' + form.title"
+                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                               [queryParams]="{ view: 'publication' }">{{ text.publication }}</a>
+                          </li>
+                        }
+                        @if (form.canReadWorkspaceResponses) {
+                          <li>
+                            <a [attr.aria-label]="text.responses + ' · ' + form.title"
+                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                               [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
+                          </li>
+                          <li>
+                            <a [attr.aria-label]="text.analytics + ' · ' + form.title"
+                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                               [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
+                          </li>
+                        }
+                        <li>
+                          <a [attr.aria-label]="text.duplicate + ' · ' + form.title"
+                             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
+                             [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
+                        </li>
+                      }
+                    </ul>
+                  </details>
                 </footer>
               </li>
             }

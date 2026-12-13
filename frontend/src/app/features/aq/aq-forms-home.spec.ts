@@ -62,6 +62,29 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
   });
 
+  it('opens the contextual action disclosure and returns keyboard focus to its trigger on Escape', () => {
+    const { fixture, root } = render(vi.fn().mockReturnValue(of({ items: [form] })));
+    const actions = root.querySelector<HTMLDetailsElement>('details.forms-item-actions')!;
+    const trigger = actions.querySelector<HTMLElement>('summary')!;
+    expect(trigger.getAttribute('aria-label')).toBe('Form actions · One study');
+    expect(actions.open).toBe(false);
+
+    trigger.click();
+    fixture.detectChanges();
+    expect(actions.open).toBe(true);
+    const preview = actions.querySelector<HTMLAnchorElement>('a')!;
+    expect(preview.getAttribute('href')).toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=preview');
+    expect(actions.querySelectorAll('a')).toHaveLength(1);
+    preview.focus();
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    preview.dispatchEvent(escape);
+    fixture.detectChanges();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(actions.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('shows authoritative publication state and only the available operator actions', () => {
     const available = { ...form, state: 'published', canReadHistory: true, canReadWorkspaceResponses: true,
       workspacePublicationState: 'notStarted', workspaceSubmittedResponseCount: 0 };
@@ -70,6 +93,8 @@ describe('AQ Forms home', () => {
     expect(root.textContent).toContain('Reception scheduled');
     expect(root.textContent).toContain('0 submitted');
     expect(root.textContent).not.toContain('39 submitted');
+    expect(root.querySelector('a[aria-label="Settings · One study"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=settings');
     expect(root.querySelector('a[aria-label="Publication · One study"]')?.getAttribute('href'))
       .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=publication');
     expect(root.querySelector('a[aria-label="Responses · One study"]')?.getAttribute('href'))
