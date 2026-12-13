@@ -46,7 +46,8 @@ public sealed class AqWorkspaceSurveyResultsService(
         };
         if (pageSize is < 1 or > 100 || query.VersionId == Guid.Empty || query.Order is not ("newest" or "oldest")
             || query.SubmittedFrom >= query.SubmittedBefore || query.Search?.Length > 128
-            || query.QuestionKey?.Length > 128)
+            || query.QuestionKey?.Length > 128 || query.Search?.Contains('\0') == true
+            || query.QuestionKey?.Contains('\0') == true)
             return SurveyFeedbackService.Invalid<AqWorkspaceResponseCatalogue>();
 
         var cursorScope = new FeedbackCursorScope(actor.TenantId, actor.UserId, formId,
