@@ -19,6 +19,7 @@ import { AqParticipantEditor } from './aq-participant-editor';
 import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
 import { aqPresentationSchedule } from './aq-presentation-schedule';
+import { AQ_EVENT_CONTROLS, AQ_EVENT_MANAGEMENT_ENGLISH_COPY } from './aq-event-management-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
@@ -391,7 +392,13 @@ class ManagementList<T> {
   templateUrl: './aq-management.html',
 })
 export class AqManagement {
-  protected readonly copy = AQ_WORKSPACE_COPY;
+  protected get workspaceLocale(): AppLocale { return this.workspace === 'overview' ? 'ja' : this.i18n.locale(); }
+  protected get controls() { return AQ_EVENT_CONTROLS[this.workspaceLocale]; }
+  protected get copy() { return this.workspaceLocale === 'ja' ? AQ_WORKSPACE_COPY : AQ_EVENT_MANAGEMENT_ENGLISH_COPY; }
+
+  protected versionLabel(version: number): string {
+    return this.workspaceLocale === 'ja' ? '第 ' + version + ' 版' : 'Version ' + version;
+  }
   protected readonly managementCopy = computed(() => EVENT_MANAGEMENT_COPY[this.i18n.locale()]);
   protected readonly i18n = inject(I18nService);
   protected readonly presentationFeedback = signal<PresentationFeedback | null>(null);
@@ -466,13 +473,15 @@ export class AqManagement {
   protected readonly programCode = signal('');
   protected readonly programFields = signal<{ versionNo: number; fields: string[] } | null>(null);
   protected readonly programReadiness = signal<ProgramReadiness | null>(null);
-  protected readonly readinessLabels: Readonly<Record<string, string>> = this.copy.programReadinessIssues;
-  protected readonly programFieldOptions = [
-    { key: 'title', label: this.copy.programFieldTitle },
-    { key: 'time', label: this.copy.programFieldTime },
-    { key: 'venue', label: this.copy.programFieldVenue },
-    { key: 'timeZone', label: this.copy.programFieldTimeZone },
-  ] as const;
+  protected get readinessLabels(): Readonly<Record<string, string>> { return this.copy.programReadinessIssues; }
+  protected get programFieldOptions() {
+    return [
+      { key: 'title', label: this.copy.programFieldTitle },
+      { key: 'time', label: this.copy.programFieldTime },
+      { key: 'venue', label: this.copy.programFieldVenue },
+      { key: 'timeZone', label: this.copy.programFieldTimeZone },
+    ] as const;
+  }
   protected readonly campaignId = signal('');
   protected readonly targetId = signal('');
   protected readonly resultPresentationId = signal('');
@@ -1155,7 +1164,7 @@ export class AqManagement {
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
       expectedVersionNo: settings.versionNo,
       [name]: checked,
-    }), '設定を更新しました。');
+    }), this.controls.settingsSaved);
   }
 
   protected checkProgramReadiness(): void {
@@ -1416,7 +1425,7 @@ export class AqManagement {
     if (!current) return;
     this.act(this.api.command<{ entryRef: string }>('POST', this.eventPath() + '/program-code/rotate', {
       expectedVersionNo: current.versionNo,
-    }), '一覧リンクを発行しました。', result => this.programCode.set(result.entryRef));
+    }), this.controls.programLinkIssued, result => this.programCode.set(result.entryRef));
   }
 
   protected selectCampaign(id: string): void {
@@ -1704,7 +1713,7 @@ export class AqManagement {
     const description = this.formDescription().trim();
     if (!title || !scopeId || description.length > this.formDescriptionLimit) return;
     const request = surveyFormCreateBody('project', scopeId, title, template, description);
-    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', request), '共通フォームを追加しました。', created => {
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', request), this.controls.commonFormAdded, created => {
       this.formTitle.set('');
       this.formDescription.set('');
       this.standardTemplateVersion.set('');
@@ -1760,7 +1769,7 @@ export class AqManagement {
     const formGeneration = this.formGeneration;
     this.cancelQuestionAutosave();
     this.act(this.api.read<{ fields: SurveyField[] }>('forms/' + aqSegment(form) + '/versions/' + aqSegment(id)),
-      '公開版を読み込みました。', version => {
+      this.controls.versionLoaded, version => {
         if (formGeneration !== this.formGeneration) return;
         this.loadedCommonVersionId.set(id);
         this.editingKind.set('common');
@@ -2056,7 +2065,7 @@ export class AqManagement {
       this.resetQuestionHistory(version.fields);
       this.previousFields.set(version.fields);
       this.questionComparisonSource.set(version);
-      this.outcome.set('発表の設問を読み込みました。');
+      this.outcome.set(this.controls.presentationQuestionsLoaded);
     }, false);
   }
 
@@ -2396,7 +2405,7 @@ export class AqManagement {
       ...(reason ? { changeReason: reason } : {}),
       ...(this.compatibleCorrection() ? { compatibility } : {}),
       ...(confirmReplacement ? { acceptIncompatiblePublication: true } : {}),
-    }), '設問の版を公開しました。', result => {
+    }), this.controls.questionVersionPublished, result => {
       if (result?.state === 'prepared') {
         this.outcome.set(this.i18n.locale() === 'ja'
           ? '追加設問の版を準備しました。公開するには分岐と設問の組み合わせをレビューしてください。'
@@ -2419,7 +2428,7 @@ export class AqManagement {
     if (!this.formId()) return;
     this.act(this.api.command<Campaign>('POST', this.eventPath() + '/survey-campaigns', {
       formDefinitionId: this.formId(), policyRef: this.id,
-    }), 'アンケートを作成しました。', result => this.campaignId.set(result.id));
+    }), this.controls.surveyCreated, result => this.campaignId.set(result.id));
   }
 
   protected publishCampaign(): void {
@@ -2427,7 +2436,7 @@ export class AqManagement {
     if (!campaign) return;
     this.act(this.api.command('PATCH', 'survey-campaigns/' + aqSegment(campaign.id), {
       expectedVersionNo: campaign.versionNo, enabled: true, published: true,
-    }), 'アンケートを公開しました。');
+    }), this.controls.surveyPublished);
   }
 
   protected saveResponseLimit(event: Event, path: 'survey-campaigns' | 'survey-targets',
@@ -2459,7 +2468,7 @@ export class AqManagement {
       settings: { enabled: true, resultsStopped: false },
       ...(this.targetTheme() ? { publicThemePreset: this.targetTheme() } : {}),
       ...(this.targetDescription().trim() ? { publicDescriptionMarkdown: this.targetDescription() } : {}),
-    }), '発表にアンケートを割り当てました。', result => {
+    }), this.controls.presentationAssigned, result => {
       this.targetDescription.set('');
       this.targetTheme.set('');
       this.selectTarget(result.id);
@@ -2474,7 +2483,7 @@ export class AqManagement {
     if (!target) return;
     this.act(this.api.command('POST', 'survey-targets/' + aqSegment(target.id) + '/public-code/rotate', {
       expectedVersionNo: target.versionNo,
-    }), '回答リンクを発行しました。');
+    }), this.controls.responseLinkIssued);
   }
 
   protected programHasTarget(): boolean {
@@ -2498,7 +2507,7 @@ export class AqManagement {
   }
 
   protected presentationTitle(id: string): string {
-    return this.presentations.items().find(row => row.presentation.id === id)?.presentation.title ?? '発表';
+    return this.presentations.items().find(row => row.presentation.id === id)?.presentation.title ?? this.controls.presentation;
   }
 
   protected campaignQrHistoryPath(): string {
