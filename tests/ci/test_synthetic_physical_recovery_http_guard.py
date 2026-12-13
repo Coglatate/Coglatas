@@ -163,14 +163,24 @@ class RecoveryProbePathBoundaryTests(unittest.TestCase):
 class RecoveryApplicationIsolationTests(unittest.TestCase):
     def test_application_launch_masks_docker_socket_and_drops_privileges(self) -> None:
         wrapper = PROBE.APPLICATION_ISOLATION
-        self.assertEqual(wrapper[:4], ["unshare", "--user", "--map-root-user", "--mount"])
-        script = wrapper[wrapper.index("-c") + 1]
-        self.assertIn("mount --bind /dev/null /run/docker.sock", script)
-        self.assertIn("--no-new-privs", script)
-        self.assertIn("--bounding-set=-all", script)
-        self.assertIn('exec setpriv', script)
+        self.assertEqual(wrapper[:4], ["/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--as-pid-1"])
+        for option, value in [("--tmpfs", "/run"), ("--proc", "/proc"), ("--cap-drop", "ALL")]:
+            self.assertEqual(wrapper[wrapper.index(option) + 1], value)
+        self.assertIn("--die-with-parent", wrapper)
+        self.assertIn("/usr/bin/setpriv", wrapper)
+        self.assertIn("--no-new-privs", wrapper)
+        self.assertIn("--inh-caps=-all", wrapper)
+        self.assertIn("--ambient-caps=-all", wrapper)
         source = PROBE_FILE.read_text(encoding="utf-8")
         self.assertIn('subprocess.Popen(APPLICATION_ISOLATION + ["dotnet", str(dll)]', source)
+
+
+    def test_assembly_evidence_requires_exactly_one_application_child(self):
+        with patch.object(Path, "read_text", return_value="27 "):
+            self.assertEqual(PROBE.application_pid(12), 27)
+        for reply in ("", "27 28", "unavailable"):
+            with patch.object(Path, "read_text", return_value=reply), self.assertRaises(PROBE.ProbeFailure):
+                PROBE.application_pid(12)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,24 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
           global-json-file: global.json
+      - name: Check the isolated application launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          python3 -B - <<'PYTHON'
+          import runpy, subprocess
+          probe = runpy.run_path("scripts/ci/synthetic-physical-recovery-probe.py")
+          subprocess.run(probe["APPLICATION_ISOLATION"] + [
+              "/bin/sh", "-ec",
+              "test ! -e /run/docker.sock && test ! -e /var/run/docker.sock && "
+              "grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status && "
+              "grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status",
+          ], check=True, timeout=20)
+          PYTHON
       - name: Verify closed recovery publication contracts
         run: python3 -B -m unittest discover -s tests/ci -p 'test_synthetic_logical_recovery_ci.py' -v
       - name: Verify Main-compatible portable catalog acceptance contracts

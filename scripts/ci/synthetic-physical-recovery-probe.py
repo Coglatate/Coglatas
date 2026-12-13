@@ -51,13 +51,23 @@ def run(args: list[str], *, data: bytes | None = None, expected: int = 0,
 
 
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
-# Mask the Docker socket (/var/run is a symlink to /run on the hosted runner) inside a private
-# mount namespace, then drop every capability and set no_new_privs before executing the command.
+# Use the distribution's namespace launcher on Ubuntu 24.04. Do not relax the
+# host's user namespace policy or fall back to a direct application launch.
+# A private /proc and PID namespace also hide other processes' root mounts.
 APPLICATION_ISOLATION = [
-    "unshare", "--user", "--map-root-user", "--mount", "--", "sh", "-c",
-    ('mount --bind /dev/null /run/docker.sock && exec setpriv --no-new-privs '
-     + '--bounding-set=-all --inh-caps=-all "$@"'), "sh",
+    "/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--as-pid-1",
+    "--die-with-parent", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+    "--tmpfs", "/run", "--cap-drop", "ALL", "--", "/usr/bin/setpriv",
+    "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--",
 ]
+
+
+def application_pid(supervisor: int) -> int:
+    # With --as-pid-1 the only direct child is the exec'd application.
+    children = Path(f"/proc/{supervisor}/task/{supervisor}/children").read_text().split()
+    if len(children) != 1 or not children[0].isdecimal():
+        raise ProbeFailure("APPLICATION_START_FAILED")
+    return int(children[0])
 
 
 def docker(*args: str, data: bytes | None = None) -> bytes:
@@ -224,7 +234,7 @@ class SyntheticApplication:
             try:
                 status, _ = self.request("/health/ready")
                 if status == 200:
-                    mappings = Path(f"/proc/{self.process.pid}/maps").read_text()
+                    mappings = Path(f"/proc/{application_pid(self.process.pid)}/maps").read_text()
                     self.loaded_assemblies = {}
                     for name in ("Coglatas.Web.dll", "Coglatas.Infrastructure.dll", "Coglatas.Application.dll", "Coglatas.Domain.dll"):
                         path = self.root / "src/Coglatas.Web/bin/Release/net11.0" / name
