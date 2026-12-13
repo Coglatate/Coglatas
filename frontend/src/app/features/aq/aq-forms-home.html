@@ -149,6 +149,10 @@
                   @if (form.state === 'published' && form.versionNo; as revision) {
                     <span>{{ text.revision }} {{ revision }}</span>
                   }
+                  <a class="duplicate-link"
+                     [attr.aria-label]="text.preview + ' · ' + form.title"
+                     [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                     [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
                   @if (form.state === 'published') {
                     @if (form.workspacePublicationState; as reception) { <span>{{ text.reception[reception] }}</span> }
                     @if (form.canReadHistory) {
@@ -162,6 +166,10 @@
                          [attr.aria-label]="text.responses + ' · ' + form.title"
                          [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
                          [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
+                      <a class="duplicate-link"
+                         [attr.aria-label]="text.analytics + ' · ' + form.title"
+                         [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                         [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
                     }
                     <a class="duplicate-link"
                        [attr.aria-label]="text.duplicate + ' · ' + form.title"
