@@ -92,6 +92,38 @@ describe('AQ workspace survey forms', () => {
     expect(revision?.nextElementSibling?.textContent?.trim()).toBe('1');
   });
 
+  it('opens publication on the same authorized editor after creating the first question version', () => {
+    const form = { id: 'survey', title: 'Feedback', versionNo: 1, canPublishFirstVersion: true, canReadHistory: true };
+    const field = { fieldKey: 'question', label: 'How was it?', type: 'text', required: false };
+    let published = false;
+    const read = vi.fn().mockImplementation((path: string) => {
+      if (path.endsWith('/question-draft')) return of({ revision: 4, questions: [{ field }] });
+      if (path.endsWith('/workspace-publication')) return of({ versionNo: 0, receptionOpen: false });
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'version', versionNo: 1 }] });
+      return of(published ? { ...form, versionNo: 2, canPublishFirstVersion: false } : form);
+    });
+    const command = vi.fn().mockImplementation(() => {
+      published = true;
+      return of({ id: 'version', versionNo: 1 });
+    });
+    const fixture = render(read, command, undefined, 'edit', form.id);
+    const root: HTMLElement = fixture.nativeElement;
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+
+    expect(button('Publication')).toBeUndefined();
+    expect(read).not.toHaveBeenCalledWith('forms/survey/workspace-publication');
+    button('Review first publication')!.click();
+    fixture.detectChanges();
+    button('Publish saved questions')!.click();
+    fixture.detectChanges();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(button('Publication')?.getAttribute('aria-pressed')).toBe('true');
+    expect(read).toHaveBeenCalledWith('forms/survey/workspace-publication');
+    expect(root.querySelector('app-aq-workspace-publication')?.textContent).toContain('Public Survey');
+  });
+
   function openEditorMetadata(command: ReturnType<typeof vi.fn>) {
     const draft = { id: 'survey', title: 'Original', description: 'Instructions', versionNo: 1, canPublishFirstVersion: true, canReadHistory: true };
     const read = vi.fn().mockImplementation((path: string) => path.endsWith('/question-draft')

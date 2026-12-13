@@ -15,6 +15,7 @@ import { maximumAqDescriptionLength } from './aq-description';
 import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
   readonly workspaceId: string;
@@ -104,7 +105,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
   styles: [`
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
@@ -164,9 +165,14 @@ const copy = {
             }
           </div>
         </ng-template>
+        <ng-template #formPublication>
+          <app-aq-workspace-publication [formId]="form.id" />
+        </ng-template>
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
-          [canPublishFirstVersion]="form.canPublishFirstVersion === true && !metadataDirty() && !metadataSaving()"
+          [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
+          [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
+          [publication]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formPublication : undefined"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if (view === 'catalogue' && page()) {
@@ -500,7 +506,7 @@ export class AqWorkspaceSurveys {
 
   protected publicationCompleted(versionNo: number): void {
     this.publishedVersion.set(versionNo);
-    this.closeEditor();
+    this.load();
   }
 
   protected openEditor(form: SurveySummary): void {

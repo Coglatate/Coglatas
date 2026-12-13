@@ -37,7 +37,7 @@ type CanvasRow =
   | { kind: 'question'; key: string; index: number; field: SurveyField };
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
-type DraftView = 'questions' | 'preview' | 'branching' | 'settings';
+type DraftView = 'questions' | 'preview' | 'branching' | 'settings' | 'publication';
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
 const QUESTION_HISTORY_LIMIT = 50;
@@ -57,7 +57,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly description = input<string | null>(null);
   readonly formVersionNo = input<number>();
   readonly settings = input<TemplateRef<unknown>>();
+  readonly publication = input<TemplateRef<unknown>>();
   readonly canPublishFirstVersion = input(false);
+  readonly canPublishNextVersion = input(false);
   readonly closed = output();
   readonly published = output<number>();
   protected readonly i18n = inject(I18nService);
@@ -133,9 +135,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly canArchive = computed(() =>
     this.archiveEnabled() && (this.revision() ?? 0) > 0 && this.status() === 'ready' && !this.changed());
   protected readonly view = signal<DraftView>('questions');
+  protected readonly publicationOpened = signal(false);
+  protected readonly publicationGeneration = signal(0);
   protected readonly activeView = computed(() => {
     const view = this.view();
-    if (view === 'preview' && !this.fields().length || view === 'branching' && !this.revision()) return 'questions';
+    if (view === 'preview' && !this.fields().length || view === 'branching' && !this.revision() ||
+        view === 'publication' && !this.publication()) return 'questions';
     return view;
   });
   protected readonly activeSectionQuestionCount = computed(() => {
@@ -188,14 +193,17 @@ export class AqWorkspaceDraftEditor implements OnInit {
     return { field, expectedVersionNo: latest.versionNo };
   });
   protected readonly branchReviewForms = computed(() => this.status() === 'unavailable' ? [] : [{ id: this.formId() }]);
-  protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
+  protected readonly publicationReason = signal('');
+  protected readonly isNextPublication = computed(() => (this.formVersionNo() ?? 0) > 1);
+  protected readonly canPublish = computed(() => (this.isNextPublication()
+    ? this.canPublishNextVersion() : this.canPublishFirstVersion() && this.formVersionNo() === 1) &&
     (this.revision() ?? 0) > 0 && !this.changed() && this.archiveRevision() === null &&
     !this.branchRules().length && !this.branchPreview()?.hasUnsavedChanges() && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
       !field.options?.some(option => !option.label.trim())));
 
   hasUnsavedChanges(): boolean {
-    return this.changed() || this.status() === 'saving' || (this.branchPreview()?.hasUnsavedChanges() ?? false);
+    return this.changed() || this.status() === 'saving' || this.status() === 'publishing' || !!this.publicationReason().trim() || (this.branchPreview()?.hasUnsavedChanges() ?? false);
   }
 
   protected warnBeforeUnload(event: BeforeUnloadEvent): void {
@@ -213,6 +221,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.cancelAutosave();
     this.selection.set(null);
     this.view.set('questions');
+    this.publicationReason.set('');
     this.conflictDraft.set(null);
     this.reviewFailed.set(false);
     this.resetEditHistory();
@@ -491,17 +500,34 @@ export class AqWorkspaceDraftEditor implements OnInit {
       JSON.stringify(draft.sections ?? []) !== JSON.stringify(this.savedContent.sections);
   }
 
+  protected openPublication(): void {
+    this.publicationOpened.set(true);
+    this.view.set('publication');
+  }
+
+  protected cancelPublish(): void {
+    this.confirmingPublish.set(false);
+    this.publicationReason.set('');
+  }
+
   protected publish(): void {
     const expectedDraftRevision = this.revision();
     if (!this.canPublish() || !this.confirmingPublish() || this.busy() || expectedDraftRevision === null) return;
+    const changeReason = this.publicationReason().trim();
+    if (this.isNextPublication() && (!changeReason || changeReason.length > 500)) return;
     this.status.set('publishing');
     this.confirmingPublish.set(false);
     this.saved.set(false);
     this.api.command<SurveyVersion>('POST', this.path() + '/versions', {
       action: 'publish', expectedVersionNo: this.formVersionNo(), expectedDraftRevision,
+      ...(this.isNextPublication() ? { changeReason } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: version => {
         this.resetEditHistory();
+        this.publicationReason.set('');
+        this.status.set('ready');
+        this.publicationGeneration.update(value => value + 1);
+        this.openPublication();
         this.published.emit(version.versionNo);
       },
       error: error => {
