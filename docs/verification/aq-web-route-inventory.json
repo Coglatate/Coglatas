@@ -107,6 +107,78 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/manage/:eventId/exports",
+      "kind": "screen",
+      "component": "AqEventExports",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-exports.ts",
+      "stateOwners": [
+        "AqEventExports",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/general",
+      "kind": "screen",
+      "component": "AqEventGeneral",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-general.ts",
+      "stateOwners": [
+        "AqEventGeneral",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/participants",
+      "kind": "screen",
+      "component": "AqEventParticipants",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-participants.ts",
+      "stateOwners": [
+        "AqEventParticipants",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/presentations/:presentationId",
+      "kind": "screen",
+      "component": "AqPresentationDetail",
+      "ownerPath": "frontend/src/app/features/aq/aq-presentation-detail.ts",
+      "stateOwners": [
+        "AqPresentationDetail",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/reception",
+      "kind": "screen",
+      "component": "AqEventReception",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-reception.ts",
+      "stateOwners": [
+        "AqEventReception",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
+      "path": "/aq/manage/:eventId/schedule",
+      "kind": "screen",
+      "component": "AqEventSchedule",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-schedule.ts",
+      "stateOwners": [
+        "AqEventSchedule",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/surveys/:code",
       "kind": "screen",
       "component": "AqPublicSurvey",
@@ -214,6 +286,36 @@
     {
       "name": "AqManagement",
       "sourcePath": "frontend/src/app/features/aq/aq-management.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventExports",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-exports.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventGeneral",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-general.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventParticipants",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-participants.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqPresentationDetail",
+      "sourcePath": "frontend/src/app/features/aq/aq-presentation-detail.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventReception",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-reception.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventSchedule",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-schedule.ts",
       "kind": "component-local"
     },
     {
