@@ -210,12 +210,35 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var responseSummary = workspacePublicationRoute + $"/summary?versionId={versionId:D}";
                 using (var deniedResults = await host.Client.GetAsync(responseList))
                     Assert.Equal(HttpStatusCode.NotFound, deniedResults.StatusCode);
+                var responseCatalogue = workspacePublicationRoute + "/response-catalogue";
+                var responseDetail = workspacePublicationRoute + $"/responses/{persistedResponse.Id:D}";
+                using (var deniedCatalogue = await host.Client.GetAsync(responseCatalogue))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedCatalogue.StatusCode);
+                using (var deniedDetail = await host.Client.GetAsync(responseDetail))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedDetail.StatusCode);
                 Grant("feedback.read.managed");
                 await db.SaveChangesAsync();
                 var results = await GetAsync(host.Client, responseList);
                 var responseRow = Assert.Single(results.GetProperty("items").EnumerateArray());
                 var responseAnswer = Assert.Single(responseRow.GetProperty("answers").EnumerateArray());
                 Assert.Equal("Synthetic response", responseAnswer.GetProperty("value").GetString());
+                var visibleDetail = await GetAsync(host.Client, responseDetail);
+                Assert.Equal(versionId, visibleDetail.GetProperty("versionId").GetGuid());
+                Assert.Equal("submitted", visibleDetail.GetProperty("status").GetString());
+                var detailAnswer = Assert.Single(visibleDetail.GetProperty("answers").EnumerateArray());
+                Assert.Equal("Second question", detailAnswer.GetProperty("label").GetString());
+                Assert.Equal("Synthetic response", detailAnswer.GetProperty("value").GetString());
+                Assert.Equal(1, (await GetAsync(host.Client, responseCatalogue + "?search=SYNTHETIC"))
+                    .GetProperty("matchingTotal").GetInt64());
+                Assert.Equal(0, (await GetAsync(host.Client, responseCatalogue + "?search=%25"))
+                    .GetProperty("matchingTotal").GetInt64());
+                Assert.Equal(1, (await GetAsync(host.Client, responseCatalogue + $"?search={persistedResponse.Id:D}"))
+                    .GetProperty("matchingTotal").GetInt64());
+                var boundary = Uri.EscapeDataString(persistedResponse.SubmittedAtUtc.ToString("O"));
+                Assert.Equal(1, (await GetAsync(host.Client, responseCatalogue + $"?submittedFrom={boundary}"))
+                    .GetProperty("matchingTotal").GetInt64());
+                Assert.Equal(0, (await GetAsync(host.Client, responseCatalogue + $"?submittedBefore={boundary}"))
+                    .GetProperty("matchingTotal").GetInt64());
                 var aggregate = await GetAsync(host.Client, responseSummary);
                 Assert.Equal(1, aggregate.GetProperty("responses").GetInt64());
                 Assert.Equal(1, Assert.Single(aggregate.GetProperty("questions").EnumerateArray()).GetProperty("denominator").GetInt64());
@@ -408,6 +431,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     schemaDigest = latestPublic.GetProperty("schemaDigest").GetString(),
                     answers = new[] { new { fieldKey = "question", value = "Racing synthetic response" } }
                 };
+                using (var acceptedNextVersion = await SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
+                           latestAnswer, "workspace-survey-next-version-response"))
+                    Assert.Equal(HttpStatusCode.Created, acceptedNextVersion.StatusCode);
                 var closing = WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
                     new AqWorkspaceSurveyReceptionRequest(false, reopenedReception.GetProperty("versionNo").GetInt64()));
                 var submitting = SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
@@ -419,9 +445,39 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var rejectedAfterClose = await SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
                     latestAnswer, "workspace-survey-after-concurrent-close");
                 Assert.Equal(HttpStatusCode.Conflict, rejectedAfterClose.StatusCode);
-                Assert.Equal(racingResponse.StatusCode == HttpStatusCode.Created ? 1 : 0,
+                Assert.Equal(racingResponse.StatusCode == HttpStatusCode.Created ? 2 : 1,
                     await db.FormSubmissions.CountAsync(row => row.FormVersionId == nextVersionId));
                 Assert.Equal(1, await db.FormSubmissions.CountAsync(row => row.FormVersionId == versionId));
+
+                var oldestPage = await GetAsync(host.Client, responseCatalogue + "?order=oldest&pageSize=1");
+                Assert.Equal(Assert.Single(oldestPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid(),
+                    persistedResponse.Id);
+                var oldestCursor = Uri.EscapeDataString(oldestPage.GetProperty("nextCursor").GetString()!);
+                var nextCataloguePage = await GetAsync(host.Client,
+                    responseCatalogue + $"?order=oldest&pageSize=1&cursor={oldestCursor}");
+                Assert.Equal(nextVersionId,
+                    Assert.Single(nextCataloguePage.GetProperty("items").EnumerateArray()).GetProperty("versionId").GetGuid());
+                var latestCatalogue = await GetAsync(host.Client, responseCatalogue + $"?versionId={nextVersionId:D}");
+                Assert.Equal(racingResponse.StatusCode == HttpStatusCode.Created ? 2 : 1,
+                    latestCatalogue.GetProperty("matchingTotal").GetInt64());
+                Assert.Equal(racingResponse.StatusCode == HttpStatusCode.Created ? 3 : 2,
+                    latestCatalogue.GetProperty("total").GetInt64());
+                using (var invalidCursor = await host.Client.GetAsync(responseCatalogue + $"?cursor={oldestCursor}"))
+                    Assert.Equal(HttpStatusCode.BadRequest, invalidCursor.StatusCode);
+
+                var hide = new AnswerVisibilityDecision
+                {
+                    TenantId = host.Tenant.Id, FormSubmissionValueId = Assert.Single(persistedResponse.Values).Id
+                };
+                hide.Decide(true, host.Actor.Id, "Hide synthetic historical answer", expectedVersionNo: 1);
+                db.Set<AnswerVisibilityDecision>().Add(hide);
+                await db.SaveChangesAsync();
+                Assert.Empty((await GetAsync(host.Client, responseDetail)).GetProperty("answers").EnumerateArray());
+                var hiddenBySearch = await GetAsync(host.Client, responseCatalogue + $"?versionId={versionId:D}&search=synthetic");
+                Assert.Equal(0, hiddenBySearch.GetProperty("matchingTotal").GetInt64());
+                var hiddenByQuestion = await GetAsync(host.Client,
+                    responseCatalogue + $"?versionId={versionId:D}&questionKey={responseAnswer.GetProperty("fieldKey").GetString()}");
+                Assert.Equal(0, hiddenByQuestion.GetProperty("matchingTotal").GetInt64());
 
                 var managementGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
                     grant.SubjectUserId == host.Actor.Id && grant.ScopeId == host.Workspace.Id &&
@@ -442,6 +498,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
                 using (var revokedResults = await host.Client.GetAsync(responseSummary))
                     Assert.Equal(HttpStatusCode.NotFound, revokedResults.StatusCode);
+                using (var revokedCatalogue = await host.Client.GetAsync(responseCatalogue))
+                    Assert.Equal(HttpStatusCode.NotFound, revokedCatalogue.StatusCode);
+                using (var revokedDetail = await host.Client.GetAsync(responseDetail))
+                    Assert.Equal(HttpStatusCode.NotFound, revokedDetail.StatusCode);
                 using (var revokedExport = await host.Client.GetAsync(exportContent))
                     Assert.Equal(HttpStatusCode.NotFound, revokedExport.StatusCode);
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");

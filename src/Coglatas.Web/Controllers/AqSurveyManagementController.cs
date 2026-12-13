@@ -355,6 +355,20 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         string? cursor = null, int pageSize = 25) =>
         Respond(await workspaceResults.ReadResponsesAsync(formId, versionId, cursor, pageSize, ct));
 
+    [HttpGet("forms/{formId:guid}/workspace-publication/response-catalogue")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceResponseCatalogue>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyResponseCatalogue(Guid formId, CancellationToken ct,
+        Guid? versionId = null, string? cursor = null, int pageSize = 25, string order = "newest",
+        DateTimeOffset? submittedFrom = null, DateTimeOffset? submittedBefore = null,
+        string? search = null, string? questionKey = null) =>
+        Respond(await workspaceResults.ReadCatalogueAsync(formId,
+            new(versionId, order, submittedFrom, submittedBefore, search, questionKey), cursor, pageSize, ct));
+
+    [HttpGet("forms/{formId:guid}/workspace-publication/responses/{responseId:guid}")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceResponseDetail>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyResponseDetail(Guid formId, Guid responseId, CancellationToken ct) =>
+        Respond(await workspaceResults.ReadDetailAsync(formId, responseId, ct));
+
     [HttpGet("forms/{formId:guid}/workspace-publication/summary")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId, CancellationToken ct) =>

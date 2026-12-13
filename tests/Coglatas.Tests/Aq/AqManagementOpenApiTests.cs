@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(89, operations.Length);
+        Assert.Equal(91, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -67,6 +67,18 @@ public sealed class AqManagementOpenApiTests
         var reception = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/reception").GetProperty("patch");
         Assert.True(reception.GetProperty("responses").TryGetProperty("409", out _));
         Assert.True(JsonSchema(root, reception.GetProperty("requestBody")).TryGetProperty("receptionOpen", out _));
+
+        var cataloguePath = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/response-catalogue");
+        var catalogue = EnvelopeData(root, cataloguePath.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(catalogue.TryGetProperty("items", out _));
+        Assert.True(catalogue.TryGetProperty("total", out _));
+        Assert.True(catalogue.TryGetProperty("matchingTotal", out _));
+        Assert.True(catalogue.TryGetProperty("nextCursor", out _));
+        var detailPath = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/responses/{responseId}");
+        var detail = EnvelopeData(root, detailPath.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(detail.TryGetProperty("versionId", out _));
+        Assert.True(detail.TryGetProperty("versionNo", out _));
+        Assert.True(detail.TryGetProperty("answers", out _));
 
         var receptionNotice = paths.GetProperty("/api/v1/core/events/{eventId}/reception-notice-subscription");
         var noticePreference = EnvelopeData(root, receptionNotice.GetProperty("get").GetProperty("responses"), "200");
