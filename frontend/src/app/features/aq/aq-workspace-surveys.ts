@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -98,7 +99,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
@@ -121,6 +122,7 @@ const copy = {
         <app-aq-appearance-settings [workspaceId]="workspace.id" />
       }
       @if (editing(); as form) {
+        <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
@@ -242,23 +244,7 @@ const copy = {
               <span>{{ form.title }}</span>
               <button type="button" [disabled]="busy()" [attr.aria-label]="labels().edit + ' · ' + form.title"
                 (click)="openEditor(form)">{{ labels().edit }}</button>
-              @if (editingMetadata() === form) {
-                <form (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value)">
-                  <label>{{ labels().title }}
-                    <input #draftTitle required maxlength="200" [value]="form.title" [disabled]="busy()">
-                  </label>
-                  <label>{{ labels().description }}
-                    <textarea #draftDescription [maxLength]="descriptionLimit"
-                              [value]="form.description ?? ''" [disabled]="busy()"></textarea>
-                  </label>
-                  <button type="submit" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
-                  <button type="button" [disabled]="busy()" (click)="editingMetadata.set(null)">{{ labels().cancelDetails }}</button>
-                </form>
-              } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
-                @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
-                <button type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
-                  (click)="editingMetadata.set(form)">{{ label }}</button>
-              }
+              <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
               @if (form.canReadHistory) {
                 <app-aq-form-history [formId]="form.id" [title]="form.title" />
               }
@@ -272,6 +258,25 @@ const copy = {
         }
       }
     </section>
+    <ng-template #metadataEditor let-form>
+    @if (editingMetadata() === form) {
+      <form (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value)">
+        <label>{{ labels().title }}
+          <input #draftTitle required maxlength="200" [value]="form.title" [disabled]="busy()">
+        </label>
+        <label>{{ labels().description }}
+          <textarea #draftDescription [maxLength]="descriptionLimit"
+                    [value]="form.description ?? ''" [disabled]="busy()"></textarea>
+        </label>
+        <button type="submit" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
+        <button type="button" [disabled]="busy()" (click)="editingMetadata.set(null)">{{ labels().cancelDetails }}</button>
+      </form>
+    } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
+      @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
+      <button type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
+        (click)="editingMetadata.set(form)">{{ label }}</button>
+    }
+    </ng-template>
   `,
 })
 export class AqWorkspaceSurveys {
@@ -472,6 +477,7 @@ export class AqWorkspaceSurveys {
       error: error => {
         if (!this.current(scope, revision)) return;
         if (isTemplateAccessLost(error)) {
+          this.editing.set(null);
           this.unavailable.set(true);
           this.busy.set(false);
         } else {
@@ -508,6 +514,13 @@ export class AqWorkspaceSurveys {
       },
       error: error => {
         if (!this.current(scope, revision)) return;
+        if (isTemplateAccessLost(error) && this.view === 'edit') {
+          this.editing.set(null);
+          this.editingMetadata.set(null);
+          this.unavailable.set(true);
+          this.busy.set(false);
+          return;
+        }
         this.metadataConflict.set(normalizeApiError(error).httpStatus === 409);
         this.fail(scope, revision);
       },

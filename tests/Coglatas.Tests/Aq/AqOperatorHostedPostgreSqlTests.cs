@@ -139,7 +139,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var publishedForm = Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray());
                 Assert.True(publishedForm.GetProperty("canEditPublishedMetadata").GetBoolean());
                 var publishedEdit = new AqUpdateWorkspaceSurveyMetadataRequest(
-                    "Workspace draft updated", "Updated description", "Renamed published survey", null,
+                    "Workspace draft updated", "Updated description", "Renamed Workspace survey", null,
                     ExpectedVersionNo: publishedForm.GetProperty("versionNo").GetInt64());
                 using (var staleVersion = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
                     publishedEdit with { ExpectedVersionNo = 1 }))
