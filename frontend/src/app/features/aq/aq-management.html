@@ -679,7 +679,8 @@
           <button type="submit" [disabled]="busy()">{{ questionCreationCopy().add }}</button>
         </form>
         @if (editingKind() === 'common' && formId()) {
-          <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()" [fields]="fields()" />
+          <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()"
+            [persistedDescription]="selectedFormDescription()" [fields]="fields()" />
         }
         @for (form of branchReviewForms(); track form.id + '/' + (selectedCommonGraphVersion()?.id ?? '')) {
           <app-aq-branch-review-history [formId]="form.id" [selectedCommonVersion]="selectedCommonGraphVersion()"

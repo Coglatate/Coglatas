@@ -102,9 +102,10 @@ const copy = {
 @Component({
   imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
+  styles: [`.aq-page.aq-editor-page { max-inline-size: 84rem; }`],
   host: { '(window:beforeunload)': 'warnBeforeMetadataUnload($event)' },
   template: `
-    <section class="aq-page" [attr.lang]="i18n.localeTag()">
+    <section class="aq-page" [class.aq-editor-page]="view === 'edit'" [attr.lang]="i18n.localeTag()">
       @if (view === 'catalogue') {
         <a routerLink="/aq/forms">{{ labels().back }}</a>
       } @else {
@@ -125,7 +126,8 @@ const copy = {
       }
       @if (editing(); as form) {
         <ng-container [ngTemplateOutlet]="metadataEditor" [ngTemplateOutletContext]="{ $implicit: form }" />
-        <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
+        <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
+          [description]="form.description ?? null" [formVersionNo]="form.versionNo"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !metadataDirty() && !metadataSaving()"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {

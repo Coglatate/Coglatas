@@ -9,10 +9,13 @@ button { padding-inline: 1rem; }
   border-radius: var(--aq-theme-radius);
   padding: var(--coglatas-space-4);
   box-sizing: border-box;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   background: var(--coglatas-color-bg-surface);
   border: 1px solid var(--coglatas-color-border-default);
   margin-inline: auto;
 }
 .preview-surface h4 { margin: 0; border-block-end: 2px solid var(--coglatas-color-action-primary); }
 .preview-submit { background: var(--coglatas-color-action-primary); color: var(--coglatas-color-action-primary-text); border-radius: var(--aq-theme-radius); }
+.preview-tablet { max-inline-size: 48rem; }
 .preview-phone { max-inline-size: 24rem; }
