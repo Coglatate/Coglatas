@@ -144,6 +144,19 @@ describe('AqManagement reception initialization', () => {
     harness.detectChanges();
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(root.querySelector('[role="alert"]')).toBeNull();
+
+    const presentation = root.querySelector<HTMLFormElement>('[data-testid="aq-create-presentation"]')!;
+    const [presentationTitle, , presentationStart, presentationEnd] = presentation.querySelectorAll<HTMLInputElement>('input');
+    expect(presentationStart.value).toBe('');
+    expect(presentationEnd.value).toBe('');
+    enterValue(presentationTitle, 'New presentation');
+    enterValue(presentationStart, '2026-11-29T09:30');
+    enterValue(presentationEnd, '2026-11-29T08:00');
+    presentation.requestSubmit();
+    harness.detectChanges();
+    expect(root.querySelector('[aria-labelledby="aq-management-presentations"] [role="alert"]')).not.toBeNull();
+    expect(root.querySelector('.aq-management > [role="alert"]')).toBeNull();
+    http.expectNone({ method: 'POST', url: eventPath + '/presentations' });
   });
 
   it('keeps reception setup unavailable when management scope is denied', async () => {

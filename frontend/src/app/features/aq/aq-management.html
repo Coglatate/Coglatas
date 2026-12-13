@@ -47,12 +47,12 @@
     <h2 [attr.lang]="i18n.localeTag()">{{ receptionCopy.initialHeading }}</h2>
     <form [attr.lang]="i18n.localeTag()" (submit)="initializeReception($event)">
       <label>{{ receptionCopy.receptionStart }}
-        <input type="text" required [value]="start()" (input)="start.set($any($event.target).value)"
+        <input type="text" required [value]="receptionStart()" (input)="receptionStart.set($any($event.target).value)"
           [attr.aria-invalid]="eventDateError?.start || null"
           [attr.aria-describedby]="eventDateError?.start ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'">
       </label>
       <label>{{ receptionCopy.receptionEnd }}
-        <input type="text" required [value]="end()" (input)="end.set($any($event.target).value)"
+        <input type="text" required [value]="receptionEnd()" (input)="receptionEnd.set($any($event.target).value)"
           [attr.aria-invalid]="eventDateError?.end || null"
           [attr.aria-describedby]="eventDateError?.end ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'">
       </label>
@@ -333,14 +333,14 @@
           </div>
         </form>
       }
-      <form (submit)="createPresentation($event)">
-        <label>{{ presentationCopy.presentationTitle }} <input type="text" required [value]="title()" (input)="title.set($any($event.target).value)"></label>
-        <label>{{ presentationCopy.presentationVenue }} <input type="text" [value]="venue()" (input)="venue.set($any($event.target).value)"></label>
+      <form data-testid="aq-create-presentation" (submit)="createPresentation($event)">
+        <label>{{ presentationCopy.presentationTitle }} <input type="text" required maxlength="200" [disabled]="busy()" [value]="newPresentationTitle()" (input)="newPresentationTitle.set($any($event.target).value)"></label>
+        <label>{{ presentationCopy.presentationVenue }} <input type="text" maxlength="300" [disabled]="busy()" [value]="presentationVenue()" (input)="presentationVenue.set($any($event.target).value)"></label>
         <label>{{ presentationCopy.presentationCreateStart }}
-          <input type="datetime-local" required [value]="start()" (input)="start.set($any($event.target).value)">
+          <input type="datetime-local" required [disabled]="busy()" [value]="presentationStart()" (input)="presentationStart.set($any($event.target).value)">
         </label>
         <label>{{ presentationCopy.presentationCreateEnd }}
-          <input type="datetime-local" required [value]="end()" (input)="end.set($any($event.target).value)">
+          <input type="datetime-local" required [disabled]="busy()" [value]="presentationEnd()" (input)="presentationEnd.set($any($event.target).value)">
         </label>
         <button type="submit" [disabled]="busy()">{{ presentationCopy.presentationCreate }}</button>
       </form>
