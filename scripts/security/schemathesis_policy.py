@@ -6,8 +6,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from threading import local
 from collections.abc import Iterable
 from uuid import UUID
+
+# The CLI may load the hook module through multiple registrations. Keep one
+# per-thread marker in this shared module, scoped to a single HTTP call.
+response_observation = local()
+
 
 _DISCLOSURE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("dotnet-exception", re.compile(r"\b(?:System\.)?[A-Z][A-Za-z0-9_.`+]*Exception\b")),

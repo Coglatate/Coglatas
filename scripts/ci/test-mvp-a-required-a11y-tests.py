@@ -76,9 +76,10 @@ class SharedSuiteAccessibilityTests(unittest.TestCase):
     def test_import_must_be_consumed_by_actual_playwright_spawn_without_filtering_or_shadowing(self) -> None:
         for changed in [RUNNER.replace("...staticSuiteFiles, ", ""),
                         RUNNER.replace("...staticSuiteFiles, ", "...staticSuiteFiles.filter(() => false), "),
-                        RUNNER.replace("const child = spawn(process.execPath, [playwrightCli, 'test',", "const ignored = [playwrightCli, 'test',"),
+                        RUNNER.replace("const child = spawn(process.execPath,", "const child = ignored(process.execPath,", 1),
                         RUNNER + "\nconst staticSuiteFiles = [];\n"]:
             with self.subTest(changed=changed[-100:]):
+                self.assertNotEqual(RUNNER, changed, "Negative control did not modify the canonical runner")
                 self.runner.write_text(changed, encoding="utf-8")
                 self.assertEqual(1, self.evaluate()[0])
 
