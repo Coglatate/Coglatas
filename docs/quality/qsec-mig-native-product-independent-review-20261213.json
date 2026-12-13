@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "status": "INDEPENDENT_HISTORICAL_ARTIFACT_REVIEW_COMPLETE_NEW_REPLAY_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-13",
+  "previousCandidateSha": "39c15bf082fe3a7411351193bae6a9888f7fd2b8",
+  "previousCandidateTree": "876523af9f5a166e468cb9186d3d546f57c688ac",
+  "previousMainSha": "99c01cd1aa9e871692607724769a5f8e5db3f37f",
+  "reconciledMainSha": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+  "mainBlobTransfers": [
+    {
+      "path": "frontend/src/app/features/aq/aq-workspace-survey-export.spec.ts",
+      "sha": "17e55153d3583f85f7a9e119f90770a276cbc162"
+    },
+    {
+      "path": "frontend/src/app/features/aq/aq-workspace-survey-export.ts",
+      "sha": "946e078002e222b0cd4e396ee6756491a96ce80c"
+    },
+    {
+      "path": "src/Coglatas.Application/SurveyFeedback/Csv/FeedbackExportWorkSource.cs",
+      "sha": "38cf52fc1f6f10cdeb6f15c94ab49cabc83beddc"
+    },
+    {
+      "path": "tests/Coglatas.Tests/Aq/AqOperatorHostedPostgreSqlTests.cs",
+      "sha": "c561ba120cb8fdb88d7dbb56dd61ac2acd7c191f"
+    }
+  ],
+  "historicalCoverage": {
+    "sourceSha": "0abba251ed6473c0feabab77249450ffd35c9d31",
+    "treeSha": "ad323d014621ae54eb3de5581c8343f6a7b5d20c",
+    "baseSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+    "runId": 49049638104,
+    "attempt": 1,
+    "archiveBytesAndDigestsVerified": true,
+    "combinedReceipt": {
+      "artifactId": 16650612603,
+      "archiveSha256": "ce83b41f803ff9805bf9a4b8d2c014c813fc486ba229d781cac782bb6de5474f",
+      "receiptSha256": "7f4019978c4bc4be888c12ecd39978efeb8d4244e53aa088b5df268bf904942d"
+    },
+    "angular": {
+      "unit": "native-line-records",
+      "points": 31650,
+      "visited": 27561,
+      "measuredProductFiles": 345,
+      "filesPassed": 196,
+      "testsPassed": 2650,
+      "reportSha256": "69302ef104fa0001fc15239f6b825bae538a334b0f1d4bbc065ed5ba707424f7"
+    },
+    "linux": {
+      "artifactId": 16650493060,
+      "archiveSha256": "e805314d0a6b230b9a7afc94b5a97e4101acc6e3f1d77c129f15790af7ffb4b8",
+      "unit": "product-sequence-points",
+      "points": 603304,
+      "visited": 595357,
+      "measuredProductFiles": 839,
+      "testsPassed": 5082,
+      "reportSha256": "3c96f88d10af67db4a7056950743f7a38c6bb0769fff3ef1688cc6db87a75b1d",
+      "migrationDirectoryBreakdown": {
+        "points": 535834,
+        "visited": 535569,
+        "otherPathsPoints": 67470,
+        "otherPathsVisited": 59788,
+        "meaning": "Descriptive path partition only; existing denominators and scopes unchanged."
+      },
+      "executedBinaryHashesAndPreTestProductionEqualityVerified": true
+    },
+    "windows": {
+      "artifactId": 16649401488,
+      "archiveSha256": "460c40bd94111f6ca4002ae3da9e0d7e7b40de4a8a5324fea679329d1a6f773b",
+      "unit": "distinct-native-product-file-lines",
+      "points": 603304,
+      "visited": 628,
+      "measuredProductFiles": 839,
+      "testsPassed": 161,
+      "filter": "Portability=CrossPlatform",
+      "reportSha256": "927929593cd44ca6829ca6e49a3b598ed3aea4e6c7b1cc84400639c1f5189c13",
+      "executedBinaryHashesVerified": true
+    },
+    "nativeRowCountsAndTrxReconciled": true,
+    "originalReportCopiesIdentical": true,
+    "fullCheckoutSourceBytesAndChangedLineMappingRevalidated": false,
+    "currentHeadQualification": false
+  },
+  "sdk": {
+    "sourceSha": "39c15bf082fe3a7411351193bae6a9888f7fd2b8",
+    "runId": 49107633898,
+    "jobId": 151059812503,
+    "artifactId": 16673239307,
+    "archiveSha256": "b17e7359067ea6686345ee32b8fac0a218faa4fcf5dbd3f4a24d51b3a65849cb",
+    "receiptSha256": "ea2a0512639c519141ae207a48099c14fd8694cc9654aed2c555be7e16a0f590",
+    "archiveDigestVerified": true,
+    "sourceProjects": 5,
+    "trackedSourceCsFiles": 949,
+    "trackedCompiledCsFiles": 949,
+    "diagnostics": 701,
+    "securityDescriptorInstances": 475,
+    "reportedSecurityDiagnostics": 8,
+    "reportedSuppressedSecurityDiagnostics": 0,
+    "individualWarningDisposition": "NOT_EVALUATED"
+  },
+  "lint": {
+    "candidateSha": "39c15bf082fe3a7411351193bae6a9888f7fd2b8",
+    "mainSha": "99c01cd1aa9e871692607724769a5f8e5db3f37f",
+    "archiveDigestsAndNativeRuleRowsVerified": true,
+    "candidate": {
+      "runId": 49107633861,
+      "artifactId": 16673293722,
+      "archiveSha256": "087449a5feae208d78642664a884c09b95fec2dad5f6d81d13b023d2a0c460c9",
+      "eslint": 97285,
+      "stylelint": 3026,
+      "overCeilingRules": 136
+    },
+    "main": {
+      "runId": 49107633898,
+      "artifactId": 16673925357,
+      "archiveSha256": "540a727eea348c1eb9ad78105e033c3c042e578e0b0756a8ba103f1ecc9db3c5",
+      "eslint": 97387,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "ruleUnion": 201,
+    "increasedRules": 0,
+    "sharedCeilingMismatches": 0,
+    "absoluteStatus": "FAIL"
+  },
+  "newCohort": {
+    "ordinaryCandidate": {
+      "sourceSha": "39c15bf082fe3a7411351193bae6a9888f7fd2b8",
+      "runId": 49107633898,
+      "jobId": 151059812692,
+      "filesPassed": 201,
+      "testsPassed": 2684
+    },
+    "ordinaryMain": {
+      "sourceSha": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+      "runId": 49111763819,
+      "jobId": 151074359314,
+      "filesPassed": 201,
+      "testsPassed": 2684
+    },
+    "reviewedExpectedFiles": 201,
+    "reviewedExpectedTests": 2684,
+    "actualMergedCandidateInstrumentedCohort": "PENDING",
+    "note": "Observed suite summaries, not inferred counts from source diffs. New exact-source replay refuses any drift before .NET collection and again at receipt generation."
+  },
+  "localPythonSuite": "PENDING",
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO",
+  "pythonProductCoverageTarget": false
+}

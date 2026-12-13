@@ -185,6 +185,16 @@ jobs:
           test -s frontend/coverage/frontend/lcov.info
           sha256sum -- frontend/coverage/frontend/lcov.info
 
+      - name: Verify actual Angular test cohort before backend instrumentation
+        run: |
+          python3 -B - "$RUNNER_TEMP/qsec-product-angular.log" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts/ci')
+          from verify_product_coverage_evidence import angular_counts
+          print(angular_counts(Path(sys.argv[1]).read_text(encoding='utf-8')))
+          PY
+
       - name: Build deterministic production binaries without an external scanner
         run: dotnet build Coglatas.slnx --configuration Release --no-restore --disable-build-servers -m -p:ContinuousIntegrationBuild=true -p:DeterministicSourcePaths=true
 
@@ -287,7 +297,7 @@ jobs:
 
       - name: Bind product coverage cohorts to this exact execution
         env:
-          QSEC_BASE_SHA: "a84edc9174300b1880b90af8765a36bac9dd89fb"
+          QSEC_BASE_SHA: "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da"
         run: >-
           python3 -B scripts/ci/verify_product_coverage_evidence.py
           --base "$QSEC_BASE_SHA" --angular-log "$RUNNER_TEMP/qsec-product-angular.log"

@@ -33,6 +33,11 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
         self.assertLess(source.index("      - name: Set up Python for original report verification"), source.index(preflight))
         self.assertLess(source.index(preflight), source.index("      - name: Restore and freshly build revision-stamped Windows binaries"))
         self.assertIn("      - name: Test product scope and evidence refusal controls\n        run: python3 -B scripts/ci/test-product-coverage-evidence.py", source)
+        cohort_preflight = "      - name: Verify actual Angular test cohort before backend instrumentation"
+        self.assertEqual(source.count(cohort_preflight), 1)
+        self.assertLess(source.index("      - name: Collect actual Angular product coverage"), source.index(cohort_preflight))
+        self.assertLess(source.index(cohort_preflight), source.index("      - name: Build deterministic production binaries without an external scanner"))
+        self.assertIn("print(angular_counts(Path(sys.argv[1]).read_text(encoding='utf-8')))", source)
         for forbidden in ("coverage run", "NODE_V8_COVERAGE", "COVERAGE_PROCESS_START",
                           "artifacts/sonar-python/", "artifacts/sonar-gcp/", "secrets.",
                           "github/codeql-action/init", "github/codeql-action/analyze",
@@ -47,7 +52,7 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
             ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
             ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"", 1),
             ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
-            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"a84edc9174300b1880b90af8765a36bac9dd89fb\"", 1),
+            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"ce373e03143a2d8c5fa372bb6aff8d2ac9e089da\"", 1),
             ("# Product-only evidence; not a required gate or release authorization.",
              "# Temporary exact-branch, path-triggered replay; remove before Main merge.\n"
              "# Product-only evidence; not a required gate or release authorization.", 1),
@@ -58,22 +63,25 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
         self.assertEqual(replay, canonical)
 
     def test_audited_angular_cohort(self):
-        log = "\x1b[32m Test Files  196 passed (196)\x1b[0m\n      Tests  2650 passed (2650)\n"
-        self.assertEqual(angular_counts(log), {"passedFiles": 196, "passedTests": 2650})
+        log = "\x1b[32m Test Files  201 passed (201)\x1b[0m\n      Tests  2684 passed (2684)\n"
+        self.assertEqual(angular_counts(log), {"passedFiles": 201, "passedTests": 2684})
 
     def test_refuse_empty_skipped_or_wrong_cohort(self):
-        for log in ("", "Test Files 196 passed (196)\nTests 2649 passed | 1 skipped (2650)\n",
+        for log in ("", "Test Files 201 passed (201)\nTests 2683 passed | 1 skipped (2684)\n",
                     "Test Files 1 passed (1)\nTests 1 passed (1)\n",
                     "Test Files 176 passed (176)\nTests 2361 passed (2361)\n",
-                    "Test Files 196 passed (196)\nTests 2648 passed (2648)\n",
-                    "Test Files 196 passed (196)\nTests 2651 passed (2651)\n"):
+                    "Test Files 196 passed (196)\nTests 2650 passed (2650)\n",
+                    "Test Files 200 passed (200)\nTests 2684 passed (2684)\n",
+                    "Test Files 202 passed (202)\nTests 2684 passed (2684)\n",
+                    "Test Files 201 passed (201)\nTests 2682 passed (2682)\n",
+                    "Test Files 201 passed (201)\nTests 2685 passed (2685)\n"):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 angular_counts(log)
 
     def test_angular_duplicate_or_nonpassing_summary_refused(self):
-        log = "Test Files 196 passed (196)\nTests 2650 passed (2650)\n"
+        log = "Test Files 201 passed (201)\nTests 2684 passed (2684)\n"
         for extra in ("Tests 1 failed (1)\n", "Test Files 1 passed (1)\n",
-                      "Tests 2650 passed (2650)\n", "Tests 2649 passed | 1 skipped (2650)\n"):
+                      "Tests 2684 passed (2684)\n", "Tests 2683 passed | 1 skipped (2684)\n"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 angular_counts(log + extra)
 
