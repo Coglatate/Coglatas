@@ -14,6 +14,7 @@ export const routes: Routes = [
   },
   {
     path: 'aq/surveys/:code',
+    data: { inlineThemeControl: true },
     loadComponent: () => import('./features/aq/aq-public-survey').then(module => module.AqPublicSurvey),
   },
   {
