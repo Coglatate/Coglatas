@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, ElementRef, Injector, OnInit, WritableSignal, afterNextRender, computed, inject, input, output, signal, viewChildren } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, WritableSignal, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideGripVertical } from '@lucide/angular';
@@ -11,6 +11,7 @@ import { AqDesignPreview } from './aq-design-preview';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqApi, Page, SurveyField, SurveySection, aqSegment } from './aq-api';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
+import { branchReferencedQuestionKeys } from './aq-question-removal';
 import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 import { surveyPages } from './aq-survey-pages';
@@ -40,6 +41,9 @@ const labels = {
     sectionEmpty: 'Move its questions before removing this section.',
     sectionIncomplete: 'Name each section and assign at least one question before publishing.',
     moveUp: 'Move up', moveDown: 'Move down', undo: 'Undo question edit', redo: 'Redo question edit',
+    removeQuestion: 'Remove question',
+    referencedQuestion: 'Update the branching rules before removing this question.',
+    sectionHasUnsavedDeletion: 'Save the removed questions before removing this section.',
     duplicateQuestion: 'Duplicate question', question: 'Question', addText: 'Add text question', addQuestion: 'Add question',
     questionType: 'Question type', option: 'Option', addOption: 'Add option', removeOption: 'Remove option',
     translations: 'Optional translations', languages: { ja: 'Japanese', en: 'English' },
@@ -69,6 +73,9 @@ const labels = {
     sectionEmpty: 'セクションを削除する前に、設問を移動してください。',
     sectionIncomplete: '公開前に各セクションに名前を付け、設問を割り当ててください。',
     moveUp: '上へ移動', moveDown: '下へ移動', undo: '設問の編集を元に戻す', redo: '設問の編集をやり直す',
+    removeQuestion: '設問を削除',
+    referencedQuestion: 'この設問を削除する前に、分岐ルールを更新してください。',
+    sectionHasUnsavedDeletion: 'このセクションを削除する前に、設問の削除を保存してください。',
     duplicateQuestion: '設問を複製', question: '設問', addText: '自由記述の設問を追加', addQuestion: '設問を追加',
     questionType: '設問の種類', option: '選択肢', addOption: '選択肢を追加', removeOption: '選択肢を削除',
     translations: '翻訳（任意）', languages: { ja: '日本語', en: '英語' },
@@ -240,11 +247,12 @@ const labels = {
                     <button #sectionDown type="button" [disabled]="$last"
                       [attr.aria-label]="copy().section + ' ' + (sectionIndex + 1) + ' ' + copy().moveDown"
                       (click)="moveSection(sectionIndex, 1, sectionDown, sectionUp)">{{ copy().moveDown }}</button>
-                    <button type="button" [disabled]="sectionUsed(section.sectionKey)"
+                    <button type="button" [disabled]="sectionUsed(section.sectionKey) || sectionHasUnsavedDeletion(section.sectionKey)"
                       [attr.aria-label]="copy().removeSection + ' ' + (sectionIndex + 1)"
                       (click)="removeSection(section.sectionKey)">{{ copy().removeSection }}</button>
                   </div>
                   @if (sectionUsed(section.sectionKey)) { <p class="aq-meta">{{ copy().sectionEmpty }}</p> }
+                  @else if (sectionHasUnsavedDeletion(section.sectionKey)) { <p class="aq-meta">{{ copy().sectionHasUnsavedDeletion }}</p> }
                   <details>
                     <summary>{{ copy().translations }}</summary>
                     @for (language of translationLanguages; track language) {
@@ -275,7 +283,11 @@ const labels = {
                       <button type="button" [disabled]="questionLimitReached()"
                         [attr.aria-label]="copy().duplicateQuestion + ' ' + (index + 1)"
                         (click)="duplicateQuestion(field.fieldKey)">{{ copy().duplicateQuestion }}</button>
+                      <button type="button" [disabled]="branchReferencedQuestions().has(field.fieldKey)"
+                        [attr.aria-label]="copy().removeQuestion + ' ' + (index + 1)"
+                        (click)="removeQuestion(field.fieldKey)">{{ copy().removeQuestion }}</button>
                     </div>
+                    @if (branchReferencedQuestions().has(field.fieldKey)) { <p class="aq-meta">{{ copy().referencedQuestion }}</p> }
                     <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
                       [field]="field" [busy]="editingBlocked()" [settingsLanguage]="i18n.locale()"
                       (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
@@ -403,6 +415,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly fields = computed(() => this.draftContent().fields);
+  private readonly questionTypePicker = viewChild<ElementRef<HTMLSelectElement>>('questionTypePicker');
   private readonly questionHeadings = viewChildren<ElementRef<HTMLHeadingElement>>('questionHeading');
   private readonly sectionHeadings = viewChildren<ElementRef<HTMLHeadingElement>>('sectionHeading');
   private readonly sectionLabels = viewChildren<ElementRef<HTMLInputElement>>('sectionLabel');
@@ -425,6 +438,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly canArchive = computed(() =>
     this.archiveEnabled() && (this.revision() ?? 0) > 0 && this.status() === 'ready' && !this.changed());
   protected readonly branchRules = signal<readonly AqDraftBranchRule[]>([]);
+  protected readonly branchReferencedQuestions = computed(() => branchReferencedQuestionKeys(this.fields(), this.branchRules()));
   protected readonly versions = signal<Page<SurveyVersion>>({ items: [] });
   private readonly historyLoaded = signal(false);
   protected readonly readyToEdit = computed(() =>
@@ -619,6 +633,19 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.sectionHeadings()[index]?.nativeElement.focus();
   }
 
+  protected removeQuestion(fieldKey: string): void {
+    if (this.branchReferencedQuestions().has(fieldKey)) return;
+    const fields = this.fields();
+    const position = fields.findIndex(field => field.fieldKey === fieldKey);
+    if (position === -1 || !this.update(current => current.filter(field => field.fieldKey !== fieldKey))) return;
+
+    const neighbor = fields[position + 1] ?? fields[position - 1];
+    afterNextRender(() => {
+      if (neighbor) this.focusQuestion(neighbor.fieldKey);
+      else this.questionTypePicker()?.nativeElement.focus();
+    }, { injector: this.injector });
+  }
+
   protected duplicateQuestion(fieldKey: string): void {
     if (this.questionLimitReached()) return;
     this.update(fields => duplicateSurveyQuestion(fields, fieldKey));
@@ -802,8 +829,13 @@ export class AqWorkspaceDraftEditor implements OnInit {
     return this.fields().some(field => field.constraints?.section?.sectionKey === sectionKey);
   }
 
+  protected sectionHasUnsavedDeletion(sectionKey: string): boolean {
+    return this.savedQuestions.some(({ field }) => field.constraints?.section?.sectionKey === sectionKey
+      && !this.fields().some(current => current.fieldKey === field.fieldKey));
+  }
+
   protected removeSection(sectionKey: string): void {
-    if (this.sectionUsed(sectionKey)) return;
+    if (this.sectionUsed(sectionKey) || this.sectionHasUnsavedDeletion(sectionKey)) return;
     this.updateContent({ fields: this.fields(), sections: this.sections().filter(section => section.sectionKey !== sectionKey) });
   }
 
