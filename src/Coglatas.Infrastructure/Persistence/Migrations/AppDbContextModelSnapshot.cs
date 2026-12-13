@@ -3721,6 +3721,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<string>("WorkspaceAppearanceSnapshotJson")
                         .HasColumnType("text");
 
+                    b.Property<string>("WorkspaceBranchSnapshotJson")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
@@ -3733,6 +3736,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.ToTable("form_versions", null, t =>
                         {
                             t.HasCheckConstraint("CK_form_versions_number", "\"Number\" > 0");
+
+                            t.HasCheckConstraint("CK_form_versions_workspace_branch_bytes", " \"WorkspaceBranchSnapshotJson\" IS NULL OR octet_length(\"WorkspaceBranchSnapshotJson\") BETWEEN 1 AND 65536 ");
                         });
                 });
 

@@ -63,7 +63,8 @@ public sealed record AqPublicForm(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicAttempt? Attempt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicAttempt? Attempt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BranchSnapshot = null);
 
 public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
     string ActionText, string Font, string Radius, string Spacing);

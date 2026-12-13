@@ -183,6 +183,17 @@ public sealed class SurveyBranchSnapshot
     public SurveyBranchPathResult ValidateAnswers(IReadOnlyDictionary<string, JsonElement> answers) =>
         SurveyBranchPath.ValidateAnswers(_fields, _layout, answers);
 
+    internal string WriteDraftRules()
+    {
+        var definition = JsonSerializer.Deserialize<Definition>(Json, Options)
+            ?? throw new InvalidOperationException("The published branch layout is missing.");
+        var rules = definition.Questions!.OfType<Question>()
+            .Where(question => question.Transitions is { Length: > 0 } || question.Fallback is not null)
+            .OrderBy(question => question.FieldKey, StringComparer.Ordinal)
+            .Select(question => new DraftRule(question.FieldKey, question.Transitions, question.Fallback));
+        return JsonSerializer.Serialize(rules, Options);
+    }
+
     internal void RequirePublishedFields(IReadOnlyList<SurveyField> fields)
     {
         if (!string.Equals(_fieldSnapshot, SurveySchemaSnapshot.Write(fields), StringComparison.Ordinal))
