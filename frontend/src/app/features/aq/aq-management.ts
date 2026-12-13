@@ -18,6 +18,7 @@ import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqParticipantEditor } from './aq-participant-editor';
 import { AQ_PARTICIPANT_COPY } from './aq-participant-copy';
 import { AQ_PRESENTATION_COPY } from './aq-presentation-copy';
+import { aqPresentationSchedule } from './aq-presentation-schedule';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
@@ -412,6 +413,8 @@ export class AqManagement {
   private readonly injector = inject(Injector);
   private readonly presentationEditTitle = viewChild<ElementRef<HTMLInputElement>>('presentationEditTitle');
   private readonly presentationHeading = viewChild<ElementRef<HTMLElement>>('presentationsHeading');
+  private readonly questionsHeading = viewChild<ElementRef<HTMLElement>>('questionsHeading');
+  private focusEvaluationOnLoad = false;
   private presentationEditTrigger: HTMLElement | null = null;
   protected readonly data = signal<EventManagement | null>(null);
   protected readonly presentations = new ManagementList<Presentation>(item => item.presentation.id, () => this.clearEventAccess());
@@ -798,12 +801,14 @@ export class AqManagement {
         this.reviewingEventPublication.set(false);
         this.eventPublicationUncertain.set(false);
       }));
-    inject(ActivatedRoute).paramMap.pipe(
+    const route = inject(ActivatedRoute);
+    route.paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
       distinctUntilChanged(),
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.focusEvaluationOnLoad = route.snapshot.fragment === 'aq-management-questions';
       this.receptionStart.set('');
       this.receptionEnd.set('');
       this.clearPresentationCreation();
@@ -856,6 +861,12 @@ export class AqManagement {
       next: result => {
         if (generation !== this.generation) return;
         this.data.set(result.data);
+        if (result.data && this.focusEvaluationOnLoad) {
+          this.focusEvaluationOnLoad = false;
+          afterNextRender(() => {
+            if (generation === this.generation) this.questionsHeading()?.nativeElement.focus();
+          }, { injector: this.injector });
+        }
         const invitations = result.data?.settings.invitationPolicy;
         this.invitesEnabled.set(invitations?.enabled ?? false);
         this.decisionDays.set(invitations ? String(invitations.decisionWindowSeconds / 86400) : '7');
@@ -1240,17 +1251,13 @@ export class AqManagement {
 
   protected createPresentation(event: Event): void {
     event.preventDefault();
-    const title = this.newPresentationTitle().trim();
-    const venue = this.presentationVenue().trim();
-    const start = new Date(this.presentationStart());
-    const end = new Date(this.presentationEnd());
-    if (!title || title.length > 200 || venue.length > 300 || !(start < end)) {
+    const schedule = aqPresentationSchedule(this.newPresentationTitle(), this.presentationVenue(),
+      this.presentationStart(), this.presentationEnd());
+    if (!schedule) {
       this.presentationFeedback.set('presentationInvalid');
       return;
     }
-    this.act(this.api.command('POST', this.eventPath() + '/presentations', {
-      schedule: { title, startAt: start.toISOString(), endAt: end.toISOString(), ...(venue ? { venue } : {}) },
-    }), '', () => {
+    this.act(this.api.command('POST', this.eventPath() + '/presentations', { schedule }), '', () => {
       this.presentationFeedback.set('presentationCreated');
       this.clearPresentationCreation();
     }, true, () => this.presentationFeedback.set('presentationFailed'));

@@ -2,6 +2,7 @@
   <nav class="aq-actions" [attr.aria-label]="labels().navigation">
     <a [routerLink]="['/aq/manage', ids().eventId]">{{ labels().management }}</a>
     <a [routerLink]="['/aq/manage', ids().eventId, 'schedule']">{{ labels().schedule }}</a>
+    <a [routerLink]="['/aq/manage', ids().eventId, 'presentations']">{{ presentationLabels().presentations }}</a>
     @if (detail()) {
       <a [routerLink]="['/aq/feedback', ids().presentationId]">{{ presentationLabels().presentationOpenFeedback }}</a>
     }

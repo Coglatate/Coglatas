@@ -9,6 +9,7 @@
       @if (scope.id === id) {
         <a [routerLink]="['/aq/manage', id, 'general']">{{ managementCopy().general }}</a>
         <a [routerLink]="['/aq/manage', id, 'schedule']">{{ managementCopy().schedule }}</a>
+        <a [routerLink]="['/aq/manage', id, 'presentations']">{{ presentationCopy.presentations }}</a>
         @if (data()) {
           <a [routerLink]="['/aq/manage', id, 'reception']">{{ receptionCopy.eventReception }}</a>
         }

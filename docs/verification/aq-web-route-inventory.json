@@ -143,6 +143,18 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/manage/:eventId/presentations",
+      "kind": "screen",
+      "component": "AqEventPresentations",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-presentations.ts",
+      "stateOwners": [
+        "AqEventPresentations",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/manage/:eventId/presentations/:presentationId",
       "kind": "screen",
       "component": "AqPresentationDetail",
@@ -301,6 +313,11 @@
     {
       "name": "AqEventParticipants",
       "sourcePath": "frontend/src/app/features/aq/aq-event-participants.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventPresentations",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-presentations.ts",
       "kind": "component-local"
     },
     {

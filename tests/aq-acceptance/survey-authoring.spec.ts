@@ -465,6 +465,41 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await page.getByTestId('aq-save-participants').click();
   const saved = await readData<{ assignments: { personRef: string; role: string }[] }>(await assigning, 200);
   expect(saved.assignments).toEqual([{ personRef: member, role: 'presenter' }]);
+
+  await page.getByRole('link', { name: '発表', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp('/aq/manage/' + event.id + '/presentations$'));
+  await expect(page.getByRole('heading', { level: 1, name: '発表', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Updated presentation title' })).toBeVisible();
+  await expect(page.getByText('開催予定', { exact: true })).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'フィードバックを開く · Updated presentation title' }))
+    .toHaveAttribute('href', '/app/aq/feedback/' + first);
+
+  await page.getByRole('searchbox', { name: '発表名または会場' }).fill('Updated Hall');
+  const searching = observe(page, 'GET', presentations);
+  await page.getByRole('button', { name: '検索', exact: true }).click();
+  const searched = await searching;
+  expect(searched.status()).toBe(200);
+  expect(new URL(searched.url()).searchParams.get('search')).toBe('Updated Hall');
+  await expect(page.getByRole('heading', { level: 2, name: 'Later session' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 2, name: 'Updated presentation title' })).toBeVisible();
+  await page.getByRole('button', { name: '検索を解除' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Later session' })).toBeVisible();
+
+  const adding = page.getByRole('region', { name: '発表を追加', exact: true });
+  await adding.getByRole('textbox', { name: '発表名', exact: true }).fill('Catalogue session');
+  await adding.getByRole('textbox', { name: '会場', exact: true }).fill('Catalogue Hall');
+  const [localStart, localEnd] = await page.evaluate(instants => instants.map(at =>
+    new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)),
+  [now + 150 * 60_000, now + 170 * 60_000]);
+  await adding.getByLabel('開始日時（この端末の時間帯）').fill(localStart);
+  await adding.getByLabel('終了日時（この端末の時間帯）').fill(localEnd);
+  const creating = observe(page, 'POST', presentations);
+  await adding.getByRole('button', { name: '発表を追加', exact: true }).click();
+  const cataloguePresentation = await readData<{ presentation: { id: string } }>(await creating, 201);
+  await expect(page.getByRole('status').filter({ hasText: '発表を追加しました。' })).toBeVisible();
+  await page.getByRole('link', { name: '発表の詳細 · Catalogue session', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp('/presentations/' + cataloguePresentation.presentation.id + '$'));
+  await expect(page.getByRole('heading', { level: 1, name: 'Catalogue session', exact: true })).toBeVisible();
 });
 
 test('publishes reviewed Event branching and submits both pinned respondent paths with a revocable header', async ({ page, browser, browserName }) => {

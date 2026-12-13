@@ -24,6 +24,7 @@ const aqWebScreens = {
   '/aq/manage/:eventId/exports': 'AqEventExports',
   '/aq/manage/:eventId/general': 'AqEventGeneral',
   '/aq/manage/:eventId/participants': 'AqEventParticipants',
+  '/aq/manage/:eventId/presentations': 'AqEventPresentations',
   '/aq/manage/:eventId/presentations/:presentationId': 'AqPresentationDetail',
   '/aq/manage/:eventId/reception': 'AqEventReception',
   '/aq/manage/:eventId/schedule': 'AqEventSchedule',

@@ -48,7 +48,7 @@ it('edits the title through the presentation version and preserves the full sche
   const { root, click, changeTitle } = await setup({ command });
   expect(root.querySelector('h1')?.textContent).toBe('Original talk');
   expect([...root.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual([
-    '/aq/manage/event', '/aq/manage/event/schedule', '/aq/feedback/talk',
+    '/aq/manage/event', '/aq/manage/event/schedule', '/aq/manage/event/presentations', '/aq/feedback/talk',
   ]);
   click('Edit presentation title');
   changeTitle(' Renamed talk ');
