@@ -83,7 +83,13 @@ describe('AQ workspace survey forms', () => {
     });
     const fixture = render(read, undefined, undefined, 'edit', 'selected');
     expect(read.mock.calls[0]).toEqual(['workspaces/workspace/survey-forms/selected']);
-    expect(fixture.nativeElement.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+    [...root.querySelectorAll<HTMLButtonElement>('nav button')]
+      .find(button => button.textContent?.trim() === 'Settings')!.click();
+    fixture.detectChanges();
+    const revision = [...root.querySelectorAll('.aq-form-settings dt')].find(term => term.textContent?.trim() === 'Form revision');
+    expect(revision?.nextElementSibling?.textContent?.trim()).toBe('1');
   });
 
   function openEditorMetadata(command: ReturnType<typeof vi.fn>) {
