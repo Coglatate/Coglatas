@@ -332,6 +332,12 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> WorkspaceSurveyPublication(Guid formId, CancellationToken ct) =>
         Respond(await service.GetWorkspacePublicationAsync(formId, ct));
 
+    [HttpGet("forms/{formId:guid}/workspace-publication/history")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqWorkspaceSurveyPublicationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyPublicationHistory(Guid formId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ReadWorkspacePublicationHistoryAsync(formId, cursor, pageSize, ct));
+
     [HttpPut("forms/{formId:guid}/workspace-publication")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

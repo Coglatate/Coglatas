@@ -26,6 +26,10 @@ function scenario(state: 'draft' | 'awaitingLink' | 'closed' | 'open' | 'loading
           if (state === 'loading') return NEVER;
           if (state === 'failed') return throwError(() => new Error('Publication unavailable'));
           if (path.endsWith('/versions')) return of({ items: versions });
+          if (path.endsWith('/workspace-publication/history')) return of({ items: state === 'draft' ? [] : [{
+            id: 'version-selected', kind: 'version-activated', recordedAtUtc: '2026-12-01T10:00:00Z',
+            publicationRevision: 1, questionVersionNo: 2,
+          }] });
           const version = versions.find(item => path.endsWith('/versions/' + item.id));
           if (version) return of({ ...version, fields: [{
             fieldKey: 'session', label: 'Preferred session', required: true,
