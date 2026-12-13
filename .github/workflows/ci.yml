@@ -374,7 +374,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [basic, cross-tenant]
+        profile: [basic, cross-tenant, workspace-survey]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

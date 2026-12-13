@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(82, operations.Length);
+        Assert.Equal(89, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -53,6 +53,20 @@ public sealed class AqManagementOpenApiTests
         Assert.True(publication.TryGetProperty("projectId", out _));
         Assert.True(publication.TryGetProperty("status", out _));
         Assert.True(JsonSchema(root, publishEvent.GetProperty("409")).TryGetProperty("error", out _));
+
+        var workspacePublication = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication");
+        var workspacePublicationData = EnvelopeData(root, workspacePublication.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(workspacePublicationData.TryGetProperty("formVersionId", out _));
+        Assert.True(workspacePublicationData.TryGetProperty("versionNo", out _));
+        Assert.True(workspacePublicationData.TryGetProperty("receptionOpen", out _));
+        var publishWorkspace = workspacePublication.GetProperty("put");
+        Assert.True(publishWorkspace.GetProperty("responses").TryGetProperty("409", out _));
+        var publishWorkspaceRequest = JsonSchema(root, publishWorkspace.GetProperty("requestBody"));
+        Assert.True(publishWorkspaceRequest.TryGetProperty("formVersionId", out _));
+        Assert.True(publishWorkspaceRequest.TryGetProperty("expectedVersionNo", out _));
+        var reception = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/reception").GetProperty("patch");
+        Assert.True(reception.GetProperty("responses").TryGetProperty("409", out _));
+        Assert.True(JsonSchema(root, reception.GetProperty("requestBody")).TryGetProperty("receptionOpen", out _));
 
         var receptionNotice = paths.GetProperty("/api/v1/core/events/{eventId}/reception-notice-subscription");
         var noticePreference = EnvelopeData(root, receptionNotice.GetProperty("get").GetProperty("responses"), "200");

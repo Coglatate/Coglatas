@@ -71,7 +71,10 @@ public sealed record FeedbackCsvSnapshot(
     long PresentationSettingsVersion,
     IReadOnlyList<FeedbackCsvTarget> Targets,
     IReadOnlyList<FeedbackCsvSubmission> Submissions,
-    IReadOnlyList<FeedbackCsvAnswer> Answers);
+    IReadOnlyList<FeedbackCsvAnswer> Answers)
+{
+    public WorkspaceSurveyExportScope? WorkspaceSurvey { get; init; }
+}
 
 public interface IFeedbackCsvRepository
 {
@@ -80,6 +83,8 @@ public interface IFeedbackCsvRepository
 
     Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(
         PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken);
+    Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(
+        WorkspaceSurveyExportScope scope, int maximum, CancellationToken cancellationToken);
 
     Task<SurveyFeedbackExportRequest?> FindRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken);
