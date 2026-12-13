@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
+import { devices, expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -323,7 +323,7 @@ test('authors and publishes a generic survey and Event common survey through the
   ]);
 });
 
-test('publishes reviewed Event branching and submits both pinned respondent paths', async ({ page, browser }) => {
+test('publishes reviewed Event branching and submits both pinned respondent paths', async ({ page, browser, browserName }) => {
   test.setTimeout(120_000);
   const eventId = fixture('EVENT_ID');
   const eventPath = core + '/events/' + eventId;
@@ -402,7 +402,10 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   expect(published.branchGraphVersionId).toBe(graph.id);
 
   for (const abandonFollowUp of [true, false]) {
-    const guest = await browser.newContext({ baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
+    const guest = await browser.newContext({
+      ...devices[browserName === 'webkit' ? 'iPhone 13' : 'Pixel 5'],
+      baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP',
+    });
     try {
       const audience = await guest.newPage();
       const publicPath = '/api/v1/public/surveys/' + target.surveyEntryRef;
