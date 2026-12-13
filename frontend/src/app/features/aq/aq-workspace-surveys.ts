@@ -124,7 +124,7 @@ const copy = {
       <h1>{{ view === 'create' ? labels().newHeading : view === 'edit' ? labels().editorHeading : labels().heading }}</h1>
       @if (unavailable()) { <p role="alert">{{ labels().unavailable }}</p> }
       @if (uncertainCreation()) { <p role="alert">{{ labels().uncertain }}</p> }
-      @if (busy()) { <p role="status">{{ labels().loading }}</p> }
+      @if (busy() && !editorStarting()) { <p role="status">{{ labels().loading }}</p> }
       @if (failed()) {
         <p role="alert">{{ metadataConflict() ? labels().detailsConflict : labels().error }}</p>
         <button type="button" [disabled]="busy()" (click)="reload()">{{ labels().retry }}</button>
@@ -135,7 +135,9 @@ const copy = {
       @for (workspace of view === 'catalogue' ? appearanceContexts() : []; track workspace.key) {
         <app-aq-appearance-settings [workspaceId]="workspace.id" />
       }
-      @if (editing(); as form) {
+      @if (editorStarting()) {
+        <p role="status">{{ labels().loading }}</p>
+      } @else if (editing(); as form) {
         <ng-template #formSettings>
           <div class="aq-form-settings">
             <section class="aq-panel" aria-labelledby="aq-form-settings-general">
@@ -351,6 +353,8 @@ export class AqWorkspaceSurveys {
   private readonly routeForm = computed(() => this.routeParams()?.get('formId') ?? null);
   protected readonly catalogueLink = computed(() => ['/workspaces', this.routeWorkspace() ?? '', 'survey-forms']);
   private readonly realtime = inject(RealtimeFacade);
+  protected readonly editorStarting = computed(() =>
+    this.view === 'edit' && !!this.scope() && !this.realtime.initialSynchronizationSettled());
   private readonly scope = computed<CatalogueScope | null>(() => {
     const workspaceId = this.routeWorkspace();
     const actorId = this.auth.currentUser()?.userId;

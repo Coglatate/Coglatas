@@ -13,11 +13,13 @@ import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 describe('AQ workspace survey forms', () => {
   const currentUser = signal({ userId: 'person', displayName: 'Operator' });
   const authorizationRevision = signal(0);
+  const initialSynchronizationSettled = signal(true);
   const auth = { currentUser, currentTenant: () => ({ tenantId: 'tenant', isAvailable: true, isPlatformScope: false }) };
 
   beforeEach(() => {
     currentUser.set({ userId: 'person', displayName: 'Operator' });
     authorizationRevision.set(0);
+    initialSynchronizationSettled.set(true);
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
     selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' }),
@@ -26,7 +28,7 @@ describe('AQ workspace survey forms', () => {
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
-        { provide: RealtimeFacade, useValue: { authorizationRevision } },
+        { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
           paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
@@ -73,6 +75,25 @@ describe('AQ workspace survey forms', () => {
     expect(command).toHaveBeenCalledTimes(1);
     expect(root.querySelector('[role=alert]')?.textContent).toContain('Creation could not be confirmed');
     expect(root.querySelector('fieldset')?.disabled).toBe(true);
+  });
+
+  it('waits for initial session synchronization before mounting the editable draft', () => {
+    initialSynchronizationSettled.set(false);
+    const read = vi.fn().mockImplementation((path: string) => path.endsWith('/question-draft')
+      ? of({ revision: 1, questions: [] })
+      : of({ id: 'selected', title: 'Selected form', versionNo: 1 }));
+    const fixture = render(read, undefined, undefined, 'edit', 'selected');
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Loading');
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+
+    initialSynchronizationSettled.set(true);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+    expect(read.mock.calls.filter(([path]) => path.endsWith('/question-draft'))).toHaveLength(1);
   });
 
   it('loads a direct editor URL by its exact scoped ID without paging over the catalogue', () => {

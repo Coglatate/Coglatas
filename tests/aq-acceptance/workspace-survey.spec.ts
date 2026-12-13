@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIResponse, type Page, type Response } from '@playwright/test';
+
+import { csrfAwareRequest } from '../functional/helpers/csrf';
 
 const forms = '/api/v1/core/forms';
 
@@ -8,7 +10,7 @@ function responseFor(page: Page, method: string, path: string): Promise<Response
   return page.waitForResponse(response => response.request().method() === method && new URL(response.url()).pathname === path);
 }
 
-async function read<T>(response: Response, status: number): Promise<T> {
+async function read<T>(response: Response | APIResponse, status: number): Promise<T> {
   expect(response.status()).toBe(status);
   return (await response.json() as { data: T }).data;
 }
@@ -42,22 +44,14 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByTestId('workspace-switcher').selectOption(workspace.id);
 
   checkpoint('grant-operator');
-  await page.goto('/app/account', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('link', { name: '権限の付与', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
-  for (const capability of ['survey.questions.edit', 'survey.manage', 'feedback.read.managed', 'feedback.export.aggregate']) {
-    const connection = page.getByTestId('realtime-connection-state');
-    await expect(connection).toHaveText('Realtime updates connected.');
-    await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
-    await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capability);
-    await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspace.id);
-    await page.getByRole('button', { name: '付与内容を確認' }).click();
-    const issuing = responseFor(page, 'POST', '/api/tenant/capability-grants');
-    const refreshed = responseFor(page, 'POST', '/hubs/app/negotiate');
-    await page.getByRole('button', { name: '権限を付与', exact: true }).click();
-    expect(await read(await issuing, 200)).toMatchObject({ capabilityKey: capability, scopeId: workspace.id });
-    expect((await refreshed).status()).toBe(200);
+  // Provision the synthetic owner's Workspace capabilities before using the Forms UI.
+  for (const capabilityKey of ['survey.questions.edit', 'survey.manage', 'feedback.read.managed', 'feedback.export.aggregate']) {
+    const granting = await csrfAwareRequest(page.request, 'POST', '/api/tenant/capability-grants', {
+      data: { subjectUserId: userId, capabilityKey, scopeType: 1, scopeId: workspace.id, expiresAt: null },
+    });
+    expect(await read(granting, 200)).toMatchObject({ capabilityKey, scopeId: workspace.id });
   }
+  await page.reload({ waitUntil: 'domcontentloaded' });
   checkpoint('open-forms');
   await page.getByTestId('mobile-nav-toggle').click();
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
@@ -86,9 +80,10 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const editingForm = responseFor(page, 'PATCH', formPath + '/metadata');
   await metadata.getByRole('button', { name: '下書きの詳細を保存' }).click();
   expect(await read(await editingForm, 200)).toMatchObject({ id: form.id, title, description: instructions });
+  await expect(page.getByText('フォームの詳細を保存しました。', { exact: true })).toBeVisible();
 
   checkpoint('author-questions');
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: '設問の種類', exact: true }).selectOption('singleChoice');
