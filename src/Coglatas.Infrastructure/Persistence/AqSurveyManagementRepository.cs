@@ -5,6 +5,7 @@ using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
+using Coglatas.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -96,6 +97,21 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             .ToArrayAsync(cancellationToken);
         return rows.Select(row => new AqWorkspaceCataloguePublication(row.Publication.FormDefinitionId,
             row.HasActivePublicCode, row.Publication.ReceptionAt(now))).ToArray();
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, long>> ReadWorkspaceSubmittedResponseCountsAsync(
+        Guid workspaceId, Guid[] formIds, CancellationToken cancellationToken)
+    {
+        var scopedForms = Rows<FormDefinition>().Where(form => form.WorkspaceId == workspaceId &&
+            form.DeletedAt == null && formIds.Contains(form.Id));
+        var publications = Rows<WorkspaceSurveyPublication>().Where(publication =>
+            scopedForms.Any(form => form.Id == publication.FormDefinitionId));
+        var submitted = Rows<FormSubmission>().Where(submission => submission.Status == FormSubmissionStatus.Submitted);
+        var counts = from publication in publications
+                     join submission in submitted on (Guid?)publication.Id equals submission.WorkspaceSurveyPublicationId
+                     group submission by publication.FormDefinitionId into responses
+                     select new { FormId = responses.Key, Count = responses.LongCount() };
+        return await counts.ToDictionaryAsync(row => row.FormId, row => row.Count, cancellationToken);
     }
 
     public async Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
