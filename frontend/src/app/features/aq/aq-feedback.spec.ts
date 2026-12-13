@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError, type Observable } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
@@ -15,6 +15,7 @@ describe('AQ historical answer labels', () => {
   let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
   let exportState: 'ready' | 'queued' | 'expired';
+  let exportStatusOverride: Observable<unknown> | undefined;
   let durableExport: boolean;
   const answerRow = {
     id: 'synthetic-response',
@@ -68,6 +69,7 @@ describe('AQ historical answer labels', () => {
     durableExport = false;
     summaryMode = 'empty';
     exportState = 'ready';
+    exportStatusOverride = undefined;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -129,7 +131,7 @@ describe('AQ historical answer labels', () => {
                   if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
-                  return of({ state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
+                  return exportStatusOverride ?? of({ exportRequestId: 'export', state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
