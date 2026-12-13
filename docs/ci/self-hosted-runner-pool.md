@@ -116,7 +116,7 @@ git checkout ci/self-hosted-runner-pool
 git pull --ff-only
 
 sudo RUNNER_TOKEN='REPLACE_WITH_FRESH_TOKEN' \
-  ./scripts/ci/install-self-hosted-runner-pool.sh \
+  bash ./scripts/ci/install-self-hosted-runner-pool.sh \
   --url https://github.com/Coglatate/Coglatas
 ```
 
@@ -170,7 +170,7 @@ runners instead:
 
 ```bash
 sudo RUNNER_TOKEN='REPLACE_WITH_FRESH_TOKEN' \
-  ./scripts/ci/install-self-hosted-runner-pool.sh \
+  bash ./scripts/ci/install-self-hosted-runner-pool.sh \
   --url https://github.com/Coglatate/Coglatas \
   --count 1
 ```
