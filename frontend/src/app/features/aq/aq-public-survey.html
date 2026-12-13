@@ -69,10 +69,13 @@
       @if (formChanged()) { <p #outcome tabindex="-1" role="alert">{{ copy.formChanged }}</p> }
       @if (form.receptionState === 'closed') {
         <p role="status">{{ receptionMessage(form.receptionReason) }}</p>
+      } @else if (branching() && !branchPath()) {
+        <p role="alert">{{ copy.surveyError }}</p>
+        <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
       } @else if (marked()) {
         <p role="status">{{ copy.alreadyAccepted }}</p>
       } @else {
-        @if (form.fields.length) {
+        @if (form.fields.length && !branching()) {
           <div class="aq-progress">
             <p>{{ copy.answeredQuestions }} {{ answeredQuestions() }} / {{ form.fields.length }}</p>
             <progress [attr.aria-label]="copy.answeredQuestions" [attr.value]="answeredQuestions()"
@@ -100,18 +103,19 @@
                   tabindex="-1">{{ displayLabel(section.label, section.labelTranslations) }}</h2>
               }
               @if (pages().length > 1) {
-                <p class="aq-page-position" role="status">{{ copy.page }} {{ pageIndex() + 1 }} / {{ pages().length }}</p>
+                <p class="aq-page-position" role="status">{{ copy.page }} {{ pathPosition() + 1 }}{{ branching() ? '' : ' / ' + pages().length }}</p>
               }
               @for (field of page.fields; track field.fieldKey; let i = $index) {
-                <app-aq-survey-question [field]="field" [index]="page.start + i" [answer]="answers().get(field.fieldKey)"
+                <app-aq-survey-question [field]="field" [index]="branching() ? pathPosition() : page.start + i" [answer]="answers().get(field.fieldKey)"
                   [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
               }
             }
             <div class="aq-response-actions">
-              @if (pageIndex() > 0) {
-                <button type="button" (click)="openResponsePage(pageIndex() - 1)">{{ copy.previousSection }}</button>
+              @let previous = previousPage();
+              @if (previous !== undefined) {
+                <button type="button" (click)="openResponsePage(previous)">{{ copy.previousSection }}</button>
               }
-              <button type="submit" class="aq-primary">{{ pageIndex() + 1 < pages().length ? copy.nextSection :
+              <button type="submit" class="aq-primary">{{ nextPage() !== undefined ? copy.nextSection :
                 state() === 'sending' ? copy.submitting : form.requiresConfirmation ? copy.review : copy.submit }}</button>
             </div>
           </fieldset>

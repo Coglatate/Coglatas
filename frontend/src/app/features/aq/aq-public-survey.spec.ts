@@ -235,6 +235,66 @@ describe('AqPublicSurvey', () => {
     http.expectNone('/api/security/csrf-token');
   });
 
+  it('recomputes the published route after Back and discards answers from skipped required questions', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const root = fixture.nativeElement as HTMLElement;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey,
+      fields: [
+        { fieldKey: 'details', label: 'Provide details?', type: 'boolean', required: true },
+        survey.fields[0],
+        { fieldKey: 'finish', label: 'Final comment', type: 'text', required: true },
+      ],
+      branchSnapshot: { version: 1, questions: [
+        { fieldKey: 'details', transitions: [{
+          condition: { kind: 'comparison', fieldKey: 'details', comparison: 'equal', operand: false },
+          destination: { kind: 'question', key: 'finish' },
+        }] },
+        { fieldKey: 'feedback', transitions: [] },
+        { fieldKey: 'finish', transitions: [] },
+      ] },
+    } });
+    fixture.detectChanges();
+    const submit = () => {
+      root.querySelector('form')!.requestSubmit();
+      fixture.detectChanges();
+    };
+    const back = () => {
+      root.querySelector<HTMLButtonElement>('.aq-response-actions button[type="button"]')!.click();
+      fixture.detectChanges();
+    };
+    const writeAnswer = (value: string) => {
+      const input = root.querySelector('textarea')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0].click();
+    fixture.detectChanges();
+    submit();
+    writeAnswer('Discard this answer');
+    submit();
+    expect(root.querySelector('legend')?.textContent).toContain('Final comment');
+    back();
+    back();
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+    fixture.detectChanges();
+    submit();
+    expect(root.querySelector('legend')?.textContent).toContain('Final comment');
+    expect(root.querySelector('.aq-page-position')?.textContent).not.toContain('/');
+    writeAnswer('Keep this answer');
+    submit();
+    http.expectOne('/api/security/csrf-token').flush({ token: 'csrf' });
+    const submission = http.expectOne('/api/v1/public/surveys/survey-code/submissions');
+    expect(submission.request.body.answers).toEqual([
+      { fieldKey: 'details', value: false },
+      { fieldKey: 'finish', value: 'Keep this answer' },
+    ]);
+    submission.flush({ data: { requestId: 'receipt' } }, { status: 201, statusText: 'Created' });
+  });
+
   it('retains answers across published sections and submits in snapshot order', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const root = fixture.nativeElement as HTMLElement;

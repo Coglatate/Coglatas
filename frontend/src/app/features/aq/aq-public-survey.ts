@@ -12,6 +12,7 @@ import { AqSurveyThemeStyle } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { AQ_PUBLIC_COPY, RECEPTION_REASONS, localizePublicNotice } from './aq-public-copy';
 import { currentSurveyOrderAlgorithmVersion, orderSurveyShuffleGroup } from './aq-attempt-order';
+import { publicBranchPath } from './aq-public-branch-path';
 import { hasSurveyAnswer, surveyPages, validSurveyAnswer } from './aq-survey-pages';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
@@ -64,7 +65,24 @@ export class AqPublicSurvey {
     return (this.survey()?.fields ?? []).filter(field => hasSurveyAnswer(values.get(field.fieldKey))).length;
   });
   protected readonly pageIndex = signal(0);
-  protected readonly pages = computed(() => surveyPages(this.survey()?.fields ?? []));
+  protected readonly branching = computed(() => this.survey()?.branchSnapshot);
+  protected readonly pages = computed(() => {
+    const fields = this.survey()?.fields ?? [];
+    return this.branching()
+      ? fields.map((field, start) => ({ section: field.constraints?.section, fields: [field], start }))
+      : surveyPages(fields);
+  });
+  protected readonly branchPath = computed(() => {
+    const snapshot = this.branching();
+    return snapshot ? publicBranchPath(snapshot, this.answers()) : undefined;
+  });
+  protected readonly pathPosition = computed(() => this.branchPath()?.indexOf(this.pageIndex()) ?? this.pageIndex());
+  protected readonly nextPage = computed(() => this.branching()
+    ? this.branchPath()?.[this.pathPosition() + 1]
+    : this.pageIndex() + 1 < this.pages().length ? this.pageIndex() + 1 : undefined);
+  protected readonly previousPage = computed(() => this.branching()
+    ? this.branchPath()?.[this.pathPosition() - 1]
+    : this.pageIndex() > 0 ? this.pageIndex() - 1 : undefined);
   protected readonly responsePage = computed(() => this.pages()[this.pageIndex()]);
   private readonly outcome = viewChild<ElementRef<HTMLElement>>('outcome');
   private readonly responseForm = viewChild<ElementRef<HTMLFormElement>>('responseForm');
@@ -198,6 +216,12 @@ export class AqPublicSurvey {
 
   private finishLoad(survey: PublicSurvey, generation: number): void {
     if (generation !== this.generation) return;
+    const snapshot = survey.branchSnapshot;
+    if (snapshot && (snapshot.version !== 1 || snapshot.questions.length !== survey.fields.length ||
+        snapshot.questions.some((question, index) => question.fieldKey !== survey.fields[index].fieldKey))) {
+      this.failLoad(generation);
+      return;
+    }
     this.survey.set(survey);
     this.marked.set(this.readMarker(survey.localMarkerKey));
     this.loading.set(false);
@@ -259,7 +283,18 @@ export class AqPublicSurvey {
   }
 
   protected setAnswer(key: string, value: AnswerValue): void {
-    this.answers.update(previous => new Map(previous).set(key, value));
+    const updated = new Map(this.answers()).set(key, value);
+    const snapshot = this.branching();
+    if (snapshot) {
+      const path = publicBranchPath(snapshot, updated);
+      if (path) {
+        const reached = new Set(path.map(index => snapshot.questions[index].fieldKey));
+        for (const fieldKey of updated.keys()) {
+          if (!reached.has(fieldKey)) updated.delete(fieldKey);
+        }
+      }
+    }
+    this.answers.set(updated);
     this.invalidFields.update(previous => {
       const updated = new Set(previous);
       updated.delete(key);
@@ -294,8 +329,11 @@ export class AqPublicSurvey {
         (this.state() !== 'ready' && this.state() !== 'rejected')) return;
 
     const values = this.answers();
-    const hasNextPage = this.pageIndex() + 1 < this.pages().length;
-    const fields = hasNextPage ? this.responsePage()?.fields ?? [] : survey.fields;
+    const nextPage = this.nextPage();
+    const path = this.branchPath();
+    if (this.branching() && (!path || this.pathPosition() < 0)) return;
+    const applicableFields = path ? path.map(index => survey.fields[index]) : survey.fields;
+    const fields = nextPage === undefined ? applicableFields : this.responsePage()?.fields ?? [];
     const invalid = fields.filter(field => !validSurveyAnswer(field, values.get(field.fieldKey)));
     this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
     const name = survey.nameMode === 'anonymous' ? '' : this.displayName().trim();
@@ -311,8 +349,8 @@ export class AqPublicSurvey {
       this.focusResponse('fieldset[aria-invalid="true"]');
       return;
     }
-    if (hasNextPage) {
-      this.openResponsePage(this.pageIndex() + 1);
+    if (nextPage !== undefined) {
+      this.openResponsePage(nextPage);
       return;
     }
 
@@ -320,7 +358,7 @@ export class AqPublicSurvey {
       versionRef: survey.versionRef,
       schemaDigest: survey.schemaDigest,
       ...(survey.attempt ? { attemptReference: survey.attempt.reference } : {}),
-      answers: survey.fields.flatMap(field => {
+      answers: applicableFields.flatMap(field => {
         const value = values.get(field.fieldKey);
         return hasSurveyAnswer(value) ? [{ fieldKey: field.fieldKey, value }] : [];
       }),

@@ -1,3 +1,4 @@
+import type { AqPublicBranchSnapshot } from './aq-public-branch-path';
 import type { AqSurveyTheme } from './aq-survey-theme';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
@@ -43,6 +44,7 @@ export interface PublicSurveyAttempt {
   expiresAtUtc: string;
 }
 export interface PublicSurvey {
+  branchSnapshot?: AqPublicBranchSnapshot;
   attempt?: PublicSurveyAttempt;
   title: string;
   versionRef: string;
