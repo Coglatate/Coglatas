@@ -376,7 +376,7 @@ export class AqWorkspacePublication {
     );
     this.run(result, image => {
       if (this.path() !== path || this.reviewedVersion()?.id !== formVersionId) return;
-      if (image?.contentType === 'image/webp' && /^[0-9a-f]{64}$/i.test(image.reviewDigest) &&
+      if (image?.contentType === 'image/webp' && /^[a-z0-9_-]{32,1024}$/i.test(image.reviewDigest) &&
           /^[a-z0-9+/]+={0,2}$/i.test(image.imageBase64)) this.reviewedHeader.set(image);
       else this.headerUnavailable.set(true);
     });

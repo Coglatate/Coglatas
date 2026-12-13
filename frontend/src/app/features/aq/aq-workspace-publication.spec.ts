@@ -39,7 +39,7 @@ describe('Workspace Survey public lifecycle', () => {
         options: [{ optionKey: 'workshop', label: 'Workshop' }],
       }] });
       if (path === root + '/qr-share') return of({
-        title: 'Synthetic Survey', surveyUrl: 'https://example.test/app/aq/surveys/' + 'a'.repeat(64),
+        title: 'Synthetic Survey', surveyUrl: 'https://example.test/app/aq/surveys/' + 'CfDJ8Example_Protected-ReviewToken',
         pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=',
       });
       return throwError(() => new Error(path));
