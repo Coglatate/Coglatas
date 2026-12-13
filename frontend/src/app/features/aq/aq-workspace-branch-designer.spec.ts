@@ -98,6 +98,68 @@ describe('Workspace branching designer', () => {
     expect(root.querySelector('.aq-branch-issues')?.textContent).toContain('Unreachable question · Second question');
   });
 
+  it('edits a nested group with native controls and preserves its destination and sibling routes', () => {
+    const original: AqDraftBranchRule = {
+      fieldKey: 'b',
+      transitions: [{
+        condition: { kind: 'all', children: [{ kind: 'any', children: [condition('b')] }] },
+        destination: { kind: 'section', key: 'feedback' },
+      }],
+    };
+    const { fixture, root, click, select, save } = setup([firstRule, original]);
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit expression · Second question · 1"]')!.click();
+    fixture.detectChanges();
+    expect(root.ownerDocument.activeElement?.textContent).toContain('Condition expression');
+    const tree = root.querySelector('app-aq-branch-expression-editor')!;
+    const [outer, inner] = tree.querySelectorAll('select');
+    outer.value = 'any';
+    outer.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    inner.value = 'all';
+    inner.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const groupButtons = [...tree.querySelectorAll('button')].filter(button => button.textContent?.trim() === 'Add comparison here');
+    groupButtons[0].click();
+    fixture.detectChanges();
+    expect((root.ownerDocument.activeElement as HTMLSelectElement).value).toBe('b');
+    select('Comparison question', 'a');
+    click('Add comparison to group');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    click('Save expression');
+    expect(save).toHaveBeenCalledExactlyOnceWith([firstRule, {
+      ...original,
+      transitions: [{
+        ...original.transitions[0],
+        condition: { kind: 'any', children: [{ kind: 'all', children: [condition('b'), condition('a')] }] },
+      }],
+    }]);
+  });
+
+  it('drops an unsaved expression when the saved revision changes without sending a candidate', () => {
+    const { fixture, root, click, save } = setup([firstRule]);
+    click('Edit expression');
+    click('Wrap in a group');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-branch-expression-editor')).toBeNull();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('rejects rewrites if the saved rule set changes at the same revision', () => {
+    const { fixture, root, click, save } = setup([firstRule]);
+    click('Edit expression');
+    click('Wrap in a group');
+    fixture.componentRef.setInput('rules', [{ ...firstRule }]);
+    fixture.detectChanges();
+    const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Save expression');
+    expect(button?.disabled).toBe(true);
+    expect(root.textContent).toContain('The saved draft changed.');
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('reorders existing conditions without changing their predicates and destinations', () => {
     const secondTransition = { condition: condition('a', false), destination: { kind: 'complete' } as const };
     const rule = { ...firstRule, transitions: [...firstRule.transitions, secondTransition] };

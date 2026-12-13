@@ -141,3 +141,15 @@
 .aq-branch-transition-actions > :is(p, .aq-branch-actions) {
   margin-block: .35rem;
 }
+
+.aq-branch-expression {
+  display: grid;
+  gap: .6rem;
+  justify-self: stretch;
+  min-inline-size: 0;
+  padding: .7rem;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: .5rem;
+}
+.aq-branch-expression p { margin: 0; }
+.aq-branch-expression h5:focus { outline: 2px solid var(--coglatas-color-focus); outline-offset: .2rem; }

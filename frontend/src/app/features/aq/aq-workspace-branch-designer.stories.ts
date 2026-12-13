@@ -64,3 +64,24 @@ export const MultipleConditions: Story = {
     }],
   },
 };
+
+export const NestedExpression: Story = {
+  args: {
+    rules: [{
+      fieldKey: 'ideas',
+      transitions: [{
+        condition: {
+          kind: 'all',
+          children: [
+            { kind: 'any', children: [
+              { kind: 'comparison', fieldKey: 'attended', comparison: 'equal', operand: true },
+              { kind: 'comparison', fieldKey: 'reason', comparison: 'isPresent' },
+            ] },
+            { kind: 'comparison', fieldKey: 'ideas', comparison: 'isPresent' },
+          ],
+        },
+        destination: { kind: 'complete' },
+      }],
+    }],
+  },
+};

@@ -36,6 +36,11 @@
                         [attr.aria-label]="labels().edit + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)"
                         (click)="editSavedRule(route)">{{ labels().edit }}</button>
                     }
+                    @if (canRewriteSavedRules()) {
+                      <button #expressionTrigger type="button" [disabled]="editingBlocked() || hasPendingTransition()"
+                        [attr.aria-label]="labels().expression + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)"
+                        (click)="openExpression(activeRule, $index, expressionTrigger)">{{ labels().expression }}</button>
+                    }
                     @if (activeRule.transitions.length > 1 || activeRule.fallback) {
                       <details class="aq-branch-transition-actions">
                         <summary [attr.aria-label]="labels().transitionActions + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)">
@@ -95,6 +100,21 @@
     @if (!canRewriteSavedRules()) { <p role="status">{{ labels().preserveRules }}</p> }
     <section class="aq-branch-controls">
       <h4>{{ labels().author }}</h4>
+      @if (expressionEdit(); as edit) {
+        <section class="aq-branch-expression">
+          <h5 #expressionHeading tabindex="-1">{{ labels().expressionHeading }} · {{ questionLabel(edit.rule.fieldKey) }}</h5>
+          <app-aq-branch-expression-editor [expression]="edit.proposed" [label]="expressionLabel"
+            [targetGroup]="edit.target" [disabled]="disabled() || loading() || expressionStale()"
+            (changed)="updateExpression($event)" (addComparison)="chooseExpressionGroup($event)" />
+          @if (expressionStale()) { <p role="status">{{ labels().staleEdit }}</p> }
+          @if (edit.target) { <p role="status">{{ labels().expressionGroupSelected }}</p> }
+          <div class="aq-branch-actions">
+            <button type="button" [disabled]="disabled() || loading() || expressionStale() || !expressionChanged()"
+              (click)="saveExpression()">{{ labels().saveExpression }}</button>
+            <button type="button" (click)="closeExpression()">{{ labels().cancel }}</button>
+          </div>
+        </section>
+      }
       <ng-container [ngTemplateOutlet]="controls" />
     </section>
     @if (rules().length) {
@@ -138,18 +158,18 @@
     }
     @if (!designer()) { <ng-container [ngTemplateOutlet]="previewControls" /> }
   }
-  @if ((designer() || !rules().length) && fields().length && !replacement()) {
-    <label>{{ labels().question }}
-      <select [disabled]="disabled() || (designer() && !canRewriteSavedRules())" #ruleSource [value]="source()" (change)="setSource(ruleSource.value)">
-        <option value="">{{ labels().select }}</option>
-        @for (field of fields(); track field.fieldKey) {
-          <option [value]="field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
+  @if ((designer() || !rules().length) && fields().length && !replacement() && (!expressionEdit() || expressionEdit()?.target)) {
+    <label>{{ expressionEdit() ? labels().comparisonQuestion : labels().question }}
+      <select [disabled]="disabled() || (designer() && !canRewriteSavedRules()) || expressionStale()" #ruleSource [value]="source()" (change)="setSource(ruleSource.value)">
+        <option value="" [selected]="!source()">{{ labels().select }}</option>
+        @for (field of authoringSources(); track field.fieldKey) {
+          <option [value]="field.fieldKey" [selected]="source() === field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
         }
       </select>
     </label>
     @let selected = selectedSource();
     @if (selected) {
-      @if (designer()) {
+      @if (designer() && !expressionEdit()) {
         <label>{{ labels().editDefault }}
           <select #fallback [disabled]="disabled() || !canRewriteSavedRules()" [value]="fallbackId()"
             (change)="fallbackId.set(fallback.value)">
@@ -229,15 +249,21 @@
         </label>
       }
     }
-    <label>{{ labels().destination }}
-      <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
-        (change)="destinationId.set($any($event.target).value)">
-        @for (option of destinations(); track option.id) {
-          <option [value]="option.id">{{ option.label }}</option>
-        }
-      </select>
-    </label>
-    <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && (editingBlocked() || !canAppendTransition()))" (click)="saveRule()">{{ labels().save }}</button>
+    @if (expressionEdit()) {
+      <button type="button" [disabled]="disabled() || loading() || expressionStale() || !selectedPredicate()"
+        (click)="appendComparison()">{{ labels().addToExpression }}</button>
+    } @else {
+      <label>{{ labels().destination }}
+        <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
+          (change)="destinationId.set($any($event.target).value)">
+          @for (option of destinations(); track option.id) {
+            <option [value]="option.id">{{ option.label }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && (editingBlocked() || !canAppendTransition()))"
+        (click)="saveRule()">{{ labels().save }}</button>
+    }
   } @else if (!fields().length && !replacement()) {
     <p>{{ labels().noSource }}</p>
   }
