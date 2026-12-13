@@ -76,3 +76,10 @@ changed is `.github/workflows/qodana-packet-verification.yml`, which updates
 the configured .NET SDK from 11.0.100 to 11.0.101. The Forms candidate adopts
 the canonical pin. The branch and prospective tree remain conflict-free and
 the migration inventory is unchanged by this Main advance.
+
+The next Main advance, 2e249d4021dc5bbf6c3d3a007ceb2492cb0bb554 through PR #2972,
+updates AG Grid Angular and Community together from 36.3.0 to 37.0.0 and updates
+their locked dependency metadata and Angular compatibility assertion. The
+prospective source changes precisely those three frontend inputs. The isolated
+locked install, compatibility tests, production build, and 207 focused Angular
+checks passed on the prospective frontend tree.
