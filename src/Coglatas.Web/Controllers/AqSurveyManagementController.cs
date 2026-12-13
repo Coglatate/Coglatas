@@ -347,7 +347,7 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 
     [HttpGet("forms/{formId:guid}/workspace-publication/header-review")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceHeaderReview>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqSurveyHeaderReview>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> ReviewWorkspaceHeader(Guid formId, Guid formVersionId, CancellationToken ct) =>
         Respond(await service.ReviewWorkspaceHeaderAsync(formId, formVersionId, ct));
 
@@ -494,6 +494,22 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> TargetDesignImageCandidate(Guid targetId, Guid fileObjectId, Guid versionId,
         CancellationToken ct) =>
         DesignImageCandidate(await service.ReadTargetDesignImageCandidateAsync(targetId, fileObjectId, versionId, ct));
+
+    [HttpGet("survey-targets/{targetId:guid}/header-review")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<ApiSuccessEnvelope<AqSurveyHeaderReview>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ReviewEventHeader(Guid targetId, long expectedVersionNo, CancellationToken ct) =>
+        Respond(await service.ReviewEventHeaderAsync(targetId, expectedVersionNo, ct));
+
+    [HttpPut("survey-targets/{targetId:guid}/header")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventHeaderPublication>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> PublishEventHeader(Guid targetId, AqPublishEventHeaderRequest request, CancellationToken ct) =>
+        Respond(await service.PublishEventHeaderAsync(targetId, request, ct));
+
+    [HttpDelete("survey-targets/{targetId:guid}/header")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventHeaderPublication>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> RevokeEventHeader(Guid targetId, long expectedVersionNo, CancellationToken ct) =>
+        Respond(await service.RevokeEventHeaderAsync(targetId, expectedVersionNo, ct));
 
     private IActionResult DesignImageCandidate(Result<FileImageCandidate> result)
     {

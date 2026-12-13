@@ -131,7 +131,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(source.Digest, historical.SourceContentSha256);
             });
 
-    private static async Task<(Guid Id, string Digest)> UploadWorkspaceHeaderAsync(AdmissionHost host)
+    internal static async Task<(Guid Id, string Digest)> UploadWorkspaceHeaderAsync(AdmissionHost host)
     {
         using var bitmap = new SKBitmap(16, 8);
         bitmap.Erase(SKColors.SteelBlue);

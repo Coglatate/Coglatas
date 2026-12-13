@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(97, operations.Length);
+        Assert.Equal(100, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -252,8 +252,14 @@ public sealed class AqManagementOpenApiTests
         var appearanceResponses = pinnedAppearance.GetProperty("responses");
         Assert.True(appearanceResponses.TryGetProperty("409", out _));
         var pinnedAppearanceProperties = EnvelopeData(root, appearanceResponses, "200");
-        Assert.Equal(["targetVersionNo", "theme"],
+        Assert.Equal(["headerImageRef", "targetVersionNo", "theme"],
             pinnedAppearanceProperties.EnumerateObject().Select(item => item.Name).Order());
+        var eventHeaderReview = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/header-review").GetProperty("get");
+        Assert.True(EnvelopeData(root, eventHeaderReview.GetProperty("responses"), "200").TryGetProperty("reviewDigest", out _));
+        var eventHeader = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/header");
+        Assert.True(JsonSchema(root, eventHeader.GetProperty("put").GetProperty("requestBody")).TryGetProperty("headerReviewDigest", out _));
+        Assert.True(EnvelopeData(root, eventHeader.GetProperty("delete").GetProperty("responses"), "200")
+            .TryGetProperty("targetVersionNo", out _));
 
         var graphVersions = paths.GetProperty("/api/v1/core/forms/{formId}/versions/{versionId}/branch-graphs");
         Assert.True(EnvelopeData(root, graphVersions.GetProperty("get").GetProperty("responses"), "200")

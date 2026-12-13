@@ -24,6 +24,9 @@ import { AqCommonQuestionRow } from './aq-common-question-row';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqDesignImagePicker } from './aq-design-image-picker';
+import { AqDraftHeaderPreview } from './aq-draft-header-preview';
+import type { AqDraftHeader } from './aq-draft-header';
+import { AqEventHeaderPublication } from './aq-event-header-publication';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
@@ -313,6 +316,7 @@ interface QuestionDraft {
   publicThemePreset?: AqBuiltInTheme;
   customTheme?: CustomDraftTheme;
   branch?: { rules: AqDraftBranchRule[] };
+  header?: AqDraftHeader;
 }
 interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
@@ -437,7 +441,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventOverview, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventOverview, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
   templateUrl: './aq-management.html',
 })
@@ -622,7 +626,12 @@ export class AqManagement {
   });
   protected readonly pinnedAppearance = linkedSignal({
     source: this.pinnedAppearanceBinding,
-    computation: (): 'loading' | 'unavailable' | { theme: AqSurveyTheme | null } => 'loading',
+    computation: (): 'loading' | 'unavailable' | { theme: AqSurveyTheme | null; headerImageRef?: string } => 'loading',
+  });
+  protected readonly savedEventHeader = signal<{ image: AqDraftHeader; revision: number } | null>(null);
+  protected readonly eventHeaderPublished = computed(() => {
+    const appearance = this.pinnedAppearance();
+    return typeof appearance === 'object' && !!appearance.headerImageRef;
   });
   protected draftThemeStatus(): 'unsavedDraftTheme' | 'savedDraftTheme' | 'carryDraftTheme' | 'unsavedCustom' | 'savedCustom' {
     const preset = this.draftThemePreset();
@@ -817,12 +826,13 @@ export class AqManagement {
       const binding = this.pinnedAppearanceBinding();
       if (!binding) return;
       const [id, version] = binding.split(':');
-      const request = this.api.read<{ targetVersionNo: number; theme?: AqSurveyTheme | null }>(
+      const request = this.api.read<{ targetVersionNo: number; theme?: AqSurveyTheme | null; headerImageRef?: string }>(
         'survey-targets/' + aqSegment(id) + '/pinned-appearance', { expectedVersionNo: version },
       ).subscribe({
         next: result => {
           if (this.pinnedAppearanceBinding() === binding) this.pinnedAppearance.set(
-            String(result.targetVersionNo) === version ? { theme: result.theme ?? null } : 'unavailable');
+            String(result.targetVersionNo) === version ? { theme: result.theme ?? null, headerImageRef: result.headerImageRef }
+              : 'unavailable');
         },
         error: () => {
           if (this.pinnedAppearanceBinding() === binding) this.pinnedAppearance.set('unavailable');
@@ -1469,6 +1479,15 @@ export class AqManagement {
   protected onEventBranchPublished(): void {
     this.outcome.set(this.i18n.locale() === 'ja' ? 'レビュー済みの分岐を公開しました。' : 'Reviewed branching was published.');
     this.reloadTargets(this.campaignId());
+  }
+
+  protected onEventHeaderPublished(targetId: string, result: { targetVersionNo: number; headerImageRef?: string }): void {
+    if (this.targetId() !== targetId) return;
+    this.targets.items.update(targets => targets.map(target => target.id === targetId
+      ? { ...target, versionNo: result.targetVersionNo } : target));
+    this.outcome.set(this.i18n.locale() === 'ja'
+      ? (result.headerImageRef ? 'ヘッダー画像を公開しました。' : 'ヘッダー画像の公開を取り消しました。')
+      : (result.headerImageRef ? 'The header image was published.' : 'Public delivery of the header image was revoked.'));
   }
 
   private reloadTargets(id: string): void {
@@ -2227,7 +2246,7 @@ export class AqManagement {
       this.questionDraftRevision = draft.revision;
       this.draftQuestions = draft.questions;
       this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
-      this.rememberCommonBranch(draft);
+      this.rememberDraftDetails(draft);
       this.resetQuestionHistory(draft.questions.map(question => question.field));
       this.questionDraftStatus.set('loaded');
     } catch (error) {
@@ -2260,7 +2279,7 @@ export class AqManagement {
       && draft.revision === this.questionDraftRevision && !this.busy() && !this.draftReviewPending();
   }
 
-  protected saveQuestionDraft(branch?: { rules: readonly AqDraftBranchRule[] | null }): void {
+  protected saveQuestionDraft(branch?: { rules: readonly AqDraftBranchRule[] | null }, selectedHeader?: AqDraftHeader | null): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
     const fields = this.fields();
@@ -2270,11 +2289,15 @@ export class AqManagement {
     const appearance = preset === 'custom'
       ? { publicThemePreset: 'custom', customTheme: this.draftCustomTheme() }
       : { publicThemePreset: preset || null };
-    const singleChange = !themeChanged && !branch && expectedVersionNo > 0 ? this.singleDraftQuestionChange(fields) : undefined;
+    const header = selectedHeader === undefined ? undefined : {
+      selection: selectedHeader?.selection ?? null, expectedContentSha256: selectedHeader?.contentSha256,
+    };
+    const singleChange = !themeChanged && !branch && !header && expectedVersionNo > 0
+      ? this.singleDraftQuestionChange(fields) : undefined;
     const operation = singleChange
       ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
       : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields,
-          ...(themeChanged ? { appearance } : {}),
+          ...(themeChanged ? { appearance } : {}), ...(header ? { header } : {}),
           ...(branch ? { branch } : {}) });
 
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
@@ -2326,7 +2349,7 @@ export class AqManagement {
         this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
         this.draftQuestions = draft.questions;
         this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
-        this.rememberCommonBranch(draft);
+        this.rememberDraftDetails(draft);
         apply(draft);
       },
       error: failure => {
@@ -2352,10 +2375,12 @@ export class AqManagement {
     this.draftThemePreset.set(this.savedDraftThemePreset);
   }
 
-  private rememberCommonBranch(draft: QuestionDraft): void {
+  private rememberDraftDetails(draft: QuestionDraft): void {
     this.savedCommonBranch.set(this.editingKind() === 'common' && draft.revision > 0
       ? { formId: this.formId(), revision: draft.revision, rules: draft.branch?.rules ?? [] }
       : null);
+    this.savedEventHeader.set(this.editingKind() === 'target' && draft.header
+      ? { image: draft.header, revision: draft.revision } : null);
   }
 
   private clearQuestionDraft(): void {
@@ -2368,6 +2393,7 @@ export class AqManagement {
     this.draftArchiveRevision.set(null);
     this.questionDraftRevision = 0;
     this.savedCommonBranch.set(null);
+    this.savedEventHeader.set(null);
     this.questionDraftArchiveEnabled.set(false);
     this.draftQuestions = [];
     this.setSavedDraftTheme();

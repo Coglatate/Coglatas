@@ -67,7 +67,7 @@ public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, IC
             receptionReason, survey.Target.RequiresConfirmation, appearance?.DescriptionMarkdown,
             ToPublicTheme(theme),
             requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null,
-            BranchSnapshot: branchSnapshot);
+            BranchSnapshot: branchSnapshot, HeaderImage: survey.HeaderImage);
     }
 
     private static AqPublicTheme? ToPublicTheme(FormDesignTheme? theme) => theme is null ? null : new AqPublicTheme(

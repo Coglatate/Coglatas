@@ -75,9 +75,9 @@ const copy = {
   selector: 'app-aq-design-image-picker',
   template: `
     <details class="aq-panel" [attr.lang]="i18n.localeTag()" #picker (toggle)="toggle(picker.open)">
-      <summary>{{ formId() ? labels().chooseHeader : labels().title }}</summary>
-      @if (!formId()) { <p>{{ labels().only }}</p> }
-      @if (formId() && workspaceId()) {
+      <summary>{{ canSaveHeader() ? labels().chooseHeader : labels().title }}</summary>
+      @if (!canSaveHeader()) { <p>{{ labels().only }}</p> }
+      @if (canSaveHeader() && uploadWorkspaceId()) {
         <label>{{ labels().uploadHeader }}
           <input type="file" accept="image/png,image/jpeg" [disabled]="pending()" (change)="chooseUpload($event)">
         </label>
@@ -155,7 +155,7 @@ const copy = {
               [style.clip-path]="clip" style="display:block;max-width:100%;max-height:12rem" (error)="imageFailed()">
           </div>
         }
-        @if (formId()) {
+        @if (canSaveHeader()) {
           <button type="button" [disabled]="uploadStatus() === 'uploadWaiting' || !imageHash() || !cropClip() || (!decorative() && !alternativeText().trim())"
             (click)="applyHeader()">{{ labels().applyHeader }}</button>
         }
@@ -169,12 +169,16 @@ export class AqDesignImagePicker {
   readonly targetId = input<string>();
   readonly workspaceId = input<string>();
   readonly formId = input<string>();
+  readonly allowTargetSelection = input(false);
   readonly headerSelected = output<AqDraftHeader>();
   protected readonly i18n = inject(I18nService);
   private readonly http = inject(HttpClient);
   private readonly destroy = inject(DestroyRef);
   private readonly normalizeImage = inject(AQ_DESIGN_IMAGE_NORMALIZER);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
+  protected readonly canSaveHeader = computed(() => !!this.formId() || (this.allowTargetSelection() && !!this.targetId()));
+  private readonly projectWorkspaceId = signal<string | undefined>(undefined);
+  protected readonly uploadWorkspaceId = computed(() => this.formId() ? this.workspaceId() : this.projectWorkspaceId());
   protected readonly files = signal<ImageFile[]>([]);
   protected readonly page = signal(0);
   protected readonly hasMore = signal(false);
@@ -222,6 +226,7 @@ export class AqDesignImagePicker {
       this.projectId();
       this.formId();
       this.workspaceId();
+      this.allowTargetSelection();
       untracked(() => {
         this.toggle(false);
         if (this.picker()?.nativeElement.open) this.toggle(true);
@@ -292,6 +297,7 @@ export class AqDesignImagePicker {
       this.clearImage();
       this.unavailable.set(false);
       this.uploadStatus.set(undefined);
+      this.projectWorkspaceId.set(undefined);
     }
   }
 
@@ -310,11 +316,12 @@ export class AqDesignImagePicker {
         return this.http.get<FilePage>('/api/files', {
           params: { workspaceId, page, pageSize: 20 },
         }).pipe(map(response => ({
-          ...response, items: response.items.filter(item => item.workspaceId === workspaceId),
+          ...response, workspaceId, items: response.items.filter(item => item.workspaceId === workspaceId),
         })));
       }), takeUntilDestroyed(this.destroy)).subscribe({
         next: response => {
           if (this.generation !== generation) return;
+          if (!this.formId()) this.projectWorkspaceId.set(response.workspaceId);
           const known = new Map(this.files().map(item => [item.fileObjectId, item]));
           for (const item of response.items) {
             if (item.fileObjectId && imageTypes.includes(item.contentType)) known.set(item.fileObjectId, item);
@@ -392,7 +399,7 @@ export class AqDesignImagePicker {
         return;
       }
       const image = await this.normalizeImage(new File([blob], name, { type: blob.type }));
-      const contentSha256 = this.formId() ? await aqDesignImageHash(header) : '';
+      const contentSha256 = this.canSaveHeader() ? await aqDesignImageHash(header) : '';
       if (this.generation !== generation) return;
       this.image.set(image);
       this.imageHash.set(contentSha256);
@@ -408,7 +415,7 @@ export class AqDesignImagePicker {
     const versionId = this.selectedVersion();
     const isDecorative = this.decorative();
     const alternativeText = isDecorative ? '' : this.alternativeText().trim();
-    if (!this.formId() || !contentSha256 || !id || !versionId || !this.cropClip() || (!isDecorative && !alternativeText)) return;
+    if (!this.canSaveHeader() || !contentSha256 || !id || !versionId || !this.cropClip() || (!isDecorative && !alternativeText)) return;
     const { left, right, top, bottom } = this.crop();
     this.headerSelected.emit({
       contentSha256,
@@ -426,8 +433,8 @@ export class AqDesignImagePicker {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    const workspaceId = this.workspaceId();
-    if (!file || !workspaceId || !this.formId() || this.pending()) return;
+    const workspaceId = this.uploadWorkspaceId();
+    if (!file || !workspaceId || !this.canSaveHeader() || this.pending()) return;
     if (!imageTypes.includes(file.type) || !file.size || file.size > maxImageBytes) {
       this.uploadStatus.set('uploadInvalid');
       return;

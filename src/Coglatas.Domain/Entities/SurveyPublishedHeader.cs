@@ -22,7 +22,9 @@ public sealed class SurveyPublishedHeader : AuditableEntity, ITenantEntity
         }
     }
 
-    public Guid WorkspaceSurveyPublicationId { get; private init; }
+    public Guid? WorkspaceSurveyPublicationId { get; private init; }
+    public Guid? SurveyTargetId { get; private init; }
+    public Guid? PublishedSurveySchemaId { get; private init; }
     public Guid FormDefinitionId { get; private init; }
     public Guid FormVersionId { get; private init; }
     public long PublicationRevision { get; private init; }
@@ -46,18 +48,43 @@ public sealed class SurveyPublishedHeader : AuditableEntity, ITenantEntity
         FormDesignAsset source, Guid sourceVersion, long sharingVersion, DataClassification classification,
         byte[] representation, Guid actor, DateTimeOffset approvedAt)
     {
-        if (publication.TenantId != workspace.TenantId || workspace.IsDeleted || workspace.Status != WorkspaceStatus.Active ||
+        return Approve(publication.TenantId, workspace, publication.Id, null, null, publication.FormDefinitionId,
+            publication.FormVersionId, publication.VersionNo, source, sourceVersion, sharingVersion, classification,
+            representation, actor, approvedAt);
+    }
+
+    public static SurveyPublishedHeader Approve(SurveyTarget target, PublishedSurveySchema publication, Workspace workspace,
+        FormDesignAsset source, Guid sourceVersion, long sharingVersion, DataClassification classification,
+        byte[] representation, Guid actor, DateTimeOffset approvedAt)
+    {
+        if (target.TenantId != publication.TenantId || target.Id != publication.SurveyTargetId ||
+            target.PublishedSchemaId != publication.Id || target.FormDefinitionId != publication.FormDefinitionId)
+            throw new ArgumentException("The reviewed header must belong to the current target publication.", nameof(publication));
+
+        return Approve(target.TenantId, workspace, null, target.Id, publication.Id, publication.FormDefinitionId,
+            publication.FormVersionId, target.VersionNo, source, sourceVersion, sharingVersion, classification,
+            representation, actor, approvedAt);
+    }
+
+    private static SurveyPublishedHeader Approve(Guid tenantId, Workspace workspace, Guid? workspacePublicationId, Guid? targetId,
+        Guid? publishedSchemaId, Guid formDefinitionId, Guid formVersionId, long revision, FormDesignAsset source,
+        Guid sourceVersion, long sharingVersion, DataClassification classification, byte[] representation,
+        Guid actor, DateTimeOffset approvedAt)
+    {
+        if (tenantId != workspace.TenantId || workspace.IsDeleted || workspace.Status != WorkspaceStatus.Active ||
             sourceVersion == Guid.Empty || actor == Guid.Empty || sharingVersion < 1 ||
             representation is not { Length: > 0 and <= MaximumRepresentationSize })
             throw new ArgumentException("An approved header requires a current publication and bounded image representation.");
 
         return new SurveyPublishedHeader
         {
-            TenantId = publication.TenantId,
-            WorkspaceSurveyPublicationId = publication.Id,
-            FormDefinitionId = publication.FormDefinitionId,
-            FormVersionId = publication.FormVersionId,
-            PublicationRevision = publication.VersionNo,
+            TenantId = tenantId,
+            WorkspaceSurveyPublicationId = workspacePublicationId,
+            SurveyTargetId = targetId,
+            PublishedSurveySchemaId = publishedSchemaId,
+            FormDefinitionId = formDefinitionId,
+            FormVersionId = formVersionId,
+            PublicationRevision = revision,
             WorkspaceId = workspace.Id,
             SourceFileObjectId = source.FileObjectId,
             SourceFileVersionId = sourceVersion,

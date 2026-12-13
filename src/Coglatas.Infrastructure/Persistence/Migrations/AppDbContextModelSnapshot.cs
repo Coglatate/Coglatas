@@ -6958,6 +6958,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<long>("PublicationRevision")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("PublishedSurveySchemaId")
+                        .HasColumnType("uuid");
+
                     b.Property<byte[]>("Representation")
                         .IsRequired()
                         .HasColumnType("bytea");
@@ -6989,6 +6992,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<long>("SourceSharingVersion")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("SurveyTargetId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -6998,7 +7004,7 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("WorkspaceId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("WorkspaceSurveyPublicationId")
+                    b.Property<Guid?>("WorkspaceSurveyPublicationId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -7006,6 +7012,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "SourceFileObjectId");
+
+                    b.HasIndex("TenantId", "SurveyTargetId")
+                        .IsUnique()
+                        .HasFilter(" \"SurveyTargetId\" IS NOT NULL AND \"RevokedAtUtc\" IS NULL ");
 
                     b.HasIndex("TenantId", "WorkspaceSurveyPublicationId")
                         .IsUnique()
@@ -7015,9 +7025,13 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("WorkspaceSurveyPublicationId", "TenantId", "FormDefinitionId");
 
+                    b.HasIndex("PublishedSurveySchemaId", "TenantId", "SurveyTargetId", "FormDefinitionId", "FormVersionId");
+
                     b.ToTable("survey_published_headers", null, t =>
                         {
                             t.HasCheckConstraint("CK_survey_published_headers_representation", "octet_length(\"Representation\") BETWEEN 1 AND 2097152");
+
+                            t.HasCheckConstraint("CK_survey_published_headers_scope", "(\"WorkspaceSurveyPublicationId\" IS NOT NULL AND \"SurveyTargetId\" IS NULL AND \"PublishedSurveySchemaId\" IS NULL) OR\n(\"WorkspaceSurveyPublicationId\" IS NULL AND \"SurveyTargetId\" IS NOT NULL AND \"PublishedSurveySchemaId\" IS NOT NULL)");
                         });
                 });
 
@@ -11405,8 +11419,13 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WorkspaceSurveyPublicationId", "TenantId", "FormDefinitionId")
                         .HasPrincipalKey("Id", "TenantId", "FormDefinitionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Coglatas.Domain.Entities.PublishedSurveySchema", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedSurveySchemaId", "TenantId", "SurveyTargetId", "FormDefinitionId", "FormVersionId")
+                        .HasPrincipalKey("Id", "TenantId", "SurveyTargetId", "FormDefinitionId", "FormVersionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyQuestionDraft", b =>

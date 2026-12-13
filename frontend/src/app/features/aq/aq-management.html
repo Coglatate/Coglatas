@@ -498,7 +498,18 @@
             (presetChanged)="editDraftTheme($event)" (customChanged)="editCustomDraftTheme($event.key, $event.value)"
             (saved)="saveQuestionDraft()">
             @for (target of designImageTargets(); track target.key) {
-              <app-aq-design-image-picker [targetId]="target.id" [projectId]="target.projectId" />
+              <app-aq-design-image-picker [targetId]="target.id" [projectId]="target.projectId"
+                [allowTargetSelection]="true" (headerSelected)="saveQuestionDraft(undefined, $event)" />
+              @if (savedEventHeader(); as saved) {
+                <app-aq-draft-header-preview [targetId]="target.id" [header]="saved.image" />
+                <button type="button" [disabled]="busy()" (click)="saveQuestionDraft(undefined, null)">
+                  {{ i18n.locale() === 'ja' ? '下書きからヘッダー画像を削除' : 'Remove header image from draft' }}
+                </button>
+              }
+              <app-aq-event-header-publication [targetId]="target.id" [targetVersionNo]="target.versionNo"
+                [draftRevision]="savedEventHeader()?.revision ?? 0" [hasDraft]="!!savedEventHeader()"
+                [hasPublishedHeader]="eventHeaderPublished()" [disabled]="busy()"
+                (changed)="onEventHeaderPublished(target.id, $event)" />
               <app-aq-appearance-settings [eventId]="id" [targetId]="target.id" [targetVersionNo]="target.versionNo" />
             }
           </app-aq-target-appearance-designer>
