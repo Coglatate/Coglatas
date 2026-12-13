@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
 import { AqEventFeedback } from './aq-event-feedback';
 
@@ -26,7 +26,7 @@ const response = (id: string, content: string) => ({
 });
 
 async function open(read: ReturnType<typeof vi.fn>) {
-  const clearers = new Map<string, () => void>();
+  const clearers = new Map<string, (reason?: ProtectedStateClearReason) => void>();
   let refresh = () => Promise.resolve();
   const eventScope = vi.fn().mockReturnValue(of({ id: 'event', title: 'Annual Event' }));
   const command = vi.fn().mockReturnValue(of({}));
@@ -37,7 +37,7 @@ async function open(read: ReturnType<typeof vi.fn>) {
       locale: () => 'en', localeTag: () => 'en-US', formatNumber: String, formatDateTime: String,
     } },
     { provide: RealtimeFacade, useValue: {
-      registerProtectedStateClearer: (key: string, callback: () => void) => {
+      registerProtectedStateClearer: (key: string, callback: (reason?: ProtectedStateClearReason) => void) => {
         clearers.set(key, callback);
         return () => clearers.delete(key);
       },
@@ -60,8 +60,8 @@ async function open(read: ReturnType<typeof vi.fn>) {
     TestBed.tick();
     harness.detectChanges();
   }
-  return { root, harness, command, picker, select, refresh: () => refresh(), clear: () => {
-    clearers.forEach(clear => clear());
+  return { root, harness, command, picker, select, refresh: () => refresh(), clear: (reason?: ProtectedStateClearReason) => {
+    clearers.forEach(clear => clear(reason));
     harness.detectChanges();
   } };
 }
@@ -165,4 +165,26 @@ it('keeps a pending Inbox mounted during an authorized catalogue reconnect and r
   harness.detectChanges();
   expect(root.querySelector('app-aq-feedback-inbox')).toBeNull();
   expect(root.textContent).not.toContain('Current response');
+});
+it('restores only the reauthorized selection after a same-actor boundary and forgets a prior actor selection', async () => {
+  const read = vi.fn((path: string) => path === catalogue
+    ? of({ items: [workspace('inside')] })
+    : of({ items: [response('inside', 'Visible only after authorized review')], unreadCount: 1 }));
+  const { root, select, harness, refresh, clear } = await open(read);
+  select('inside');
+
+  clear('authorization');
+  expect(root.querySelector('app-aq-feedback-inbox')).toBeNull();
+  expect(root.textContent).not.toContain('Visible only after authorized review');
+  await refresh();
+  harness.detectChanges();
+  TestBed.tick();
+  harness.detectChanges();
+  expect(root.textContent).toContain('Visible only after authorized review');
+
+  clear('session');
+  await refresh();
+  harness.detectChanges();
+  expect(root.querySelector('app-aq-feedback-inbox')).toBeNull();
+  expect(root.textContent).not.toContain('Visible only after authorized review');
 });

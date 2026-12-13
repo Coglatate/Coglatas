@@ -39,6 +39,7 @@ export class AqEventFeedback {
   private readonly destroy = inject(DestroyRef);
   private readonly i18n = inject(I18nService);
   private request?: Subscription;
+  private selectedPresentationId = '';
   protected readonly eventId = signal('');
   protected readonly event = signal<AqEventScope | null>(null);
   protected readonly presentations = signal<Presentation[]>([]);
@@ -52,8 +53,8 @@ export class AqEventFeedback {
 
   constructor() {
     const realtime = inject(RealtimeFacade);
-    this.destroy.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('event-feedback'), () => {
-      this.clear();
+    this.destroy.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('event-feedback'), reason => {
+      this.clear(reason === 'authorization' || reason === 'workspace');
       this.unavailable.set(true);
     }));
     this.destroy.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('event-feedback-catch-up'), () => this.load(true)));
@@ -86,7 +87,7 @@ export class AqEventFeedback {
             }
             this.event.set(event);
             this.acceptPage(page, eventId);
-            this.select(this.selected()?.id ?? '');
+            this.select(this.selectedPresentationId);
             this.unavailable.set(false);
           },
           error: () => {
@@ -119,7 +120,9 @@ export class AqEventFeedback {
   }
 
   protected select(id: string): void {
-    this.selected.set(this.presentations().find(item => item.id === id) ?? null);
+    const presentation = this.presentations().find(item => item.id === id) ?? null;
+    this.selectedPresentationId = presentation?.id ?? '';
+    this.selected.set(presentation);
   }
 
   private readPage(cursor?: string) {
@@ -137,7 +140,8 @@ export class AqEventFeedback {
     this.cursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
   }
 
-  private clear(): void {
+  private clear(keepSelection = false): void {
+    if (!keepSelection) this.selectedPresentationId = '';
     this.request?.unsubscribe();
     this.event.set(null);
     this.presentations.set([]);
