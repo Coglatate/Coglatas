@@ -87,8 +87,11 @@
                   }
                 </div>
                 <label>{{ copy.search }}
-                  <input #templateSearch type="search" [value]="search()" (input)="search.set(templateSearch.value)">
+                  <input #templateSearch type="search" maxlength="100" [value]="search()"
+                         (input)="search.set(templateSearch.value)" (keydown.enter)="searchTemplates($event)">
                 </label>
+                <button class="coglatas-button coglatas-button--secondary" type="button"
+                        [disabled]="phase === 'saving'" (click)="searchTemplates()">{{ copy.searchAction }}</button>
               </div>
               @if (libraryLoading()) { <p role="status">{{ copy.loading }}</p> }
               @if (libraryError()) {
@@ -103,11 +106,12 @@
               }
               @if (templatePage(); as page) {
                 <ul class="template-cards">
-                  @for (template of visibleTemplates(); track template.id) {
+                  @for (template of page.items; track template.id) {
                     <li class="template-card">
                       <div class="template-heading">
                         <svg lucideFileText aria-hidden="true"></svg>
                         <h3>{{ template.title }}</h3>
+                        @if (libraryScope() === 'all' && template.scope; as scope) { <span>{{ copy.scopes[scope] }}</span> }
                       </div>
                       <div class="template-actions">
                         <button class="coglatas-button coglatas-button--secondary" type="button"
@@ -141,7 +145,7 @@
                       }
                     </li>
                   } @empty {
-                    <li>{{ search().trim() ? copy.noMatches : copy.empty }}</li>
+                    <li>{{ appliedSearch() ? copy.noMatches : copy.empty }}</li>
                   }
                 </ul>
                 @if (page.nextCursor; as cursor) {

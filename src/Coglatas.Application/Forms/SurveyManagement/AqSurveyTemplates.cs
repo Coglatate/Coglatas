@@ -15,15 +15,37 @@ public sealed record AqTemplateVersionPreview(Guid Id, string Title, long Versio
 public sealed partial class AqSurveyManagementService
 {
     public async Task<Result<AqManagementPage<AqTemplateSummary>>> ListTemplatesAsync(
-        AqFormOwnerRequest owner, string? cursor, int pageSize, CancellationToken token)
+        AqFormOwnerRequest owner, string? cursor, int pageSize, CancellationToken token, string? search = null)
     {
-        var auth = await AuthorizeTemplateScopeAsync(owner, write: false, token);
-        if (!auth.IsSuccess)
-            return Failure<AqManagementPage<AqTemplateSummary>>(auth.ErrorDetail!);
+        var allLibraries = owner.ScopeType == "all";
+        var authorizationOwner = allLibraries ? owner with { ScopeType = "workspace" } : owner;
+        var authorization = await AuthorizeTemplateScopeAsync(authorizationOwner, write: false, token);
+        if (!authorization.IsSuccess)
+            return Failure<AqManagementPage<AqTemplateSummary>>(authorization.ErrorDetail!);
 
-        return await PageAsync<SurveyTemplate, AqTemplateSummary>(
-            row => row.Scope == auth.Value && row.ScopeId == owner.ScopeId && row.RetiredAtUtc == null,
-            owner.ScopeId, cursor, pageSize, ToTemplateSummary, token, $"survey-templates-{owner.ScopeType}");
+        var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (query.Length > 100)
+            return Invalid<AqManagementPage<AqTemplateSummary>>("Use at most 100 characters to search template titles.");
+
+        var actorId = currentUser.UserId!.Value;
+        var tenantId = currentTenant.TenantId;
+        var cursorContext = allLibraries ? $"survey-templates-all:{actorId:D}" : $"survey-templates-{owner.ScopeType}";
+        if (query.Length != 0)
+            cursorContext += $":{query}";
+
+        var page = await PageAsync<SurveyTemplate, AqTemplateSummary>(
+            row => row.RetiredAtUtc == null && (query.Length == 0 || row.Title.ToLower().Contains(query))
+                && (allLibraries
+                    ? (row.Scope == SurveyTemplateScope.Workspace && row.ScopeId == owner.ScopeId) ||
+                      (row.Scope == SurveyTemplateScope.Personal && row.ScopeId == actorId) ||
+                      (row.Scope == SurveyTemplateScope.Tenant && row.ScopeId == tenantId)
+                    : row.Scope == authorization.Value && row.ScopeId == owner.ScopeId),
+            owner.ScopeId, cursor, pageSize, ToTemplateSummary, token, cursorContext);
+        if (!page.IsSuccess)
+            return page;
+
+        var current = await AuthorizeTemplateScopeAsync(authorizationOwner, write: false, token);
+        return current.IsSuccess ? page : Failure<AqManagementPage<AqTemplateSummary>>(current.ErrorDetail!);
     }
 
     public async Task<Result<AqManagementPage<AqTemplateVersionSummary>>> ListTemplateVersionsAsync(
