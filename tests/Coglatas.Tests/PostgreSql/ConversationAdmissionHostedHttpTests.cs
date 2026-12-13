@@ -109,8 +109,14 @@ public sealed class ConversationAdmissionHostedHttpTests
             string? environmentName = null,
             bool enableDurableFeedbackExports = false,
             Action<WebApplication>? configureFixture = null,
-            FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable)
+            FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable,
+            string? sharedDurableFixtureRoot = null)
         {
+            if (sharedDurableFixtureRoot is not null &&
+                (!enableDurableFeedbackExports || !Path.IsPathFullyQualified(sharedDurableFixtureRoot) ||
+                 !Directory.Exists(sharedDurableFixtureRoot)))
+                throw new ArgumentException("A shared durable fixture root requires explicit isolated fixture ownership.",
+                    nameof(sharedDurableFixtureRoot));
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
             Directory.CreateDirectory(keyPath);
@@ -144,8 +150,8 @@ public sealed class ConversationAdmissionHostedHttpTests
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
             if (enableDurableFeedbackExports)
-                FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, temporaryRoot,
-                    feedbackExportCreationMode);
+                FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration,
+                    sharedDurableFixtureRoot ?? temporaryRoot, feedbackExportCreationMode);
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
