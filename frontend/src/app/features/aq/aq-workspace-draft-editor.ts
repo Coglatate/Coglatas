@@ -1,5 +1,6 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, WritableSignal, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
@@ -33,7 +34,7 @@ interface QuestionDraft {
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
-type DraftView = 'questions' | 'preview' | 'branching';
+type DraftView = 'questions' | 'preview' | 'branching' | 'settings';
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
 const QUESTION_HISTORY_LIMIT = 50;
@@ -43,7 +44,7 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
 @Component({
   selector: 'app-aq-workspace-draft-editor',
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
-  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, CdkDrag, CdkDropList],
+  imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, CdkDrag, CdkDropList],
   styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css'],
   templateUrl: './aq-workspace-draft-editor.html',
 })
@@ -52,6 +53,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly title = input.required<string>();
   readonly description = input<string | null>(null);
   readonly formVersionNo = input<number>();
+  readonly settings = input<TemplateRef<unknown>>();
   readonly canPublishFirstVersion = input(false);
   readonly closed = output();
   readonly published = output<number>();

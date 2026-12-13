@@ -87,22 +87,26 @@ describe('AQ workspace survey forms', () => {
   });
 
   function openEditorMetadata(command: ReturnType<typeof vi.fn>) {
-    const draft = { id: 'survey', title: 'Original', description: 'Instructions', versionNo: 1, canPublishFirstVersion: true };
+    const draft = { id: 'survey', title: 'Original', description: 'Instructions', versionNo: 1, canPublishFirstVersion: true, canReadHistory: true };
     const read = vi.fn().mockImplementation((path: string) => path.endsWith('/question-draft')
       ? of({ revision: 1, questions: [] })
       : of(draft));
     const fixture = render(read, command, undefined, 'edit', draft.id);
     const root: HTMLElement = fixture.nativeElement;
+    const view = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('nav button')]
+      .find(button => button.textContent?.trim() === name)!;
+    view('Settings').click();
+    fixture.detectChanges();
     root.querySelector<HTMLButtonElement>('[aria-label="Edit draft details · Original"]')!.click();
     fixture.detectChanges();
-    const form = root.querySelector('form')!;
+    const form = root.querySelector<HTMLFormElement>('.aq-form-settings form')!;
     const change = (field: 'input' | 'textarea', value: string) => {
-      const control = root.querySelector(field)!;
+      const control = root.querySelector('.aq-form-settings ' + field) as HTMLInputElement | HTMLTextAreaElement;
       control.value = value;
       control.dispatchEvent(new Event('input'));
       fixture.detectChanges();
     };
-    return { draft, read, fixture, root, form, change,
+    return { draft, read, fixture, root, form, change, view,
       dirty: () => fixture.componentInstance.hasUnsavedChanges(),
       submit: () => form.dispatchEvent(new Event('submit', { cancelable: true })) };
   }
@@ -128,6 +132,23 @@ describe('AQ workspace survey forms', () => {
     expect(warnsBeforeUnload()).toBe(false);
   });
 
+  it('keeps the Settings editor mounted across views and exposes authorized version history', () => {
+    const { change, dirty, fixture, form, root, view } = openEditorMetadata(vi.fn());
+    const settings = root.querySelector<HTMLElement>('section[aria-label="Settings"]')!;
+    expect(settings.hidden).toBe(false);
+    expect(settings.querySelector('app-aq-form-history')).not.toBeNull();
+    change('textarea', 'Keep across views');
+    view('Questions').click();
+    fixture.detectChanges();
+    expect(settings.hidden).toBe(true);
+    expect(dirty()).toBe(true);
+    view('Settings').click();
+    fixture.detectChanges();
+    expect(settings.hidden).toBe(false);
+    expect(settings.querySelector('form')).toBe(form);
+    expect(form.querySelector('textarea')?.value).toBe('Keep across views');
+  });
+
   it('protects pending metadata saves and applies a confirmed receipt without recreating the question editor', () => {
     const pending = new Subject();
     const { change, dirty, draft, submit, fixture, root, read } = openEditorMetadata(vi.fn().mockReturnValue(pending));
@@ -144,7 +165,7 @@ describe('AQ workspace survey forms', () => {
     expect(read.mock.calls.filter(([path]) => path === 'workspaces/workspace/survey-forms/survey')).toHaveLength(1);
     root.querySelector<HTMLButtonElement>('[aria-label="Edit draft details · Saved title"]')!.click();
     fixture.detectChanges();
-    expect(root.querySelector('textarea')?.value).toBe('');
+    expect(root.querySelector<HTMLTextAreaElement>('.aq-form-settings textarea')?.value).toBe('');
     change('textarea', 'Updated instructions');
     expect(dirty()).toBe(true);
   });
