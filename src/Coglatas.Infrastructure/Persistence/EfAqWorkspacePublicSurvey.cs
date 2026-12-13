@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
@@ -10,7 +11,72 @@ namespace Coglatas.Infrastructure.Persistence;
 public sealed partial class EfAqPublicSurveyStore
 {
     public Task<AqWorkspacePublicSurvey?> ReadWorkspaceSurveyAsync(string codeDigest, CancellationToken cancellationToken) =>
-        InPublicScopeAsync(codeDigest, PublicEntry.WorkspaceSurvey, FindWorkspaceSurveyAsync, cancellationToken);
+        InPublicScopeAsync(codeDigest, PublicEntry.WorkspaceSurvey, async (code, token) =>
+        {
+            var survey = await FindWorkspaceSurveyAsync(code, token);
+            if (survey is null)
+                return null;
+            var header = await FindAuthorizedWorkspaceHeaderAsync(code, null, token);
+            return header is null ? survey : survey with
+            {
+                HeaderImage = new AqPublicHeaderImage(header.Id, header.IsDecorative, header.AlternativeText,
+                    char.ToLowerInvariant(header.Placement.ToString()[0]) + header.Placement.ToString()[1..])
+            };
+        }, cancellationToken);
+
+    public Task<byte[]?> ReadWorkspaceSurveyHeaderAsync(string codeDigest, Guid headerId, CancellationToken cancellationToken) =>
+        InPublicScopeAsync(codeDigest, PublicEntry.WorkspaceSurvey, async (code, token) =>
+        {
+            var approved = await FindAuthorizedWorkspaceHeaderAsync(code, headerId, token);
+            if (approved is null)
+                return null;
+
+            // Read the bytes through the same live publication and source predicates
+            // after the remaining source and publisher checks have completed.
+            var bytes = await CurrentWorkspaceHeaders(code).Where(header => header.Id == approved.Id)
+                .Select(header => header.Representation).SingleOrDefaultAsync(token);
+            return bytes is { Length: > 0 and <= SurveyPublishedHeader.MaximumRepresentationSize } &&
+                   Convert.ToHexStringLower(SHA256.HashData(bytes)) == approved.RepresentationDigest ? bytes : null;
+        }, cancellationToken);
+
+    private async Task<WorkspaceHeaderAdmission?> FindAuthorizedWorkspaceHeaderAsync(
+        PublicCodeBinding code, Guid? headerId, CancellationToken token)
+    {
+        var candidates = CurrentWorkspaceHeaders(code);
+        if (headerId is { } id)
+            candidates = candidates.Where(header => header.Id == id);
+        var row = await candidates.Select(header => new WorkspaceHeaderAdmission(header.Id, header.WorkspaceId,
+            header.SourceFileObjectId, header.SourceFileVersionId, header.SourceContentSha256, header.RepresentationSha256,
+            header.AuthorizedByUserId, header.IsDecorative, header.AlternativeText, header.Placement)).SingleOrDefaultAsync(token);
+        if (row is null || !await workspaceAuthorization.CanManageWorkspace(row.Actor, row.WorkspaceId, token))
+            return null;
+
+        var version = await files.GetFileVersionAsync(code.TenantId, row.FileId, row.FileVersionId, token);
+        return version is not { SizeBytes: >= 8 and <= SurveyPublishedHeader.MaximumRepresentationSize,
+            ContentType: "image/png" or "image/jpeg" } ||
+            (version.HashSha256 is { } sourceDigest &&
+             !string.Equals(sourceDigest, row.SourceDigest, StringComparison.OrdinalIgnoreCase))
+                ? null : row;
+    }
+
+    private IQueryable<SurveyPublishedHeader> CurrentWorkspaceHeaders(PublicCodeBinding code) =>
+        from publication in CurrentWorkspacePublications(code)
+        join definition in context.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals definition.Id
+        join header in context.Set<SurveyPublishedHeader>().AsNoTracking() on publication.Id equals header.WorkspaceSurveyPublicationId
+        join file in context.FileObjects.AsNoTracking() on header.SourceFileObjectId equals file.Id
+        where header.RevokedAtUtc == null && header.FormDefinitionId == definition.Id &&
+              header.FormVersionId == publication.FormVersionId && header.WorkspaceId == definition.WorkspaceId &&
+              file.Status == FileObjectStatus.Active && file.DeletedAt == null && file.WorkspaceId == header.WorkspaceId &&
+              file.Classification == header.SourceClassification && file.SharingVersion == header.SourceSharingVersion &&
+              context.Attachments.Any(attachment => attachment.FileObjectId == file.Id &&
+                  attachment.WorkspaceId == header.WorkspaceId && attachment.OwnerType == AttachmentOwnerType.Workspace &&
+                  attachment.OwnerId == header.WorkspaceId && attachment.DeletedAt == null &&
+                  (attachment.ScanStatus == FileScanStatus.Clean || attachment.ScanStatus == FileScanStatus.Skipped))
+        select header;
+
+    private sealed record WorkspaceHeaderAdmission(Guid Id, Guid WorkspaceId, Guid FileId, Guid FileVersionId,
+        string SourceDigest, string RepresentationDigest, Guid Actor, bool IsDecorative, string AlternativeText,
+        FormDesignImagePlacement Placement);
 
     public async Task<AqPublicCommandResult> SubmitWorkspaceSurveyAsync(string codeDigest, string entryKeyDigest,
         Func<AqWorkspacePublicSurvey, SubmissionIdempotency?, AqPublicWriteDecision> decide,
@@ -63,7 +129,19 @@ public sealed partial class EfAqPublicSurveyStore
 
     private async Task<AqWorkspacePublicSurvey?> FindWorkspaceSurveyAsync(PublicCodeBinding code, CancellationToken token)
     {
-        var scope = await (from entry in context.SurveyPublicCodes.AsNoTracking()
+        var scope = await (from publication in CurrentWorkspacePublications(code)
+                           join definition in context.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals definition.Id
+                           select new { Publication = publication, Definition = definition }).SingleOrDefaultAsync(token);
+        if (scope is null)
+            return null;
+
+        var version = await context.FormVersions.AsNoTracking().Include(row => row.Fields)
+            .SingleOrDefaultAsync(row => row.Id == scope.Publication.FormVersionId && row.FormDefinitionId == scope.Definition.Id, token);
+        return version is null ? null : new AqWorkspacePublicSurvey(scope.Publication, scope.Definition, version);
+    }
+
+    private IQueryable<WorkspaceSurveyPublication> CurrentWorkspacePublications(PublicCodeBinding code) =>
+                           from entry in context.SurveyPublicCodes.AsNoTracking()
                            join publication in context.WorkspaceSurveyPublications.AsNoTracking()
                                on entry.WorkspaceSurveyPublicationId equals publication.Id
                            join definition in context.FormDefinitions.AsNoTracking() on publication.FormDefinitionId equals definition.Id
@@ -73,14 +151,7 @@ public sealed partial class EfAqPublicSurveyStore
                                  definition.Purpose == FormPurpose.Survey && definition.Status != FormStatus.Archived &&
                                  definition.DeletedAt == null && workspace.DeletedAt == null && workspace.Status == WorkspaceStatus.Active &&
                                  tenant.Status == TenantStatus.Active && tenant.DeletedAt == null
-                           select new { Publication = publication, Definition = definition }).SingleOrDefaultAsync(token);
-        if (scope is null)
-            return null;
-
-        var version = await context.FormVersions.AsNoTracking().Include(row => row.Fields)
-            .SingleOrDefaultAsync(row => row.Id == scope.Publication.FormVersionId && row.FormDefinitionId == scope.Definition.Id, token);
-        return version is null ? null : new AqWorkspacePublicSurvey(scope.Publication, scope.Definition, version);
-    }
+                           select publication;
 
     private Task<int> LockWorkspaceSubmissionAuthorityAsync(PublicCodeBinding code, CancellationToken token) =>
         context.Database.ExecuteSqlInterpolatedAsync($"""

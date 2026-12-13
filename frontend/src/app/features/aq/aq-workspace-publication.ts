@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { forkJoin, Observable, throwIfEmpty } from 'rxjs';
+import { catchError, forkJoin, Observable, of, throwError, throwIfEmpty } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, Page, aqSegment } from './aq-api';
@@ -11,6 +11,7 @@ interface Publication {
   formVersionId?: string | null;
   versionNo: number;
   receptionOpen: boolean;
+  headerImageRef?: string | null;
   hasActivePublicCode: boolean;
   receptionOpensAtUtc?: string | null;
   receptionClosesAtUtc?: string | null;
@@ -25,6 +26,14 @@ export interface AqPublicationReviewRecovery {
 interface QuestionVersion { id: string; versionNo: number }
 interface QuestionVersionDetail extends QuestionVersion {
   fields: { fieldKey: string; label: string; required: boolean; options?: { optionKey: string; label: string }[] | null }[];
+}
+interface HeaderReview {
+  reviewDigest: string;
+  imageBase64: string;
+  contentType: 'image/webp';
+  isDecorative: boolean;
+  alternativeText?: string | null;
+  placement: 'start' | 'center' | 'end';
 }
 interface RotatedCode { versionNo: number; state: string }
 
@@ -41,6 +50,12 @@ const copy = {
     review: 'Activate this question version, then issue a response link to share the survey.',
     reviewReplacement: 'The current response link will lead to this version. Existing responses retain their original question versions.',
     confirm: 'Confirm publication', cancel: 'Cancel',
+    reviewHeader: 'Review header image', headerReview: 'Public header image',
+    headerUnavailable: 'No header image is available for publication review.',
+    headerApproval: 'Anyone with access to the published survey can see this image.',
+    confirmHeader: 'Confirm publication with image', removeHeader: 'Revoke published header image',
+    removeHeaderReview: 'This stops future delivery of the image through the survey.',
+    confirmRemoveHeader: 'Confirm image revocation',
     issue: 'Issue response link', rotate: 'Replace response link',
     reviewIssue: 'Create a public URL and QR code for this survey.',
     reviewRotation: 'Replacing the link invalidates the existing URL and any QR codes already distributed.',
@@ -69,6 +84,12 @@ const copy = {
     review: 'この設問の版を公開し、共有するための回答リンクを発行してください。',
     reviewReplacement: '現在の回答リンクでこの版が表示されます。既存の回答には回答時の設問の版が保持されます。',
     confirm: '公開を確定', cancel: 'キャンセル',
+    reviewHeader: 'ヘッダー画像を確認', headerReview: '公開用ヘッダー画像',
+    headerUnavailable: '公開前に確認できるヘッダー画像がありません。',
+    headerApproval: '公開アンケートにアクセスできるすべての人にこの画像が表示されます。',
+    confirmHeader: '画像を含めて公開を確定', removeHeader: '公開ヘッダー画像を取り消す',
+    removeHeaderReview: 'アンケートからこの画像を新たに取得できなくなります。',
+    confirmRemoveHeader: '画像公開の取り消しを確定',
     issue: '回答リンクを発行', rotate: '回答リンクを更新',
     reviewIssue: 'このアンケートの公開URLとQRコードを発行します。',
     reviewRotation: 'リンクを更新すると、配布済みのURLとQRコードは無効になります。',
@@ -139,6 +160,11 @@ const copy = {
               </button>
             }
           }
+          @if (current.headerImageRef) {
+            <button type="button" [disabled]="busy() || failed()" (click)="beginReview('revokeHeader')">
+              {{ labels().removeHeader }}
+            </button>
+          }
         </div>
         @if (review(); as action) {
           <div class="aq-publication-review">
@@ -154,10 +180,28 @@ const copy = {
                   </li>
                 }
               </ol>
-              @if (version.id !== current.formVersionId) {
+              <button type="button" [disabled]="busy() || failed()" (click)="requestHeaderReview(version.id)">
+                {{ labels().reviewHeader }}
+              </button>
+              @if (headerUnavailable()) { <p role="status">{{ labels().headerUnavailable }}</p> }
+              @if (reviewedHeader(); as image) {
+                <h5>{{ labels().headerReview }}</h5>
+                <img class="aq-publication-header-image" [attr.data-placement]="image.placement"
+                  [src]="'data:image/webp;base64,' + image.imageBase64" [alt]="image.isDecorative ? '' : (image.alternativeText ?? '')" />
+                <p>{{ labels().headerApproval }}</p>
+                <button type="button" [disabled]="busy() || failed()" (click)="confirm('publish', current, image)">
+                  {{ labels().confirmHeader }}
+                </button>
+              }
+              @if (!reviewedHeader() && version.id !== current.formVersionId) {
                 <p>{{ current.hasActivePublicCode ? labels().reviewReplacement : labels().review }}</p>
                 <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">{{ labels().confirm }}</button>
               }
+            } @else if (action === 'revokeHeader') {
+              <p>{{ labels().removeHeaderReview }}</p>
+              <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">
+                {{ labels().confirmRemoveHeader }}
+              </button>
             } @else if (action === 'entry') {
               <p>{{ current.hasActivePublicCode ? labels().reviewRotation : labels().reviewIssue }}</p>
               <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">
@@ -167,7 +211,7 @@ const copy = {
               <p>{{ current.receptionOpen ? labels().reviewClose : labels().reviewReopen }}</p>
               <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">{{ labels().confirmReception }}</button>
             }
-            <button type="button" [disabled]="busy()" (click)="review.set(null)">{{ labels().cancel }}</button>
+            <button type="button" [disabled]="busy()" (click)="beginReview(null)">{{ labels().cancel }}</button>
           </div>
         }
         @if (showShare() && current.hasActivePublicCode && !failed()) {
@@ -224,8 +268,10 @@ export class AqWorkspacePublication {
   });
   protected readonly selected = signal('');
   protected readonly nextCursor = signal<string | null>(null);
-  protected readonly review = signal<'publish' | 'entry' | 'reception' | null>(null);
+  protected readonly review = signal<'publish' | 'entry' | 'reception' | 'revokeHeader' | null>(null);
   protected readonly reviewedVersion = signal<QuestionVersionDetail | null>(null);
+  protected readonly reviewedHeader = signal<HeaderReview | null>(null);
+  protected readonly headerUnavailable = signal(false);
   protected readonly showShare = signal(false);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -256,7 +302,7 @@ export class AqWorkspacePublication {
     this.publication.set(null);
     this.windowInvalid.set(false);
     this.showShare.set(false);
-    this.review.set(null);
+    this.beginReview(null);
     this.run(forkJoin({
       publication: this.api.read<Publication>(this.path()),
       versions: this.api.read<Page<QuestionVersion>>(this.formPath() + '/versions'),
@@ -305,7 +351,7 @@ export class AqWorkspacePublication {
 
   protected chooseVersion(versionId: string): void {
     this.selected.set(versionId);
-    this.review.set(null);
+    this.beginReview(null);
   }
 
   protected reviewVersion(): void {
@@ -320,8 +366,26 @@ export class AqWorkspacePublication {
     });
   }
 
-  protected beginReview(action: 'entry' | 'reception' | null): void {
+  protected requestHeaderReview(formVersionId: string): void {
+    if (this.busy() || this.failed() || this.reviewedVersion()?.id !== formVersionId) return;
+    this.reviewedHeader.set(null);
+    this.headerUnavailable.set(false);
+    const path = this.path();
+    const result = this.api.read<HeaderReview>(path + '/header-review', { formVersionId }).pipe(
+      catchError(error => normalizeApiError(error).httpStatus === 404 ? of(null) : throwError(() => error)),
+    );
+    this.run(result, image => {
+      if (this.path() !== path || this.reviewedVersion()?.id !== formVersionId) return;
+      if (image?.contentType === 'image/webp' && /^[a-z0-9_-]{32,1024}$/i.test(image.reviewDigest) &&
+          /^[a-z0-9+/]+={0,2}$/i.test(image.imageBase64)) this.reviewedHeader.set(image);
+      else this.headerUnavailable.set(true);
+    });
+  }
+
+  protected beginReview(action: 'entry' | 'reception' | 'revokeHeader' | null): void {
     this.reviewedVersion.set(null);
+    this.reviewedHeader.set(null);
+    this.headerUnavailable.set(false);
     this.review.set(action);
   }
 
@@ -334,19 +398,29 @@ export class AqWorkspacePublication {
     });
   }
 
-  protected confirm(action: 'publish' | 'entry' | 'reception', current: Publication): void {
+  protected confirm(action: 'publish' | 'entry' | 'reception' | 'revokeHeader', current: Publication, header?: HeaderReview): void {
     if (this.failed() || this.busy() || this.review() !== action || this.publication() !== current) return;
-    this.review.set(null);
     const expectedVersionNo = current.versionNo;
     if (action === 'publish') {
       const formVersionId = this.selected();
-      if (this.reviewedVersion()?.id !== formVersionId || formVersionId === current.formVersionId) return;
-      this.run(this.api.command<Publication>('PUT', this.path(), { formVersionId, expectedVersionNo }), this.setCurrent);
+      if (this.reviewedVersion()?.id !== formVersionId ||
+          (header ? this.reviewedHeader() !== header : formVersionId === current.formVersionId)) return;
+      this.beginReview(null);
+      this.run(this.api.command<Publication>('PUT', this.path(), {
+        formVersionId, expectedVersionNo, ...(header ? { headerReviewDigest: header.reviewDigest } : {}),
+      }), this.setCurrent);
+    } else if (action === 'revokeHeader') {
+      if (!current.headerImageRef) return;
+      this.beginReview(null);
+      this.run(this.api.command<Publication>('DELETE', this.path() + '/header?' +
+        new URLSearchParams({ expectedVersionNo: String(expectedVersionNo) }), null), this.setCurrent);
     } else if (action === 'reception') {
+      this.beginReview(null);
       this.run(this.api.command<Publication>('PATCH', this.path() + '/reception', {
         expectedVersionNo, receptionOpen: !current.receptionOpen,
       }), this.setCurrent);
     } else {
+      this.beginReview(null);
       this.run(this.api.command<RotatedCode>('POST', this.path() + '/public-code/rotate', { expectedVersionNo }), value => {
         this.setCurrent({ ...current, versionNo: value.versionNo, hasActivePublicCode: value.state === 'active' });
         this.showShare.set(true);

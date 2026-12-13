@@ -16,6 +16,17 @@
     <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
   }
   @if (survey(); as form) {
+    @if (form.headerImage; as image) {
+      @if (headerImageUrl(); as source) {
+        @if (unavailableHeader() !== source) {
+          <img class="aq-respondent-header-image" [attr.data-placement]="image.placement"
+            [src]="source" [alt]="image.isDecorative ? '' : (image.alternativeText ?? '')"
+            (error)="unavailableHeader.set(source)" />
+        } @else if (!image.isDecorative) {
+          <p role="status">{{ image.alternativeText || headerUnavailableCopy() }}</p>
+        }
+      }
+    }
     @if (form.descriptionMarkdown; as description) {
       <app-aq-description [source]="description" />
     }

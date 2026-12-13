@@ -47,6 +47,26 @@ describe('AqPublicSurvey', () => {
     TestBed.resetTestingModule();
   });
 
+  it('renders the publication image through the public code and retains alt text when delivery is revoked', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: {
+      ...survey, headerImage: { id: 'published-image', isDecorative: false, alternativeText: 'School crest', placement: 'end' },
+    } });
+    fixture.detectChanges();
+    const dom = fixture.nativeElement as HTMLElement;
+    const image = dom.querySelector<HTMLImageElement>('.aq-respondent-header-image')!;
+    expect(image.getAttribute('src')).toBe('/api/v1/public/surveys/survey-code/header/published-image');
+    expect(image.getAttribute('alt')).toBe('School crest');
+    expect(image.dataset['placement']).toBe('end');
+
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(dom.querySelector('.aq-respondent-header-image')).toBeNull();
+    expect(dom.textContent).toContain('School crest');
+    expect(dom.querySelector('form')).not.toBeNull();
+  });
+
   it('submits an anonymous answer with antiforgery and records a marker after the receipt', () => {
     const fixture = TestBed.createComponent(AqPublicSurvey);
     const http = TestBed.inject(HttpTestingController);

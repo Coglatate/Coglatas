@@ -36,7 +36,9 @@ public sealed partial class AqSurveyManagementService(
     IFileActivityService fileActivity,
     IWorkspaceAuthorizationService workspaces,
     IUserSessionService sessions,
-    AqTestPublicationPolicy testPublications)
+    AqTestPublicationPolicy testPublications,
+    IAqPublishedHeaderNormalizer headerNormalizer,
+    IAqHeaderReviewCodec headerReviews)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";

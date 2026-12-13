@@ -5,6 +5,7 @@ using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,9 @@ public sealed partial class EfAqPublicSurveyStore(
     ICurrentTenantAccessor currentTenant,
     IAqPublicProjectionCodec codec,
     IClock clock,
-    ISurveyFeedbackInvalidation invalidation) : IAqPublicSurveyStore, IAqWorkspacePublicSurveyStore
+    ISurveyFeedbackInvalidation invalidation,
+    IFileRepository files,
+    IWorkspaceAuthorizationService workspaceAuthorization) : IAqPublicSurveyStore, IAqWorkspacePublicSurveyStore
 {
     public Task<AqPublicProgram?> ReadProgramAsync(
         string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken, AqProgramFilters? filters = null) =>

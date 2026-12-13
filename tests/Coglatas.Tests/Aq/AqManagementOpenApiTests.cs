@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(95, operations.Length);
+        Assert.Equal(97, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -65,6 +65,12 @@ public sealed class AqManagementOpenApiTests
         var publishWorkspaceRequest = JsonSchema(root, publishWorkspace.GetProperty("requestBody"));
         Assert.True(publishWorkspaceRequest.TryGetProperty("formVersionId", out _));
         Assert.True(publishWorkspaceRequest.TryGetProperty("expectedVersionNo", out _));
+        Assert.True(publishWorkspaceRequest.TryGetProperty("headerReviewDigest", out _));
+        Assert.True(workspacePublicationData.TryGetProperty("headerImageRef", out _));
+        var headerReviewPath = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/header-review");
+        var headerReview = EnvelopeData(root, headerReviewPath.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(headerReview.TryGetProperty("reviewDigest", out _));
+        Assert.True(headerReview.TryGetProperty("imageBase64", out _));
         var reception = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/reception").GetProperty("patch");
         Assert.True(reception.GetProperty("responses").TryGetProperty("409", out _));
         Assert.True(JsonSchema(root, reception.GetProperty("requestBody")).TryGetProperty("receptionOpen", out _));

@@ -25,6 +25,7 @@ export const suites = Object.freeze({
   'workspace-survey': Object.freeze([
     'publishes and runs a Workspace Survey through the public response and CSV lifecycle',
     'follows published conditional Workspace Survey routes and drops abandoned answers',
+    'reviews and revokes a published Workspace Survey header image',
   ]),
 });
 
@@ -94,6 +95,7 @@ const suiteCheckpoints = Object.freeze({
     'save-metadata', 'author-questions', 'distribute', 'submit-public', 'view-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception',
     'publish-branch-version', 'complete-long-branch', 'change-path-and-complete-short-branch',
+    'review-header-draft', 'publish-header', 'render-header', 'revoke-header',
   ],
   authoring: [
     'first-use-authenticate', 'first-use-invitation', 'first-use-workspace', 'first-use-project',

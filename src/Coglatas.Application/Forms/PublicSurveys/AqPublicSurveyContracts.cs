@@ -64,7 +64,10 @@ public sealed record AqPublicForm(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicAttempt? Attempt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BranchSnapshot = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BranchSnapshot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicHeaderImage? HeaderImage = null);
+
+public sealed record AqPublicHeaderImage(Guid Id, bool IsDecorative, string AlternativeText, string Placement);
 
 public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
     string ActionText, string Font, string Radius, string Spacing);
@@ -100,11 +103,13 @@ public sealed record AqPublicWritePlan(
 
 public sealed record AqPublicWriteDecision(AqPublicCommandResult Result, AqPublicWritePlan? Plan = null);
 
-public sealed record AqWorkspacePublicSurvey(WorkspaceSurveyPublication Publication, FormDefinition Definition, FormVersion Version);
+public sealed record AqWorkspacePublicSurvey(WorkspaceSurveyPublication Publication, FormDefinition Definition, FormVersion Version,
+    AqPublicHeaderImage? HeaderImage = null);
 
 public interface IAqWorkspacePublicSurveyStore
 {
     Task<AqWorkspacePublicSurvey?> ReadWorkspaceSurveyAsync(string codeDigest, CancellationToken cancellationToken);
+    Task<byte[]?> ReadWorkspaceSurveyHeaderAsync(string codeDigest, Guid headerId, CancellationToken cancellationToken);
 
     Task<AqPublicCommandResult> SubmitWorkspaceSurveyAsync(string codeDigest, string entryKeyDigest,
         Func<AqWorkspacePublicSurvey, SubmissionIdempotency?, AqPublicWriteDecision> decide,

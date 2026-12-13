@@ -86,6 +86,49 @@ describe('Workspace Survey public lifecycle', () => {
     expect(dom.textContent).toContain('回答の受付を終了しました。');
   });
 
+  it('publishes the reviewed image explicitly and revokes it using the latest revision', () => {
+    const headerReviewDigest = 'CfDJ8Example_Protected-ReviewToken';
+    const current = { formVersionId: 'version', versionNo: 4, receptionOpen: true, hasActivePublicCode: true };
+    const read = vi.fn((path: string) => {
+      if (path === root) return of(current);
+      if (path === 'forms/form/versions') return of(versions);
+      if (path === 'forms/form/versions/version') return of({ ...versions.items[0], fields: [] });
+      if (path === root + '/header-review') return of({
+        reviewDigest: headerReviewDigest, contentType: 'image/webp', imageBase64: 'AA==',
+        placement: 'end', isDecorative: false, alternativeText: 'School crest',
+      });
+      return of({ items: [] });
+    });
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ ...current, versionNo: 5, headerImageRef: 'image' }))
+      .mockReturnValueOnce(of({ ...current, versionNo: 6 }));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read, command } }] });
+    const fixture = TestBed.createComponent(AqWorkspacePublication);
+    fixture.componentRef.setInput('formId', 'form');
+    const dom = fixture.nativeElement as HTMLElement;
+    const click = (name: string) => {
+      [...dom.querySelectorAll('button')].find(button => button.textContent?.trim() === name)!.click();
+      fixture.detectChanges();
+    };
+    fixture.detectChanges();
+
+    click('選択した版を確認');
+    click('ヘッダー画像を確認');
+    expect(read).toHaveBeenCalledWith(root + '/header-review', { formVersionId: 'version' });
+    expect(dom.querySelector('img[alt="School crest"]')?.getAttribute('src')).toBe('data:image/webp;base64,AA==');
+    expect(command).not.toHaveBeenCalled();
+
+    click('画像を含めて公開を確定');
+    expect(command).toHaveBeenNthCalledWith(1, 'PUT', root, { formVersionId: 'version', expectedVersionNo: 4, headerReviewDigest });
+    expect(dom.querySelector('img[alt="School crest"]')).toBeNull();
+
+    click('公開ヘッダー画像を取り消す');
+    expect(command).toHaveBeenCalledTimes(1);
+    click('画像公開の取り消しを確定');
+    expect(command).toHaveBeenNthCalledWith(2, 'DELETE', root + '/header?expectedVersionNo=5', null);
+    expect(dom.textContent).not.toContain('公開ヘッダー画像を取り消す');
+  });
+
   it('saves a reviewed UTC reception window and keeps the manual control independent', () => {
     const current = { formVersionId: 'version', versionNo: 4, receptionOpen: true, hasActivePublicCode: true };
     const command = vi.fn().mockReturnValue(of({ ...current, versionNo: 5, receptionReason: 'notStarted',

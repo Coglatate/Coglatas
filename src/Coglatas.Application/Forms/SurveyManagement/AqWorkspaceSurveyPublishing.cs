@@ -2,13 +2,15 @@ using Coglatas.Application.Common;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using System.Text.Json.Serialization;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqWorkspaceSurveyPublication(
     Guid? FormVersionId, long VersionNo, bool ReceptionOpen, bool HasActivePublicCode,
-    DateTimeOffset? ReceptionOpensAtUtc = null, DateTimeOffset? ReceptionClosesAtUtc = null, string? ReceptionReason = null);
-public sealed record AqWorkspaceSurveyPublishRequest(Guid FormVersionId, long? ExpectedVersionNo);
+    DateTimeOffset? ReceptionOpensAtUtc = null, DateTimeOffset? ReceptionClosesAtUtc = null, string? ReceptionReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HeaderImageRef = null);
+public sealed record AqWorkspaceSurveyPublishRequest(Guid FormVersionId, long? ExpectedVersionNo, string? HeaderReviewDigest = null);
 public sealed record AqWorkspaceSurveyReceptionWindow(DateTimeOffset? OpensAtUtc, DateTimeOffset? ClosesAtUtc);
 public sealed record AqWorkspaceSurveyReceptionRequest(bool? ReceptionOpen, long ExpectedVersionNo,
     AqWorkspaceSurveyReceptionWindow? Window = null);
@@ -48,6 +50,23 @@ public sealed partial class AqSurveyManagementService
                 return NotFound<AqWorkspaceSurveyPublication>();
 
             var (workspace, form) = owner.Value;
+            PreparedWorkspaceHeader? prepared = null;
+            if (request.HeaderReviewDigest is { } headerReview)
+            {
+                var digest = headerReviews.Unprotect(headerReview, clock.UtcNow);
+                if (digest is null)
+                    return Conflict<AqWorkspaceSurveyPublication>("Review the current header representation before publishing it.");
+                prepared = await PrepareWorkspaceHeaderAsync(workspace, form, version, publication, token);
+                if (prepared?.ReviewDigest != digest)
+                    return Conflict<AqWorkspaceSurveyPublication>("Review the current header representation before publishing it.");
+            }
+
+            if (publication is not null && await FindWorkspaceHeaderAsync(publication.Id, token) is { } previous)
+            {
+                previous.Revoke(clock.UtcNow);
+                await store.FlushAsync(token);
+            }
+
             if (publication is null)
             {
                 publication = WorkspaceSurveyPublication.Publish(workspace, form, version);
@@ -58,6 +77,22 @@ public sealed partial class AqSurveyManagementService
                 publication.SelectVersion(expectedVersionNo, form, version);
             }
 
+            Guid? headerImageRef = null;
+            if (prepared is not null)
+            {
+                var header = SurveyPublishedHeader.Approve(publication, workspace, prepared.Asset, prepared.SourceVersionId,
+                    prepared.SourceSharingVersion, prepared.SourceClassification, prepared.Content, currentUser.UserId!.Value,
+                    clock.UtcNow);
+                store.Add(header);
+                headerImageRef = header.Id;
+                await AuditAsync(currentUser.UserId!.Value, "aq.workspace.header.approve", formId, token,
+                    new Dictionary<string, object?>
+                    {
+                        ["headerRef"] = header.Id, ["formVersionId"] = version.Id, ["publicationRevision"] = publication.VersionNo,
+                        ["representationDigest"] = header.RepresentationSha256
+                    });
+            }
+
             await AuditAsync(currentUser.UserId!.Value, WorkspacePublicationAction, formId, token,
                 new Dictionary<string, object?>
                 {
@@ -65,7 +100,7 @@ public sealed partial class AqSurveyManagementService
                     ["versionNo"] = publication.VersionNo,
                     ["questionVersionNo"] = version.Number,
                 });
-            return Success(await ToWorkspacePublicationAsync(publication, token));
+            return Success(await ToWorkspacePublicationAsync(publication, token, readHeader: false, headerImageRef));
         }, cancellationToken);
 
     public Task<Result<AqWorkspaceSurveyPublication>> SetWorkspaceSurveyReceptionAsync(
@@ -184,9 +219,10 @@ public sealed partial class AqSurveyManagementService
     }
 
     private async Task<AqWorkspaceSurveyPublication> ToWorkspacePublicationAsync(
-        WorkspaceSurveyPublication publication, CancellationToken token) =>
+        WorkspaceSurveyPublication publication, CancellationToken token, bool readHeader = true, Guid? headerImageRef = null) =>
         new(publication.FormVersionId, publication.VersionNo, publication.IsReceptionOpen,
             await FindWorkspaceCodeAsync(publication.Id, token) is not null,
             publication.ReceptionOpensAtUtc, publication.ReceptionClosesAtUtc,
-            AqPublicSurveyService.WorkspaceReceptionReason(publication.ReceptionAt(clock.UtcNow)));
+            AqPublicSurveyService.WorkspaceReceptionReason(publication.ReceptionAt(clock.UtcNow)),
+            readHeader ? (await FindWorkspaceHeaderAsync(publication.Id, token))?.Id : headerImageRef);
 }

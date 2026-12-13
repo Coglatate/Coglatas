@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 79),
+        (typeof(AqSurveyManagementController), 81),
         (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -209,6 +209,16 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.True(branchPublication.GetProperty("authenticatedUserRequired").GetBoolean());
             Assert.Equal("ENDPOINT", branchPublication.GetProperty("policySource").GetString());
 
+            foreach (var (segment, method) in new[] { ("header-review", "GET"), ("header", "DELETE") })
+            {
+                var headerManagement = Assert.Single(protectedHttp, row =>
+                    row.GetProperty("normalizedPath").GetString() == $"/api/v1/core/forms/{{formId}}/workspace-publication/{segment}" &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.Equal(typeof(AqSurveyManagementController).FullName, headerManagement.GetProperty("controller").GetString());
+                Assert.False(headerManagement.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(headerManagement.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Equal("ENDPOINT", headerManagement.GetProperty("policySource").GetString());
+            }
             var workspaceHeaderCandidate = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() ==
                     "/api/v1/core/forms/{formId}/design-image-candidates/{fileObjectId}/versions/{versionId}" &&
@@ -277,6 +287,7 @@ public sealed class SecurityArchitectureApiInventoryTests
             {
                 ("/api/v1/public/events/{code}/presentations", "GET", "PUBLIC_SURVEY_PUBLISHED_PROJECTION", "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION"),
                 ("/api/v1/public/surveys/{code}", "GET", "PUBLIC_SURVEY_PUBLISHED_PROJECTION", "SURVEY_STORE_TYPED_CODE_CURRENT_PUBLICATION"),
+                ("/api/v1/public/surveys/{code}/header/{headerId}", "GET", "PUBLIC_SURVEY_PUBLISHED_HEADER", "SURVEY_STORE_TYPED_CODE_CURRENT_HEADER_AUTHORITY"),
                 ("/api/v1/public/surveys/{code}/submissions", "POST", "PUBLIC_SURVEY_GUEST_SUBMISSION", "SURVEY_STORE_TYPED_CODE_CURRENT_ADMISSION_AND_ANTIFORGERY")
             };
             var aqPublic = noPolicyOperations.Where(row =>
