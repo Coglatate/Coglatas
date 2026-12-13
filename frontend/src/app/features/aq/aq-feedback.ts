@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, timer } from 'rxjs';
+import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -851,6 +851,7 @@ export class AqFeedbackDetail {
     const create = this.api.command<ExportRequest>('POST',
       'presentations/' + aqSegment(pending.presentationId) + '/feedback-export',
       { mode: pending.mode, columns: pending.columns }, pending.key).pipe(
+      throwIfEmpty(() => new Error('Missing AQ export creation receipt')),
       map(result => {
         if (typeof result?.exportRequestId !== 'string' || !result.exportRequestId.trim() ||
             (result.execution !== undefined && result.execution !== 'durable')) {
