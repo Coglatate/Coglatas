@@ -12,7 +12,7 @@ from typing import Any
 import schemathesis
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from schemathesis_policy import IntegrationInputAttribution  # noqa: E402
+from schemathesis_policy import IntegrationInputAttribution, response_observation  # noqa: E402
 
 _AUTH_FILE_ENV = "COGLATAS_SECURITY_SCHEMATHESIS_AUTH_FILE"
 _EVIDENCE_FILE_ENV = "COGLATAS_SECURITY_SCHEMATHESIS_EVIDENCE_FILE"
@@ -51,6 +51,7 @@ def _append_evidence(event: dict[str, Any]) -> None:
 
 @schemathesis.hook
 def before_call(ctx, case, kwargs):
+    response_observation.previous = None
     auth = _load_auth()
     # OpenAPI media ranges describe a family, but Schemathesis 4.25.2 sends the
     # wildcard literally as Content-Type. Exercise the same family with a
@@ -64,14 +65,21 @@ def before_call(ctx, case, kwargs):
 
 @schemathesis.hook
 def after_call(ctx, case, response):
-    _append_evidence(
-        {
-            "event": "response",
-            "operation": case.operation.label,
-            "method": case.method,
-            "status": response.status_code,
-        }
-    )
+    # Count an HTTP response once, even if several hook registrations
+    # observe the same instance. Never merge distinct, equal-valued responses.
+    details = (os.environ.get(_ROLE_ENV), case.operation.label, case.method, response.status_code)
+    previous = getattr(response_observation, "previous", None)
+    if previous is not None and previous[0] is response:
+        if previous[1] != details:
+            raise RuntimeError("Inconsistent SEC-04 response observation")
+        return
+    _append_evidence({
+        "event": "response",
+        "operation": case.operation.label,
+        "method": case.method,
+        "status": response.status_code,
+    })
+    response_observation.previous = (response, details)
 
 
 @schemathesis.hook
