@@ -12,15 +12,18 @@ import { AqApi } from './aq-api';
 import { AqPersonalTemplates } from './aq-personal-templates';
 
 const actorId = DEFAULT_AUTH_SESSION.currentUser?.userId;
-const existing = { id: 'personal-template', title: 'My template', scope: 'personal', revision: 4 };
+const existing = { id: 'personal-template', title: 'My template', scope: 'personal', revision: 4, versionId: 'template-version-4' };
 const source = { id: 'source-form', title: 'Source form', state: 'published' };
 const version = { id: 'source-version', versionNo: 2 };
 const field = { fieldKey: 'q-1', label: 'Reviewed source question', type: 'text', required: true };
 
-function backend(path: string) {
+function backend(path: string, query?: Record<string, string>) {
   switch (path) {
     case 'forms/workspace-access': return of({ canOpenCatalogue: true });
     case 'survey-templates': return of({ items: [existing, { ...existing, id: 'other', scope: 'workspace' }] });
+    case 'survey-templates/personal-template/versions': return query?.['cursor'] ? of({
+      items: [{ id: 'template-version-4', title: 'My template', versionNo: 4 }],
+    }) : of({ items: [{ id: 'template-version-2', title: 'Earlier title', versionNo: 2 }], nextCursor: 'later' });
     case 'workspaces/workspace-a/survey-forms': return of({ items: [source] });
     case 'workspaces/workspace-a/survey-forms/source-form': return of(source);
     case 'forms/source-form/versions': return of({ items: [version] });
@@ -117,6 +120,22 @@ describe('AQ personal template management', () => {
     expect(read).toHaveBeenCalledTimes(4);
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('The template changed');
     expect(root.querySelector('#retire-template-title')).toBeNull();
+  });
+
+  it('pages immutable history and marks the exact current version', () => {
+    const read = vi.fn(backend);
+    const label = 'Version history · My template';
+    const { root, click, button } = render(undefined, read);
+    click(label);
+    expect(button(label).getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('app-aq-personal-template-history')?.textContent).toContain('Earlier title');
+    click('Load more');
+    expect(read).toHaveBeenLastCalledWith('survey-templates/personal-template/versions', { cursor: 'later' });
+    const history = root.querySelector('app-aq-personal-template-history')!;
+    expect(history.textContent).toContain('Version 4');
+    expect(history.querySelector('small')?.closest('li')?.textContent).toContain('My template');
+    click(label);
+    expect(root.querySelector('app-aq-personal-template-history')).toBeNull();
   });
 
   it('drops pending write messages after authorization invalidation', () => {

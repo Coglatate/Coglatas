@@ -101,3 +101,4 @@ version against the displayed revision. Retirement requires explicit review and
 uses the same revision check. The page refreshes the library after every
 mutation outcome. Workspace and Tenant libraries remain consumable from the
 creation page.
+Personal template cards also show paginated immutable version history. The displayed current marker follows the version ID supplied by the library.
