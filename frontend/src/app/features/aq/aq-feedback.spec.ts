@@ -322,6 +322,137 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it.each([0, 408, 429, 503])('retries an unconfirmed export creation with its original key and columns after HTTP %s', async status => {
+    summaryMode = 'empty';
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    command.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status })));
+    button('集計を準備')!.click();
+    harness.detectChanges();
+
+    expect(root.textContent).toContain('受付結果を確認できていません');
+    expect(button('集計を準備')).toBeUndefined();
+    expect(button('詳細を準備')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(1);
+
+    // A routine refresh can change the summary and therefore the default
+    // columns for a new export. An unresolved request must not change intent.
+    summaryMode = 'available';
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(1);
+    button('同じ要求を再確認')!.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command.mock.calls[0]).toEqual(command.mock.calls[1]);
+    expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentations/presentation/feedback-export',
+      { mode: 'aggregate', columns: ['questionLabel', 'choiceCount'] }, expect.any(String));
+    expect(button('同じ要求を再確認')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('keeps an interrupted in-flight creation pending across ordinary catch-up but ignores the late receipt', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const pending = new Subject<{ exportRequestId: string }>();
+    command.mockReturnValueOnce(pending);
+    button('集計を準備')!.click();
+    feedbackCatchUp!();
+    pending.next({ exportRequestId: 'stale-export' });
+    pending.complete();
+    harness.detectChanges();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(button('同じ要求を再確認')).toBeDefined();
+    expect(command).toHaveBeenCalledTimes(1);
+
+    button('同じ要求を再確認')!.click();
+    harness.detectChanges();
+    expect(command.mock.calls[0]).toEqual(command.mock.calls[1]);
+    expect(button('JSONを確認・保存')).toBeDefined();
+  });
+
+  it('does not retain an export creation key after the protected boundary is cleared', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    command.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 0 })));
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    expect(button('同じ要求を再確認')).toBeDefined();
+
+    feedbackClearer!();
+    harness.detectChanges();
+    expect(button('同じ要求を再確認')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command.mock.calls[0]).not.toEqual(command.mock.calls[1]);
+  });
+
+  it('drops an unresolved detail intent when detail export authority is withdrawn', async () => {
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    command.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 0 })));
+    button('詳細を準備')!.click();
+    harness.detectChanges();
+    exportCapabilities = { exportAggregate: true, exportDetail: false };
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('同じ要求を再確認')).toBeUndefined();
+    expect(button('詳細を準備')).toBeUndefined();
+    expect(button('集計を準備')).toBeDefined();
+    exportCapabilities = { exportAggregate: true, exportDetail: true };
+    feedbackCatchUp!();
+    harness.detectChanges();
+    expect(button('同じ要求を再確認')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([400, 401, 403, 404, 409, 410])('does not offer an unconfirmed creation retry after definitive HTTP %s', async status => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    command.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status })));
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    expect(button('同じ要求を再確認')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('allows an explicit end to the receipt check without claiming server cancellation', async () => {
+    const i18n = TestBed.inject(I18nService);
+    const original = i18n.locale();
+    try {
+      i18n.setLocale('en');
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+      command.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 0 })));
+      button('Prepare summary export')!.click();
+      harness.detectChanges();
+      expect(root.textContent).toContain('does not cancel an export already accepted by the server');
+      button('Stop checking this request')!.click();
+      harness.detectChanges();
+      expect(button('Retry the same request')).toBeUndefined();
+      expect(button('Prepare summary export')).toBeDefined();
+      expect(command).toHaveBeenCalledTimes(1);
+      expect(download).not.toHaveBeenCalled();
+    } finally {
+      i18n.setLocale(original);
+    }
+  });
+
   it('presents durable status and confirms cancellation without issuing a grant', async () => {
     durableExport = true;
     exportState = 'queued';
