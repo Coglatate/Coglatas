@@ -104,6 +104,33 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('updates unpublished survey details using the displayed baseline and reloads the catalogue', () => {
+    const draft = { id: 'draft', title: 'Original draft', description: 'Original description', versionNo: 1 };
+    const published = { id: 'published', title: 'Published survey', versionNo: 2 };
+    const updated = { ...draft, title: 'Renamed draft', description: null };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [draft, published] }))
+      .mockReturnValueOnce(of({ items: [updated, published] }));
+    const command = vi.fn().mockReturnValue(of(updated));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const edit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft details · Original draft"]');
+    expect(root.querySelector('button[aria-label="Edit draft details · Published survey"]')).toBeNull();
+    edit()!.click();
+    fixture.detectChanges();
+    const form = root.querySelector<HTMLFormElement>('li form')!;
+    form.querySelector('input')!.value = ' Renamed draft ';
+    form.querySelector('textarea')!.value = '';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/draft/metadata', {
+      expectedTitle: draft.title, expectedDescription: draft.description, title: updated.title, description: null,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain(updated.title);
+    expect(root.querySelector('li form')).toBeNull();
+  });
+
   it('keeps the applied filters on the next page and clears them together', () => {
     const read = vi.fn()
       .mockReturnValueOnce(of({ items: [{ id: 'initial', title: 'Unfiltered survey' }] }))
