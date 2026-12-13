@@ -95,6 +95,9 @@ if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(builder.Configurat
 
 var app = builder.Build();
 
+AqSyntheticSubmissionQueueHosting.ObserveRegistration(app.Services, app.Environment.EnvironmentName,
+    browserSmokeSeedEnabled, app.Configuration);
+
 if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(app.Configuration))
 {
     app.UseForwardedHeaders();

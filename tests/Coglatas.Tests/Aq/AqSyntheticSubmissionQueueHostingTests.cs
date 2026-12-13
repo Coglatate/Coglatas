@@ -143,6 +143,74 @@ public sealed class AqSyntheticSubmissionQueueHostingTests
         }, observed);
     }
 
+    [Theory]
+    [InlineData("Test", true, "true", true, "enabled")]
+    [InlineData("Test", true, "false", true, "disabled")]
+    [InlineData("Test", true, null, true, "disabled")]
+    [InlineData("Test", true, "true", false, null)]
+    [InlineData("Test", false, "true", true, null)]
+    [InlineData("Production", true, "true", true, null)]
+    public void RuntimeRegistrationMarkerRequiresTheActualResolvedTestFixture(
+        string environment, bool fixture, string? flag, bool observe, string? marker)
+    {
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" &&
+                instrument.Name.StartsWith("coglatas.aq.synthetic_submission.registration.", StringComparison.Ordinal))
+                subscriber.EnableMeasurementEvents(instrument);
+        };
+        var observed = new List<(string Name, long Value, int TagCount)>();
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+            observed.Add((instrument.Name, value, tags.Length)));
+        listener.Start();
+        var services = new ServiceCollection();
+        var config = Configuration(flag);
+        config["AQ:SyntheticSubmissionRouteObservation"] = observe.ToString();
+        AqSyntheticSubmissionQueueHosting.AddIfEnabled(services, environment, fixture, config);
+        using var provider = services.BuildServiceProvider();
+
+        AqSyntheticSubmissionQueueHosting.ObserveRegistration(provider, environment, fixture, config);
+
+        if (marker is null)
+        {
+            Assert.Empty(observed);
+            return;
+        }
+
+        Assert.Equal(("coglatas.aq.synthetic_submission.registration." + marker, 1L, 0), Assert.Single(observed));
+        Assert.Throws<InvalidOperationException>(() =>
+            AqSyntheticSubmissionQueueHosting.ObserveRegistration(provider, environment, fixture, config));
+        Assert.Single(observed);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ChangedEffectiveQueueFlagCannotProduceARegistrationMarker(bool registered, bool currentFlag)
+    {
+        var services = new ServiceCollection();
+        var config = Configuration(registered.ToString());
+        config["AQ:SyntheticSubmissionRouteObservation"] = "true";
+        AqSyntheticSubmissionQueueHosting.AddIfEnabled(services, "Test", true, config);
+        using var provider = services.BuildServiceProvider();
+        config["AQ:SyntheticSubmissionQueue"] = currentFlag.ToString();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            AqSyntheticSubmissionQueueHosting.ObserveRegistration(provider, "Test", true, config));
+    }
+
+    [Fact]
+    public void MissingResolvedObserverCannotProduceARegistrationMarker()
+    {
+        var config = Configuration("false");
+        config["AQ:SyntheticSubmissionRouteObservation"] = "true";
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            AqSyntheticSubmissionQueueHosting.ObserveRegistration(provider, "Test", true, config));
+    }
+
     private static IConfiguration Configuration(string? flag) => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?> { ["AQ:SyntheticSubmissionQueue"] = flag })
         .Build();

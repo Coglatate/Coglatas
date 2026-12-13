@@ -64,13 +64,21 @@ def collect(plan, measurement_raw, runtime_raw, route_raw, enabled):
 
     route = aq.decode(route_raw)
     aq.fields(route, ("schemaVersion", "captureStartedUtc", "captureCompletedUtc",
-                      "clockOrderValid", "invalidMeasurements", "direct", "queueAcquisition"))
-    aq.require(type(route["schemaVersion"]) is int and route["schemaVersion"] == 1
+                      "clockOrderValid", "invalidMeasurements", "runtimeRegistration", "direct", "queueAcquisition"))
+    aq.require(type(route["schemaVersion"]) is int and route["schemaVersion"] == 2
                and route["clockOrderValid"] is True and aq.count(route["invalidMeasurements"]) == 0,
                "Incomplete or invalid route capture")
     start, end = utc(route["captureStartedUtc"]), utc(route["captureCompletedUtc"])
     aq.require(start < arm["started"] <= offered < drained <= arm["completed"] < end,
                "Route capture must bracket setup through reconciliation")
+    registration = route["runtimeRegistration"]
+    aq.fields(registration, ("observedAtUtc", "queueRegistered"))
+    aq.require(start < utc(registration["observedAtUtc"]) < arm["started"],
+               "Resolved registration must be observed before driver setup")
+    aq.require(registration["queueRegistered"] is enabled
+               and registration["queueRegistered"] is runtime["queueRegistered"]
+               and registration["queueRegistered"] is runtime["queueFlagEnabled"],
+               "Resolved queue registration differs from runtime evidence or the planned arm")
     direct = count_inside(route["direct"], offered, drained)
     acquisitions = count_inside(route["queueAcquisition"], offered, drained)
 

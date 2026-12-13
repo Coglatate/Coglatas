@@ -65,3 +65,22 @@ nothing is subtracted or estimated. No actual runtime identity or clock
 attestation is synthesized. This remains an unqualified measurement
 candidate; same-host clock evidence, exact runtime records, complete
 fixture isolation, and the existing run admission criteria are mandatory.
+
+## Observed startup registration
+
+When route observation is explicitly enabled, the actual Test host resolves
+both the queue and route observer registrations immediately after building
+the service provider. Missing, competing, substituted or flag-inconsistent
+bindings fail closed; the host records a single fixed, identity-free
+enabled/disabled registration marker before accepting traffic.
+The startup hook records that marker separately from route counts in
+the version 2 complete-process sidecar. Missing, repeated, late or
+malformed markers cannot qualify as complete evidence. The collector
+requires the marker before driver setup and verifies agreement with
+the independently captured runtime record and frozen arm.
+
+This observes the actual resolved queue registration. It does not attest
+the entire runtime configuration, source artifact, process isolation,
+clock or measurement environment. Preserve the independent runtime
+record and all other qualification conditions. No timed workload or
+production registration is introduced.

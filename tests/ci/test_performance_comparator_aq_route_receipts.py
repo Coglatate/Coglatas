@@ -70,10 +70,14 @@ class AqRouteCaptureCollectionTests(unittest.TestCase):
             "queueFlagEnabled": True, "queueRegistered": True, "routeObservationEnabled": True,
         }
         self.route = {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "captureStartedUtc": (collector.utc(phases["setupStartedUtc"]) - timedelta(seconds=1)).isoformat(),
             "captureCompletedUtc": (collector.utc(self.rows[-1]["completedUtc"]) + timedelta(seconds=1)).isoformat(),
             "clockOrderValid": True, "invalidMeasurements": 0,
+            "runtimeRegistration": {
+                "observedAtUtc": (collector.utc(phases["setupStartedUtc"]) - timedelta(milliseconds=500)).isoformat(),
+                "queueRegistered": True,
+            },
             "direct": deepcopy(self.empty), "queueAcquisition": deepcopy(self.active),
         }
 
@@ -87,6 +91,7 @@ class AqRouteCaptureCollectionTests(unittest.TestCase):
         self.assertEqual(result["routeEvidenceSha256"], sha256(encode(self.route)).hexdigest())
         self.assertEqual(result["runtimeEvidenceSha256"], sha256(encode(self.runtime)).hexdigest())
         self.runtime.update(queueFlagEnabled=False, queueRegistered=False)
+        self.route["runtimeRegistration"]["queueRegistered"] = False
         self.route.update(direct=deepcopy(self.active), queueAcquisition=deepcopy(self.empty))
         result = self.collect(False)
         self.assertEqual(result["directAdmissionEntries"], 10000)
@@ -152,6 +157,25 @@ class AqRouteCaptureCollectionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.collect()
                 self.runtime[key] = original
+
+    def test_runtime_registration_is_required_and_must_match_the_planned_arm_before_setup(self):
+        valid = deepcopy(self.route["runtimeRegistration"])
+        for registration in (
+            None, {},
+            {**valid, "queueRegistered": False},
+            {**valid, "queueRegistered": 1},
+            {**valid, "observedAtUtc": self.rows[0]["phases"]["setupStartedUtc"]},
+            {**valid, "observedAtUtc": self.route["captureStartedUtc"]},
+            {**valid, "rawConfiguration": "forbidden"},
+        ):
+            with self.subTest(registration=registration):
+                self.route["runtimeRegistration"] = registration
+                with self.assertRaises(ValueError):
+                    self.collect()
+        self.route["runtimeRegistration"] = valid
+        self.route["schemaVersion"] = 1
+        with self.assertRaises(ValueError):
+            self.collect()
 
     def test_truncated_or_open_evidence_is_rejected(self):
         for raw in (b"", encode(self.route)[:-1], encode({**self.route, "rawIdentity": "forbidden"})):

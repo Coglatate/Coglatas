@@ -51,7 +51,8 @@ internal sealed class StartupHook
         {
             if (instrument.Meter.Name == "Coglatas.Aq" && instrument.Name == "coglatas.aq.admission.duration"
                 || instrument.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" && instrument.Name is
-                    "coglatas.aq.synthetic_submission.direct" or "coglatas.aq.synthetic_submission.queue_acquisition"
+                    "coglatas.aq.synthetic_submission.direct" or "coglatas.aq.synthetic_submission.queue_acquisition" or
+                    "coglatas.aq.synthetic_submission.registration.enabled" or "coglatas.aq.synthetic_submission.registration.disabled"
                 || instrument.Meter.Name == "Microsoft.AspNetCore.Hosting" && instrument.Name == "http.server.request.duration"
                 || instrument.Meter.Name == "Npgsql" && instrument.Name is
                     "db.client.connection.count" or "db.client.connection.max" or
@@ -89,6 +90,19 @@ internal sealed class StartupHook
 
     private static void Record(Instrument metric, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state)
     {
+        // The startup marker is captured separately from timed route counts
+        // and the existing windowed performance-metric contract.
+        if (metric.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" && metric.Name is
+            "coglatas.aq.synthetic_submission.registration.enabled" or "coglatas.aq.synthetic_submission.registration.disabled")
+        {
+            lock (Gate)
+            {
+                if (!_finished)
+                    _routeCapture?.RecordRegistration(metric.Name, value, tags.Length, DateTimeOffset.UtcNow);
+            }
+            return;
+        }
+
         string suffix = "";
         if (metric.Meter.Name == "Coglatas.Aq")
         {
