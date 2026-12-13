@@ -17,6 +17,7 @@ const copy = {
   en: {
     heading: 'CSV export', request: 'Prepare CSV', generate: 'Generate or retry CSV', refresh: 'Check CSV status', save: 'Download CSV',
     columns: 'CSV columns', expires: 'Download available until',
+    cancel: 'Cancel CSV export', cancelPrompt: 'Stop this CSV export?', cancelConfirm: 'Confirm cancellation', keep: 'Keep export',
     attempts: (count: number) => `Generation attempts: ${count}`,
     grantExpired: 'The download link expired. Request a new link by downloading again.',
     column: { questionLabel: 'Question', responseCount: 'Responses', choiceLabel: 'Choice', choiceCount: 'Choice responses',
@@ -28,6 +29,7 @@ const copy = {
   ja: {
     heading: 'CSV出力', request: 'CSVを準備', generate: 'CSVを生成・再試行', refresh: 'CSVの状態を確認', save: 'CSVをダウンロード',
     columns: 'CSV の列', expires: 'ダウンロード期限',
+    cancel: 'CSV出力をキャンセル', cancelPrompt: 'このCSV出力を停止しますか？', cancelConfirm: 'キャンセルを確定', keep: '出力を続ける',
     attempts: (count: number) => `生成の試行回数: ${count}`,
     grantExpired: 'ダウンロードリンクの有効期限が切れました。もう一度ダウンロードすると、新しいリンクが発行されます。',
     column: { questionLabel: '設問', responseCount: '回答数', choiceLabel: '選択肢', choiceCount: '選択肢の回答数',
@@ -72,7 +74,14 @@ const copy = {
         }
         <button type="button" [disabled]="busy()" (click)="check()">{{ labels().refresh }}</button>
         @if (current.state === 'queued' || current.state === 'building') {
-          <button type="button" [disabled]="busy()" (click)="generate()">{{ labels().generate }}</button>
+          <button type="button" [disabled]="busy() || confirmCancel()" (click)="generate()">{{ labels().generate }}</button>
+          @if (confirmCancel()) {
+            <p role="status">{{ labels().cancelPrompt }}</p>
+            <button type="button" [disabled]="busy()" (click)="cancel()">{{ labels().cancelConfirm }}</button>
+            <button type="button" [disabled]="busy()" (click)="confirmCancel.set(false)">{{ labels().keep }}</button>
+          } @else {
+            <button type="button" [disabled]="busy()" (click)="confirmCancel.set(true)">{{ labels().cancel }}</button>
+          }
         }
         @if (current.state === 'ready') {
           <button type="button" [disabled]="busy()" (click)="download()">{{ labels().save }}</button>
@@ -108,6 +117,7 @@ export class AqWorkspaceSurveyExport {
   protected readonly terminal = computed(() => ['failed', 'cancelled', 'revoked', 'expired'].includes(this.status()?.state ?? ''));
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
+  protected readonly confirmCancel = signal(false);
   private creationKey?: string;
   private grantKey?: string;
 
@@ -146,6 +156,13 @@ export class AqWorkspaceSurveyExport {
     if (!status || (status.state !== 'queued' && status.state !== 'building')) return;
     this.run(this.api.command<ExportStatus>('POST', this.exportPath(status.exportRequestId) + '/retry', {}),
       result => this.acceptStatus(status, result));
+  }
+
+  protected cancel(): void {
+    const current = this.status();
+    if (!this.confirmCancel() || !current || (current.state !== 'queued' && current.state !== 'building')) return;
+    this.run(this.api.command<ExportStatus>('POST', this.exportPath(current.exportRequestId) + '/cancel', {}),
+      result => result?.state === 'cancelled' && this.acceptStatus(current, result));
   }
 
   protected download(): void {
@@ -189,6 +206,7 @@ export class AqWorkspaceSurveyExport {
         (result.attemptCount !== undefined && (!Number.isSafeInteger(result.attemptCount) || result.attemptCount < 0)) ||
         (result.expiresAt !== undefined && !Number.isFinite(Date.parse(result.expiresAt)))) return false;
     this.status.set(result);
+    if (result.state !== 'queued' && result.state !== 'building') this.confirmCancel.set(false);
     return true;
   }
 

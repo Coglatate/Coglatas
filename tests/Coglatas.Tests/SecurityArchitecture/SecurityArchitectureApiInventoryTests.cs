@@ -16,7 +16,7 @@ public sealed class SecurityArchitectureApiInventoryTests
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
         (typeof(AqSurveyManagementController), 77),
-        (typeof(FeedbackCsvController), 10),
+        (typeof(FeedbackCsvController), 11),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
         (typeof(FeedbackNotesController), 4),

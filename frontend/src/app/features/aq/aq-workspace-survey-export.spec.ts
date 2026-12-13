@@ -41,6 +41,36 @@ describe('Workspace Survey CSV', () => {
     expect(button('CSVをダウンロード')).toBeDefined();
     expect(dom.querySelector('[role=alert]')).toBeNull();
   });
+  it('requires confirmation and a matching receipt before reporting a cancelled export', () => {
+    const id = '32efc2af-70ea-4179-9264-798b053c5315';
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ exportRequestId: id, execution: 'durable', state: 'queued' }))
+      .mockReturnValueOnce(of({ exportRequestId: 'other-export', state: 'cancelled' }))
+      .mockReturnValueOnce(of({ exportRequestId: id, state: 'cancelled', attemptCount: 0 }));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { command } }] });
+    const fixture = TestBed.createComponent(AqWorkspaceSurveyExport);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.componentRef.setInput('versionId', 'version');
+    fixture.detectChanges();
+    const dom: HTMLElement = fixture.nativeElement;
+    const button = (name: string) => [...dom.querySelectorAll('button')].find(item => item.textContent?.trim() === name);
+    const click = (name: string) => { button(name)!.click(); fixture.detectChanges(); };
+
+    click('CSVを準備');
+    click('CSV出力をキャンセル');
+    click('出力を続ける');
+    expect(command).toHaveBeenCalledTimes(1);
+    click('CSV出力をキャンセル');
+    click('キャンセルを確定');
+    expect(dom.querySelector('[role=alert]')).not.toBeNull();
+    expect(dom.querySelector('[role=status]')?.textContent).toContain('待機中');
+    click('キャンセルを確定');
+    expect(command).toHaveBeenLastCalledWith('POST', 'forms/form/workspace-publication/exports/' + id + '/cancel', {});
+    expect(dom.querySelector('[role=status]')?.textContent).toContain('キャンセル済み');
+    expect(button('CSVを生成・再試行')).toBeUndefined();
+    expect(button('CSVを準備')).toBeDefined();
+  });
+
   it('uses a new idempotency key after an expired download grant', () => {
     const id = '32efc2af-70ea-4179-9264-798b053c5315';
     const grant = { grantId: 'c0f4a934-573f-463c-93f4-84f78e0b7d51', expiresAt: '2099-01-01T00:00:00Z' };

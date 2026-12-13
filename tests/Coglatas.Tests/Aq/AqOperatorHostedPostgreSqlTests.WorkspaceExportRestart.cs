@@ -85,6 +85,40 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 }
             });
 
+    [PostgreSqlFact]
+    public Task WorkspaceSurveyCancellationRejectsWrongSourcesAndReplaysAuthorizedRequests() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test", enableDurableFeedbackExports: true);
+                var (form, version) = await SeedWorkspaceExportScopeAsync(database, host);
+                await host.LoginAsync();
+
+                var route = $"/api/v1/core/forms/{form.Id:D}/workspace-publication/exports";
+                var selection = new FeedbackCsvRequest("aggregate", ["questionLabel", "responseCount"]);
+                var queued = await WriteAsync(host.Client, HttpMethod.Post, route + $"?versionId={version.Id:D}", selection,
+                    HttpStatusCode.Accepted, "workspace-cancel-queued");
+                var exportId = queued.GetProperty("exportRequestId").GetGuid();
+                var export = route + $"/{exportId:D}";
+
+                using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+                guest.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
+                using (var denied = await SendAsync(guest, HttpMethod.Post, export + "/cancel", new { }))
+                    Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+                using (var wrongForm = await SendAsync(host.Client, HttpMethod.Post,
+                    $"/api/v1/core/forms/{Guid.NewGuid():D}/workspace-publication/exports/{exportId:D}/cancel", new { }))
+                    Assert.Equal(HttpStatusCode.NotFound, wrongForm.StatusCode);
+                using (var wrongSource = await SendAsync(host.Client, HttpMethod.Post,
+                    $"/api/v1/core/presentation-feedback-exports/{exportId:D}/cancel", new { }))
+                    Assert.Equal(HttpStatusCode.NotFound, wrongSource.StatusCode);
+
+                var first = await WriteAsync(host.Client, HttpMethod.Post, export + "/cancel", new { });
+                var replay = await WriteAsync(host.Client, HttpMethod.Post, export + "/cancel", new { });
+                Assert.Equal("cancelled", first.GetProperty("state").GetString());
+                Assert.Equal(first.GetRawText(), replay.GetRawText());
+                Assert.Equal("cancelled", (await GetAsync(host.Client, export)).GetProperty("state").GetString());
+            });
+
     private static async Task<(FormDefinition Form, FormVersion Version)> SeedWorkspaceExportScopeAsync(
         string database, AdmissionHost host)
     {
