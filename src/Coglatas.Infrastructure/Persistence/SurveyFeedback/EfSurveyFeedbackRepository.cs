@@ -227,7 +227,8 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         var values = snapshot is null
             ? (await answers.ToListAsync(token)).Select(ToValue).ToArray()
             : await ReadSummaryValuesAsync(answers, token);
-        var days = await submissions.GroupBy(submission => submission.SubmittedAtUtc.UtcDateTime.Date)
+        // Npgsql translates DateTimeOffset.Date with an explicit UTC zone; the stored submission timestamps are UTC.
+        var days = await submissions.GroupBy(submission => submission.SubmittedAtUtc.Date)
             .Select(group => new { DateUtc = group.Key, Responses = group.LongCount() })
             .OrderByDescending(day => day.DateUtc)
             .Take(90)
