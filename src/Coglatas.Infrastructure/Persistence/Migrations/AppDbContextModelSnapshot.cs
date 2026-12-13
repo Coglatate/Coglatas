@@ -5358,6 +5358,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("FormVersionId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PublicBranchGraphVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("PublishedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -5396,12 +5399,17 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TargetQuestionSetVersionId", "TenantId", "SurveyTargetId");
 
+                    b.HasIndex("PublicBranchGraphVersionId", "TenantId", "FormDefinitionId", "FormVersionId");
+
                     b.HasIndex("SurveyTargetId", "TenantId", "FormVersionId", "TargetQuestionSetVersionId")
                         .IsUnique()
-                        .HasDatabaseName("IX_published_survey_schema_version_pair");
+                        .HasDatabaseName("IX_published_survey_schema_version_pair")
+                        .HasFilter("\"PublicBranchGraphVersionId\" IS NULL");
 
                     b.ToTable("published_survey_schemas", null, t =>
                         {
+                            t.HasCheckConstraint("CK_published_survey_schema_public_branch_snapshot", " \"PublicBranchGraphVersionId\" IS NULL OR \"BranchSnapshotJson\" IS NOT NULL ");
+
                             t.HasCheckConstraint("CK_published_survey_schemas_appearance_bytes", " \"AppearanceSnapshotJson\" IS NULL OR octet_length(\"AppearanceSnapshotJson\") BETWEEN 1 AND 8192 ");
 
                             t.HasCheckConstraint("CK_published_survey_schemas_branch_bytes", " \"BranchSnapshotJson\" IS NULL OR octet_length(\"BranchSnapshotJson\") BETWEEN 1 AND 65536 ");
@@ -10822,6 +10830,13 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("Id", "TenantId", "SurveyTargetId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Coglatas.Domain.Entities.SurveyCommonBranchGraphVersion", null)
+                        .WithMany()
+                        .HasForeignKey("PublicBranchGraphVersionId", "TenantId", "FormDefinitionId", "FormVersionId")
+                        .HasPrincipalKey("Id", "TenantId", "FormDefinitionId", "CommonVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_published_survey_schema_public_branch_graph");
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.PublishedSurveySchemaField", b =>

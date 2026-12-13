@@ -75,18 +75,22 @@ public sealed class SurveyBranchReviewSnapshot : Entity, ITenantEntity
     }
 
     public (SurveyBranchSnapshot Branch, string Digest) VerifyComposition(
-        SurveyTarget target, PublishedSurveySchema publication, FormVersion common, TargetQuestionSetVersion additional)
+        SurveyTarget target, PublishedSurveySchema publication, FormVersion common, TargetQuestionSetVersion additional,
+        bool allowPublicBranch = false)
     {
         if (TenantId != target.TenantId || FormDefinitionId != target.FormDefinitionId ||
             target.PublishedSchemaId != publication.Id || publication.TenantId != target.TenantId ||
             publication.SurveyTargetId != target.Id || publication.FormDefinitionId != FormDefinitionId ||
-            publication.BranchSnapshotJson is not null || common.Id != publication.FormVersionId ||
+            (publication.BranchSnapshotJson is not null && (!allowPublicBranch || publication.PublicBranchGraphVersionId is null)) ||
+            (publication.BranchSnapshotJson is null && publication.PublicBranchGraphVersionId is not null) ||
+            common.Id != publication.FormVersionId ||
             common.TenantId != target.TenantId || common.FormDefinitionId != FormDefinitionId ||
             additional.Id != publication.TargetQuestionSetVersionId || additional.TenantId != target.TenantId ||
             additional.SurveyTargetId != target.Id)
-            throw new ArgumentException("The reviewed branch must match the target's current linear composition.");
+            throw new ArgumentException("The reviewed branch must match the target's current publication.");
 
-        PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson, additional.SnapshotJson, null, publication.SchemaDigest);
+        PublishedSurveySchema.ReadBranchSnapshot(common.SnapshotJson, additional.SnapshotJson,
+            publication.BranchSnapshotJson, publication.SchemaDigest);
         if (publication.AppearanceSnapshotJson is { } appearance)
             PublishedSurveyAppearance.ReadSnapshot(target, publication, appearance);
 

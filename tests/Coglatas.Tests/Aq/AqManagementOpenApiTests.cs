@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(94, operations.Length);
+        Assert.Equal(95, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -263,6 +263,16 @@ public sealed class AqManagementOpenApiTests
         Assert.True(JsonSchema(root, compositionPreview.GetProperty("requestBody")).TryGetProperty("snapshotDigest", out _));
         Assert.True(EnvelopeData(root, compositionPreview.GetProperty("responses"), "200")
             .TryGetProperty("candidateSchemaDigest", out _));
+
+        var branchPublication = paths.GetProperty("/api/v1/core/survey-targets/{targetId}/branch-publication")
+            .GetProperty("post");
+        var branchRequest = JsonSchema(root, branchPublication.GetProperty("requestBody"));
+        Assert.Equal(["binding", "branchGraphVersionId", "candidateSchemaDigest", "confirmPublicPublication", "snapshotDigest"],
+            branchRequest.EnumerateObject().Select(item => item.Name).Order());
+        var publicationResponses = branchPublication.GetProperty("responses");
+        Assert.Equal(["branchGraphVersionId", "id", "schemaDigest", "targetVersionNo"],
+            EnvelopeData(root, publicationResponses, "201").EnumerateObject().Select(item => item.Name).Order());
+        Assert.True(publicationResponses.TryGetProperty("409", out _));
 
         var readiness = paths.GetProperty("/api/v1/core/events/{eventId}/program-readiness")
             .GetProperty("get").GetProperty("responses");

@@ -189,6 +189,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
     }
 
     private readonly List<PublishedSurveySchemaField> _fields = [];
+    private (Guid PreviousSchemaId, long TargetVersionNo)? _reviewedActivation;
 
     public Guid TenantId { get; private init; }
     Guid ITenantEntity.TenantId
@@ -207,6 +208,7 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
     public string VersionRef { get; private set; } = string.Empty;
     public string SchemaDigest { get; private set; } = string.Empty;
     public string? BranchSnapshotJson { get; private set; }
+    public Guid? PublicBranchGraphVersionId { get; private set; }
     public string? AppearanceSnapshotJson { get; private set; }
     public DateTimeOffset PublishedAtUtc { get; private set; }
     public IReadOnlyList<PublishedSurveySchemaField> Fields => _fields.AsReadOnly();
@@ -269,11 +271,9 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
         if (BranchSnapshotJson is not null && components is null)
             throw new InvalidOperationException("Branch admission requires the pinned published component snapshots.");
 
-        var branches = components is null ? null
-            : ReadBranchSnapshot(components.Common, components.Additional, BranchSnapshotJson, SchemaDigest);
+        var branches = components is null ? null : ReadSubmissionBranchSnapshot(components);
         if (branches is not null)
         {
-            branches.RequirePublishedFields(fields.Select(field => field.ToSurveyField()).ToArray());
             return answers.Count == 0
                 ? new SurveyBranchPathResult([], SurveyBranchAnswerError.Empty)
                 : branches.ValidateAnswers(answers);
@@ -303,6 +303,41 @@ public sealed class PublishedSurveySchema : AuditableEntity, ITenantEntity
         return new SurveyBranchPathResult(reached.AsReadOnly(),
             unmatchedCount != 0 ? SurveyBranchAnswerError.OutsidePath : null);
     }
+
+    public SurveyBranchSnapshot? ReadSubmissionBranchSnapshot(PublishedSurveyComponentSnapshots components)
+    {
+        var branches = ReadBranchSnapshot(components.Common, components.Additional, BranchSnapshotJson, SchemaDigest);
+        branches?.RequirePublishedFields(ReadSubmissionFields().Select(field => field.ToSurveyField()).ToArray());
+        return branches;
+    }
+
+    public static PublishedSurveySchema ComposeReviewedBranch(
+        SurveyTarget target, PublishedSurveySchema previous, FormVersion common, TargetQuestionSetVersion additional,
+        SurveyCommonBranchGraphVersion graph, SurveyBranchReviewSnapshot review, string expectedSchemaDigest,
+        string versionRef, DateTimeOffset publishedAt)
+    {
+        if (graph.TenantId != target.TenantId || graph.FormDefinitionId != target.FormDefinitionId ||
+            graph.CommonVersionId != common.Id || graph.SnapshotId != review.Id ||
+            !string.Equals(graph.SnapshotDigest, review.Digest, StringComparison.Ordinal) ||
+            publishedAt < graph.CreatedAtUtc || publishedAt < previous.PublishedAtUtc)
+            throw new ArgumentException("The reviewed graph must match the exact common version.");
+
+        var snapshot = review.VerifyComposition(target, previous, common, additional, allowPublicBranch: true);
+        if (!string.Equals(snapshot.Digest, expectedSchemaDigest, StringComparison.Ordinal))
+            throw new ArgumentException("The reviewed composition digest does not match.");
+
+        var schema = Compose(target, common, additional, versionRef, publishedAt);
+        snapshot.Branch.RequirePublishedFields(schema.ReadSubmissionFields().Select(field => field.ToSurveyField()).ToArray());
+        PublishedSurveyAppearance.CarryForward(target, previous, schema);
+        schema._reviewedActivation = (previous.Id, target.VersionNo);
+        schema.PublicBranchGraphVersionId = graph.Id;
+        schema.BranchSnapshotJson = snapshot.Branch.Json;
+        schema.SchemaDigest = snapshot.Digest;
+        return schema;
+    }
+
+    internal bool MatchesReviewedActivation(Guid previousSchemaId, long targetVersionNo) =>
+        _reviewedActivation == (previousSchemaId, targetVersionNo);
 
     public static PublishedSurveySchema AssembleInactiveBranch(
         SurveyTarget target, FormVersion common, SurveyBranchPublication revision)
