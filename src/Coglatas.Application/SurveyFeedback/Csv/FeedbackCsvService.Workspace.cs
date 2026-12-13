@@ -75,25 +75,27 @@ public sealed partial class FeedbackCsvService
         }
     }
 
-    public async Task<Result<FeedbackExportExecutionKey>> FindWorkspaceStoredKeyAsync(Guid formId, Guid id, CancellationToken token)
-    {
-        var result = await FindAuthorizedWorkspaceRequestAsync(formId, id, token);
-        if (!result.IsSuccess)
-            return Forward<FeedbackExportExecutionKey, SurveyFeedbackExportRequest>(result);
-        var request = result.Value!;
-        return Result<FeedbackExportExecutionKey>.Success(new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, request.Id));
-    }
+    public Task<Result<FeedbackExportExecutionKey>> FindWorkspaceStoredKeyAsync(Guid formId, Guid id, CancellationToken token) =>
+        repository.ReadCurrentAuthorizationAsync(async cancellation =>
+        {
+            var result = await FindAuthorizedWorkspaceRequestAsync(formId, id, cancellation);
+            if (!result.IsSuccess)
+                return Forward<FeedbackExportExecutionKey, SurveyFeedbackExportRequest>(result);
+            var request = result.Value!;
+            return Result<FeedbackExportExecutionKey>.Success(new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, request.Id));
+        }, token);
 
-    public async Task<Result<FeedbackCsvStatus>> WorkspaceStoredStatusAsync(Guid formId, Guid id,
-        IFeedbackExportExecutionStore executions, CancellationToken token)
-    {
-        var result = await FindAuthorizedWorkspaceRequestAsync(formId, id, token);
-        if (!result.IsSuccess)
-            return Forward<FeedbackCsvStatus, SurveyFeedbackExportRequest>(result);
-        var request = result.Value!;
-        return await ReadAuthorizedStoredStatusAsync(new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, id),
-            request, executions, token);
-    }
+    public Task<Result<FeedbackCsvStatus>> WorkspaceStoredStatusAsync(Guid formId, Guid id,
+        IFeedbackExportExecutionStore executions, CancellationToken token) =>
+        repository.ReadCurrentAuthorizationAsync(async cancellation =>
+        {
+            var result = await FindAuthorizedWorkspaceRequestAsync(formId, id, cancellation);
+            if (!result.IsSuccess)
+                return Forward<FeedbackCsvStatus, SurveyFeedbackExportRequest>(result);
+            var request = result.Value!;
+            return await ReadAuthorizedStoredStatusAsync(new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, id),
+                request, executions, cancellation);
+        }, token);
 
     private async Task<Result<SurveyFeedbackExportRequest>> FindAuthorizedWorkspaceRequestAsync(Guid? formId, Guid id, CancellationToken token)
     {

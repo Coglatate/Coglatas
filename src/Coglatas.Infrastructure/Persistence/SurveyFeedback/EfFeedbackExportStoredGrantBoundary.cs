@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Security.Cryptography;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
-using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;

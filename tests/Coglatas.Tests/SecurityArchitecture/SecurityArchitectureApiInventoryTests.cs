@@ -15,7 +15,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 71),
+        (typeof(AqSurveyManagementController), 72),
         (typeof(FeedbackCsvController), 10),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -201,6 +201,14 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.True(history.GetProperty("authenticatedUserRequired").GetBoolean());
                 Assert.Equal("ENDPOINT", history.GetProperty("policySource").GetString());
             }
+            var surveyMetadata = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/metadata" &&
+                row.GetProperty("method").GetString() == "PATCH");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, surveyMetadata.GetProperty("controller").GetString());
+            Assert.False(surveyMetadata.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(surveyMetadata.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", surveyMetadata.GetProperty("policySource").GetString());
+
             var eventPublication = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/publish" &&
                 row.GetProperty("method").GetString() == "POST");

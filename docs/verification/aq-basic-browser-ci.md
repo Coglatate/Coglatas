@@ -24,12 +24,18 @@ duplicates and runner errors. The host requires successful harness cleanup
 and the existing before/after runtime image evidence. Only a finite receipt
 is published. Private reports and process output are not uploaded.
 
-The canonical changed-file router selects both the basic (20 cases) and
-cross-Tenant (2 cases) browser profiles for AQ and Forms owners, relevant shared
+The Workspace Survey profile runs the public lifecycle in both browser engines.
+It uses a separate disposable Compose project with migrated PostgreSQL and
+the guarded Test-only Durable Export storage. The test creates the Workspace,
+grants operator capabilities and completes the Survey and respondent
+operations through the UI.
+
+The canonical changed-file router selects basic (20 cases), cross-Tenant
+(2 cases) and Workspace Survey (2 cases) for AQ and Forms owners, relevant shared
 runtime inputs, non-documentation AQ integration changes, or an unresolved diff.
 The existing `functional-fast` aggregate requires the selected matrix to succeed;
 only an explicitly unselected route may skip it. Missing, failed, cancelled,
-or unexpectedly skipped evidence fails closed. Both profiles execute without
+or unexpectedly skipped evidence fails closed. Each profile executes without
 step-level scope exemptions and must publish their finite receipt. The
 required-check registry records the prerequisite without adding or renaming a
 required check. Existing owner checks, ruleset configuration, assertions and

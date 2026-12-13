@@ -75,6 +75,35 @@ public sealed partial class AqSurveyManagementService
             eventId, cursor, pageSize, ToFormSummary, cancellationToken);
     }
 
+    public Task<Result<AqFormSummary>> UpdateWorkspaceSurveyMetadataAsync(
+        Guid formId, AqUpdateWorkspaceSurveyMetadataRequest request, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var scoped = await RequireFormAsync(formId, token);
+            if (!scoped.IsSuccess)
+                return Failure<AqFormSummary>(scoped.ErrorDetail!);
+            var form = scoped.Value!;
+            if (form.WorkspaceId is null)
+                return NotFound<AqFormSummary>();
+
+            if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200 ||
+                request.Description is { Length: > 4000 })
+                return Invalid<AqFormSummary>("Supply a title of at most 200 characters and a description of at most 4000 characters.");
+
+            if (form.VersionNo != 1 || form.Status != FormStatus.Draft ||
+                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription)
+                return Conflict<AqFormSummary>("Reload the current unpublished survey before editing its details.");
+
+            var title = request.Title.Trim();
+            var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+            if (title != form.Title || description != form.Description)
+            {
+                form.UpdateUnpublishedMetadata(title, description);
+                await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
+            }
+            return Success(ToFormSummary(form));
+        }, cancellationToken);
+
     public Task<Result<AqFormCreated>> CreateFormAsync(AqCreateFormRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {

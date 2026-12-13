@@ -84,6 +84,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.False(listed.GetProperty("canPublishFirstVersion").GetBoolean());
 
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
+                var metadataRoute = formRoute + "/metadata";
+                var metadata = new AqUpdateWorkspaceSurveyMetadataRequest("Workspace draft", null,
+                    "Workspace draft updated", "Updated description");
+                var updatedMetadata = await WriteAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata);
+                Assert.Equal("Workspace draft updated", updatedMetadata.GetProperty("title").GetString());
+                Assert.Equal("Updated description", updatedMetadata.GetProperty("description").GetString());
+                Assert.Equal(1, updatedMetadata.GetProperty("versionNo").GetInt64());
+                using (var staleMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata))
+                    Assert.Equal(HttpStatusCode.Conflict, staleMetadata.StatusCode);
+
                 var questionsRoute = formRoute + "/question-draft";
                 var versionsRoute = formRoute + "/versions";
                 var workspacePublicationRoute = formRoute + "/workspace-publication";
@@ -244,6 +254,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new AqChangeCodeRequest(closed.GetProperty("versionNo").GetInt64(), null));
                 using (var revokedLink = await guest.GetAsync(publicRoute))
                     Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
+                using (var publishedMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
+                    metadata with { ExpectedTitle = "Workspace draft updated", ExpectedDescription = "Updated description",
+                        Title = "Attempted publication edit" }))
+                    Assert.Equal(HttpStatusCode.Conflict, publishedMetadata.StatusCode);
                 var publishedCatalogue = await GetAsync(host.Client, workspaceRoute);
                 Assert.False(Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray())
                     .GetProperty("canPublishFirstVersion").GetBoolean());
@@ -280,6 +294,24 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                         Assert.Equal("Original question", first.GetProperty("label").GetString());
                         Assert.False(first.GetProperty("required").GetBoolean());
                     });
+
+                var nextQuestionPublication = new AqPublishQuestionVersionRequest(
+                    Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray()).GetProperty("versionNo").GetInt64(),
+                    "publish", null, null, null, ExpectedDraftRevision: saved.GetProperty("revision").GetInt64());
+                using (var unreviewed = await SendAsync(host.Client, HttpMethod.Post, versionsRoute, nextQuestionPublication))
+                    Assert.Equal(HttpStatusCode.Conflict, unreviewed.StatusCode);
+                var nextQuestions = await WriteAsync(host.Client, HttpMethod.Post, versionsRoute,
+                    nextQuestionPublication with { ChangeReason = "Synthetic questions changed for the next version." },
+                    HttpStatusCode.Created);
+                var nextVersionId = nextQuestions.GetProperty("id").GetGuid();
+                var publicationRevision = (await GetAsync(host.Client, workspacePublicationRoute)).GetProperty("versionNo").GetInt64();
+                var nextWorkspacePublication = await WriteAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
+                    new AqWorkspaceSurveyPublishRequest(nextVersionId, publicationRevision));
+                Assert.False(nextWorkspacePublication.GetProperty("receptionOpen").GetBoolean());
+                Assert.Equal(nextVersionId, nextWorkspacePublication.GetProperty("formVersionId").GetGuid());
+                Assert.Equal(1, (await GetAsync(host.Client, responseSummary)).GetProperty("responses").GetInt64());
+                Assert.Equal(0, (await GetAsync(host.Client,
+                    workspacePublicationRoute + $"/summary?versionId={nextVersionId:D}")).GetProperty("responses").GetInt64());
 
                 await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
                     new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Second draft", "Workspace instructions"), HttpStatusCode.Created);

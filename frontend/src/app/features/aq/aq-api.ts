@@ -94,7 +94,15 @@ export interface AqEventScope {
   id?: string;
   projectId?: string;
   status?: string | number;
+  canManage?: boolean;
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  startsAt?: string;
+  endsAt?: string;
 }
+
+export type AqEventDetailsPatch = Partial<Pick<AqEventScope, 'title' | 'description' | 'location' | 'startsAt' | 'endsAt'>>;
 
 export interface ManageableEventCandidate {
   id: string;
@@ -168,6 +176,13 @@ export class AqApi {
 
   eventScope(id: string): Observable<AqEventScope> {
     return this.http.get<AqEventScope>('/api/events/' + aqSegment(id));
+  }
+
+  updateEventDetails(id: string, body: AqEventDetailsPatch): Observable<AqEventScope> {
+    return this.http.patch<AqEventScope>('/api/events/' + aqSegment(id), body).pipe(map(receipt => {
+      if (receipt?.id !== id) throw new Error('The Event update receipt did not match the request.');
+      return receipt;
+    }));
   }
 
   publishDraftEvent(id: string, projectId: string): Observable<void> {
