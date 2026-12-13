@@ -95,6 +95,30 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('submits an optional survey description and shows the authoritative catalogue value', () => {
+    const description = 'Synthetic instructions for respondents';
+    const read = vi.fn().mockReturnValueOnce(of({ items: [] })).mockReturnValueOnce(of({
+      items: [{ id: 'survey', title: 'Synthetic survey', description }],
+    }));
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const fixture = render(read, command);
+    const form = (fixture.nativeElement as HTMLElement).querySelector('form')!;
+    const title = form.querySelector('input')!;
+    const field = form.querySelector('textarea')!;
+    title.value = 'Synthetic survey';
+    title.dispatchEvent(new Event('input'));
+    field.value = description;
+    field.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey',
+      title: 'Synthetic survey', description,
+    });
+    expect(fixture.nativeElement.querySelector('li').textContent).toContain(description);
+  });
+
   it('ignores a list response after the route loses its selected workspace', () => {
     const reply = new Subject<{ items: { id: string; title: string }[] }>();
     const read = vi.fn().mockReturnValue(reply);

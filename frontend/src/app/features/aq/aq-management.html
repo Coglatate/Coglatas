@@ -330,6 +330,9 @@
       @if (projectId()) {
         <form (submit)="createForm($event)">
           <label>新しいフォーム名 <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
+          <label>{{ formDescriptionLabel }}
+            <textarea [maxLength]="formDescriptionLimit" [value]="formDescription()" (input)="formDescription.set($any($event.target).value)"></textarea>
+          </label>
           <label>{{ copy.formTemplate }}
             <select data-testid="aq-standard-template" [disabled]="busy()"
               (change)="standardTemplateVersion.set($any($event.target).value)">
@@ -350,6 +353,7 @@
           @for (form of forms.items(); track form.id) { <option [value]="form.id" [selected]="form.id === formId()">{{ form.title }}</option> }
         </select>
       </label>
+      @if (selectedFormDescription(); as description) { <p>{{ description }}</p> }
       @if (forms.nextCursor()) {
         <button type="button" data-testid="aq-more-forms" [disabled]="busy() || forms.loading()"
           (click)="loadMoreForms()">{{ copy.moreForms }}</button>
@@ -754,10 +758,10 @@
     <section class="aq-management-section" aria-labelledby="aq-management-distribution">
       <h2 id="aq-management-distribution" #distributionHeading tabindex="-1">{{ copy.distribution }}</h2>
       <label>アンケート
-        <select data-testid="aq-campaign" [disabled]="busy()" [value]="campaignId()" (change)="selectCampaign($any($event.target).value)">
-          <option value="">選択してください</option>
+        <select data-testid="aq-campaign" [disabled]="busy()" (change)="selectCampaign($any($event.target).value)">
+          <option value="" [selected]="!campaignId()">選択してください</option>
           @for (campaign of campaigns.items(); track campaign.id; let i = $index) {
-            <option [value]="campaign.id">アンケート {{ i + 1 }} · {{ campaign.published ? '公開中' : '未公開' }}</option>
+            <option [value]="campaign.id" [selected]="campaign.id === campaignId()">アンケート {{ i + 1 }} · {{ campaign.published ? '公開中' : '未公開' }}</option>
           }
         </select>
       </label>
@@ -842,10 +846,10 @@
           <button type="button" [disabled]="busy() || !targetPresentation() || !commonVersion()" (click)="createTarget()">発表に割り当てる</button>
         </div>
         <label>発表
-          <select data-testid="aq-target" [disabled]="busy()" [value]="targetId()" (change)="selectTarget($any($event.target).value)">
-            <option value="">選択してください</option>
+          <select data-testid="aq-target" [disabled]="busy()" (change)="selectTarget($any($event.target).value)">
+            <option value="" [selected]="!targetId()">選択してください</option>
             @for (target of targets.items(); track target.id) {
-              <option [value]="target.id">{{ presentationTitle(target.presentationId) }}</option>
+              <option [value]="target.id" [selected]="target.id === targetId()">{{ presentationTitle(target.presentationId) }}</option>
             }
           </select>
         </label>
