@@ -7,13 +7,16 @@ Events, forms, public program, survey links and feedback are created through
 existing authorized HTTP routes. Only the Test stack enables public surveys.
 No new production seed or endpoint is introduced.
 
-The fixed manifest runs nine cases in Chromium and WebKit mobile
-viewport projects (18 executions): four authoring/QR/template cases, one
-signed-in case covering invitation acceptance into the Tenant, Workspace
-and Project creation, explicit Workspace grants, draft Event creation, Survey
-question publication and Campaign and Target setup, three guest/receipt cases
-and one protected feedback reconnect case. The cross-Tenant authoring case
-still requires a distinct multi-Tenant fixture;
+The fixed manifest runs ten cases in Chromium and WebKit mobile
+viewport projects (20 executions): four authoring/QR/template cases, one
+first-use case where a newly invited Tenant member receives an explicit
+Workspace creation grant, creates a Workspace and Project, and edits the
+Event and Survey metadata with Workspace grants issued by a separate
+administrator. It verifies QR distribution, an independent response, results, CSV,
+reception closure and grant revocation. The suite also includes one
+Tenant grant administration case, three guest/receipt cases and one
+protected feedback reconnect case. The cross-Tenant authoring case uses
+a distinct multi-Tenant fixture;
 it is not deleted or weakened, and this single-Tenant lane does not claim it.
 Durable Export and public conditional branching remain outside this lane.
 
@@ -29,7 +32,7 @@ storage. The test creates the Workspace,
 grants operator capabilities and completes the Survey and respondent
 operations through the UI.
 
-The canonical changed-file router selects basic (18 cases), cross-Tenant
+The canonical changed-file router selects basic (20 cases), cross-Tenant
 (2 cases) and Workspace Survey (2 cases) for AQ and Forms owners, relevant shared
 runtime inputs, non-documentation AQ integration changes, or an unresolved diff.
 The existing `functional-fast` aggregate requires the selected matrix to succeed;

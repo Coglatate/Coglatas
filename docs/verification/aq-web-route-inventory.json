@@ -4,6 +4,20 @@
   "avaloniaPromotion": false,
   "routes": [
     {
+      "path": "/admin/capability-grants",
+      "kind": "screen",
+      "component": "CapabilityGrantsComponent",
+      "ownerPath": "frontend/src/app/features/admin/capability-grants/capability-grants.component.ts",
+      "stateOwners": [
+        "CapabilityGrantsComponent",
+        "AuthSessionFacade",
+        "WorkspaceSelectionFacade",
+        "RealtimeFacade",
+        "WorkspacesFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/events/:code",
       "kind": "screen",
       "component": "AqPublicProgram",
@@ -162,6 +176,11 @@
     }
   ],
   "stateOwners": [
+    {
+      "name": "CapabilityGrantsComponent",
+      "sourcePath": "frontend/src/app/features/admin/capability-grants/capability-grants.component.ts",
+      "kind": "component-local"
+    },
     {
       "name": "AqPublicProgram",
       "sourcePath": "frontend/src/app/features/aq/aq-public-program.ts",

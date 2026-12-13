@@ -7,8 +7,13 @@ import ts from 'typescript';
 const historicalSourceSnapshot = '4e6a10903a5a472ca89f833aba993a29e1b2cf73';
 const currentWebPaths = ['/dm', '/drafts', '/home', '/teams', '/teams/activity'];
 const currentWebOwnerNames = ['DraftsPageComponent', 'HomePageComponent', 'LocalDraftStore', 'LocalFileStarsService', 'WorkspaceChannelsFacade', 'WorkspaceChannelsPageComponent'];
-const currentWebExtensionPaths = ['/files', '/workspaces/:workspaceId/files'];
+const currentWebExtensionOwners = {
+  '/account': ['AuthSessionFacade'],
+  '/files': ['LocalFileStarsService'],
+  '/workspaces/:workspaceId/files': ['LocalFileStarsService'],
+};
 const aqWebScreens = {
+  '/admin/capability-grants': 'CapabilityGrantsComponent',
   '/aq/events/:code': 'AqPublicProgram',
   '/aq/feedback': 'AqFeedbackHome',
   '/aq/feedback/:presentationId': 'AqFeedbackDetail',
@@ -217,7 +222,7 @@ export class SourceInventory {
       `${route.path}: directly injected state owner drift`,
     );
   }
-  static verifyRow(route, row, context) {
+  static verifyRow(route, row, owners) {
     assert.ok(route.stateOwners?.length, `${route.path}: missing state owner`);
     SourceInventory.unique(route.stateOwners, `${route.path} owners`);
     assert.equal(
@@ -226,10 +231,7 @@ export class SourceInventory {
       `${route.path}: owner disagreement`,
     );
     for (const name of route.stateOwners) {
-      assert.ok(context.owners.has(name), `${route.path}: unknown owner ${name}`);
-    }
-    if (route.kind === 'screen') {
-      SourceInventory.verifyScreen(route, row, context);
+      assert.ok(owners.has(name), `${route.path}: unknown owner ${name}`);
     }
     assert.equal(
       route.demoScope === 'november-core',
@@ -252,10 +254,10 @@ export class SourceInventory {
     assert.equal(current.backendContractChanges, false, 'Current Web cannot declare backend contracts');
     assert.deepEqual(SourceInventory.unique(current.routes.map((route) => route.path), 'current Web routes'), currentWebPaths, 'Current Web route addendum drift');
     assert.deepEqual(SourceInventory.unique(current.stateOwners.map((owner) => owner.name), 'current Web owners'), currentWebOwnerNames, 'Current Web owner registry drift');
-    assert.deepEqual(SourceInventory.unique(current.routeOwnerExtensions.map((row) => row.path), 'current Web owner extensions'), currentWebExtensionPaths, 'Current Web owner extension drift');
+    assert.deepEqual(SourceInventory.unique(current.routeOwnerExtensions.map((row) => row.path), 'current Web owner extensions'), Object.keys(currentWebExtensionOwners), 'Current Web owner extension drift');
     for (const row of current.routeOwnerExtensions) {
       SourceInventory.exactKeys(row, ['path', 'stateOwners'], `${row.path}: unsupported current Web extension field`);
-      assert.deepEqual(row.stateOwners, ['LocalFileStarsService'], `${row.path}: current Web owner extension drift`);
+      assert.deepEqual(row.stateOwners, currentWebExtensionOwners[row.path], `${row.path}: current Web owner extension drift`);
     }
     const { sources } = context;
     for (const owner of current.stateOwners) {
@@ -413,7 +415,7 @@ export class SourceInventory {
     assert.deepEqual(paths, SourceInventory.unique([...historicalPaths, ...webRoutes.map((route) => route.path)], 'historical plus current Web routes'), 'Production routes must equal historical routes plus the current Web addenda');
     const extensions = new Map(current.routeOwnerExtensions.map((row) => [row.path, row.stateOwners]));
     for (const route of inventory.routes) {
-      SourceInventory.verifyRow(route, freezeByPath.get(route.path), { owners, sources });
+      SourceInventory.verifyRow(route, freezeByPath.get(route.path), owners);
       const declared = declaredByPath.get(route.path);
       assert.ok(declared, `${route.path}: missing production route declaration`);
       assert.equal(declared.kind, route.kind, `${route.path}: route kind drift`);

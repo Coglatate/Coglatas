@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext, type Browser, type Locator, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -489,6 +490,7 @@ test('renders pinned public sections and distributes the authorized target QR', 
 test('authors and publishes all seven Workspace survey question types', async ({ page }, testInfo) => {
   test.setTimeout(75_000);
   const title = `Synthetic Workspace types ${randomUUID()}`;
+  const initialTitle = title + ' draft';
   const firstUse = testInfo.project.name === 'chromium-mobile-viewport';
   let createdWorkspaceId: string | undefined;
   if (firstUse) {
@@ -549,12 +551,28 @@ test('authors and publishes all seven Workspace survey question types', async ({
   await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);
   await page.getByRole('link', { name: '新しいアンケート', exact: true }).click();
   await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms/new`, page.url()).href);
-  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(initialTitle);
   const creating = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
   const { id } = await readData<{ id: string }>(await creating, 201);
-  const openEditor = () => page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
   const editorUrl = new URL(`/app/workspaces/${workspaceId}/survey-forms/${id}/edit`, page.url()).href;
+  await expect(page).toHaveURL(editorUrl);
+  await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);
+  await page.getByRole('button', { name: `下書きの詳細を編集 · ${initialTitle}`, exact: true }).click();
+  const details = page.locator('li form').filter({
+    has: page.getByRole('button', { name: '下書きの詳細を保存', exact: true }),
+  });
+  const description = 'Synthetic survey description';
+  await details.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+  await details.getByRole('textbox', { name: '説明（任意）', exact: true }).fill(description);
+  const savingDetails = observe(page, 'PATCH', `${formPath}/${id}/metadata`);
+  await details.getByRole('button', { name: '下書きの詳細を保存', exact: true }).click();
+  expect(await readData<{ id: string; title: string; description: string }>(await savingDetails, 200))
+    .toMatchObject({ id, title, description });
+  await expect(page.getByText(description, { exact: true })).toBeVisible();
+  const openEditor = () => page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
+  await openEditor();
   await expect(page).toHaveURL(editorUrl);
 
   const types = ['text', 'number', 'scale', 'date', 'boolean', 'singleChoice', 'multipleChoice'];
@@ -621,6 +639,41 @@ test('authors and publishes all seven Workspace survey question types', async ({
   const version = await readData<{ id: string; versionNo: number }>(publication, 201);
   expect(publication.request().postDataJSON()).toMatchObject({ expectedDraftRevision: revision });
   expect(version.versionNo).toBe(1);
+  await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);
+
+  const publishedTitle = title + ' renamed after publication';
+  await page.getByRole('button', { name: `公開済みアンケートの詳細を編集 · ${title}`, exact: true }).click();
+  const savePublishedDetails = page.getByRole('button', { name: '公開済みアンケートの詳細を保存', exact: true });
+  const publishedDetails = page.locator('li form').filter({ has: savePublishedDetails });
+  await publishedDetails.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(publishedTitle);
+  const metadataSave = observe(page, 'PATCH', `${formPath}/${id}/metadata`);
+  await savePublishedDetails.click();
+  const metadataResponse = await metadataSave;
+  const updated = await readData<{ id: string; title: string; versionNo: number }>(metadataResponse, 200);
+  expect(updated).toMatchObject({ id, title: publishedTitle });
+  expect(metadataResponse.request().postDataJSON()).toMatchObject({
+    expectedTitle: title,
+    expectedVersionNo: updated.versionNo,
+  });
+  await expect(page.getByRole('button', {
+    name: `公開済みアンケートの詳細を編集 · ${publishedTitle}`, exact: true,
+  })).toBeVisible();
+
+  await page.getByRole('searchbox', { name: 'アンケートを検索' }).fill(publishedTitle);
+  await page.getByRole('combobox', { name: '公開状態' }).selectOption('published');
+  const cataloguePath = `${core}/workspaces/${workspaceId}/survey-forms`;
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname === cataloguePath &&
+      url.searchParams.get('search') === publishedTitle && url.searchParams.get('state') === 'published';
+  });
+  await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+  const matches = await readData<{ items: { id: string; title: string }[] }>(await filtered, 200);
+  expect(matches.items).toMatchObject([{ id, title: publishedTitle }]);
+  await expect(page.getByRole('button', {
+    name: `公開済みアンケートの詳細を編集 · ${publishedTitle}`, exact: true,
+  })).toBeVisible();
 
   const saved = await page.request.get(`${versionsPath}/${version.id}`);
   expect(saved.status()).toBe(200);
@@ -797,55 +850,36 @@ test('creates independent Workspace drafts from the standard template version', 
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
 });
 
-async function verifyTenantInvitation(page: Page, browser: Browser, ownerId: string): Promise<void> {
-  const respondentEmail = `aq-first-use-${randomUUID()}@example.test`;
-  await page.goto('/app/admin/invites');
-  await page.getByTestId('invite-admin-open-create').click();
-  const invitationDialog = page.getByRole('dialog', { name: 'Create invite' });
-  await invitationDialog.getByRole('combobox', { name: 'Workspace' }).selectOption({ label: 'Default Workspace' });
-  await invitationDialog.getByRole('combobox', { name: 'Role' }).selectOption({ label: 'Member' });
-  await invitationDialog.getByTestId('invite-admin-email').fill(respondentEmail);
-  const invitation = observe(page, 'POST', '/api/admin/invites');
-  await invitationDialog.getByRole('button', { name: 'Create invite', exact: true }).click();
-  expect((await invitation).status()).toBe(200);
-  const inviteLink = page.getByTestId('invite-admin-url');
-  await expect(inviteLink).not.toBeEmpty();
-  const inviteUrl = new URL((await inviteLink.textContent())!.trim(), page.url());
-  expect(inviteUrl.origin).toBe(new URL(page.url()).origin);
-
-  const guest = await browser.newContext({ locale: 'ja-JP' });
-  try {
-    const audience = await guest.newPage();
-    await audience.goto(inviteUrl.href);
-    await expect(audience.getByTestId('invite-email')).toHaveValue(respondentEmail);
-    await audience.getByTestId('invite-display-name').fill('Synthetic AQ respondent');
-    const respondentPassword = 'AqFirstUse!' + randomUUID();
-    await audience.getByTestId('invite-password').fill(respondentPassword);
-    await audience.getByTestId('invite-confirm-password').fill(respondentPassword);
-    const registration = observe(audience, 'POST', '/api/invites/accept');
-    await audience.getByTestId('invite-submit').click();
-    const registered = await registration;
-    expect(registered.status()).toBe(200);
-    const respondent = await registered.json() as { email: string; userId: string };
-    expect(respondent.email).toBe(respondentEmail);
-    expect(respondent.userId).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(respondent.userId).not.toBe(ownerId);
-    await expect(audience.getByTestId('workspace-dashboard')).toBeVisible();
-    const tenantRead = observe(audience, 'GET', '/api/tenants/current');
-    await audience.reload();
-    const tenantResponse = await tenantRead;
-    expect(tenantResponse.status()).toBe(200);
-    const joinedTenant = await tenantResponse.json() as { currentUserRole: string | number };
-    expect(joinedTenant).toMatchObject({ tenantSlug: fixture('SYNTHETIC_TENANT_SLUG'), isAvailable: true });
-    expect([3, 'Member']).toContain(joinedTenant.currentUserRole);
-  } finally {
-    await guest.close();
-  }
+async function openTenantGrantAdministration(page: Page) {
+  await page.goto('/app/account');
+  await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
 }
 
-test('joins a Tenant and assigns a Survey to an Event presentation through the first-use UI', async ({ page, browser }, testInfo) => {
-  // WebKit reached the 45-second default before the Workspace grants completed
-  // when invitation acceptance ran in a separate browser session.
+async function issueCapability(
+  page: Page, recipient: Page, userId: string, capabilityKey: string, scope: { selection: string; id: string },
+): Promise<string> {
+  const authorityState = recipient.getByTestId('realtime-connection-state');
+  await expect(authorityState).toHaveText('Realtime updates connected.');
+  await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
+  await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capabilityKey);
+  await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(scope.selection);
+  await page.getByRole('button', { name: '付与内容を確認' }).click();
+  const issuance = observe(page, 'POST', '/api/tenant/capability-grants');
+  const authorityRefresh = observe(recipient, 'POST', '/hubs/app/negotiate');
+  await page.getByRole('button', { name: '権限を付与', exact: true }).click();
+  const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
+    await issuance, 200);
+  expect(grant).toMatchObject({ subjectUserId: userId, scopeId: scope.id, capabilityKey });
+  expect((await authorityRefresh).status()).toBe(200);
+  await expect(authorityState).toHaveText('Realtime updates connected.');
+  return grant.id;
+}
+
+test('publishes an Event Survey, exports its results and closes reception through the first-use UI', async ({ page, browser }, testInfo) => {
+  // The administrator, newly invited operator and respondent use separate sessions.
+  // WebKit exceeded the 45-second default during the local invitation workflow.
   test.setTimeout(75_000);
   const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   checkpoint('first-use-authenticate');
@@ -853,171 +887,396 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
 
+  const admin = await browser.newPage({ locale: 'ja-JP', viewport: page.viewportSize() });
+  const audience = await browser.newPage({ locale: 'ja-JP' });
+  try {
+    await admin.goto('/app/login', { waitUntil: 'domcontentloaded' });
+    await admin.getByTestId('login-email').fill(email);
+    await admin.getByTestId('login-password').fill(password);
+    const login = observe(admin, 'POST', '/api/auth/login');
+    await admin.getByTestId('login-submit').click();
+    const signedIn = await login;
+    expect(signedIn.status()).toBe(200);
+    const { userId: adminId } = await signedIn.json() as { userId: string };
+    expect(adminId).toMatch(/^[0-9a-f-]{36}$/i);
+
+    checkpoint('first-use-invitation');
+    const operatorEmail = `aq-first-use-${randomUUID()}@example.test`;
+    await admin.goto('/app/admin/invites', { waitUntil: 'domcontentloaded' });
+    await admin.getByTestId('invite-admin-open-create').click();
+    const invitationDialog = admin.getByRole('dialog', { name: 'Create invite' });
+    await invitationDialog.getByRole('combobox', { name: 'Workspace' }).selectOption({ label: 'Default Workspace' });
+    await invitationDialog.getByRole('combobox', { name: 'Role' }).selectOption({ label: 'Member' });
+    await invitationDialog.getByTestId('invite-admin-email').fill(operatorEmail);
+    const invitation = observe(admin, 'POST', '/api/admin/invites');
+    await invitationDialog.getByRole('button', { name: 'Create invite', exact: true }).click();
+    expect((await invitation).status()).toBe(200);
+    const inviteLink = admin.getByTestId('invite-admin-url');
+    await expect(inviteLink).not.toBeEmpty();
+    const inviteUrl = new URL((await inviteLink.textContent())!.trim(), admin.url());
+    expect(inviteUrl.origin).toBe(new URL(admin.url()).origin);
+
+    await page.goto(inviteUrl.href, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('invite-email')).toHaveValue(operatorEmail);
+    await page.getByTestId('invite-display-name').fill('Synthetic AQ operator');
+    const operatorPassword = 'AqFirstUse!' + randomUUID();
+    await page.getByTestId('invite-password').fill(operatorPassword);
+    await page.getByTestId('invite-confirm-password').fill(operatorPassword);
+    const registration = observe(page, 'POST', '/api/invites/accept');
+    await page.getByTestId('invite-submit').click();
+    const registered = await registration;
+    expect(registered.status()).toBe(200);
+    const operator = await registered.json() as { email: string; userId: string };
+    expect(operator.email).toBe(operatorEmail);
+    expect(operator.userId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(operator.userId).not.toBe(adminId);
+    await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
+    const tenantRead = observe(page, 'GET', '/api/tenants/current');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const tenantResponse = await tenantRead;
+    expect(tenantResponse.status()).toBe(200);
+    const joinedTenant = await tenantResponse.json() as { tenantId: string; currentUserRole: string | number };
+    expect(joinedTenant).toMatchObject({ tenantSlug: fixture('SYNTHETIC_TENANT_SLUG'), isAvailable: true });
+    expect([3, 'Member']).toContain(joinedTenant.currentUserRole);
+
+    checkpoint('first-use-workspace');
+    const createWorkspace = page.getByTestId('create-workspace-action');
+    await expect(createWorkspace).toHaveCount(0);
+    await openTenantGrantAdministration(admin);
+    await issueCapability(admin, page, operator.userId, 'workspace.create', { selection: 'tenant', id: joinedTenant.tenantId });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(createWorkspace).toBeEnabled();
+
+    const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
+    await page.getByTestId('create-workspace-action').click();
+    await page.getByTestId('workspace-create-name').fill(workspaceName);
+    const workspaceCreation = observe(page, 'POST', '/api/workspaces');
+    await page.getByRole('dialog').locator('button[type=submit]').click();
+    const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
+    expect(workspace.name).toBe(workspaceName);
+    await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
+    const switcher = page.getByTestId('workspace-switcher');
+    await switcher.selectOption(workspace.id);
+    await expect(switcher).toHaveValue(workspace.id);
+
+    checkpoint('first-use-project');
+    await page.goto('/app/projects', { waitUntil: 'domcontentloaded' });
+    const projectPath = `/api/workspaces/${workspace.id}/projects`;
+    const optionsRead = observe(page, 'GET', projectPath + '/create-options');
+    await page.getByTestId('projects-create-project').click();
+    expect(await readData<{ workspaceId: string; canCreateUngrouped: boolean }>(await optionsRead, 200))
+      .toMatchObject({ workspaceId: workspace.id, canCreateUngrouped: true });
+
+    const projectTitle = `AQ first-use Project ${randomUUID()}`;
+    const dialog = page.getByRole('dialog');
+    const form = dialog.getByTestId('project-create-form');
+    await form.getByTestId('project-create-title').fill(projectTitle);
+    const projectCreation = observe(page, 'POST', projectPath);
+    await dialog.locator('button[form="project-create-form"]').click();
+    const project = await readData<{ id: string; workspaceId: string; title: string }>(await projectCreation, 201);
+    expect(project).toMatchObject({ workspaceId: workspace.id, title: projectTitle });
+    expect(project.id).toMatch(/^[0-9a-f-]{36}$/i);
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(new RegExp('/projects/' + project.id + '(?:[/?#]|$)'));
+
+    checkpoint('first-use-grants');
+    await admin.reload({ waitUntil: 'domcontentloaded' });
+    const workspaceScope = { selection: workspace.id, id: workspace.id };
+    await issueCapability(admin, page, operator.userId, 'survey.questions.edit', workspaceScope);
+    await issueCapability(admin, page, operator.userId, 'survey.manage', workspaceScope);
+
+    await page.getByTestId('mobile-nav-toggle').click();
+    await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
+    await page.getByTestId('aq-open-events').click();
+    await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
+    checkpoint('first-use-event');
+    await page.getByTestId('aq-event-create-toggle').click();
+    await page.getByTestId('aq-event-project').selectOption(project.id);
+    const eventTitle = `AQ first-use Event ${randomUUID()}`;
+    await page.getByTestId('aq-event-title').fill(eventTitle);
+    await page.getByTestId('aq-event-start').fill('2030-01-02T09:00');
+    await page.getByTestId('aq-event-end').fill('2030-01-02T10:00');
+    const eventCreation = observe(page, 'POST', '/api/events');
+    await page.getByTestId('aq-event-create').click();
+    const eventResponse = await eventCreation;
+    expect(eventResponse.status()).toBe(200);
+    const draft = await eventResponse.json() as { id: string; projectId: string; title: string; status: number | string };
+    expect(draft).toMatchObject({ projectId: project.id, title: eventTitle });
+    expect([0, 'Draft']).toContain(draft.status);
+    expect(draft.id).toMatch(/^[0-9a-f-]{36}$/i);
+    const managementUrl = `/app/aq/manage/${draft.id}`;
+    const manageEvent = page.getByTestId('aq-created-event');
+    await expect(manageEvent).toHaveAttribute('href', managementUrl);
+    await manageEvent.click();
+    await expect(page).toHaveURL(new URL(managementUrl, page.url()).href);
+
+    const eventDetails = page.locator('app-aq-event-details-editor');
+    await eventDetails.getByRole('button', { name: 'イベントの詳細を編集', exact: true }).click();
+    const eventLocation = 'Synthetic AQ hall';
+    await eventDetails.getByRole('textbox', { name: '場所', exact: true }).fill(eventLocation);
+    const eventEdit = observe(page, 'PATCH', `/api/events/${draft.id}`);
+    await eventDetails.getByRole('button', { name: 'イベントの詳細を保存', exact: true }).click();
+    const editedEvent = await eventEdit;
+    expect(editedEvent.status()).toBe(200);
+    expect(await editedEvent.json()).toMatchObject({ id: draft.id, location: eventLocation });
+
+    await page.getByTestId('mobile-nav-toggle').click();
+    await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
+    await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
+    const catalogue = page.getByTestId('aq-open-catalogue');
+    await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspace.id}/survey-forms`);
+    await catalogue.click();
+    await expect(page).toHaveURL(new URL(`/app/workspaces/${workspace.id}/survey-forms`, page.url()).href);
+    await page.getByRole('link', { name: '新しいアンケート', exact: true }).click();
+    checkpoint('first-use-survey');
+    const surveyTitle = `AQ first-use Survey ${randomUUID()}`;
+    await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(surveyTitle);
+    const surveyCreation = observe(page, 'POST', formPath);
+    await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
+    const surveyResponse = await surveyCreation;
+    const survey = await readData<{ id: string; versionNo: number }>(surveyResponse, 201);
+    expect(surveyResponse.request().postDataJSON()).toMatchObject({
+      owner: { scopeType: 'workspace', scopeId: workspace.id }, title: surveyTitle, purpose: 'survey',
+    });
+    const editorUrl = new URL(`/app/workspaces/${workspace.id}/survey-forms/${survey.id}/edit`, page.url()).href;
+    await expect(page).toHaveURL(editorUrl);
+    await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
+    await expect(page).toHaveURL(new URL(`/app/workspaces/${workspace.id}/survey-forms`, page.url()).href);
+    await page.getByRole('button', { name: `下書きの詳細を編集 · ${surveyTitle}`, exact: true }).click();
+    const surveyDetails = page.locator('li form').filter({
+      has: page.getByRole('button', { name: '下書きの詳細を保存', exact: true }),
+    });
+    const revisedSurveyTitle = `${surveyTitle} revised`;
+    await surveyDetails.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(revisedSurveyTitle);
+    const surveyEdit = observe(page, 'PATCH', `${formPath}/${survey.id}/metadata`);
+    await surveyDetails.getByRole('button', { name: '下書きの詳細を保存', exact: true }).click();
+    expect(await readData<{ id: string; title: string }>(await surveyEdit, 200))
+      .toMatchObject({ id: survey.id, title: revisedSurveyTitle });
+    await page.getByRole('button', { name: `下書きを編集 · ${revisedSurveyTitle}`, exact: true }).click();
+    await expect(page).toHaveURL(editorUrl);
+
+    await page.getByRole('combobox', { name: '設問の種類', exact: true }).selectOption('singleChoice');
+    await page.getByRole('button', { name: '設問を追加', exact: true }).click();
+    const question = page.locator('app-aq-workspace-draft-editor section.aq-management-section');
+    await question.getByRole('textbox', { name: '設問 1', exact: true }).fill('Choose a workshop');
+    await question.getByRole('textbox', { name: '選択肢 1', exact: true }).fill('Design');
+    await question.getByRole('button', { name: '選択肢を追加', exact: true }).click();
+    await question.getByRole('textbox', { name: '選択肢 2', exact: true }).fill('Engineering');
+    const saved = await readSavedWorkspaceDraft(page, survey.id);
+    expect(saved.questions).toHaveLength(1);
+    expect(saved.questions[0].field).toMatchObject({
+      label: 'Choose a workshop', type: 'singleChoice', options: [{ label: 'Design' }, { label: 'Engineering' }],
+    });
+
+    checkpoint('first-use-publish');
+    await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
+    const publishing = observe(page, 'POST', `${formPath}/${survey.id}/versions`);
+    await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
+    const published = await publishing;
+    expect(published.request().postDataJSON()).toMatchObject({
+      expectedVersionNo: survey.versionNo, expectedDraftRevision: saved.revision,
+    });
+    const publishedVersion = await readData<{ id: string; versionNo: number }>(published, 201);
+    expect(publishedVersion.id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(publishedVersion.versionNo).toBe(1);
+
+    checkpoint('first-use-presentation');
+    await openEventReception(page, draft.id);
+    const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
+    await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);
+    await page.getByLabel('開始日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:15');
+    await page.getByLabel('終了日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:45');
+    const eventPath = `${core}/events/${draft.id}`;
+    const presentationCreation = observe(page, 'POST', eventPath + '/presentations');
+    await page.getByRole('button', { name: '発表を追加', exact: true }).click();
+    const { presentation } = await readData<{ presentation: { id: string; title: string } }>(
+      await presentationCreation, 201);
+    expect(presentation.title).toBe(presentationTitle);
+
+    await page.getByTestId('aq-common-form').selectOption(survey.id);
+    await page.getByTestId('aq-form-version').selectOption(publishedVersion.id);
+    const campaignCreation = observe(page, 'POST', eventPath + '/survey-campaigns');
+    await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
+    const campaign = await readData<{ id: string; eventId: string; formDefinitionId: string; published: boolean }>(
+      await campaignCreation, 201);
+    expect(campaign).toMatchObject({ eventId: draft.id, formDefinitionId: survey.id, published: false });
+    await page.getByTestId('aq-campaign').selectOption(campaign.id);
+
+    await page.getByRole('combobox', { name: '割り当て先の発表', exact: true }).selectOption(presentation.id);
+    await page.getByRole('combobox', { name: '共通フォーム公開版', exact: true }).selectOption(publishedVersion.id);
+    const targetCreation = observe(page, 'POST', `${core}/survey-campaigns/${campaign.id}/targets`);
+    await page.getByRole('button', { name: '発表に割り当てる', exact: true }).click();
+    const assigned = await targetCreation;
+    const target = await readData<{ id: string; presentationId: string; campaignId: string }>(assigned, 201);
+    expect(target).toMatchObject({ presentationId: presentation.id, campaignId: campaign.id });
+    expect(assigned.request().postDataJSON()).toMatchObject({ commonVersionId: publishedVersion.id });
+    await expect(page.getByTestId('aq-target').locator('option').filter({ hasText: presentationTitle })).toHaveValue(target.id);
+
+    await page.getByTestId('aq-review-event-publication').click();
+    const eventPublication = observe(page, 'POST', eventPath + '/publish');
+    await page.getByTestId('aq-confirm-event-publication').click();
+    expect(await readData<{ id: string; status: string }>(await eventPublication, 200))
+      .toMatchObject({ id: draft.id, status: 'published' });
+
+    await page.getByTestId('aq-campaign').selectOption(campaign.id);
+    const campaignPublication = observe(page, 'PATCH', `${core}/survey-campaigns/${campaign.id}`);
+    await page.getByRole('button', { name: 'アンケートを公開', exact: true }).click();
+    expect(await readData<{ id: string; published: boolean; enabled: boolean }>(await campaignPublication, 200))
+      .toMatchObject({ id: campaign.id, published: true, enabled: true });
+    await page.getByTestId('aq-target').selectOption(target.id);
+    const issuing = observe(page, 'POST', `${core}/survey-targets/${target.id}/public-code/rotate`);
+    await page.getByTestId('aq-rotate-target').click();
+    expect((await issuing).status()).toBe(200);
+
+    const targetShare = page.getByRole('region', { name: '回答リンクとQRコード' });
+    const responseUrl = targetShare.getByRole('textbox', { name: '回答URL' });
+    await expect(responseUrl).toHaveValue(/\/app\/aq\/surveys\/[^/?#]+$/u);
+    const url = new URL(await responseUrl.inputValue());
+    expect(url.origin).toBe(new URL(page.url()).origin);
+    const code = url.pathname.split('/').at(-1);
+    const qr = targetShare.getByRole('img', { name: 'アンケート回答ページのQRコード' });
+    await expect(qr).toHaveJSProperty('complete', true);
+    await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
+    await audience.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await audience.getByRole('radio', { name: 'Engineering', exact: true }).check();
+    const submission = observe(audience, 'POST', `/api/v1/public/surveys/${code}/submissions`);
+    await audience.getByRole('button', { name: '送信', exact: true }).click();
+    expect(await readData<{ accepted: boolean }>(await submission, 201)).toMatchObject({ accepted: true });
+
+    const readGrantId = await issueCapability(admin, page, operator.userId, 'feedback.read.managed', workspaceScope);
+    await issueCapability(admin, page, operator.userId, 'feedback.export.aggregate', workspaceScope);
+
+    const feedbackUrl = `/app/aq/feedback/${presentation.id}`;
+    const feedbackPath = `${core}/presentations/${presentation.id}`;
+    const summaryRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
+    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    expect(await readData<{ responses: number }>(await summaryRead, 200)).toMatchObject({ responses: 1 });
+    await expect(page.locator('.aq-response-total')).toHaveText('回答数 1');
+    const responseRow = page.getByRole('listitem').filter({ has: page.locator('time') });
+    await expect(responseRow).toContainText('Choose a workshop');
+    await expect(responseRow).toContainText('Engineering');
+
+    const exportRequest = observe(page, 'POST', feedbackPath + '/feedback-export');
+    await page.getByRole('button', { name: '集計を準備', exact: true }).click();
+    const { exportRequestId } = await readData<{ exportRequestId: string }>(await exportRequest, 202);
+    const exportPath = `${core}/presentation-feedback-exports/${exportRequestId}`;
+    const exportStatus = observe(page, 'GET', exportPath);
+    const downloadGrant = observe(page, 'POST', exportPath + '/download-grants');
+    const downloadContent = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname.startsWith(exportPath + '/download-grants/') &&
+        url.pathname.endsWith('/content') && url.searchParams.get('format') === 'csv';
+    });
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'CSVを確認・保存', exact: true }).click();
+    expect(await readData<{ state: string }>(await exportStatus, 200)).toMatchObject({ state: 'ready' });
+    expect((await downloadGrant).status()).toBe(201);
+    expect((await downloadContent).status()).toBe(200);
+    const csv = await downloading;
+    expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
+    expect(await csv.failure()).toBeNull();
+    expect(await readFile(await csv.path(), 'utf8')).toContain('Choose a workshop');
+    await csv.delete();
+
+    await page.goto(managementUrl, { waitUntil: 'domcontentloaded' });
+    const closing = observe(page, 'PATCH', eventPath + '/feedback-settings');
+    await page.getByRole('checkbox', { name: '回答受付を停止', exact: true }).check();
+    const closed = await closing;
+    expect(closed.status()).toBe(200);
+    expect(closed.request().postDataJSON()).toMatchObject({ receptionStopped: true });
+    await audience.reload({ waitUntil: 'domcontentloaded' });
+    await expect(audience.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
+    await expect(audience.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
+
+    const grantRow = admin.getByRole('listitem').filter({ hasText: 'feedback.read.managed' })
+      .filter({ hasText: workspaceName });
+    await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
+    const revocation = observe(admin, 'POST', `/api/tenant/capability-grants/${readGrantId}/revoke`);
+    await admin.getByRole('button', { name: '取り消しを確定' }).click();
+    expect((await revocation).status()).toBe(200);
+    const denied = observe(page, 'GET', feedbackPath + '/feedback-summary');
+    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    expect((await denied).status()).toBe(404);
+    await expect(page.getByText('フィードバックを表示できません。', { exact: true })).toBeVisible();
+    await expect(page.locator('.aq-response-total')).toHaveCount(0);
+  } finally {
+    await audience.close();
+    await admin.close();
+  }
+});
+
+test('issues and revokes Workspace survey access through Tenant grant administration', async ({ page }) => {
+  const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
+  const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
+  if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+
   await page.goto('/app/login');
   await page.getByTestId('login-email').fill(email);
   await page.getByTestId('login-password').fill(password);
-  const ownerLogin = observe(page, 'POST', '/api/auth/login');
+  const login = observe(page, 'POST', '/api/auth/login');
   await page.getByTestId('login-submit').click();
-  const ownerResponse = await ownerLogin;
-  expect(ownerResponse.status()).toBe(200);
-  const { userId } = await ownerResponse.json() as { userId: string };
+  const signedIn = await login;
+  expect(signedIn.status()).toBe(200);
+  const { userId } = await signedIn.json() as { userId: string };
   expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
-  await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
-  checkpoint('first-use-invitation');
-  await verifyTenantInvitation(page, browser, userId);
-  checkpoint('first-use-workspace');
-  await page.goto('/app/workspaces');
 
-  const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
+  const workspaceName = `AQ grant administration ${randomUUID()}`;
   await page.getByTestId('create-workspace-action').click();
   await page.getByTestId('workspace-create-name').fill(workspaceName);
   const workspaceCreation = observe(page, 'POST', '/api/workspaces');
   await page.getByRole('dialog').locator('button[type=submit]').click();
   const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
   expect(workspace.name).toBe(workspaceName);
-  await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
-  const switcher = page.getByTestId('workspace-switcher');
-  await switcher.selectOption(workspace.id);
-  await expect(switcher).toHaveValue(workspace.id);
+  await expect(page.getByTestId('workspace-selection-status')).toHaveText(workspaceName);
 
-  checkpoint('first-use-project');
-  await page.goto('/app/projects');
-  const projectPath = `/api/workspaces/${workspace.id}/projects`;
-  const optionsRead = observe(page, 'GET', projectPath + '/create-options');
-  await page.getByTestId('projects-create-project').click();
-  expect(await readData<{ workspaceId: string; canCreateUngrouped: boolean }>(await optionsRead, 200))
-    .toMatchObject({ workspaceId: workspace.id, canCreateUngrouped: true });
+  const catalogueUrl = `/app/workspaces/${workspace.id}/survey-forms`;
+  const cataloguePath = `${core}/workspaces/${workspace.id}/survey-forms`;
+  const cataloguePage = await page.context().newPage();
+  async function expectCatalogue(status: number) {
+    const catalogue = observe(cataloguePage, 'GET', cataloguePath);
+    await cataloguePage.goto(catalogueUrl);
+    expect((await catalogue).status()).toBe(status);
+  }
+  await expectCatalogue(404);
 
-  const projectTitle = `AQ first-use Project ${randomUUID()}`;
-  const dialog = page.getByRole('dialog');
-  const form = dialog.getByTestId('project-create-form');
-  await form.getByTestId('project-create-title').fill(projectTitle);
-  const projectCreation = observe(page, 'POST', projectPath);
-  await dialog.locator('button[form="project-create-form"]').click();
-  const project = await readData<{ id: string; workspaceId: string; title: string }>(await projectCreation, 201);
-  expect(project).toMatchObject({ workspaceId: workspace.id, title: projectTitle });
-  expect(project.id).toMatch(/^[0-9a-f-]{36}$/i);
-  await expect(dialog).toBeHidden();
-  await expect(page).toHaveURL(new RegExp('/projects/' + project.id + '(?:[/?#]|$)'));
-
-  await page.getByTestId('mobile-nav-toggle').click();
-  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
-  await page.getByTestId('aq-open-events').click();
-  await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
-  checkpoint('first-use-grants');
+  async function openGrantAdministration() {
+    await page.goto('/app/account');
+    await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
+  }
+  await openGrantAdministration();
   const realtime = page.getByTestId('realtime-connection-state');
   await expect(realtime).toHaveText('Realtime updates connected.');
-  for (const capability of ['survey.questions.edit', 'survey.manage']) {
-    const grant = page.getByTestId('aq-grant-' + capability);
-    await expect(grant).toBeEnabled();
-    const granting = observe(page, 'POST', '/api/tenant/capability-grants');
-    const reconnecting = observe(page, 'POST', '/hubs/app/negotiate');
-    await grant.click();
-    const [granted, reconnected] = await Promise.all([granting, reconnecting]);
-    expect(granted.status()).toBe(200);
-    expect(granted.request().postDataJSON()).toMatchObject({
-      capabilityKey: capability, scopeType: 1, scopeId: workspace.id, expiresAt: null,
-    });
-    expect(reconnected.status()).toBe(200);
-    await expect(realtime).toHaveText('Realtime updates connected.');
-    await expect(grant).toHaveCount(0);
-  }
+  const capabilityKey = 'survey.questions.edit';
+  await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
+  await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capabilityKey);
+  await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspace.id);
+  await page.getByRole('button', { name: '付与内容を確認' }).click();
+  const endpoint = '/api/tenant/capability-grants';
+  const issuance = observe(page, 'POST', endpoint);
+  const grantReconnect = observe(page, 'POST', '/hubs/app/negotiate');
+  await page.getByRole('button', { name: '権限を付与', exact: true }).click();
+  const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
+    await issuance, 200);
+  expect(grant).toMatchObject({ subjectUserId: userId, scopeId: workspace.id, capabilityKey });
+  expect((await grantReconnect).status()).toBe(200);
+  await expect(realtime).toHaveText('Realtime updates connected.');
+  const grantRow = () => page.getByRole('listitem').filter({ hasText: capabilityKey })
+    .filter({ hasText: workspaceName });
+  await expect(grantRow().getByRole('button', { name: '権限を取り消す' })).toBeVisible();
+  await expectCatalogue(200);
 
-  checkpoint('first-use-event');
-  await page.getByTestId('aq-event-create-toggle').click();
-  await page.getByTestId('aq-event-project').selectOption(project.id);
-  const eventTitle = `AQ first-use Event ${randomUUID()}`;
-  await page.getByTestId('aq-event-title').fill(eventTitle);
-  await page.getByTestId('aq-event-start').fill('2030-01-02T09:00');
-  await page.getByTestId('aq-event-end').fill('2030-01-02T10:00');
-  const eventCreation = observe(page, 'POST', '/api/events');
-  await page.getByTestId('aq-event-create').click();
-  const eventResponse = await eventCreation;
-  expect(eventResponse.status()).toBe(200);
-  const draft = await eventResponse.json() as { id: string; projectId: string; title: string; status: number | string };
-  expect(draft).toMatchObject({ projectId: project.id, title: eventTitle });
-  expect([0, 'Draft']).toContain(draft.status);
-  expect(draft.id).toMatch(/^[0-9a-f-]{36}$/i);
-  const managementUrl = `/app/aq/manage/${draft.id}`;
-  const manageEvent = page.getByTestId('aq-created-event');
-  await expect(manageEvent).toHaveAttribute('href', managementUrl);
-  await manageEvent.click();
-  await expect(page).toHaveURL(new URL(managementUrl, page.url()).href);
-
-  await page.getByTestId('mobile-nav-toggle').click();
-  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
-  await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
-  const catalogue = page.getByTestId('aq-open-catalogue');
-  await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspace.id}/survey-forms`);
-  await catalogue.click();
-  checkpoint('first-use-survey');
-  const surveyTitle = `AQ first-use Survey ${randomUUID()}`;
-  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(surveyTitle);
-  const surveyCreation = observe(page, 'POST', formPath);
-  await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
-  const surveyResponse = await surveyCreation;
-  const survey = await readData<{ id: string; versionNo: number }>(surveyResponse, 201);
-  expect(surveyResponse.request().postDataJSON()).toMatchObject({
-    owner: { scopeType: 'workspace', scopeId: workspace.id }, title: surveyTitle, purpose: 'survey',
-  });
-  await page.getByRole('button', { name: `下書きを編集 · ${surveyTitle}`, exact: true }).click();
-
-  await page.getByRole('combobox', { name: '設問の種類', exact: true }).selectOption('singleChoice');
-  await page.getByRole('button', { name: '設問を追加', exact: true }).click();
-  const question = page.locator('app-aq-workspace-draft-editor section.aq-management-section');
-  await question.getByRole('textbox', { name: '設問 1', exact: true }).fill('Choose a workshop');
-  await question.getByRole('textbox', { name: '選択肢 1', exact: true }).fill('Design');
-  await question.getByRole('button', { name: '選択肢を追加', exact: true }).click();
-  await question.getByRole('textbox', { name: '選択肢 2', exact: true }).fill('Engineering');
-  const saved = await readSavedWorkspaceDraft(page, survey.id);
-  expect(saved.questions).toHaveLength(1);
-  expect(saved.questions[0].field).toMatchObject({
-    label: 'Choose a workshop', type: 'singleChoice', options: [{ label: 'Design' }, { label: 'Engineering' }],
-  });
-
-  checkpoint('first-use-publish');
-  await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
-  const publishing = observe(page, 'POST', `${formPath}/${survey.id}/versions`);
-  await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
-  const published = await publishing;
-  expect(published.request().postDataJSON()).toMatchObject({
-    expectedVersionNo: survey.versionNo, expectedDraftRevision: saved.revision,
-  });
-  const publishedVersion = await readData<{ id: string; versionNo: number }>(published, 201);
-  expect(publishedVersion.id).toMatch(/^[0-9a-f-]{36}$/i);
-  expect(publishedVersion.versionNo).toBe(1);
-
-  checkpoint('first-use-presentation');
-  await openEventReception(page, draft.id);
-  const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
-  await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);
-  await page.getByLabel('開始日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:15');
-  await page.getByLabel('終了日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:45');
-  const eventPath = `${core}/events/${draft.id}`;
-  const presentationCreation = observe(page, 'POST', eventPath + '/presentations');
-  await page.getByRole('button', { name: '発表を追加', exact: true }).click();
-  const { presentation } = await readData<{ presentation: { id: string; title: string } }>(
-    await presentationCreation, 201);
-  expect(presentation.title).toBe(presentationTitle);
-
-  await page.getByTestId('aq-common-form').selectOption(survey.id);
-  await page.getByTestId('aq-form-version').selectOption(publishedVersion.id);
-  const campaignCreation = observe(page, 'POST', eventPath + '/survey-campaigns');
-  await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
-  const campaign = await readData<{ id: string; eventId: string; formDefinitionId: string; published: boolean }>(
-    await campaignCreation, 201);
-  expect(campaign).toMatchObject({ eventId: draft.id, formDefinitionId: survey.id, published: false });
-  await page.getByTestId('aq-campaign').selectOption(campaign.id);
-
-  await page.getByRole('combobox', { name: '割り当て先の発表', exact: true }).selectOption(presentation.id);
-  await page.getByRole('combobox', { name: '共通フォーム公開版', exact: true }).selectOption(publishedVersion.id);
-  const targetCreation = observe(page, 'POST', `${core}/survey-campaigns/${campaign.id}/targets`);
-  await page.getByRole('button', { name: '発表に割り当てる', exact: true }).click();
-  const assigned = await targetCreation;
-  const target = await readData<{ id: string; presentationId: string; campaignId: string }>(assigned, 201);
-  expect(target).toMatchObject({ presentationId: presentation.id, campaignId: campaign.id });
-  expect(assigned.request().postDataJSON()).toMatchObject({ commonVersionId: publishedVersion.id });
-  await expect(page.getByTestId('aq-target').locator('option').filter({ hasText: presentationTitle })).toHaveValue(target.id);
-
-
+  await page.bringToFront();
+  await grantRow().getByRole('button', { name: '権限を取り消す' }).click();
+  const revocation = observe(page, 'POST', `${endpoint}/${grant.id}/revoke`);
+  const revokeReconnect = observe(page, 'POST', '/hubs/app/negotiate');
+  await page.getByRole('button', { name: '取り消しを確定' }).click();
+  const revoked = await readData<{ id: string; revokedAt: string }>(await revocation, 200);
+  expect(revoked.id).toBe(grant.id);
+  expect(Number.isFinite(Date.parse(revoked.revokedAt))).toBe(true);
+  expect((await revokeReconnect).status()).toBe(200);
+  await expect(realtime).toHaveText('Realtime updates connected.');
+  await expect(grantRow()).toContainText('取り消し済み');
+  await expectCatalogue(404);
+  await cataloguePage.close();
 });

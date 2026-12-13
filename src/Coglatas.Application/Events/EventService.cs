@@ -341,7 +341,7 @@ public sealed class EventService(
 
         return Result<IReadOnlyList<CalendarItemResponse>>.Success(items
             .OrderBy(item => item.StartsAt)
-            .ThenBy(item => item.Title)
+            .ThenBy(item => item.Title, StringComparer.CurrentCulture)
             .ToList());
     }
 

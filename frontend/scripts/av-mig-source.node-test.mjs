@@ -73,6 +73,9 @@ const values = { failure: 1, loginIndex: 1, ownerIndex: 0, success: 0 };
         current.stateOwners = current.stateOwners.filter((owner) => owner.name !== 'LocalDraftStore');
       }, values.failure],
       ['current Web owner source drift', (inventory, freeze, target, current) => { current.stateOwners[1].sourcePath = 'frontend/src/app/features/files/file-stars.service.ts'; }, values.failure],
+      ['Account owner extension drift', (inventory, freeze, target, current) => {
+        current.routeOwnerExtensions.find((row) => row.path === '/account').stateOwners = ['LocalFileStarsService'];
+      }, values.failure, /current Web owner extension drift/u],
       ['missing Files owner extension', (inventory, freeze, target, current) => { current.routeOwnerExtensions.pop(); }, values.failure],
       ['synchronized Files owner extension removal', (inventory, freeze, target, current) => {
         current.routeOwnerExtensions = [];

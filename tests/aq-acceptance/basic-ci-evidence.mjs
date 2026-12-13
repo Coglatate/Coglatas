@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
 export const suites = Object.freeze({
   authoring: Object.freeze([
+    'issues and revokes Workspace survey access through Tenant grant administration',
     'renders pinned public sections and distributes the authorized target QR',
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
-    'joins a Tenant and assigns a Survey to an Event presentation through the first-use UI',
+    'publishes an Event Survey, exports its results and closes reception through the first-use UI',
   ]),
   public: Object.freeze([
     'guest program and direct survey resolve to the same form and commit an answer',

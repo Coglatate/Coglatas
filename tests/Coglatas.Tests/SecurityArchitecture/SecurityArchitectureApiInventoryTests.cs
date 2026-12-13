@@ -209,6 +209,14 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.True(workspaceForm.GetProperty("authenticatedUserRequired").GetBoolean());
             Assert.Equal("ENDPOINT", workspaceForm.GetProperty("policySource").GetString());
 
+            var surveyMetadata = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/metadata" &&
+                row.GetProperty("method").GetString() == "PATCH");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, surveyMetadata.GetProperty("controller").GetString());
+            Assert.False(surveyMetadata.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(surveyMetadata.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", surveyMetadata.GetProperty("policySource").GetString());
+
             var eventPublication = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/events/{eventId}/publish" &&
                 row.GetProperty("method").GetString() == "POST");
