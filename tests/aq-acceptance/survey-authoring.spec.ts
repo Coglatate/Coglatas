@@ -127,11 +127,15 @@ test('authors and publishes a generic survey and Event common survey through the
   const primaryTenant = await readTenant(page.request, primaryTenantSlug);
 
   checkpoint('workspace-draft');
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(workspaceTitle);
   const workspaceCreate = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
   const workspaceCreated = await workspaceCreate;
+  if (workspaceCreated.status() !== 201) {
+    testInfo.annotations.push({ type: 'aq-workspace-draft-http-status', description: String(workspaceCreated.status()) });
+  }
   const workspaceForm = await readData<{ id: string }>(workspaceCreated, 201);
   expect(workspaceCreated.request().postDataJSON()).toEqual({
     owner: { scopeType: 'workspace', scopeId: workspaceId }, purpose: 'survey', title: workspaceTitle,

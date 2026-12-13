@@ -132,6 +132,7 @@ try {
     for (const item of receipt.browserFailure.failures)
       console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
         + (item.line === undefined ? '' : '; test source line: ' + item.line)
-        + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint));
+        + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint)
+        + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus));
   }
 }

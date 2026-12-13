@@ -5,6 +5,10 @@ Test stack, never the single-Tenant browser-smoke shortcut. The Alpha and
 Beta owners have separate current Tenant, Workspace, Project and user identities.
 Both receive equivalent explicit scoped AQ authority using the normal grant API;
 Beta first creates, saves, publishes and rereads a survey in its own Workspace.
+The fixture waits for its authorization change messages to settle before opening
+the first authoring page. The isolated SEC-02 browser overlay explicitly enables
+the existing authenticated Test-only outbox probe, which returns only settlement
+state for the synthetic actor's current Tenant.
 The cross-Tenant authoring test then exercises Alpha
 Workspace/Event authoring, Beta's 404 edit and publish denials, and Alpha's
 successful publication and target authoring. Alpha explicitly assigns and removes
@@ -16,7 +20,7 @@ The receipt cannot substitute single-Tenant cases for the two required cases.
 The two profiles use independent Compose projects, credentials, migration
 databases and receipt names. Runtime source/image continuity, no retries,
 all exact case checks and cleanup remain required; raw private reports are
-not uploaded. No product source, authorization, schema, existing test
-assertions, required check identity, live data or release policy is changed.
+not uploaded. Failure receipts can include a bounded HTTP status for the first
+Workspace draft creation. Required checks and the release policy remain in effect.
 Physical-device and full release qualification remain outstanding.
 RELEASE_NO_GO.

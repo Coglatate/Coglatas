@@ -127,3 +127,21 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
   summary.failures[0].checkpoint = 'PRIVATE_VALUE';
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
+
+test('reports only a bounded HTTP code for a failed cross-Tenant workspace draft command', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const outcome = { type: 'aq-workspace-draft-http-status', description: '403', extra: 'PRIVATE_BODY' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [
+    { type: 'aq-journey-checkpoint', description: 'workspace-draft' }, outcome,
+  ] };
+  const summary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed',
+    checkpoint: 'workspace-draft', httpStatus: 403 }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  outcome.description = '403 PRIVATE_BODY';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].httpStatus, undefined);
+  summary.failures[0].checkpoint = 'workspace-sections';
+  assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});

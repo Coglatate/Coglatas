@@ -290,9 +290,14 @@ if (browserSmokeResponseGateEnabled)
 }
 
 app.MapControllers();
+var securityCiAuthorizationProbeEnabled =
+    (app.Configuration.GetValue<bool>("SecurityCiFixture:Enabled") ||
+     app.Configuration.GetValue<bool>("COGLATAS_SECURITY_CI_FIXTURE_ENABLED")) &&
+    app.Configuration.GetValue<bool>("COGLATAS_AQ_CROSS_TENANT_AUTHORIZATION_PROBE_ENABLED");
+BrowserSmokeAuthorizationOutboxProbe.MapEndpoint(app, app.Environment.EnvironmentName,
+    browserSmokeResponseGateEnabled || securityCiAuthorizationProbeEnabled);
 if (browserSmokeResponseGateEnabled)
 {
-    BrowserSmokeAuthorizationOutboxProbe.MapEndpoint(app, app.Environment.EnvironmentName, browserSmokeResponseGateEnabled);
     var responseGates = app.MapGroup("/internal/browser-smoke/response-gates")
         .RequireAuthorization();
     responseGates.MapPost("/{gateId}/arm", ArmBrowserSmokeResponseGate);

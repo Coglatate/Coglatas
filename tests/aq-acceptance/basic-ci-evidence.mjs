@@ -70,7 +70,7 @@ export function verifyPlaywrightReport(suite, report) {
 
 
 // Only checked-in case/project identities, fixed status values and bounded
-// source coordinates and checked-in checkpoints may leave the isolated browser's private report.
+// source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
 const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
@@ -79,6 +79,11 @@ const crossTenantCheckpoints = Object.freeze([
 
 function isKnownCheckpoint(suite, checkpoint) {
   return suite === 'cross-tenant' && crossTenantCheckpoints.includes(checkpoint);
+}
+
+function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
+  return suite === 'cross-tenant' && checkpoint === 'workspace-draft' &&
+    Number.isInteger(status) && status >= 200 && status <= 599 && status !== 201;
 }
 
 const failureFiles = Object.freeze({
@@ -137,9 +142,14 @@ export function browserFailureSummary(suite, report) {
     const annotations = result?.annotations;
     const checkpoint = Array.isArray(annotations) ? annotations.findLast(annotation =>
       annotation?.type === 'aq-journey-checkpoint')?.description : undefined;
+    const observedStatus = Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === 'aq-workspace-draft-http-status')?.description : undefined;
+    const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
+      ? Number(observedStatus) : null;
     failures.push({ title: item.title, project: item.project, status,
       ...(line === null ? {} : { line }),
-      ...(isKnownCheckpoint(suite, checkpoint) ? { checkpoint } : {}) });
+      ...(isKnownCheckpoint(suite, checkpoint) ? { checkpoint } : {}),
+      ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
   }
   return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
 }
@@ -158,10 +168,12 @@ export function validatedBrowserFailureSummary(value, profile) {
     if (!match || !failureStatuses.includes(item.status) ||
         failures.some(row => row.title === match.title && row.project === match.project) ||
         (item.line !== undefined && boundedLine(item.line) === null) ||
-        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, item.checkpoint))) return null;
+        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, item.checkpoint)) ||
+        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
     failures.push({ title: match.title, project: match.project, status: item.status,
       ...(item.line === undefined ? {} : { line: item.line }),
-      ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }) });
+      ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
+      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }) });
   }
   return { suite: value.suite, reason: value.reason, failures };
 }
