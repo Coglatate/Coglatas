@@ -1,0 +1,308 @@
+@if (designer()) {
+  <section class="aq-branch-designer">
+    <header>
+      <h3>{{ labels().heading }}</h3>
+      <p>{{ labels().note }}</p>
+      @if (disabled()) { <p role="status">{{ labels().draftRequired }}</p> }
+    </header>
+    <section class="aq-branch-map">
+      <div class="aq-branch-heading">
+        <h4>{{ labels().routes }}</h4>
+        @if (fields().length) {
+          <label>{{ labels().selectedRoute }}
+            <select #route [value]="filterSource()" (change)="filterSource.set(route.value)">
+              <option value="">{{ labels().allRoutes }}</option>
+              @for (field of fields(); track field.fieldKey) {
+                <option [value]="field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
+              }
+            </select>
+          </label>
+        }
+      </div>
+      @if (!rules().length) { <p>{{ labels().noRoutes }}</p> }
+      <ol class="aq-branch-nodes">
+        @for (node of routeNodes(); track node.field.fieldKey) {
+          <li class="aq-branch-node">
+            @if (node.sectionLabel) { <p class="aq-branch-section">{{ node.sectionLabel }}</p> }
+            <h5><span>{{ node.position + 1 }}.</span> {{ questionLabel(node.field.fieldKey) }}</h5>
+            <ul class="aq-branch-edges">
+              @for (transition of node.rule?.transitions ?? []; track $index) {
+                <li><span>{{ conditionLabel(transition.condition) }}</span>
+                  <span aria-hidden="true">→</span><strong>{{ destinationLabel(transition.destination) }}</strong>
+                  @if (node.editableTransitions[$index]; as route) {
+                    <button type="button" [disabled]="disabled() || loading() || !!replacement() || confirmClear()"
+                      [attr.aria-label]="labels().edit + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)"
+                      (click)="editSavedRule(route)">{{ labels().edit }}</button>
+                  }
+                </li>
+              }
+              <li><span>{{ node.rule?.transitions?.length ? labels().otherwise : labels().always }}</span>
+                <span aria-hidden="true">→</span><strong>{{ node.defaultLabel }}</strong></li>
+            </ul>
+            @if (node.rule) {
+              @if (pendingRemoval() === node.rule.fieldKey) {
+                <p role="status">{{ labels().removeImpact }}</p>
+                <div class="aq-branch-actions">
+                  <button type="button" [disabled]="disabled() || loading()" (click)="removeSource(node.rule.fieldKey)">{{ labels().confirmRemove }}</button>
+                  <button type="button" (click)="pendingRemoval.set('')">{{ labels().cancel }}</button>
+                </div>
+              } @else {
+                <button type="button" [disabled]="disabled() || loading() || !!replacement() || !canRemoveSource(node.rule.fieldKey)"
+                  (click)="pendingRemoval.set(node.rule.fieldKey)">{{ labels().removeRoute }}</button>
+              }
+            }
+          </li>
+        }
+      </ol>
+    </section>
+    @if (visibleIssues().length) {
+      <section class="aq-branch-issues" role="status">
+        <h4>{{ proposedIssues().length ? labels().invalidProposal : labels().structureHeading }}</h4>
+        <ul>
+          @for (issue of visibleIssues(); track $index) { <li>{{ issueLabel(issue) }}</li> }
+        </ul>
+      </section>
+    }
+    @if (!canRewriteSavedRules()) { <p role="status">{{ labels().preserveRules }}</p> }
+    <section class="aq-branch-controls">
+      <h4>{{ labels().author }}</h4>
+      <ng-container [ngTemplateOutlet]="controls" />
+    </section>
+    @if (rules().length) {
+      <section class="aq-branch-controls aq-branch-test">
+        <h4>{{ labels().previewHeading }}</h4>
+        <ng-container [ngTemplateOutlet]="previewControls" />
+      </section>
+    }
+  </section>
+} @else {
+  <details class="aq-panel">
+    <summary>{{ labels().heading }}</summary>
+    <p>{{ labels().note }}</p>
+    <ng-container [ngTemplateOutlet]="controls" />
+  </details>
+}
+
+<ng-template #controls>
+  @if (rules().length) {
+    @if (!designer()) {
+      <ul>
+        @for (rule of rules(); track rule.fieldKey) {
+          <li>
+            {{ labels().source }} {{ questionLabel(rule.fieldKey) }}
+            @if (rule.transitions.length === 1 && !rule.fallback) {
+              @if (savedPresence(rule); as presence) { <span> · {{ labels()[presence] }}</span> }
+              <span> · {{ destinationLabel(rule.transitions[0].destination) }}</span>
+            }
+          </li>
+        }
+      </ul>
+    }
+    @if (!designer() && savedSimpleRule() && !replacement() && !confirmClear()) {
+      <button type="button" [disabled]="disabled() || loading()" (click)="editSavedRule()">{{ labels().edit }}</button>
+    }
+    @if (confirmClear()) {
+      <button type="button" [disabled]="disabled()" (click)="clearRules()">{{ labels().confirm }}</button>
+      <button type="button" (click)="confirmClear.set(false)">{{ labels().cancel }}</button>
+    } @else {
+      <button type="button" [disabled]="disabled() || !!replacement()" (click)="confirmClear.set(true)">{{ labels().clear }}</button>
+    }
+    @if (!designer()) { <ng-container [ngTemplateOutlet]="previewControls" /> }
+  }
+  @if ((designer() || !rules().length) && fields().length && !replacement()) {
+    <label>{{ labels().question }}
+      <select [disabled]="disabled() || (designer() && !canRewriteSavedRules())" #ruleSource [value]="source()" (change)="setSource(ruleSource.value)">
+        <option value="">{{ labels().select }}</option>
+        @for (field of fields(); track field.fieldKey) {
+          <option [value]="field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
+        }
+      </select>
+    </label>
+    @let selected = selectedSource();
+    @if (selected) {
+      @if (designer()) {
+        <label>{{ labels().editDefault }}
+          <select #fallback [disabled]="disabled() || !canRewriteSavedRules()" [value]="fallbackId()"
+            (change)="fallbackId.set(fallback.value)">
+            <option value="">{{ labels().next }}</option>
+            @for (option of destinations(); track option.id) {
+              <option [value]="option.id" [selected]="option.id === fallbackId()">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" [disabled]="disabled() || loading() || !canRewriteSavedRules() || !fallbackChanged()"
+          (click)="saveFallback()">{{ labels().saveDefault }}</button>
+      }
+      <fieldset [disabled]="disabled()">
+        <legend>{{ labels().condition }}</legend>
+        @for (mode of conditionModes(); track mode) {
+          <label><input type="radio" [name]="'aq-branch-condition-' + formId()" [value]="mode" [checked]="conditionMode() === mode"
+            (change)="setConditionMode(mode)"> {{ labels()[mode] }}</label>
+        }
+      </fieldset>
+    }
+    @if (!selected || conditionMode() === 'compare') {
+      @if (!selected || selected.type === 'boolean') {
+        <label>{{ labels().when }}
+          <select [disabled]="disabled() || !selected" [value]="booleanAnswer() ? 'true' : 'false'"
+            (change)="booleanAnswer.set($any($event.target).value === 'true')">
+            <option value="true">{{ labels().yes }}</option>
+            <option value="false">{{ labels().no }}</option>
+          </select>
+        </label>
+      } @else if (selected.type === 'number' || selected.type === 'scale') {
+        <label>{{ labels().comparison }}
+          <select [disabled]="disabled()" [value]="numericComparison()"
+            #comparisonSelect (change)="setNumericComparison(comparisonSelect.value)">
+            @for (comparison of comparisons; track comparison) {
+              <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
+            }
+          </select>
+        </label>
+        <label>{{ labels().threshold }}
+          <input type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()" [value]="threshold()"
+            #thresholdInput (input)="threshold.set(thresholdInput.value)"
+            [attr.aria-invalid]="invalidThreshold() || null">
+        </label>
+        @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
+      } @else if (selected.type === 'date' || selected.type === 'text') {
+        <label>{{ labels().comparison }}
+          <select [disabled]="disabled()" [value]="stringComparison()"
+            #stringSelect (change)="setStringComparison(stringSelect.value)">
+            @for (comparison of stringOptions; track comparison) {
+              <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
+            }
+          </select>
+        </label>
+        @if (selected.type === 'date') {
+          <label>{{ labels().date }}
+            <input type="date" [disabled]="disabled()" [value]="comparisonDate()"
+              [attr.min]="selected.constraints?.minimumDate" [attr.max]="selected.constraints?.maximumDate"
+              #dateInput (input)="comparisonDate.set(dateInput.value)" [attr.aria-invalid]="invalidDate() || null">
+          </label>
+          @if (invalidDate()) { <p role="status">{{ labels().invalidDate }}</p> }
+        } @else {
+          <label>{{ labels().comparisonText }}
+            <textarea rows="2" [disabled]="disabled()" [value]="comparisonText()"
+              [attr.minlength]="selected.constraints?.minLength" [attr.maxlength]="textComparisonLimit()"
+              #textInput (input)="comparisonText.set(textInput.value)" [attr.aria-invalid]="invalidText() || null"></textarea>
+          </label>
+          @if (invalidText()) { <p role="status">{{ labels().invalidText }}</p> }
+        }
+      } @else {
+        <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
+          <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
+            <option value="">{{ labels().selectOption }}</option>
+            @for (option of selected.options ?? []; track option.optionKey) {
+              <option [value]="option.optionKey">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+            }
+          </select>
+        </label>
+      }
+    }
+    <label>{{ labels().destination }}
+      <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
+        (change)="destinationId.set($any($event.target).value)">
+        @for (option of destinations(); track option.id) {
+          <option [value]="option.id">{{ option.label }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && !canAppendTransition())" (click)="saveRule()">{{ labels().save }}</button>
+  } @else if (!fields().length && !replacement()) {
+    <p>{{ labels().noSource }}</p>
+  }
+  @if (replacement(); as edit) {
+    <p>{{ labels().source }} {{ edit.original.field.constraints?.labelTranslations?.[i18n.locale()] ?? edit.original.field.label }}</p>
+    <fieldset data-testid="aq-saved-rule-editor" [disabled]="disabled() || staleReplacement() || loading()">
+      @if (presenceReplacementModes().length) {
+        <label>{{ labels().condition }}
+          <select #editPresence (change)="setReplacementPresence(editPresence.value)">
+            @for (mode of presenceReplacementModes(); track mode) {
+              <option [value]="mode" [selected]="mode === edit.predicate.comparison">{{ labels()[mode] }}</option>
+            }
+          </select>
+        </label>
+      } @else if (edit.original.field.type === 'boolean') {
+        <label>{{ labels().when }}
+          <select #editBoolean (change)="setReplacementOperand(editBoolean.value === 'true')">
+            <option value="true" [selected]="'operand' in edit.predicate && edit.predicate.operand === true">{{ labels().yes }}</option>
+            <option value="false" [selected]="'operand' in edit.predicate && edit.predicate.operand === false">{{ labels().no }}</option>
+          </select>
+        </label>
+      } @else if (edit.original.field.type === 'text' || edit.original.field.type === 'date') {
+        <label>{{ labels().comparison }}
+          <select #editComparison (change)="setReplacementStringComparison(editComparison.value)">
+            @for (option of stringOptions; track option) {
+              <option [value]="option" [selected]="option === edit.predicate.comparison">{{ labels().numeric[option] }}</option>
+            }
+          </select>
+        </label>
+        @let operand = 'operand' in edit.predicate ? edit.predicate.operand.toString() : '';
+        @if (edit.original.field.type === 'date') {
+          <label>{{ labels().date }}
+            <input type="date" [value]="operand" [attr.min]="edit.original.field.constraints?.minimumDate"
+              [attr.max]="edit.original.field.constraints?.maximumDate" [attr.aria-invalid]="!validReplacement() || null"
+              #editDate (input)="setReplacementOperand(editDate.value)">
+          </label>
+          @if (operand && !validReplacement()) { <p>{{ labels().invalidDate }}</p> }
+        } @else {
+          <label>{{ labels().comparisonText }}
+            <textarea rows="2" [value]="operand" [attr.minlength]="edit.original.field.constraints?.minLength"
+              [attr.maxlength]="edit.original.field.constraints?.maxLength ?? textLimit"
+              [attr.aria-invalid]="!validReplacement() || null"
+              #editText (input)="setReplacementOperand(editText.value)"></textarea>
+          </label>
+          @if (operand && !validReplacement()) { <p>{{ labels().invalidText }}</p> }
+        }
+      } @else {
+        <label>{{ edit.original.predicate.comparison === 'containsOption' ? labels().includes : labels().when }}
+          <select #editChoice (change)="setReplacementOperand(editChoice.value)">
+            @for (option of edit.original.field.options ?? []; track option.optionKey) {
+              <option [value]="option.optionKey" [selected]="'operand' in edit.predicate && option.optionKey === edit.predicate.operand">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
+            }
+          </select>
+        </label>
+      }
+      <label>{{ labels().destination }}
+        <select #editDestination (change)="setReplacementDestination(editDestination.value)">
+          @for (option of edit.destinations; track option.id) {
+            <option [value]="option.id" [selected]="option.id === edit.destinationId">{{ destinationLabel(option.destination) }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" [disabled]="!replacementChanged() || !validReplacement()"
+        (click)="replaceSavedRule()">{{ labels().replace }}</button>
+    </fieldset>
+    @if (staleReplacement()) { <p role="status">{{ labels().staleEdit }}</p> }
+    <button type="button" (click)="replacement.set(null)">{{ labels().cancel }}</button>
+  }
+</ng-template>
+
+<ng-template #previewControls>
+  <p>{{ labels().answers }}</p>
+  @for (field of fields(); track field.fieldKey; let index = $index) {
+    <app-aq-survey-question [field]="field" [index]="index" identifierPrefix="aq-branch-preview"
+      [disabled]="disabled() || loading()" [answer]="answers().get(field.fieldKey)"
+      (answerChanged)="answer(field.fieldKey, $event)" />
+  }
+  <button type="button" [disabled]="disabled() || loading()" (click)="preview()">{{ labels().preview }}</button>
+  @if (answers().size) {
+    <button type="button" [disabled]="disabled() || loading()" (click)="clearAnswers()">{{ labels().reset }}</button>
+  }
+  @if (loading()) { <p role="status">{{ labels().working }}</p> }
+  @if (failed()) { <p role="alert">{{ labels().failed }}</p> }
+  @if (currentResult(); as result) {
+    @if (result.reachedFields.length) {
+      <p>{{ labels().reached }}</p>
+      <ol class="aq-branch-preview-path">
+        @for (key of result.reachedFields; track key) { <li>{{ questionLabel(key) }}</li> }
+      </ol>
+    }
+    @if (result.error; as error) {
+      <p role="status">{{ labels().errors[error] }} {{ result.fieldKey ? questionLabel(result.fieldKey) : '' }}</p>
+    } @else if (!result.reachedFields.length) {
+      <p role="status">{{ labels().checked }}</p>
+    }
+  }
+</ng-template>

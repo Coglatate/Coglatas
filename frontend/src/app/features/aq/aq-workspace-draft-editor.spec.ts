@@ -250,25 +250,28 @@ describe('Workspace survey draft editor', () => {
       fixture.detectChanges();
     };
 
-    const [question, when] = panel().querySelectorAll('select');
-    question.value = source.fieldKey;
-    question.dispatchEvent(new Event('change'));
-    when.value = 'false';
-    when.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
+    const choose = (name: string, value: string) => {
+      const label = [...panel().querySelectorAll('label')].find(element => element.firstChild?.textContent?.trim() === name);
+      const select = label!.querySelector('select')!;
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    choose('Branch question', source.fieldKey);
+    choose('When the answer is', 'false');
     expect(command).not.toHaveBeenCalled();
     click('Save rule');
     expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 4, fields: [source, field], branch: { rules } });
-    expect(panel().textContent).toContain('Rules after Continue?');
+    expect(panel().querySelector('.aq-branch-nodes')?.textContent).toContain('Continue? · Equals · No');
     expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
 
-    panel().querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    panel().querySelectorAll<HTMLInputElement>('app-aq-survey-question input[type=radio]')[1].click();
     fixture.detectChanges();
     click('Preview saved rules');
     expect(command).toHaveBeenLastCalledWith('POST', path + '/branch-preview', {
       expectedDraftRevision: 5, answers: [{ fieldKey: source.fieldKey, value: false }],
     });
-    expect(panel().querySelector('ol')?.textContent).toContain('Continue?');
+    expect(panel().querySelector('.aq-branch-preview-path')?.textContent).toContain('Continue?');
 
     click('Clear saved rules');
     expect(command).toHaveBeenCalledTimes(2);

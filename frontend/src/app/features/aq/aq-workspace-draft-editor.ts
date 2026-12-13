@@ -363,7 +363,7 @@ const labels = {
           <app-aq-design-preview [formId]="formId()" [title]="title()" [fields]="fields()" [interactive]="true" />
         }
         @if (revision(); as savedRevision) {
-          <app-aq-workspace-branch-preview [formId]="formId()" [revision]="savedRevision" [fields]="fields()"
+          <app-aq-workspace-branch-preview [designer]="true" [formId]="formId()" [revision]="savedRevision" [fields]="fields()"
             [rules]="branchRules()" [disabled]="status() !== 'ready' || changed()"
             (save)="saveBranchRules($event)" (accessLost)="fail($event)" />
         }
