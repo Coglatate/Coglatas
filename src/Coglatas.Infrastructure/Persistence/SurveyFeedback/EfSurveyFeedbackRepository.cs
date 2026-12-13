@@ -128,11 +128,13 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         var versions = dbContext.Set<FormVersion>().AsNoTracking().Where(version => version.TenantId == tenantId);
         var rows = from row in submissions
                    join version in versions on row.FormVersionId equals version.Id
-                   select new WorkspaceResponseCatalogueRow(row.Id, row.SubmittedAtUtc, version.Id, version.Number);
+                   select new { row.Id, row.SubmittedAtUtc, VersionId = version.Id, VersionNo = version.Number };
         var ordered = query.Order == "oldest"
-            ? rows.OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id)
-            : rows.OrderByDescending(row => row.SubmittedAt).ThenByDescending(row => row.Id);
-        var items = await ordered.Take(take).ToArrayAsync(token);
+            ? rows.OrderBy(row => row.SubmittedAtUtc).ThenBy(row => row.Id)
+            : rows.OrderByDescending(row => row.SubmittedAtUtc).ThenByDescending(row => row.Id);
+        var items = await ordered.Take(take)
+            .Select(row => new WorkspaceResponseCatalogueRow(row.Id, row.SubmittedAtUtc, row.VersionId, row.VersionNo))
+            .ToArrayAsync(token);
         if (snapshot is not null)
             await snapshot.CommitAsync(token);
         return new WorkspaceResponseCatalogueSnapshot(items, total, matchingTotal);
