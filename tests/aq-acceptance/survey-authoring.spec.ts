@@ -727,17 +727,22 @@ async function openTenantGrantAdministration(page: Page) {
 }
 
 async function issueCapability(
-  page: Page, userId: string, capabilityKey: string, scope: { selection: string; id: string },
+  page: Page, recipient: Page, userId: string, capabilityKey: string, scope: { selection: string; id: string },
 ): Promise<string> {
+  const authorityState = recipient.getByTestId('realtime-connection-state');
+  await expect(authorityState).toHaveText('Realtime updates connected.');
   await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
   await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capabilityKey);
   await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(scope.selection);
   await page.getByRole('button', { name: '付与内容を確認' }).click();
   const issuance = observe(page, 'POST', '/api/tenant/capability-grants');
+  const authorityRefresh = observe(recipient, 'POST', '/hubs/app/negotiate');
   await page.getByRole('button', { name: '権限を付与', exact: true }).click();
   const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
     await issuance, 200);
   expect(grant).toMatchObject({ subjectUserId: userId, scopeId: scope.id, capabilityKey });
+  expect((await authorityRefresh).status()).toBe(200);
+  await expect(authorityState).toHaveText('Realtime updates connected.');
   return grant.id;
 }
 
@@ -803,7 +808,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const createWorkspace = page.getByTestId('create-workspace-action');
     await expect(createWorkspace).toHaveCount(0);
     await openTenantGrantAdministration(admin);
-    await issueCapability(admin, operator.userId, 'workspace.create', { selection: 'tenant', id: joinedTenant.tenantId });
+    await issueCapability(admin, page, operator.userId, 'workspace.create', { selection: 'tenant', id: joinedTenant.tenantId });
     await page.reload();
     await expect(createWorkspace).toBeEnabled();
 
@@ -838,10 +843,10 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(new RegExp('/projects/' + project.id + '(?:[/?#]|$)'));
 
-    await openTenantGrantAdministration(admin);
+    await admin.reload({ waitUntil: 'domcontentloaded' });
     const workspaceScope = { selection: workspace.id, id: workspace.id };
-    await issueCapability(admin, operator.userId, 'survey.questions.edit', workspaceScope);
-    await issueCapability(admin, operator.userId, 'survey.manage', workspaceScope);
+    await issueCapability(admin, page, operator.userId, 'survey.questions.edit', workspaceScope);
+    await issueCapability(admin, page, operator.userId, 'survey.manage', workspaceScope);
 
     await page.getByTestId('mobile-nav-toggle').click();
     await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
@@ -980,14 +985,13 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await audience.getByRole('button', { name: '送信', exact: true }).click();
     expect(await readData<{ accepted: boolean }>(await submission, 201)).toMatchObject({ accepted: true });
 
-    await openTenantGrantAdministration(admin);
-    const readGrantId = await issueCapability(admin, operator.userId, 'feedback.read.managed', workspaceScope);
-    await issueCapability(admin, operator.userId, 'feedback.export.aggregate', workspaceScope);
+    const readGrantId = await issueCapability(admin, page, operator.userId, 'feedback.read.managed', workspaceScope);
+    await issueCapability(admin, page, operator.userId, 'feedback.export.aggregate', workspaceScope);
 
     const feedbackUrl = `/app/aq/feedback/${presentation.id}`;
     const feedbackPath = `${core}/presentations/${presentation.id}`;
     const summaryRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
-    await page.goto(feedbackUrl);
+    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
     expect(await readData<{ responses: number }>(await summaryRead, 200)).toMatchObject({ responses: 1 });
     await expect(page.locator('.aq-response-total')).toHaveText('回答数 1');
     const responseRow = page.getByRole('listitem').filter({ has: page.locator('time') });
@@ -1015,7 +1019,6 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(audience.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(audience.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
 
-    await openTenantGrantAdministration(admin);
     const grantRow = admin.getByRole('listitem').filter({ hasText: 'feedback.read.managed' })
       .filter({ hasText: workspaceName });
     await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
@@ -1023,7 +1026,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await admin.getByRole('button', { name: '取り消しを確定' }).click();
     expect((await revocation).status()).toBe(200);
     const denied = observe(page, 'GET', feedbackPath + '/feedback-summary');
-    await page.goto(feedbackUrl);
+    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
     expect((await denied).status()).toBe(404);
     await expect(page.getByText('フィードバックを表示できません。', { exact: true })).toBeVisible();
     await expect(page.locator('.aq-response-total')).toHaveCount(0);
