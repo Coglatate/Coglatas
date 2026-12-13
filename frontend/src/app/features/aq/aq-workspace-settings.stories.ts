@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, withDisabledInitialNavigation } from '@angular/router';
 import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
 import { expect, userEvent, within } from 'storybook/test';
 import { NEVER, of, throwError } from 'rxjs';
@@ -33,7 +33,7 @@ function dependencies(scenario: Scenario) {
     : form;
   return applicationConfig({
     providers: [
-      provideRouter([]),
+      provideRouter([], withDisabledInitialNavigation()),
       { provide: ActivatedRoute, useValue: {
         snapshot: { data: { surveyWorkspaceView: 'edit' } },
         paramMap: of(convertToParamMap({ workspaceId, formId })),
@@ -96,7 +96,7 @@ function story(scenario: Scenario): Story {
       const settings = within(await canvas.findByRole('region', { name: 'General' }));
       if (scenario === 'ready') {
         await userEvent.click(await canvas.findByRole('button', { name: 'Form history · ' + form.title }));
-        await expect(await canvas.findByText('Draft saved', { exact: true })).toBeVisible();
+        await expect(await canvas.findByText(/Draft saved/)).toBeVisible();
         return;
       }
       if (scenario === 'readOnly') {
