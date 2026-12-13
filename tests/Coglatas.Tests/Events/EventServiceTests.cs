@@ -160,6 +160,27 @@ public sealed partial class EventServiceTests
         Assert.Equal(EventStatus.Cancelled, result.Value!.Status);
     }
 
+    [Fact]
+    public async Task EventDetailsAdvertiseManagementOnlyToAuthorizedActors()
+    {
+        var fixture = EventFixture.Create();
+        var creator = fixture.AddUser();
+        var member = fixture.AddUser();
+        fixture.AddWorkspaceMember(creator.Id, WorkspaceRole.Admin);
+        fixture.AddWorkspaceMember(member.Id, WorkspaceRole.Member);
+        var activityEvent = fixture.AddEvent(fixture.Workspace.Id, null, null, creator.Id, EventStatus.Published);
+
+        fixture.Current.UserIdValue = member.Id;
+        Assert.False((await fixture.Service.GetAsync(activityEvent.Id)).Value!.CanManage);
+        Assert.False((await fixture.Service.UpdateAsync(activityEvent.Id, new UpdateEventRequest(Title: "Denied"))).IsSuccess);
+
+        fixture.Current.UserIdValue = creator.Id;
+        Assert.True((await fixture.Service.GetAsync(activityEvent.Id)).Value!.CanManage);
+        var updated = await fixture.Service.UpdateAsync(activityEvent.Id, new UpdateEventRequest(Title: "Updated"));
+        Assert.Equal("Updated", updated.Value!.Title);
+        Assert.Equal(EventStatus.Published, updated.Value.Status);
+    }
+
     private sealed class EventFixture
     {
         private EventFixture()
