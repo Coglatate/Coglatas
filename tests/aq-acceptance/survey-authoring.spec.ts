@@ -387,6 +387,32 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   expect(persisted.items.map(item => item.presentation.title)).toEqual(['Later session', 'Earlier session']);
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
   await expect(agenda.getByText('Updated Hall', { exact: true })).toBeVisible();
+
+  const presentationPath = presentations + '/' + first;
+  const opening = observe(page, 'GET', presentationPath);
+  await agenda.getByRole('link', { name: 'Earlier session', exact: true }).click();
+  expect((await opening).status()).toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: 'Earlier session' })).toBeVisible();
+  await page.getByRole('button', { name: '発表名を変更', exact: true }).click();
+  await page.getByRole('textbox', { name: '発表名', exact: true }).fill('Updated presentation title');
+  const renamed = observe(page, 'PATCH', presentationPath);
+  await page.getByRole('button', { name: '変更を保存', exact: true }).click();
+  expect((await renamed).status()).toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: 'Updated presentation title' })).toBeVisible();
+
+  const participantPath = core + '/presentations/' + first + '/participants';
+  const assignments = observe(page, 'GET', participantPath);
+  await page.getByRole('button', { name: '参加者を割り当てる', exact: true }).click();
+  expect((await assignments).status()).toBe(200);
+  const people = page.getByTestId('aq-participant-person');
+  const member = await people.locator('option:not([value=""])').first().getAttribute('value');
+  expect(member).toBeTruthy();
+  await people.selectOption(member!);
+  await page.getByTestId('aq-add-participant').click();
+  const assigning = observe(page, 'PUT', participantPath);
+  await page.getByTestId('aq-save-participants').click();
+  const saved = await readData<{ assignments: { personRef: string; role: string }[] }>(await assigning, 200);
+  expect(saved.assignments).toEqual([{ personRef: member, role: 'presenter' }]);
 });
 
 test('publishes reviewed Event branching and submits both pinned respondent paths with a revocable header', async ({ page, browser, browserName }) => {

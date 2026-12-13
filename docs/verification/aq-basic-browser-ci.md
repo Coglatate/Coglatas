@@ -20,7 +20,7 @@ a distinct multi-Tenant fixture;
 it is not deleted or weakened, and this single-Tenant lane does not claim it.
 The Event branching case reviews and publishes a pinned composition through the operator UI,
 then verifies the supplemental path and abandonment of supplemental answers in the respondent UI.
-The Event Schedule case edits Event dates and reschedules a presentation in the agenda, then verifies the saved order after reload.
+The Event Schedule case edits Event dates, reschedules a presentation, and verifies the saved agenda after reload. It also opens the presentation detail, renames the presentation, and saves a presenter assignment.
 
 The report validator rejects missing cases, retries, skips, unexpected results,
 duplicates and runner errors. The host requires successful harness cleanup

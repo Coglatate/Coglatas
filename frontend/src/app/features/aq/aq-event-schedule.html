@@ -40,7 +40,7 @@
             @for (entry of page.items; track entry.presentation.id) {
               @let item = entry.presentation;
               <li>
-                <h3>{{ item.title }}</h3>
+                <h3><a [routerLink]="['/aq/manage', eventId(), 'presentations', item.id]">{{ item.title }}</a></h3>
                 <p class="aq-actions">
                   <time [attr.datetime]="item.startAt">{{ display(item.startAt) }}</time> –
                   <time [attr.datetime]="item.endAt">{{ display(item.endAt) }}</time>

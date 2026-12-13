@@ -252,6 +252,7 @@
                 <p class="aq-meta"><time [attr.datetime]="row.presentation.startAt">{{ formatPresentationTime(row.presentation.startAt) }}</time>
                   – <time [attr.datetime]="row.presentation.endAt">{{ formatPresentationTime(row.presentation.endAt) }}</time></p>
               }
+              <a [routerLink]="['/aq/manage', id, 'presentations', row.presentation.id]">{{ managementCopy().presentationDetails }}</a>
               <button #editTrigger type="button" data-testid="aq-edit-presentation" [disabled]="busy() || !!presentationEdit() || !!participantPresentation()"
                 [attr.aria-label]="presentationCopy.presentationEdit + ' · ' + row.presentation.title"
                 (click)="beginPresentationEdit(row, editTrigger)">{{ presentationCopy.presentationEdit }}</button>
