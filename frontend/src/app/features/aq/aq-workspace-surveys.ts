@@ -185,6 +185,7 @@ const copy = {
         </ng-template>
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
+          [metadataPending]="metadataDirty() || metadataSaving()"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
           [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
           [publication]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formPublication : undefined"

@@ -76,6 +76,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly description = input<string | null>(null);
   readonly formVersionNo = input<number>();
   readonly settings = input<TemplateRef<unknown>>();
+  readonly metadataPending = input(false);
   readonly publication = input<TemplateRef<unknown>>();
   readonly responses = input<TemplateRef<unknown>>();
   readonly analytics = input<TemplateRef<unknown>>();

@@ -282,6 +282,38 @@ describe('AQ workspace survey forms', () => {
     expect(dirty()).toBe(true);
   });
 
+  it('withholds the draft saved status while Settings changes are unsaved or pending', () => {
+    const field = { fieldKey: 'question', label: 'Saved question', type: 'text', required: false };
+    const savedQuestion = { revision: 2, questions: [{ field }] };
+    const pending = new Subject();
+    const command = vi.fn().mockReturnValueOnce(of(savedQuestion)).mockReturnValueOnce(pending);
+    const { change, draft, fixture, root, submit, view } = openEditorMetadata(command);
+    view('Questions').click();
+    fixture.detectChanges();
+    [...root.querySelectorAll<HTMLButtonElement>('button')].find(button =>
+      button.textContent?.trim() === 'Add text question')!.click();
+    fixture.detectChanges();
+    const input = root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')!;
+    input.value = field.label;
+    input.dispatchEvent(new Event('input'));
+    root.querySelector('form.aq-form-canvas')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Draft saved.');
+
+    view('Settings').click();
+    fixture.detectChanges();
+    change('input', 'New title');
+    expect(root.textContent).toContain('Form details have unsaved changes.');
+    expect(root.textContent).not.toContain('Draft saved.');
+    submit();
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Draft saved.');
+
+    pending.next({ ...draft, title: 'New title' });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Draft saved.');
+  });
+
   it('keeps newer keyboard focus when a metadata save receipt arrives after a view change', () => {
     const pending = new Subject();
     const { draft, fixture, form, root, submit, view } = openEditorMetadata(vi.fn().mockReturnValue(pending));
