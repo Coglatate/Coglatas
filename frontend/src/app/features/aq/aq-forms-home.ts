@@ -37,6 +37,7 @@ interface Filters {
   readonly search: string;
   readonly state: Publication | '';
   readonly createdByMe: boolean;
+  readonly reception: PublicState | '';
 }
 
 interface CatalogueState {
@@ -45,7 +46,7 @@ interface CatalogueState {
   readonly page?: Page<FormSummary>;
 }
 
-const emptyFilters: Filters = { search: '', state: '', createdByMe: false };
+const emptyFilters: Filters = { search: '', state: '', createdByMe: false, reception: '' };
 const copy = {
   en: {
     heading: 'Forms', summary: 'Create surveys and manage the forms in your workspace.',
@@ -62,7 +63,7 @@ const copy = {
     error: 'The forms catalogue could not be loaded.', retry: 'Try again',
     empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
     more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage templates', duplicate: 'Duplicate', responses: 'Responses', analytics: 'Analytics', preview: 'Preview', revision: 'Form revision',
-    publication: 'Publication', reception: {
+    publication: 'Publication', receptionFilter: 'Reception status', allReception: 'All reception statuses', reception: {
       awaitingLink: 'Response link pending', open: 'Accepting responses', manualStop: 'Reception closed',
       notStarted: 'Reception scheduled', windowExpired: 'Reception ended',
     },
@@ -85,7 +86,7 @@ const copy = {
     error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
     empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
     more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: 'テンプレートを管理', duplicate: '複製', responses: '回答', analytics: '分析', preview: 'プレビュー', revision: 'フォームのリビジョン',
-    publication: '公開管理', reception: {
+    publication: '公開管理', receptionFilter: '回答受付状態', allReception: 'すべての受付状態', reception: {
       awaitingLink: '回答リンク未発行', open: '回答受付中', manualStop: '回答受付終了',
       notStarted: '回答受付予定', windowExpired: '回答受付期間終了',
     },
@@ -140,12 +141,14 @@ export class AqFormsHome {
   protected readonly search = signal('');
   protected readonly publication = signal<Publication | ''>('');
   protected readonly createdByMe = signal(false);
+  protected readonly reception = signal<PublicState | ''>('');
+  protected readonly canFilterReception = signal(false);
   protected readonly layout = signal<Layout>(this.readLayout());
   protected readonly sort = signal<Sort>('');
   protected readonly filters = signal<Filters>(emptyFilters);
   protected readonly hasFilters = computed(() => {
-    const { search, state, createdByMe } = this.filters();
-    return !!(search || state || createdByMe);
+    const { search, state, createdByMe, reception } = this.filters();
+    return !!(search || state || createdByMe || reception);
   });
   private readonly dateFormatter = computed(() => new Intl.DateTimeFormat(this.i18n.localeTag(), { dateStyle: 'medium' }));
   protected readonly canOpenCatalogue = computed(() => !!this.view()?.page);
@@ -158,6 +161,8 @@ export class AqFormsHome {
       this.search.set('');
       this.publication.set('');
       this.createdByMe.set(false);
+      this.reception.set('');
+      this.canFilterReception.set(false);
       this.filters.set(emptyFilters);
       this.state.set(null);
       if (scope) untracked(() => this.load());
@@ -212,7 +217,9 @@ export class AqFormsHome {
 
   protected applyFilters(event: Event): void {
     event.preventDefault();
-    this.filters.set({ search: this.search().trim(), state: this.publication(), createdByMe: this.createdByMe() });
+    this.filters.set({
+      search: this.search().trim(), state: this.publication(), createdByMe: this.createdByMe(), reception: this.reception(),
+    });
     this.load();
   }
 
@@ -220,12 +227,17 @@ export class AqFormsHome {
     this.search.set('');
     this.publication.set('');
     this.createdByMe.set(false);
+    this.reception.set('');
     this.filters.set(emptyFilters);
     this.load();
   }
 
   protected setPublication(value: string): void {
     this.publication.set(value === 'draft' || value === 'published' ? value : '');
+  }
+
+  protected setReception(value: string): void {
+    this.reception.set(Object.hasOwn(this.labels().reception, value) ? value as PublicState : '');
   }
 
   protected retry(): void {
@@ -240,11 +252,12 @@ export class AqFormsHome {
     this.activeRequest?.unsubscribe();
     this.failedCursor = undefined;
     const previous = this.view()?.page;
-    const { search, state, createdByMe } = this.filters();
+    const { search, state, createdByMe, reception } = this.filters();
     const query: Record<string, string> = {};
     if (search) query['search'] = search;
     if (state) query['state'] = state;
     if (createdByMe) query['createdByMe'] = 'true';
+    if (reception) query['reception'] = reception;
     if (this.sort()) query['sort'] = this.sort();
     if (cursor) query['cursor'] = cursor;
     this.state.set({ scope, status: 'loading', page: cursor ? previous : undefined });
@@ -253,6 +266,7 @@ export class AqFormsHome {
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (this.scope() !== scope) return;
+        if (page.items.length) this.canFilterReception.set(page.items.some(form => form.canReadHistory === true));
         const combined = cursor && previous ? { ...page, items: [...previous.items, ...page.items.filter(item => !previous.items.some(row => row.id === item.id))] } : page;
         this.state.set({ scope, status: 'ready', page: combined });
       },

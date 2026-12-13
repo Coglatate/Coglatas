@@ -41,12 +41,39 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         return await rows.OrderBy(row => row.StartsAtUtc).ThenBy(row => row.Id).Take(take).ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
-        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
-        CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsAsync(
+        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, string? sort, string? reception,
+        DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var rows = Rows<FormDefinition>().Where(predicate)
-            .Select(form => new { Form = form, SortTitle = form.Title.ToUpper() });
+        var forms = Rows<FormDefinition>().Where(predicate);
+        if (reception is not null)
+        {
+            var codes = Rows<SurveyPublicCode>().Where(code => code.RevokedAtUtc == null);
+            var publications = Rows<WorkspaceSurveyPublication>()
+                .Select(publication => new
+                {
+                    publication.FormDefinitionId,
+                    Reception = !codes.Any(code => code.WorkspaceSurveyPublicationId == publication.Id) ? "awaitingLink"
+                        : !publication.IsReceptionOpen ? "manualStop"
+                        : now < publication.ReceptionOpensAtUtc ? "notStarted"
+                        : now >= publication.ReceptionClosesAtUtc ? "windowExpired"
+                        : "open"
+                });
+            forms = forms.Where(form => publications.Any(row => row.FormDefinitionId == form.Id && row.Reception == reception));
+        }
+
+        return sort switch
+        {
+            "title-asc" or "title-desc" => await PageWorkspaceFormsByTitleAsync(forms, after, take, sort == "title-desc", cancellationToken),
+            "recently-edited" => await PageWorkspaceFormsByLastEditAsync(forms, after, take, cancellationToken),
+            _ => await PageRowsAsync(forms, after, take, cancellationToken)
+        };
+    }
+
+    private static async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
+        IQueryable<FormDefinition> forms, Guid? after, int take, bool descending, CancellationToken cancellationToken)
+    {
+        var rows = forms.Select(form => new { Form = form, SortTitle = form.Title.ToUpper() });
         if (after is { } id)
         {
             var anchor = rows.Where(row => row.Form.Id == id);
@@ -64,11 +91,11 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         return await ordered.ThenBy(row => row.Form.Id).Take(take).Select(row => row.Form).ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByLastEditAsync(
-        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByLastEditAsync(
+        IQueryable<FormDefinition> forms, Guid? after, int take, CancellationToken cancellationToken)
     {
         var edits = WorkspaceFormEditAuditRows();
-        var rows = Rows<FormDefinition>().Where(predicate).Select(form => new
+        var rows = forms.Select(form => new
         {
             Form = form,
             LastEdit = edits.Where(edit => edit.EntityId == form.Id)

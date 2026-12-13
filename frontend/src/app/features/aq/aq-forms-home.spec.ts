@@ -113,6 +113,25 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('.forms-item-meta')?.textContent).toContain('Created by me');
   });
 
+  it('filters reception for a survey manager and keeps the filter across cursor pages', () => {
+    const managed = { ...form, canReadHistory: true };
+    const next = { ...managed, id: 'second' };
+    const { fixture, root, read } = render(vi.fn()
+      .mockReturnValueOnce(of({ items: [managed] }))
+      .mockReturnValueOnce(of({ items: [managed], nextCursor: 'reception-page' }))
+      .mockReturnValueOnce(of({ items: [next] })));
+    const reception = root.querySelector<HTMLSelectElement>('label select:has(option[value="open"])')!;
+    reception.value = 'open';
+    reception.dispatchEvent(new Event('change'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { reception: 'open' });
+    const loadMore = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('Load more forms'));
+    loadMore!.click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { reception: 'open', cursor: 'reception-page' });
+  });
+
   it('restores the layout and restarts at the first server-sorted page while preserving filters', () => {
     const second = { id: 'second', title: 'Another survey', state: 'published', versionNo: 2 };
     const sorted = new Subject<{ items: (typeof form | typeof second)[]; nextCursor: string }>();

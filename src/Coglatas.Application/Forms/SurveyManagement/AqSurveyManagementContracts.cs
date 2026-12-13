@@ -18,12 +18,9 @@ public interface IAqSurveyManagementStore
 
     Task<IReadOnlyList<Presentation>> PagePresentationsByStartAsync(
         Expression<Func<Presentation, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken);
-    Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
-        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
-        CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByLastEditAsync(
-        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken);
+    Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsAsync(
+        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, string? sort, string? reception,
+        DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ReadWorkspaceFormLastEditsAsync(
         Guid[] formIds, CancellationToken cancellationToken);

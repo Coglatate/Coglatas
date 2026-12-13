@@ -44,7 +44,7 @@ public sealed partial class AqSurveyManagementService
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
         Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null,
-        bool createdByMe = false, string? sort = null)
+        bool createdByMe = false, string? sort = null, string? reception = null)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
@@ -53,10 +53,14 @@ public sealed partial class AqSurveyManagementService
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
         if (query.Length > 100 || state is not (null or "draft" or "published") ||
-            sort is not (null or "title-asc" or "title-desc" or "recently-edited"))
-            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters, a valid survey state and a supported sort.");
+            sort is not (null or "title-asc" or "title-desc" or "recently-edited") ||
+            reception is not (null or "awaitingLink" or "open" or "manualStop" or "notStarted" or "windowExpired"))
+            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and supported catalogue filters.");
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
+        if (reception is not null && !canManage)
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        var now = clock.UtcNow;
         var cursorContext = createdByMe
             ? $"workspace-surveys-created-by-me:{actor:D}:{state}:{query}"
             : query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
@@ -66,16 +70,17 @@ public sealed partial class AqSurveyManagementService
                 && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
                 && (query.Length == 0 || form.Title.ToLower().Contains(query)
                     || (form.Description != null && form.Description.ToLower().Contains(query)));
-        var page = sort is null
-            ? await PageAsync<FormDefinition, AqFormSummary>(filter, workspaceId, cursor, pageSize,
-                form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext)
-            : await PageAsync<FormDefinition, AqFormSummary>(
-                (after, take, ct) => sort == "recently-edited"
-                    ? store.PageWorkspaceFormsByLastEditAsync(filter, after, take, ct)
-                    : store.PageWorkspaceFormsByTitleAsync(filter, after, take, sort == "title-desc", ct),
-                workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage),
-                token, $"{sort}:{cursorContext}");
+        if (reception is not null)
+            cursorContext = $"reception-{reception}:{cursorContext}";
+        if (sort is not null)
+            cursorContext = $"{sort}:{cursorContext}";
+        var page = await PageAsync<FormDefinition, AqFormSummary>(
+            (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, reception, now, ct),
+            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext);
 
+        if (reception is not null && (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token) ||
+            !await HasAsync(actor, workspaceId, Manage, token)))
+            return NotFound<AqManagementPage<AqFormSummary>>();
         if (!page.IsSuccess || page.Value!.Items.Count == 0)
             return page;
 
@@ -91,19 +96,22 @@ public sealed partial class AqSurveyManagementService
             return page;
 
         var states = (await store.ReadWorkspacePublicationStatesAsync(
-            page.Value.Items.Select(row => row.Id).ToArray(), clock.UtcNow, token)).ToDictionary(row => row.FormId);
+            page.Value.Items.Select(row => row.Id).ToArray(), now, token)).ToDictionary(row => row.FormId);
         var counts = states.Count > 0 && await HasAsync(actor, workspaceId, "feedback.read.managed", token)
             ? await store.ReadWorkspaceSubmittedResponseCountsAsync(workspaceId, states.Keys.ToArray(), token)
             : null;
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
         if (!await HasAsync(actor, workspaceId, Manage, token))
-            return Success(page.Value with { Items = page.Value.Items.Select(row => row with
+            return reception is not null ? NotFound<AqManagementPage<AqFormSummary>>() : Success(page.Value with
             {
-                CanPublishFirstVersion = false,
-                CanReadHistory = false,
-                CanEditPublishedMetadata = false,
-            }).ToArray() });
+                Items = page.Value.Items.Select(row => row with
+                {
+                    CanPublishFirstVersion = false,
+                    CanReadHistory = false,
+                    CanEditPublishedMetadata = false,
+                }).ToArray()
+            });
 
         var canReadResponses = await HasAsync(actor, workspaceId, "feedback.read.managed", token);
         var items = page.Value.Items.Select(row =>
