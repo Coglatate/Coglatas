@@ -34,31 +34,39 @@
         <section class="sources" aria-labelledby="survey-sources">
           <h2 id="survey-sources">{{ copy.source }}</h2>
           <div class="source-options" role="group" [attr.aria-label]="copy.source">
-            <button type="button" class="source-card" [attr.aria-pressed]="source() === 'blank'"
-                    [attr.aria-label]="copy.blank" [disabled]="phase === 'saving'" (click)="chooseSource('blank')">
-              <svg lucideFilePlus aria-hidden="true"></svg>
-              <strong>{{ copy.blank }}</strong>
-              <span>{{ copy.blankInfo }}</span>
-            </button>
-            <button type="button" class="source-card" [attr.aria-pressed]="source() === 'standard'"
-                    [attr.aria-label]="copy.standard" [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
-              <svg lucideFileText aria-hidden="true"></svg>
-              <strong>{{ copy.standard }}</strong>
-              <span>{{ copy.standardInfo }}</span>
-            </button>
-            <button type="button" class="source-card" [attr.aria-pressed]="source() === 'library'"
-                    [attr.aria-label]="copy.library" [disabled]="phase === 'saving'" (click)="chooseSource('library')">
-              <svg lucideLibraryBig aria-hidden="true"></svg>
-              <strong>{{ copy.library }}</strong>
-              <span>{{ copy.libraryInfo }}</span>
-            </button>
-            @if (duplicateId()) {
-              <button type="button" class="source-card" [attr.aria-pressed]="source() === 'copy'"
-                      [attr.aria-label]="copy.duplicate" [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
-                <svg lucideCopy aria-hidden="true"></svg>
-                <strong>{{ copy.duplicate }}</strong>
-                <span>{{ copy.duplicateInfo }}</span>
+            <div class="source-card" [class.source-card--selected]="source() === 'blank'">
+              <button type="button" [attr.aria-pressed]="source() === 'blank'" aria-describedby="survey-source-blank-description"
+                      [disabled]="phase === 'saving'" (click)="chooseSource('blank')">
+                <svg lucideFilePlus aria-hidden="true"></svg>
+                <strong>{{ copy.blank }}</strong>
               </button>
+              <p id="survey-source-blank-description">{{ copy.blankInfo }}</p>
+            </div>
+            <div class="source-card" [class.source-card--selected]="source() === 'standard'">
+              <button type="button" [attr.aria-pressed]="source() === 'standard'" aria-describedby="survey-source-standard-description"
+                      [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
+                <svg lucideFileText aria-hidden="true"></svg>
+                <strong>{{ copy.standard }}</strong>
+              </button>
+              <p id="survey-source-standard-description">{{ copy.standardInfo }}</p>
+            </div>
+            <div class="source-card" [class.source-card--selected]="source() === 'library'">
+              <button type="button" [attr.aria-pressed]="source() === 'library'" aria-describedby="survey-source-library-description"
+                      [disabled]="phase === 'saving'" (click)="chooseSource('library')">
+                <svg lucideLibraryBig aria-hidden="true"></svg>
+                <strong>{{ copy.library }}</strong>
+              </button>
+              <p id="survey-source-library-description">{{ copy.libraryInfo }}</p>
+            </div>
+            @if (duplicateId()) {
+              <div class="source-card" [class.source-card--selected]="source() === 'copy'">
+                <button type="button" [attr.aria-pressed]="source() === 'copy'" aria-describedby="survey-source-copy-description"
+                        [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
+                  <svg lucideCopy aria-hidden="true"></svg>
+                  <strong>{{ copy.duplicate }}</strong>
+                </button>
+                <p id="survey-source-copy-description">{{ copy.duplicateInfo }}</p>
+              </div>
             }
           </div>
 
