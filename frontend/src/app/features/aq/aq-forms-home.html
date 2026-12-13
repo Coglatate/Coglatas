@@ -113,6 +113,7 @@
             <option value="">{{ text.defaultSort }}</option>
             <option value="title-asc">{{ text.az }}</option>
             <option value="title-desc">{{ text.za }}</option>
+            <option value="recently-edited">{{ text.recentlyEdited }}</option>
           </select>
         </label>
         <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
@@ -139,8 +140,11 @@
                     </h3>
                   </div>
                   @if (form.description) { <p>{{ form.description }}</p> }
-                  @if (form.createdAtUtc && formatCreatedDate(form.createdAtUtc); as createdDate) {
+                  @if (form.createdAtUtc && formatDate(form.createdAtUtc); as createdDate) {
                     <p>{{ text.createdOn }} <time [attr.datetime]="form.createdAtUtc">{{ createdDate }}</time></p>
+                  }
+                  @if (form.lastEditedAtUtc && formatDate(form.lastEditedAtUtc); as editedDate) {
+                    <p>{{ text.editedOn }} <time [attr.datetime]="form.lastEditedAtUtc">{{ editedDate }}</time></p>
                   }
                 </div>
                 <footer class="forms-item-meta">

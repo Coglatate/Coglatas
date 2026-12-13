@@ -20,6 +20,12 @@ public interface IAqSurveyManagementStore
         Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByLastEditAsync(
+        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ReadWorkspaceFormLastEditsAsync(
+        Guid[] formIds, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<AqWorkspaceCataloguePublication>> ReadWorkspacePublicationStatesAsync(
         Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken);
 
@@ -98,7 +104,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CreatedByCurrentActor = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAtUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkspacePublicationState = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadWorkspaceResponses = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadWorkspaceResponses = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEditedAtUtc = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

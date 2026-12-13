@@ -46,6 +46,43 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         return await ordered.ThenBy(row => row.Form.Id).Take(take).Select(row => row.Form).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByLastEditAsync(
+        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var edits = WorkspaceFormEditAuditRows();
+        var rows = Rows<FormDefinition>().Where(predicate).Select(form => new
+        {
+            Form = form,
+            LastEdit = edits.Where(edit => edit.EntityId == form.Id)
+                .Max(edit => (DateTimeOffset?)edit.CreatedAt) ?? DateTimeOffset.MinValue,
+        });
+        if (after is { } id)
+        {
+            var anchor = rows.Where(row => row.Form.Id == id);
+            rows = from row in rows
+                   from position in anchor
+                   where row.LastEdit < position.LastEdit ||
+                       (row.LastEdit == position.LastEdit && row.Form.Id.CompareTo(position.Form.Id) > 0)
+                   select row;
+        }
+
+        return await rows.OrderByDescending(row => row.LastEdit).ThenBy(row => row.Form.Id)
+            .Take(take).Select(row => row.Form).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ReadWorkspaceFormLastEditsAsync(
+        Guid[] formIds, CancellationToken cancellationToken) =>
+        await WorkspaceFormEditAuditRows()
+            .Where(edit => edit.EntityId != null && formIds.Contains(edit.EntityId.Value))
+            .GroupBy(edit => edit.EntityId!.Value)
+            .Select(group => new { FormId = group.Key, LastEdit = group.Max(edit => edit.CreatedAt) })
+            .ToDictionaryAsync(row => row.FormId, row => row.LastEdit, cancellationToken);
+
+    private IQueryable<AuditLog> WorkspaceFormEditAuditRows() =>
+        Rows<AuditLog>().Where(edit => edit.EntityType == "AqSurveyManagement" &&
+            (edit.Action == "aq.form.draft.save" || edit.Action == "aq.form.draft.restore" ||
+             edit.Action == "aq.form.draft.archive" || edit.Action == "aq.form.metadata.update"));
+
     public async Task<IReadOnlyList<AqWorkspaceCataloguePublication>> ReadWorkspacePublicationStatesAsync(
         Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken)
     {
