@@ -79,6 +79,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.False(listed.GetProperty("canPublishFirstVersion").GetBoolean());
 
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
+                var metadataRoute = formRoute + "/metadata";
+                var metadata = new AqUpdateWorkspaceSurveyMetadataRequest("Workspace draft", null,
+                    "Workspace draft updated", "Updated description");
+                var updatedMetadata = await WriteAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata);
+                Assert.Equal("Workspace draft updated", updatedMetadata.GetProperty("title").GetString());
+                Assert.Equal("Updated description", updatedMetadata.GetProperty("description").GetString());
+                Assert.Equal(1, updatedMetadata.GetProperty("versionNo").GetInt64());
+                using (var staleMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata))
+                    Assert.Equal(HttpStatusCode.Conflict, staleMetadata.StatusCode);
+
                 var questionsRoute = formRoute + "/question-draft";
                 var versionsRoute = formRoute + "/versions";
                 var firstQuestion = new AqFormField("question", "Original question", "text", false, null, null);
@@ -119,6 +129,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var publication = await WriteAsync(host.Client, HttpMethod.Post, versionsRoute, publish, HttpStatusCode.Created);
                 var versionId = publication.GetProperty("id").GetGuid();
+                using (var publishedMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
+                    metadata with { ExpectedTitle = "Workspace draft updated", ExpectedDescription = "Updated description",
+                        Title = "Attempted publication edit" }))
+                    Assert.Equal(HttpStatusCode.Conflict, publishedMetadata.StatusCode);
                 var publishedCatalogue = await GetAsync(host.Client, workspaceRoute);
                 Assert.False(Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray())
                     .GetProperty("canPublishFirstVersion").GetBoolean());
