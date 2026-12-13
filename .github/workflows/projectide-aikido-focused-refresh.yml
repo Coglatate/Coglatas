@@ -18,7 +18,7 @@ jobs:
       - name: Checkout exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '41109010301281f2be9e9bbef0c98abf71f1fbbf'
+          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
           persist-credentials: false
       - name: Exercise cold and warm Compose and incompatible synthetic data refusal
         shell: bash
@@ -26,8 +26,8 @@ jobs:
           IDENTITY: ${{ matrix.identity }}
         run: |
           set -Eeuo pipefail
-          test "$(git rev-parse HEAD)" = '41109010301281f2be9e9bbef0c98abf71f1fbbf'
-          test "$(git rev-parse HEAD^{tree})" = 'd1679aa9115751fd6b8280a22dfa8d1d4b36c6e6'
+          test "$(git rev-parse HEAD)" = '700f314f4e1da797f427ccd81201703611cbba2c'
+          test "$(git rev-parse HEAD^{tree})" = 'f257278ab1ff7c0241c84966ec2f108f2666bfe6'
           git diff --exit-code HEAD --
           evidence="$(mktemp -d "$RUNNER_TEMP/q2550-evidence.XXXXXXXX")"
           receipt="$evidence/receipt.txt"
@@ -139,7 +139,7 @@ jobs:
       - name: Checkout exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '41109010301281f2be9e9bbef0c98abf71f1fbbf'
+          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
           persist-credentials: false
       - name: Set up exact .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
@@ -149,8 +149,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          test "$(git rev-parse HEAD)" = '41109010301281f2be9e9bbef0c98abf71f1fbbf'
-          test "$(git rev-parse HEAD^{tree})" = 'd1679aa9115751fd6b8280a22dfa8d1d4b36c6e6'
+          test "$(git rev-parse HEAD)" = '700f314f4e1da797f427ccd81201703611cbba2c'
+          test "$(git rev-parse HEAD^{tree})" = 'f257278ab1ff7c0241c84966ec2f108f2666bfe6'
           git diff --exit-code HEAD --
           evidence="$(mktemp -d "$RUNNER_TEMP/q2550-prebuilt.XXXXXXXX")"
           receipt="$evidence/receipt.txt"
@@ -204,28 +204,74 @@ jobs:
           path: ${{ env.QUALIFICATION_RECEIPT }}
           if-no-files-found: error
           retention-days: 14
-  optimized-controls:
+  playwright-cache-identity:
     if: github.repository == 'Coglatate/Coglatas' && github.repository_id == '1261244608'
-    permissions:
-      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - name: Checkout exact assertion-hardening source
+      - name: Checkout exact non-root candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '265cc669d0b72b663c94d1a1cc172ed338746984'
+          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
           persist-credentials: false
-      - name: Run existing synthetic regression suites in normal and optimized Python
+      - name: Exercise actual cache-name and identity logic with synthetic Docker calls
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '265cc669d0b72b663c94d1a1cc172ed338746984'
-          test "$(git rev-parse HEAD^{tree})" = 'b317bbe31d9533a4538f25b7c1efb0edf32424e4'
-          for suite in scripts/ci/test-coglatas-rename.py scripts/ci/test-nuget-lock-policy.py scripts/ci/test-postgres-log-privacy.py tests/ci/test_performance_db_assignment_transition.py; do
-            echo "Normal: $suite"
-            python3 -B "$suite" -v
-            echo "Optimized: $suite"
-            python3 -B -O "$suite" -v
-          done
+          test "$(git rev-parse HEAD)" = '700f314f4e1da797f427ccd81201703611cbba2c'
+          test "$(git rev-parse HEAD^{tree})" = 'f257278ab1ff7c0241c84966ec2f108f2666bfe6'
+          node --version
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { runInNewContext } from 'node:vm';
+          const source = readFileSync('tests/ui/run-angular-playwright-compose.mjs', 'utf8');
+          const entry = "import { spawnSync } from 'node:child_process';";
+          assert.equal(source.split(entry).length, 2);
+          const program = source.replace(entry, '');
+          const invoke = (uid, gid, name, fallback = false) => {
+            const calls = [];
+            const env = { PLAYWRIGHT_NPM_CACHE_VOLUME: name, PLAYWRIGHT_ANGULAR_CACHE_VOLUME: name };
+            const mock = { env, pid: 1234, exit: code => { throw new Error('exit:' + code); } };
+            if (!fallback) { mock.getuid = () => uid; mock.getgid = () => gid; }
+            let error;
+            try { runInNewContext(program, { process: mock, console: { log() {}, error() {} },
+              spawnSync: (command, args) => { assert.equal(command, 'docker'); calls.push(Array.from(args)); return { status: 0 }; } },
+              { timeout: 2000 }); } catch (e) { error = e; }
+            return { calls, env, error };
+          };
+          const priorName = (value, uid, gid) => {
+            const normalized = value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+/, '').replace(/-+/g, '-').slice(0, 63);
+            const suffix = '-nonroot-' + uid + '-' + gid + '-v2';
+            return (normalized || 'coglatas-playwright-1234').slice(0, 63 - suffix.length).replace(/-+$/, '') + suffix;
+          };
+          let checked = 0;
+          for (const [uid, gid, fallback] of [[1000, 1000, false], [1001, 1002, false], [1000, 1000, true]]) {
+            const suffix = '-nonroot-' + uid + '-' + gid + '-v2';
+            const width = 63 - suffix.length;
+            for (const name of ['Cache', '---a---b---', 'a'.repeat(width - 1) + '-long',
+              'a'.repeat(width) + '-long', 'a'.repeat(128), '???', 'a_b', 'coglatas-playwright-npm-cache-node24']) {
+              const out = invoke(uid, gid, name, fallback);
+              assert.ifError(out.error);
+              const expected = priorName(name, uid, gid);
+              assert.equal(out.env.PLAYWRIGHT_NPM_CACHE_VOLUME, expected);
+              assert.equal(out.env.PLAYWRIGHT_ANGULAR_CACHE_VOLUME, expected);
+              assert(expected.length <= 63 && expected.endsWith(suffix));
+              assert.equal(out.env.COGLATAS_PLAYWRIGHT_UID, String(uid));
+              assert.equal(out.env.COGLATAS_PLAYWRIGHT_GID, String(gid));
+              assert.deepEqual(out.calls[0], ['volume', 'create', expected]);
+              assert.deepEqual(out.calls[1], ['volume', 'create', expected]);
+              assert.equal(out.calls.length, 4);
+              checked++;
+            }
+          }
+          assert.notEqual(invoke(1000, 1000, 'cache').env.PLAYWRIGHT_NPM_CACHE_VOLUME,
+                          invoke(1001, 1000, 'cache').env.PLAYWRIGHT_NPM_CACHE_VOLUME);
+          for (const [uid, gid] of [[0, 1000], [1000, 0], [-1, 1000], [1.5, 1000]]) {
+            const out = invoke(uid, gid, 'cache');
+            assert.equal(out.error?.message, 'exit:1');
+            assert.equal(out.calls.length, 0);
+          }
+          console.log('cache identity: ' + checked + ' bounded positive cases; identity separation and 4 pre-Docker refusals PASS');
+          NODE
           git diff --exit-code HEAD --
