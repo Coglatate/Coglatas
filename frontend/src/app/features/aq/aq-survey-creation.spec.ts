@@ -16,13 +16,13 @@ const access = of({ canOpenCatalogue: true });
 const template = { id: 'template-a', title: 'Workshop', versionId: 'version-2' };
 const historical = { id: 'version-1', title: 'First workshop', versionNo: 1 };
 
-function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragment: string | null = null) {
+function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragment: string | null = null, duplicateId = '') {
   const authorizationRevision = signal(0);
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: ActivatedRoute, useValue: {
-        paramMap: of(convertToParamMap({ workspaceId: 'workspace-a' })), snapshot: { fragment },
+        queryParamMap: of(convertToParamMap({ from: duplicateId })), paramMap: of(convertToParamMap({ workspaceId: 'workspace-a' })), snapshot: { fragment },
       } },
       { provide: AuthSessionFacade, useValue: {
         currentUser: () => DEFAULT_AUTH_SESSION.currentUser,
@@ -105,6 +105,43 @@ describe('AQ survey creation', () => {
     expect(navigate).toHaveBeenCalledWith(
       ['/workspaces', 'workspace-a', 'survey-forms', 'from-template', 'edit'], { replaceUrl: true },
     );
+  });
+
+  it('copies the reviewed published version into a different form and visits its editor', () => {
+    const source = { id: 'source-form', title: 'Original survey', state: 'published' };
+    const version = { id: 'source-version', versionNo: 2 };
+    const question = { fieldKey: 'original', label: 'Reviewed question', type: 'text', required: true };
+    const read = vi.fn().mockReturnValueOnce(access)
+      .mockReturnValueOnce(of(source))
+      .mockReturnValueOnce(of({ items: [version] }))
+      .mockReturnValueOnce(of({ ...version, fields: [question] }));
+    const command = vi.fn().mockReturnValue(of({ id: 'independent-copy' }));
+    const { root, click, submit, navigate } = render(read, command, null, source.id);
+    expect(read).toHaveBeenNthCalledWith(2, 'workspaces/workspace-a/survey-forms/source-form');
+    const send = root.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(send?.disabled).toBe(true);
+    click('Version 2');
+    expect(root.textContent).toContain('Reviewed question');
+    expect(send?.disabled).toBe(false);
+    submit();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace-a' }, purpose: 'survey', title: source.title,
+      copyFrom: { formId: source.id, versionId: version.id },
+    });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      ['/workspaces', 'workspace-a', 'survey-forms', 'independent-copy', 'edit'], { replaceUrl: true },
+    );
+  });
+
+  it('denies an unavailable copy source before fetching versions or submitting', () => {
+    const read = vi.fn().mockReturnValueOnce(access)
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const command = vi.fn();
+    const { root, submit } = render(read, command, null, 'other-workspace-form');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('source survey is unavailable');
+    submit();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('ignores a pending create response after authorization changes', () => {

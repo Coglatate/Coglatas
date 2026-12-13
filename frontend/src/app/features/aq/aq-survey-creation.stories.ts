@@ -29,12 +29,12 @@ const library = of({ items: [
   { id: 'course-feedback', title: 'End-of-course feedback', versionId: 'course-current' },
 ] });
 
-function scenario(receipt: Observable<unknown>, libraryPage: Observable<unknown> | null = null): Story {
+function scenario(receipt: Observable<unknown>, libraryPage: Observable<unknown> | null = null, from = ''): Story {
   return { decorators: [applicationConfig({
     providers: [
       provideRouter([]),
       { provide: ActivatedRoute, useValue: {
-        paramMap: of(convertToParamMap({ workspaceId: workspace.id })),
+        queryParamMap: of(convertToParamMap({ from })), paramMap: of(convertToParamMap({ workspaceId: workspace.id })),
         snapshot: { fragment: libraryPage ? 'templates' : null },
       } },
       { provide: AuthSessionFacade, useValue: {
@@ -48,7 +48,17 @@ function scenario(receipt: Observable<unknown>, libraryPage: Observable<unknown>
         selection: signal({ status: 'selected', workspaceId: workspace.id }), transitionRevision: signal(0),
       } },
       { provide: AqApi, useValue: {
-        read: (path: string) => path === 'forms/workspace-access' ? receipt : libraryPage,
+        read: (path: string) => {
+          if (path === 'forms/workspace-access') return receipt;
+          if (path === 'forms/example-source/versions') return of({ items: [{ id: 'example-version', versionNo: 3 }] });
+          if (path === 'forms/example-source/versions/example-version') return of({
+            id: 'example-version', versionNo: 3, fields: [
+              { fieldKey: 'ideas', label: 'What would you change about this workshop?', type: 'text', required: true },
+            ],
+          });
+          if (path.endsWith('/survey-forms/example-source')) return of({ id: 'example-source', title: 'Example workshop', state: 'published' });
+          return libraryPage;
+        },
         command: () => NEVER,
       } },
     ],
@@ -61,3 +71,5 @@ export const EmptyLibrary = scenario(access, of({ items: [] }));
 export const Loading = scenario(NEVER);
 export const Unauthorized = scenario(of({ canOpenCatalogue: false }));
 export const ErrorState = scenario(throwError(() => new HttpErrorResponse({ status: 503 })));
+
+export const DuplicatePublishedSurvey = scenario(access, null, 'example-source');

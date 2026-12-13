@@ -640,9 +640,11 @@ test('selects a published Workspace template and opens an independent draft', as
   const suffix = randomUUID();
   const name = `Workspace template ${suffix}`;
   const title = `Template copy ${suffix}`;
+  const sourceTitle = `Template source ${suffix}`;
+  test.setTimeout(90_000);
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   const source = await csrfAwareRequest(page.request, 'POST', formPath, {
-    data: { owner, purpose: 'survey', title: `Template source ${suffix}` },
+    data: { owner, purpose: 'survey', title: sourceTitle },
   });
   expect(source.status()).toBe(201);
   const { data: sourceForm } = await source.json();
@@ -674,6 +676,32 @@ test('selects a published Workspace template and opens an independent draft', as
   const saved = await page.request.get(`${formPath}/${id}/question-draft`);
   const { data } = await saved.json();
   expect(data.questions[0].field.fieldKey).not.toBe('original');
+
+  await page.goto('/app/aq/forms');
+  await page.getByRole('searchbox', { name: '名前または説明で検索', exact: true }).fill(sourceTitle);
+  await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+  await page.getByRole('link', { name: '複製 · ' + sourceTitle, exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms/new?from=${sourceForm.id}`, page.url()).href);
+  const duplicate = page.getByRole('button', { name: '下書きを作成', exact: true });
+  await expect(duplicate).toBeDisabled();
+  await page.getByRole('button', { name: '版 ' + sourceVersion.versionNo, exact: true }).click();
+  await expect(page.getByText('Template question', { exact: false })).toBeVisible();
+  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(`Published survey copy ${suffix}`);
+  const copying = observe(page, 'POST', formPath);
+  await duplicate.click();
+  const copied = await copying;
+  expect(copied.request().postDataJSON()).toMatchObject({
+    copyFrom: { formId: sourceForm.id, versionId: sourceVersion.id },
+  });
+  const { id: copyId } = await readData<{ id: string }>(copied, 201);
+  expect(copyId).not.toBe(sourceForm.id);
+  expect(copyId).not.toBe(id);
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms/${copyId}/edit`, page.url()).href);
+  const copiedDraft = await page.request.get(`${formPath}/${copyId}/question-draft`);
+  expect(copiedDraft.status()).toBe(200);
+  const { data: copiedData } = await copiedDraft.json();
+  expect(copiedData.questions[0].field.label).toBe('Template question');
+  expect(copiedData.questions[0].field.fieldKey).not.toBe('original');
 });
 
 test('creates independent Workspace drafts from the standard template version', async ({ page }) => {

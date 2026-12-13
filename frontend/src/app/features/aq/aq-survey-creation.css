@@ -100,3 +100,15 @@ textarea { resize: vertical; }
 @media (max-width: 50rem) {
   .creation-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (max-width: 35rem) {
+  .source-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    min-block-size: 0;
+    align-items: center;
+    gap: .3rem .6rem;
+    padding: .8rem;
+  }
+
+  .source-card span { grid-column: 2; }
+}
