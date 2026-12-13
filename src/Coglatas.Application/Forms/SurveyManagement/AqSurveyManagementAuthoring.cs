@@ -34,23 +34,31 @@ public sealed partial class AqSurveyManagementService
         && await HasAsync(actor, workspaceId, EditQuestions, token);
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
-        Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
 
+        var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (query.Length > 100 || state is not (null or "draft" or "published"))
+            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and a valid survey state.");
+
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
+        var cursorContext = query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
         return await PageAsync<FormDefinition, AqFormSummary>(
-            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
+            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
+                && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
+                && (query.Length == 0 || form.Title.ToLower().Contains(query)
+                    || (form.Description != null && form.Description.ToLower().Contains(query))),
             workspaceId, cursor, pageSize,
             form => ToFormSummary(form) with
             {
                 CanPublishFirstVersion = canManage && form.VersionNo == 1,
                 CanReadHistory = canManage
             },
-            token, "workspace-surveys");
+            token, cursorContext);
     }
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
@@ -66,6 +74,35 @@ public sealed partial class AqSurveyManagementService
                     project.GroupId != null && form.GroupId == project.GroupId),
             eventId, cursor, pageSize, ToFormSummary, cancellationToken);
     }
+
+    public Task<Result<AqFormSummary>> UpdateWorkspaceSurveyMetadataAsync(
+        Guid formId, AqUpdateWorkspaceSurveyMetadataRequest request, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var scoped = await RequireFormAsync(formId, token);
+            if (!scoped.IsSuccess)
+                return Failure<AqFormSummary>(scoped.ErrorDetail!);
+            var form = scoped.Value!;
+            if (form.WorkspaceId is null)
+                return NotFound<AqFormSummary>();
+
+            if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200 ||
+                request.Description is { Length: > 4000 })
+                return Invalid<AqFormSummary>("Supply a title of at most 200 characters and a description of at most 4000 characters.");
+
+            if (form.VersionNo != 1 || form.Status != FormStatus.Draft ||
+                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription)
+                return Conflict<AqFormSummary>("Reload the current unpublished survey before editing its details.");
+
+            var title = request.Title.Trim();
+            var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+            if (title != form.Title || description != form.Description)
+            {
+                form.UpdateUnpublishedMetadata(title, description);
+                await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
+            }
+            return Success(ToFormSummary(form));
+        }, cancellationToken);
 
     public Task<Result<AqFormCreated>> CreateFormAsync(AqCreateFormRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>

@@ -90,6 +90,20 @@ export interface Submission {
 }
 export interface Page<T> { items: T[]; nextCursor?: string }
 interface Envelope<T> { data: T }
+export interface AqEventScope {
+  id?: string;
+  projectId?: string;
+  status?: string | number;
+  canManage?: boolean;
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  startsAt?: string;
+  endsAt?: string;
+}
+
+export type AqEventDetailsPatch = Partial<Pick<AqEventScope, 'title' | 'description' | 'location' | 'startsAt' | 'endsAt'>>;
+
 export interface ManageableEventCandidate {
   id: string;
   title: string;
@@ -160,8 +174,23 @@ export class AqApi {
     return this.http.get<EventListPage>('/api/events', { params: { page, pageSize: 25 } });
   }
 
-  eventScope(id: string): Observable<{ projectId?: string }> {
-    return this.http.get<{ projectId?: string }>('/api/events/' + aqSegment(id));
+  eventScope(id: string): Observable<AqEventScope> {
+    return this.http.get<AqEventScope>('/api/events/' + aqSegment(id));
+  }
+
+  updateEventDetails(id: string, body: AqEventDetailsPatch): Observable<AqEventScope> {
+    return this.http.patch<AqEventScope>('/api/events/' + aqSegment(id), body).pipe(map(receipt => {
+      if (receipt?.id !== id) throw new Error('The Event update receipt did not match the request.');
+      return receipt;
+    }));
+  }
+
+  publishDraftEvent(id: string, projectId: string): Observable<void> {
+    return this.command<{ id: string; projectId: string; status: string }>('POST',
+      'events/' + aqSegment(id) + '/publish', {}).pipe(map(receipt => {
+      if (receipt?.id !== id || receipt.projectId !== projectId || receipt.status !== 'published')
+        throw new Error('The Event publication receipt did not match the request.');
+    }));
   }
 
   projectWorkspaceMembers(projectId: string): Observable<{ userId: string; displayName: string }[]> {
