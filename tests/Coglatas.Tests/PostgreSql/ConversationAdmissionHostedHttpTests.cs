@@ -109,8 +109,11 @@ public sealed class ConversationAdmissionHostedHttpTests
             string? environmentName = null,
             bool enableDurableFeedbackExports = false,
             Action<WebApplication>? configureFixture = null,
-            FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable)
+            FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable,
+            IFeedbackExportRequestObservations? feedbackExportObservations = null)
         {
+            if (feedbackExportObservations is not null && !enableDurableFeedbackExports)
+                throw new ArgumentException("Export observation requires the guarded durable fixture.", nameof(feedbackExportObservations));
             var temporaryRoot = Path.Combine(Path.GetTempPath(), "coglatas-admission-http", Guid.NewGuid().ToString("N"));
             var keyPath = Path.Combine(temporaryRoot, "keys");
             Directory.CreateDirectory(keyPath);
@@ -144,8 +147,12 @@ public sealed class ConversationAdmissionHostedHttpTests
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
             if (enableDurableFeedbackExports)
+            {
                 FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, temporaryRoot,
                     feedbackExportCreationMode);
+                if (feedbackExportObservations is not null)
+                    builder.Services.AddSingleton(feedbackExportObservations);
+            }
             builder.Services.AddControllers().AddApplicationPart(typeof(ConversationsController).Assembly);
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
