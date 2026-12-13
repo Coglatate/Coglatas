@@ -29,14 +29,24 @@ public sealed class WorkspaceSurveyPublicationPostgreSqlTests
 
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213104300_PinWorkspaceSurveyAppearance");
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213112422_ScheduleWorkspaceSurveyReception");
+                var scheduled = Assert.Single(await PostgreSqlMigrationTestDatabase.QueryAsync(database,
+                    """
+                    SELECT "Id", "FormVersionId", "IsReceptionOpen", "ReceptionOpensAtUtc", "ReceptionClosesAtUtc"
+                    FROM workspace_survey_publications
+                    """,
+                    row => (Id: row.GetGuid(0), VersionId: row.GetGuid(1), Open: row.GetBoolean(2),
+                        Unbounded: row.IsDBNull(3) && row.IsDBNull(4))));
+                Assert.Equal(publication.Id, scheduled.Id);
+                Assert.Equal(first.Id, scheduled.VersionId);
+                Assert.True(scheduled.Open);
+                Assert.True(scheduled.Unbounded);
+
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 await using (var migrated = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
                 {
-                    var preserved = await migrated.WorkspaceSurveyPublications.SingleAsync();
-                    Assert.Equal(publication.Id, preserved.Id);
-                    Assert.Equal(first.Id, preserved.FormVersionId);
-                    Assert.True(preserved.IsReceptionOpen);
-                    Assert.Null(preserved.ReceptionOpensAtUtc);
-                    Assert.Null(preserved.ReceptionClosesAtUtc);
+                    var atLatest = await migrated.WorkspaceSurveyPublications.SingleAsync();
+                    Assert.Equal(publication.Id, atLatest.Id);
+                    Assert.False(atLatest.RequiresConfirmation);
                 }
 
                 await using (var duplicate = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
@@ -60,5 +70,22 @@ public sealed class WorkspaceSurveyPublicationPostgreSqlTests
                 Assert.Equal(first.Id, stored.FormVersionId);
                 Assert.False(stored.IsReceptionOpen);
                 Assert.Equal(2, stored.VersionNo);
+
+                const string beforeSubmissionReview = "20261213190000_AddEventSurveyPublishedHeader";
+                stored.SetSubmissionReview(stored.VersionNo, required: true);
+                await reader.SaveChangesAsync();
+                var downgrade = await Assert.ThrowsAsync<PostgresException>(() =>
+                    PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeSubmissionReview));
+                Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
+                Assert.Contains("Workspace Survey submission review is required", downgrade.MessageText, StringComparison.Ordinal);
+                Assert.True(await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+                    """SELECT "RequiresConfirmation" FROM workspace_survey_publications WHERE "Id" = @id""", ("id", stored.Id)));
+
+                stored.SetSubmissionReview(stored.VersionNo, required: false);
+                await reader.SaveChangesAsync();
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeSubmissionReview);
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+                Assert.False(await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+                    """SELECT "RequiresConfirmation" FROM workspace_survey_publications WHERE "Id" = @id""", ("id", stored.Id)));
             });
 }

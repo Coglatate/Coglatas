@@ -46,7 +46,7 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                     "SELECT count(*) FROM survey_published_headers"));
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM workspace_survey_publications
-                    WHERE "ReceptionOpensAtUtc" IS NOT NULL OR "ReceptionClosesAtUtc" IS NOT NULL
+                    WHERE "ReceptionOpensAtUtc" IS NOT NULL OR "ReceptionClosesAtUtc" IS NOT NULL OR "RequiresConfirmation"
                     """));
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM form_versions
@@ -91,9 +91,18 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 definition.CreatedAt = version.CreatedAt = version.Fields.Single().CreatedAt = publication.CreatedAt = publishedAt;
                 await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
                 {
-                    writer.AddRange(definition, version, publication);
+                    writer.AddRange(definition, version);
                     await writer.SaveChangesAsync();
                 }
+                await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                    INSERT INTO workspace_survey_publications
+                        ("Id", "TenantId", "FormDefinitionId", "FormVersionId", "IsReceptionOpen", "VersionNo",
+                         "CreatedAt", "ReceptionOpensAtUtc", "ReceptionClosesAtUtc")
+                    VALUES (@id, @tenant, @form, @version, @open, @revision, @created, @opens, @closes)
+                    """, ("id", publication.Id), ("tenant", publication.TenantId), ("form", definition.Id),
+                    ("version", version.Id), ("open", publication.IsReceptionOpen), ("revision", publication.VersionNo),
+                    ("created", publication.CreatedAt), ("opens", publication.ReceptionOpensAtUtc!.Value),
+                    ("closes", publication.ReceptionClosesAtUtc!.Value));
                 await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
                     UPDATE survey_published_headers SET "RevokedAtUtc" = "AuthorizedAtUtc" + interval '1 minute'
                     WHERE "TenantId" = @tenant
@@ -179,7 +188,7 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 UNION ALL SELECT 'survey_common_branch_graph_versions', "Id", to_jsonb(item) FROM survey_common_branch_graph_versions item
                 UNION ALL SELECT 'survey_workspace_appearances', "Id", to_jsonb(item) FROM survey_workspace_appearances item
                 UNION ALL SELECT 'workspace_survey_publications', "Id", to_jsonb(item) -
-                    ARRAY['ReceptionOpensAtUtc', 'ReceptionClosesAtUtc']
+                    ARRAY['ReceptionOpensAtUtc', 'ReceptionClosesAtUtc', 'RequiresConfirmation']
                     FROM workspace_survey_publications item
             ) history
             ORDER BY relation COLLATE "C", "Id"

@@ -9433,6 +9433,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ReceptionOpensAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("RequiresConfirmation")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 

@@ -13,6 +13,7 @@ public sealed partial class AqSurveyManagementService
     private const string WorkspacePublicationAction = "aq.workspace-survey.publish";
     private const string WorkspaceReceptionAction = "aq.workspace-survey.reception";
     private const string WorkspaceReceptionWindowAction = "aq.workspace-survey.reception-window";
+    private const string WorkspaceSubmissionReviewAction = "aq.workspace-survey.submission-review";
     private const string WorkspaceCodeAction = "aq.workspace-survey.code.rotate";
 
     public async Task<Result<AqManagementPage<AqWorkspaceSurveyPublicationHistoryItem>>> ReadWorkspacePublicationHistoryAsync(
@@ -22,7 +23,8 @@ public sealed partial class AqSurveyManagementService
         if (!owner.IsSuccess)
             return Failure<AqManagementPage<AqWorkspaceSurveyPublicationHistoryItem>>(owner.ErrorDetail!);
 
-        string[] actions = [WorkspacePublicationAction, WorkspaceReceptionAction, WorkspaceReceptionWindowAction, WorkspaceCodeAction];
+        string[] actions = [WorkspacePublicationAction, WorkspaceReceptionAction, WorkspaceReceptionWindowAction,
+            WorkspaceSubmissionReviewAction, WorkspaceCodeAction];
         return await PageAsync<AuditLog, AqWorkspaceSurveyPublicationHistoryItem>(
             (after, take, ct) => store.PageFormHistoryAsync(formId, actions, [], after, take, ct),
             formId, cursor, pageSize, ToWorkspacePublicationHistoryItem, token, "workspace-publication-history");
@@ -48,6 +50,7 @@ public sealed partial class AqSurveyManagementService
         {
             WorkspacePublicationAction => "version-activated",
             WorkspaceReceptionWindowAction => "reception-window-changed",
+            WorkspaceSubmissionReviewAction => "submission-review-changed",
             WorkspaceReceptionAction => Property("receptionOpen").ValueKind switch
             {
                 JsonValueKind.True => "reception-opened",

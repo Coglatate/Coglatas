@@ -31,6 +31,7 @@ public sealed class WorkspaceSurveyPublication : AuditableEntity, ITenantEntity
     public Guid FormDefinitionId { get; private init; }
     public Guid FormVersionId { get; private set; }
     public bool IsReceptionOpen { get; private set; }
+    public bool RequiresConfirmation { get; private set; }
     public DateTimeOffset? ReceptionOpensAtUtc { get; private set; }
     public DateTimeOffset? ReceptionClosesAtUtc { get; private set; }
     public long VersionNo { get; private set; } = 1;
@@ -68,6 +69,12 @@ public sealed class WorkspaceSurveyPublication : AuditableEntity, ITenantEntity
     {
         VersionNo = SurveyVersion.Next(VersionNo, expectedVersionNo);
         IsReceptionOpen = open;
+    }
+
+    public void SetSubmissionReview(long expectedVersionNo, bool required)
+    {
+        VersionNo = SurveyVersion.Next(VersionNo, expectedVersionNo);
+        RequiresConfirmation = required;
     }
 
     public void SetReceptionWindow(long expectedVersionNo, DateTimeOffset? opensAt, DateTimeOffset? closesAt)
