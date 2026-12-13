@@ -7,6 +7,7 @@ using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
@@ -147,14 +148,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.BadRequest, missingRevision.StatusCode);
                 var workspacePublication = await WriteAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
                     new AqWorkspaceSurveyPublishRequest(versionId, 0));
-                Assert.Equal(versionId, workspacePublication.GetProperty("formVersionId").GetGuid());
-                Assert.True(workspacePublication.GetProperty("receptionOpen").GetBoolean());
+                var publishedScope = Assert.IsType<AqWorkspaceSurveyPublication>(
+                    workspacePublication.Deserialize<AqWorkspaceSurveyPublication>(JsonSerializerOptions.Web));
+                Assert.Equal(versionId, publishedScope.FormVersionId);
+                Assert.True(publishedScope.ReceptionOpen);
                 using (var staleWorkspacePublication = await SendAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
                     new AqWorkspaceSurveyPublishRequest(versionId, 0)))
                     Assert.Equal(HttpStatusCode.Conflict, staleWorkspacePublication.StatusCode);
                 var codeRoute = workspacePublicationRoute + "/public-code/rotate";
                 var issued = await WriteAsync(host.Client, HttpMethod.Post, codeRoute,
-                    new AqChangeCodeRequest(workspacePublication.GetProperty("versionNo").GetInt64(), null));
+                    new AqChangeCodeRequest(publishedScope.VersionNo, null));
                 var code = issued.GetProperty("entryRef").GetString();
                 var share = await GetAsync(host.Client, workspacePublicationRoute + "/qr-share");
                 Assert.Equal($"/app/aq/surveys/{code}", new Uri(share.GetProperty("surveyUrl").GetString()!).AbsolutePath);
@@ -214,15 +217,25 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Grant("feedback.read.managed");
                 await db.SaveChangesAsync();
                 var results = await GetAsync(host.Client, responseList);
-                var responseRow = Assert.Single(results.GetProperty("items").EnumerateArray());
-                var responseAnswer = Assert.Single(responseRow.GetProperty("answers").EnumerateArray());
-                Assert.Equal("Synthetic response", responseAnswer.GetProperty("value").GetString());
+                var responsePage = Assert.IsType<FeedbackPage<AqWorkspaceSurveyResponse>>(
+                    results.Deserialize<FeedbackPage<AqWorkspaceSurveyResponse>>(JsonSerializerOptions.Web));
+                var responseRow = Assert.Single(responsePage.Items);
+                Assert.Equal(persistedResponse.Id, responseRow.Id);
+                Assert.Equal(persistedResponse.SubmittedAtUtc, responseRow.SubmittedAt);
+                var responseAnswer = Assert.Single(responseRow.Answers);
+                Assert.Equal("Synthetic response", responseAnswer.Value?.GetString());
                 var aggregate = await GetAsync(host.Client, responseSummary);
-                Assert.Equal(1, aggregate.GetProperty("responses").GetInt64());
-                Assert.Equal(1, Assert.Single(aggregate.GetProperty("questions").EnumerateArray()).GetProperty("denominator").GetInt64());
+                var responseAggregate = Assert.IsType<AqWorkspaceSurveySummary>(
+                    aggregate.Deserialize<AqWorkspaceSurveySummary>(JsonSerializerOptions.Web));
+                Assert.Equal(1, responseAggregate.Responses);
+                Assert.Equal(1, Assert.Single(responseAggregate.Questions).Denominator);
+                Assert.False(responseAggregate.CanExportAggregate);
 
                 Grant("feedback.export.aggregate");
                 await db.SaveChangesAsync();
+                var exportableAggregate = (await GetAsync(host.Client, responseSummary))
+                    .Deserialize<AqWorkspaceSurveySummary>(JsonSerializerOptions.Web);
+                Assert.True(Assert.IsType<AqWorkspaceSurveySummary>(exportableAggregate).CanExportAggregate);
                 var exportCreate = workspacePublicationRoute + $"/exports?versionId={versionId:D}";
                 var selection = new { mode = "aggregate", columns = new[] { "questionLabel", "responseCount" } };
                 const string exportKey = "workspace-survey-aggregate-export";
