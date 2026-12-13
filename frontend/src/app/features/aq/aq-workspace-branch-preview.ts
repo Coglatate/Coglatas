@@ -128,6 +128,9 @@ const copy = {
     draftRequired: 'Save the question draft to edit and test its routes.', noRoutes: 'Questions follow their current order.',
     editDefault: 'Set default destination', saveDefault: 'Save default destination', removeRoute: 'Remove routing from this question',
     confirmRemove: 'Confirm removal', removeImpact: 'Removing this routing sends respondents to the next question in order.',
+    transitionActions: 'Condition actions', moveUp: 'Move condition up', moveDown: 'Move condition down',
+    removeCondition: 'Remove condition', confirmConditionRemoval: 'Confirm condition removal',
+    conditionRemovalImpact: 'Respondents who match this condition will follow the default path.',
     structureHeading: 'Route checks', invalidProposal: 'The proposed change breaks the question layout.',
     preserveRules: 'This draft contains saved comparisons that require an exact server-side edit.',
     issues: {
@@ -161,6 +164,9 @@ const copy = {
     draftRequired: '経路を編集してテストするには設問の下書きを保存してください。', noRoutes: '現在の設問の順序に沿って進みます。',
     editDefault: '既定の移動先を設定', saveDefault: '既定の移動先を保存', removeRoute: 'この設問の分岐を削除',
     confirmRemove: '削除を確定', removeImpact: 'この分岐を削除すると、回答者は順序に沿って次の設問へ進みます。',
+    transitionActions: '条件の操作', moveUp: '条件を上に移動', moveDown: '条件を下に移動',
+    removeCondition: '条件を削除', confirmConditionRemoval: '条件の削除を確定',
+    conditionRemovalImpact: 'この条件に一致する回答者は既定の経路に進みます。',
     structureHeading: '経路チェック', invalidProposal: 'この変更は設問の経路構造を壊します。',
     preserveRules: 'この下書きにはサーバー上で正確に編集する必要がある比較条件が保存されています。',
     issues: {
@@ -212,6 +218,12 @@ export class AqWorkspaceBranchPreview {
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
   protected readonly filterSource = linkedSignal({ source: this.context, computation: () => '' });
   protected readonly pendingRemoval = linkedSignal({ source: this.context, computation: () => '' });
+  protected readonly pendingConditionRemoval = linkedSignal({
+    source: this.context,
+    computation: (): { fieldKey: string; index: number } | null => null,
+  });
+  protected readonly editingBlocked = computed(() => this.disabled() || this.loading() ||
+    !!this.replacement() || this.confirmClear() || !!this.pendingRemoval() || !!this.pendingConditionRemoval());
   protected readonly proposedIssues = linkedSignal({ source: this.context, computation: (): BranchLayoutIssue[] => [] });
   protected readonly visibleIssues = computed(() => this.proposedIssues().length
     ? this.proposedIssues()
@@ -399,7 +411,7 @@ export class AqWorkspaceBranchPreview {
   protected editSavedRule(route?: SimpleSavedRule): void {
     const original = route ?? this.savedSimpleRule();
     if (!original || this.disabled() || this.loading() || this.replacement() || this.confirmClear()) return;
-    if (route && !this.canRewriteSavedRules()) return;
+    if (route && (this.editingBlocked() || !this.canRewriteSavedRules())) return;
     this.editingRoute.set(route ? { key: original.field.fieldKey, index: original.index } : null);
     this.replacement.set({
       revision: this.revision(), original, predicate: original.predicate, destinationId: original.destinationId,
@@ -564,6 +576,41 @@ export class AqWorkspaceBranchPreview {
     const transitions = this.selectedRule()?.transitions ?? [];
     this.saveRoutes(field.fieldKey, transitions.length || fallback
       ? { fieldKey: field.fieldKey, transitions, ...(fallback ? { fallback } : {}) } : undefined);
+  }
+
+  protected conditionRemovalPending(fieldKey: string, index: number): boolean {
+    const pending = this.pendingConditionRemoval();
+    return pending?.fieldKey === fieldKey && pending.index === index;
+  }
+
+  protected canRemoveCondition(rule: AqDraftBranchRule, index: number): boolean {
+    return rule.transitions.every((transition, position) => position === index ||
+      canRoundTripCondition(transition.condition)) && this.canRemoveSource(rule.fieldKey);
+  }
+
+  protected requestConditionRemoval(rule: AqDraftBranchRule, index: number): void {
+    if (this.editingBlocked() || !this.canRemoveCondition(rule, index)) return;
+    this.proposedIssues.set([]);
+    this.pendingConditionRemoval.set({ fieldKey: rule.fieldKey, index });
+  }
+
+  protected removeCondition(rule: AqDraftBranchRule, index: number): void {
+    if (this.disabled() || this.loading() || this.replacement() || this.confirmClear() ||
+        !this.conditionRemovalPending(rule.fieldKey, index) ||
+        this.rulesBySource().get(rule.fieldKey) !== rule || !this.canRemoveCondition(rule, index)) return;
+    const transitions = rule.transitions.filter((_, position) => position !== index);
+    this.saveRoutes(rule.fieldKey, transitions.length || rule.fallback ? { ...rule, transitions } : undefined);
+  }
+
+  protected moveCondition(rule: AqDraftBranchRule, from: number, offset: -1 | 1): void {
+    const to = from + offset;
+    if (this.editingBlocked() || !this.canRewriteSavedRules() || this.rulesBySource().get(rule.fieldKey) !== rule ||
+        from < 0 || from >= rule.transitions.length || to < 0 || to >= rule.transitions.length) return;
+
+    const transitions = [...rule.transitions];
+    const [transition] = transitions.splice(from, 1);
+    transitions.splice(to, 0, transition);
+    this.saveRoutes(rule.fieldKey, { ...rule, transitions });
   }
 
   protected removeSource(key: string): void {

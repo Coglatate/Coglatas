@@ -26,15 +26,44 @@
             @if (node.sectionLabel) { <p class="aq-branch-section">{{ node.sectionLabel }}</p> }
             <h5><span>{{ node.position + 1 }}.</span> {{ questionLabel(node.field.fieldKey) }}</h5>
             <ul class="aq-branch-edges">
-              @for (transition of node.rule?.transitions ?? []; track $index) {
-                <li><span>{{ conditionLabel(transition.condition) }}</span>
-                  <span aria-hidden="true">→</span><strong>{{ destinationLabel(transition.destination) }}</strong>
-                  @if (node.editableTransitions[$index]; as route) {
-                    <button type="button" [disabled]="disabled() || loading() || !!replacement() || confirmClear()"
-                      [attr.aria-label]="labels().edit + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)"
-                      (click)="editSavedRule(route)">{{ labels().edit }}</button>
-                  }
-                </li>
+              @if (node.rule; as activeRule) {
+                @for (transition of activeRule.transitions; track $index) {
+                  <li>
+                    <span>{{ conditionLabel(transition.condition) }}</span>
+                    <span aria-hidden="true">→</span><strong>{{ destinationLabel(transition.destination) }}</strong>
+                    @if (node.editableTransitions[$index]; as route) {
+                      <button type="button" [disabled]="editingBlocked()"
+                        [attr.aria-label]="labels().edit + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)"
+                        (click)="editSavedRule(route)">{{ labels().edit }}</button>
+                    }
+                    @if (activeRule.transitions.length > 1 || activeRule.fallback) {
+                      <details class="aq-branch-transition-actions">
+                        <summary [attr.aria-label]="labels().transitionActions + ' · ' + questionLabel(node.field.fieldKey) + ' · ' + ($index + 1)">
+                          {{ labels().transitionActions }}
+                        </summary>
+                        @if (conditionRemovalPending(activeRule.fieldKey, $index)) {
+                          <p role="status">{{ labels().conditionRemovalImpact }} {{ node.defaultLabel }}</p>
+                          <div class="aq-branch-actions">
+                            <button type="button" [disabled]="disabled() || loading()"
+                              (click)="removeCondition(activeRule, $index)">{{ labels().confirmConditionRemoval }}</button>
+                            <button type="button" (click)="pendingConditionRemoval.set(null)">{{ labels().cancel }}</button>
+                          </div>
+                        } @else {
+                          <div class="aq-branch-actions">
+                            @if (activeRule.transitions.length > 1) {
+                              <button type="button" [disabled]="$first || editingBlocked() || !canRewriteSavedRules()"
+                                (click)="moveCondition(activeRule, $index, -1)">{{ labels().moveUp }}</button>
+                              <button type="button" [disabled]="$last || editingBlocked() || !canRewriteSavedRules()"
+                                (click)="moveCondition(activeRule, $index, 1)">{{ labels().moveDown }}</button>
+                            }
+                            <button type="button" [disabled]="editingBlocked() || !canRemoveCondition(activeRule, $index)"
+                              (click)="requestConditionRemoval(activeRule, $index)">{{ labels().removeCondition }}</button>
+                          </div>
+                        }
+                      </details>
+                    }
+                  </li>
+                }
               }
               <li><span>{{ node.rule?.transitions?.length ? labels().otherwise : labels().always }}</span>
                 <span aria-hidden="true">→</span><strong>{{ node.defaultLabel }}</strong></li>
@@ -47,7 +76,7 @@
                   <button type="button" (click)="pendingRemoval.set('')">{{ labels().cancel }}</button>
                 </div>
               } @else {
-                <button type="button" [disabled]="disabled() || loading() || !!replacement() || !canRemoveSource(node.rule.fieldKey)"
+                <button type="button" [disabled]="editingBlocked() || !canRemoveSource(node.rule.fieldKey)"
                   (click)="pendingRemoval.set(node.rule.fieldKey)">{{ labels().removeRoute }}</button>
               }
             }
@@ -105,7 +134,7 @@
       <button type="button" [disabled]="disabled()" (click)="clearRules()">{{ labels().confirm }}</button>
       <button type="button" (click)="confirmClear.set(false)">{{ labels().cancel }}</button>
     } @else {
-      <button type="button" [disabled]="disabled() || !!replacement()" (click)="confirmClear.set(true)">{{ labels().clear }}</button>
+      <button type="button" [disabled]="(designer() ? editingBlocked() : disabled() || !!replacement())" (click)="confirmClear.set(true)">{{ labels().clear }}</button>
     }
     @if (!designer()) { <ng-container [ngTemplateOutlet]="previewControls" /> }
   }
@@ -130,7 +159,7 @@
             }
           </select>
         </label>
-        <button type="button" [disabled]="disabled() || loading() || !canRewriteSavedRules() || !fallbackChanged()"
+        <button type="button" [disabled]="editingBlocked() || !canRewriteSavedRules() || !fallbackChanged()"
           (click)="saveFallback()">{{ labels().saveDefault }}</button>
       }
       <fieldset [disabled]="disabled()">
@@ -208,7 +237,7 @@
         }
       </select>
     </label>
-    <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && !canAppendTransition())" (click)="saveRule()">{{ labels().save }}</button>
+    <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && (editingBlocked() || !canAppendTransition()))" (click)="saveRule()">{{ labels().save }}</button>
   } @else if (!fields().length && !replacement()) {
     <p>{{ labels().noSource }}</p>
   }
