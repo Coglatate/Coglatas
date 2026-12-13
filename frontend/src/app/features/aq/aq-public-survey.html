@@ -82,7 +82,7 @@
               [attr.max]="form.fields.length"></progress>
           </div>
         }
-        <form #responseForm tabindex="-1" aria-labelledby="aq-survey-title" (submit)="submit($event)">
+        <form #responseForm novalidate tabindex="-1" aria-labelledby="aq-survey-title" (submit)="submit($event)">
           <fieldset [disabled]="state() === 'sending'" class="aq-grid aq-form-fields">
             @if (pageIndex() === 0 && form.nameMode !== 'anonymous') {
               <label for="aq-respondent-name">{{ copy.name }} @if (form.nameMode === 'requiredName') { ({{ copy.required }}) }</label>
@@ -106,7 +106,7 @@
                 <p class="aq-page-position" role="status">{{ copy.page }} {{ pathPosition() + 1 }}{{ branching() ? '' : ' / ' + pages().length }}</p>
               }
               @for (field of page.fields; track field.fieldKey; let i = $index) {
-                <app-aq-survey-question [field]="field" [index]="branching() ? pathPosition() : page.start + i" [answer]="answers().get(field.fieldKey)"
+                <app-aq-survey-question [attr.data-response-field]="field.fieldKey" [field]="field" [index]="branching() ? pathPosition() : page.start + i" [answer]="answers().get(field.fieldKey)"
                   [invalid]="invalidFields().has(field.fieldKey)" (answerChanged)="setAnswer(field.fieldKey, $event)" />
               }
             }

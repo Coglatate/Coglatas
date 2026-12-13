@@ -284,6 +284,10 @@ describe('AqPublicSurvey', () => {
     submit();
     expect(root.querySelector('legend')?.textContent).toContain('Final comment');
     expect(root.querySelector('.aq-page-position')?.textContent).not.toContain('/');
+    submit();
+    expect(root.querySelector('fieldset[aria-invalid="true"] [role="alert"]')?.textContent)
+      .toBe(AQ_PUBLIC_COPY.ja.invalid);
+    http.expectNone('/api/security/csrf-token');
     writeAnswer('Keep this answer');
     submit();
     http.expectOne('/api/security/csrf-token').flush({ token: 'csrf' });

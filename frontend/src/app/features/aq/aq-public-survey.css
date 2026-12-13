@@ -17,6 +17,16 @@
   gap: .75rem;
 }
 
+.aq-page .aq-response-actions button:not(.aq-primary) {
+  color: var(--coglatas-color-text-primary);
+  background-color: var(--coglatas-color-bg-control);
+  border: 1px solid var(--coglatas-color-border-strong);
+}
+
+.aq-page .aq-response-actions button:not(.aq-primary, :disabled):is(:hover, :focus-visible) {
+  background-color: var(--coglatas-color-bg-hover);
+}
+
 .aq-page .aq-response-section, .aq-page-position {
   margin: 0;
   overflow-wrap: anywhere;
