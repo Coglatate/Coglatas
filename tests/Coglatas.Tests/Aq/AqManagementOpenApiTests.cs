@@ -120,10 +120,12 @@ public sealed class AqManagementOpenApiTests
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canReadHistory", out _));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canEditPublishedMetadata", out _));
         var metadata = paths.GetProperty("/api/v1/core/forms/{formId}/metadata").GetProperty("patch");
         var metadataBody = JsonSchema(root, metadata.GetProperty("requestBody"));
         Assert.True(metadataBody.TryGetProperty("expectedTitle", out _));
         Assert.True(metadataBody.TryGetProperty("expectedDescription", out _));
+        Assert.True(metadataBody.TryGetProperty("expectedVersionNo", out _));
         var metadataResponses = metadata.GetProperty("responses");
         Assert.True(EnvelopeData(root, metadataResponses, "200").TryGetProperty("title", out _));
         Assert.True(metadataResponses.TryGetProperty("409", out _));

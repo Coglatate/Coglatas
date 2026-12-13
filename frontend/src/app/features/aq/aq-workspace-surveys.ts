@@ -29,6 +29,7 @@ interface SurveySummary {
   description?: string;
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
+  canEditPublishedMetadata?: boolean;
 }
 type SurveyStateFilter = '' | 'draft' | 'published';
 type TemplateScope = 'personal' | 'workspace' | 'tenant';
@@ -66,8 +67,8 @@ const copy = {
     retireFailed: 'Could not confirm retirement. Check the current template list before trying again.',
     retireConflict: 'The template changed. Review the current revision before retiring it.',
     scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
-    editDetails: 'Edit draft details', saveDetails: 'Save draft details', cancelDetails: 'Cancel',
-    detailsConflict: 'The draft changed. Reload the catalogue to review its current details.',
+    editDetails: 'Edit draft details', saveDetails: 'Save draft details', savePublishedDetails: 'Save published details', editPublishedDetails: 'Edit published details', cancelDetails: 'Cancel',
+    detailsConflict: 'The survey changed. Reload the catalogue to review its current details.',
     search: 'Search surveys', state: 'Publication status', allStates: 'All statuses', draft: 'Draft', publishedState: 'Published',
     apply: 'Apply filters', clear: 'Clear filters', noMatches: 'No survey forms match the filters.',
     publicSurvey: 'Public Survey',
@@ -87,8 +88,8 @@ const copy = {
     retireFailed: '利用終了を確認できませんでした。最新の一覧を確認してから操作してください。',
     retireConflict: 'テンプレートが更新されました。現在のリビジョンを確認してください。',
     scopes: { personal: '個人', workspace: 'ワークスペース', tenant: 'テナント' },
-    editDetails: '下書きの詳細を編集', saveDetails: '下書きの詳細を保存', cancelDetails: 'キャンセル',
-    detailsConflict: '下書きが変更されました。カタログを再読み込みして、現在の詳細を確認してください。',
+    editDetails: '下書きの詳細を編集', saveDetails: '下書きの詳細を保存', savePublishedDetails: '公開済みアンケートの詳細を保存', editPublishedDetails: '公開済みアンケートの詳細を編集', cancelDetails: 'キャンセル',
+    detailsConflict: 'アンケートが変更されました。カタログを再読み込みして、現在の詳細を確認してください。',
     search: 'アンケートを検索', state: '公開状態', allStates: 'すべての状態', draft: '下書き', publishedState: '公開済み',
     apply: '絞り込む', clear: '絞り込みを解除', noMatches: '条件に一致するアンケートがありません。',
     publicSurvey: '公開アンケート',
@@ -236,12 +237,13 @@ const copy = {
                     <textarea #draftDescription [maxLength]="descriptionLimit"
                               [value]="form.description ?? ''" [disabled]="busy()"></textarea>
                   </label>
-                  <button type="submit" [disabled]="busy()">{{ labels().saveDetails }}</button>
+                  <button type="submit" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
                   <button type="button" [disabled]="busy()" (click)="editingMetadata.set(null)">{{ labels().cancelDetails }}</button>
                 </form>
-              } @else if (form.versionNo === 1) {
-                <button type="button" [disabled]="busy()" [attr.aria-label]="labels().editDetails + ' · ' + form.title"
-                  (click)="editingMetadata.set(form)">{{ labels().editDetails }}</button>
+              } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
+                @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
+                <button type="button" [disabled]="busy()" [attr.aria-label]="label + ' · ' + form.title"
+                  (click)="editingMetadata.set(form)">{{ label }}</button>
               }
               @if (form.canReadHistory) {
                 <app-aq-form-history [formId]="form.id" [title]="form.title" />
@@ -416,7 +418,8 @@ export class AqWorkspaceSurveys {
     const scope = this.scope();
     const title = rawTitle.trim();
     const description = rawDescription.trim() || null;
-    if (!scope || this.busy() || this.editingMetadata() !== form || form.versionNo !== 1 ||
+    if (!scope || this.busy() || this.editingMetadata() !== form ||
+        (form.versionNo !== 1 && form.canEditPublishedMetadata !== true) ||
         !title || title.length > 200 || (description?.length ?? 0) > this.descriptionLimit) return;
 
     const revision = ++this.revision;
@@ -424,6 +427,7 @@ export class AqWorkspaceSurveys {
     this.failed.set(false);
     this.api.command<SurveySummary>('PATCH', 'forms/' + aqSegment(form.id) + '/metadata', {
       expectedTitle: form.title, expectedDescription: form.description ?? null, title, description,
+      ...(form.versionNo !== 1 ? { expectedVersionNo: form.versionNo } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: response => {
         if (!this.current(scope, revision)) return;
