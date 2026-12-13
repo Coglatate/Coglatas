@@ -78,6 +78,7 @@ public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
     string ExpectedTitle, string? ExpectedDescription, string Title, string? Description);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue);
+public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadHistory = null,

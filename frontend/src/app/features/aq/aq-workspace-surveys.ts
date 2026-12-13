@@ -5,6 +5,7 @@ import { map } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
@@ -12,6 +13,13 @@ import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+
+interface CatalogueScope {
+  readonly workspaceId: string;
+  readonly tenantId: string;
+  readonly actorId: string;
+  readonly authorizationRevision: number;
+}
 
 interface SurveySummary {
   id: string;
@@ -237,15 +245,20 @@ export class AqWorkspaceSurveys {
   private readonly selection = inject(WorkspaceSelectionFacade).selection;
   private readonly routeWorkspace = toSignal(inject(ActivatedRoute).paramMap.pipe(
     map(params => params.get('workspaceId'))), { initialValue: null });
-  private readonly scope = computed(() => {
+  private readonly realtime = inject(RealtimeFacade);
+  private readonly scope = computed<CatalogueScope | null>(() => {
     const workspaceId = this.routeWorkspace();
-    return workspaceId && this.selection().workspaceId === workspaceId ? workspaceId : null;
-  });
-  protected readonly appearanceContexts = computed(() => {
-    const id = this.scope();
-    const actor = this.auth.currentUser();
+    const actorId = this.auth.currentUser()?.userId;
     const tenant = this.auth.currentTenant();
-    return id && actor && tenant ? [{ id, key: id + ':' + tenant.tenantId + ':' + actor.userId }] : [];
+    if (!workspaceId || this.selection().workspaceId !== workspaceId || !actorId ||
+        !tenant?.isAvailable || tenant.isPlatformScope) return null;
+    return { workspaceId, actorId, tenantId: tenant.tenantId, authorizationRevision: this.realtime.authorizationRevision() };
+  }, { equal: (a, b) => a?.workspaceId === b?.workspaceId && a?.tenantId === b?.tenantId &&
+    a?.actorId === b?.actorId && a?.authorizationRevision === b?.authorizationRevision });
+  protected readonly appearanceContexts = computed(() => {
+    const scope = this.scope();
+    return scope ? [{ id: scope.workspaceId,
+      key: JSON.stringify([scope.workspaceId, scope.tenantId, scope.actorId, scope.authorizationRevision]) }] : [];
   });
   private revision = 0;
   protected readonly page = signal<Page<SurveySummary> | null>(null);
@@ -277,8 +290,6 @@ export class AqWorkspaceSurveys {
   constructor() {
     effect(() => {
       const scope = this.scope();
-      const actor = this.auth.currentUser();
-      const tenant = this.auth.currentTenant();
       this.revision++;
       this.page.set(null);
       this.editing.set(null);
@@ -301,7 +312,7 @@ export class AqWorkspaceSurveys {
       this.created.set(false);
       this.publishedVersion.set(null);
       this.busy.set(false);
-      if (scope && actor && tenant) untracked(() => this.load());
+      if (scope) untracked(() => this.load());
     });
   }
 
@@ -323,7 +334,7 @@ export class AqWorkspaceSurveys {
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
-    this.api.read<Page<SurveySummary>>('workspaces/' + aqSegment(scope) + '/survey-forms', cursor ? { cursor } : {})
+    this.api.read<Page<SurveySummary>>('workspaces/' + aqSegment(scope.workspaceId) + '/survey-forms', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: value => {
           if (!this.current(scope, revision)) return;
@@ -377,7 +388,7 @@ export class AqWorkspaceSurveys {
     this.created.set(false);
     const selected = this.selectedTemplate();
     let body: ReturnType<typeof surveyFormCreateBody> & { template?: TemplateSelection } =
-      surveyFormCreateBody('workspace', scope, title, selected ? '' : this.templateVersion(), description);
+      surveyFormCreateBody('workspace', scope.workspaceId, title, selected ? '' : this.templateVersion(), description);
     if (selected) {
       if (this.templateIntent?.title !== title || this.templateIntent.description !== description ||
           this.templateIntent.versionId !== selected.versionId)
@@ -447,15 +458,12 @@ export class AqWorkspaceSurveys {
   protected confirmTemplateRetirement(): void {
     const review = this.templateRetirement();
     const workspace = this.scope();
-    const actorId = this.auth.currentUser()?.userId;
-    const tenantId = this.auth.currentTenant()?.tenantId;
-    if (!review || !workspace || !actorId || !tenantId || this.busy()) return;
+    if (!review || !workspace || this.busy()) return;
     const current = this.templatePage()?.items.find(item => item.id === review.id && item.revision === review.revision);
     if (!current || !this.canRetirePersonalTemplate(current)) return;
 
     const revision = ++this.revision;
-    const isCurrent = () => this.current(workspace, revision)
-      && this.auth.currentUser()?.userId === actorId && this.auth.currentTenant()?.tenantId === tenantId;
+    const isCurrent = () => this.current(workspace, revision);
     const complete = (message: 'retired' | 'retireConflict' | 'retireFailed', clearSelection: boolean) => {
       if (!isCurrent()) return;
       if (clearSelection) this.clearTemplateSelection(review.id);
@@ -536,8 +544,8 @@ export class AqWorkspaceSurveys {
 
   protected loadTemplates(kind: TemplateScope, cursor?: string): void {
     const workspace = this.scope();
-    const scopeId = kind === 'workspace' ? workspace : kind === 'personal'
-      ? this.auth.currentUser()?.userId : this.auth.currentTenant()?.tenantId;
+    const scopeId = kind === 'workspace' ? workspace?.workspaceId :
+      kind === 'personal' ? workspace?.actorId : workspace?.tenantId;
     const generation = ++this.templateGeneration;
     this.templateScope.set(kind);
     this.templateHistory.set(null);
@@ -564,11 +572,11 @@ export class AqWorkspaceSurveys {
       });
   }
 
-  private current(scope: string, revision: number): boolean {
+  private current(scope: CatalogueScope, revision: number): boolean {
     return this.scope() === scope && this.revision === revision;
   }
 
-  private fail(scope: string, revision: number): void {
+  private fail(scope: CatalogueScope, revision: number): void {
     if (!this.current(scope, revision)) return;
     this.page.set(null);
     this.failed.set(true);
