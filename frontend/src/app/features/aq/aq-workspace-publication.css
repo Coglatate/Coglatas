@@ -10,6 +10,10 @@
   margin-block-start: var(--coglatas-space-3);
 }
 
+.aq-reception-window { margin-block: var(--coglatas-space-4); }
+.aq-reception-window summary { cursor: pointer; font-weight: 650; }
+.aq-reception-window label { display: grid; gap: var(--coglatas-space-1); }
+
 .aq-reception-state {
   font-weight: 650;
 }

@@ -12,6 +12,9 @@ interface Publication {
   versionNo: number;
   receptionOpen: boolean;
   hasActivePublicCode: boolean;
+  receptionOpensAtUtc?: string | null;
+  receptionClosesAtUtc?: string | null;
+  receptionReason?: 'manualStop' | 'notStarted' | 'windowExpired' | null;
 }
 interface QuestionVersion { id: string; versionNo: number }
 interface QuestionVersionDetail extends QuestionVersion {
@@ -38,7 +41,13 @@ const copy = {
     confirmIssue: 'Confirm link issuance', confirmRotate: 'Confirm link replacement', view: 'Show response link and QR code',
     close: 'Close reception', reopen: 'Reopen reception', confirmReception: 'Confirm reception change',
     reviewClose: 'Respondents will no longer be able to submit answers through the current link.',
-    reviewReopen: 'The current link will accept new responses.',
+    reviewReopen: 'The current link will accept new responses during its reception window.',
+    notStarted: 'The response link is active. The reception window has not opened yet.',
+    windowExpired: 'The response link is active. The reception window has ended.',
+    window: 'Reception window', start: 'Opens at (UTC)', end: 'Closes at (UTC)',
+    windowHint: 'Leave either date blank for no limit. Manually closing reception overrides these dates.',
+    invalidWindow: 'Enter a valid closing time later than the opening time.',
+    saveWindow: 'Save reception window', refreshWindow: 'Check current reception',
     loading: 'Loading public Survey…', retry: 'Reload publication',
     failed: 'The publication could not be confirmed. Reload its current state before trying again.',
   },
@@ -60,7 +69,13 @@ const copy = {
     confirmIssue: 'リンクの発行を確定', confirmRotate: 'リンクの更新を確定', view: '回答リンクとQRコードを表示',
     close: '回答受付を終了', reopen: '回答受付を再開', confirmReception: '受付状態の変更を確定',
     reviewClose: '現在のリンクから新しい回答を送信できなくなります。',
-    reviewReopen: '現在のリンクから新しい回答を送信できるようになります。',
+    reviewReopen: '回答受付期間中は、現在のリンクから新しい回答を送信できるようになります。',
+    notStarted: '回答リンクは有効です。回答受付期間はまだ始まっていません。',
+    windowExpired: '回答リンクは有効です。回答受付期間が終了しました。',
+    window: '回答受付期間', start: '受付開始日時（UTC）', end: '受付終了日時（UTC）',
+    windowHint: '日時を空欄にすると制限しません。手動で受付を終了すると、期間内でも回答を受け付けません。',
+    invalidWindow: '開始日時より後の有効な終了日時を入力してください。',
+    saveWindow: '回答受付期間を保存', refreshWindow: '受付状態を確認',
     loading: '公開状態を読み込み中…', retry: '公開状態を再読み込み',
     failed: '公開状態を確認できませんでした。最新の状態を取得してから操作してください。',
   },
@@ -81,6 +96,8 @@ const copy = {
       @if (publication(); as current) {
         <p class="aq-reception-state" role="status">
           {{ !current.formVersionId ? labels().draft : !current.hasActivePublicCode ? labels().awaitingLink
+            : current.receptionReason === 'notStarted' ? labels().notStarted
+            : current.receptionReason === 'windowExpired' ? labels().windowExpired
             : current.receptionOpen ? labels().open : labels().closed }}
         </p>
         @if (!versions().length && !current.formVersionId) { <p>{{ labels().noVersions }}</p> }
@@ -150,6 +167,27 @@ const copy = {
         @if (showShare() && current.hasActivePublicCode && !failed()) {
           <app-aq-qr-share [workspaceSurveyId]="formId()" [programRevision]="current.versionNo" [suspended]="busy()" />
         }
+        @if (current.formVersionId && !failed()) {
+          <details class="aq-panel aq-reception-window">
+            <summary>{{ labels().window }}</summary>
+            <form (submit)="saveWindow($event, current, start.value, end.value)">
+              <p>{{ labels().windowHint }}</p>
+              <div class="aq-publication-actions">
+                <label>{{ labels().start }}
+                  <input #start type="datetime-local" step="1" [value]="utcInput(current.receptionOpensAtUtc)" />
+                </label>
+                <label>{{ labels().end }}
+                  <input #end type="datetime-local" step="1" [value]="utcInput(current.receptionClosesAtUtc)" />
+                </label>
+              </div>
+              @if (windowInvalid()) { <p role="alert">{{ labels().invalidWindow }}</p> }
+              <div class="aq-publication-actions">
+                <button type="submit" [disabled]="busy()">{{ labels().saveWindow }}</button>
+                <button type="button" [disabled]="busy()" (click)="load()">{{ labels().refreshWindow }}</button>
+              </div>
+            </form>
+          </details>
+        }
         @if (!failed()) {
           <app-aq-workspace-publication-history [formId]="formId()" [revision]="current.versionNo" [versions]="versions()" />
         }
@@ -178,11 +216,13 @@ export class AqWorkspacePublication {
   protected readonly showShare = signal(false);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
+  protected readonly windowInvalid = signal(false);
 
   ngOnInit(): void { this.load(); }
 
   protected load(): void {
     this.publication.set(null);
+    this.windowInvalid.set(false);
     this.showShare.set(false);
     this.review.set(null);
     this.run(forkJoin({
@@ -194,6 +234,29 @@ export class AqWorkspacePublication {
       this.nextCursor.set(value.versions.nextCursor ?? null);
       this.selected.set(value.publication.formVersionId ?? '');
     });
+  }
+
+  protected utcInput(value?: string | null): string {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19) : '';
+  }
+
+  protected saveWindow(event: Event, current: Publication, start: string, end: string): void {
+    event.preventDefault();
+    if (this.busy() || this.failed() || this.publication() !== current || !current.formVersionId) return;
+    const opensAt = start ? new Date(start + 'Z') : null;
+    const closesAt = end ? new Date(end + 'Z') : null;
+    const invalid = (opensAt !== null && !Number.isFinite(opensAt.getTime())) ||
+      (closesAt !== null && !Number.isFinite(closesAt.getTime())) ||
+      (opensAt !== null && closesAt !== null && opensAt >= closesAt);
+    this.windowInvalid.set(invalid);
+    if (invalid) return;
+    this.review.set(null);
+    this.run(this.api.command<Publication>('PATCH', this.path() + '/reception', {
+      expectedVersionNo: current.versionNo,
+      window: { opensAtUtc: opensAt?.toISOString() ?? null, closesAtUtc: closesAt?.toISOString() ?? null },
+    }), this.setCurrent);
   }
 
   protected chooseVersion(versionId: string): void {
