@@ -480,9 +480,12 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   const uploadResponse = await uploaded;
   expect(uploadResponse.ok()).toBe(true);
   const { fileObjectId } = await uploadResponse.json() as { fileObjectId: string };
-  const fileVersion = picker.getByLabel('ファイルの版', { exact: true });
+  const fileVersion = picker.getByRole('combobox', { name: 'ファイルの版', exact: true });
   await expect(fileVersion.locator('option').nth(1)).toHaveAttribute('value', fileObjectId);
   await fileVersion.selectOption(fileObjectId);
+  await expect(picker.locator('img')).toBeVisible();
+  await picker.getByRole('spinbutton', { name: '左', exact: true }).fill('25');
+  await picker.getByRole('spinbutton', { name: '右', exact: true }).fill('25');
   const imageName = 'Synthetic Event header';
   await picker.getByLabel('代替テキスト', { exact: true }).fill(imageName);
   const headerDraftSave = observe(page, 'PUT', targetPath + '/question-draft');
@@ -499,10 +502,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   const respondentViewport = devices[browserName === 'webkit' ? 'iPhone 13' : 'Pixel 5'];
 
   for (const abandonFollowUp of [true, false]) {
-    const guest = await browser.newContext({
-      ...respondentViewport,
-      baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP',
-    });
+    const guest = await browser.newContext({ ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
     try {
       const audience = await guest.newPage();
       const loading = observe(audience, 'GET', publicPath);
@@ -516,7 +516,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       expect(imageResponse.headers()['cache-control']).toContain('no-store');
       await expect(audience.getByRole('img', { name: imageName })).toBeVisible();
       await expect.poll(() => audience.getByRole('img', { name: imageName })
-        .evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(8);
+        .evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(4);
       expect((await guest.request.get('/api/files/' + fileObjectId + '/download')).status()).toBe(401);
       const first = audience.getByRole('group', { name: /Continue to the follow-up/ });
       await first.getByRole('radio').first().check();
