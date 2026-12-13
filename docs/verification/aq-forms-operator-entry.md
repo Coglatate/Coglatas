@@ -1,10 +1,15 @@
 # AQ Forms operator entry
 
-The signed-in Forms navigation opens the existing presentation-management route
-(/app/aq/manage). Select an accessible Workspace in the Forms panel. The
-catalogue link is shown only after the existing workspace-access endpoint
-explicitly returns canOpenCatalogue=true; its target remains the canonical
-Workspace survey route. An empty event list is not an empty form catalogue.
+Signed-in Forms navigation opens the Forms home (/app/aq/forms). It uses the
+current authorized Workspace selection and loads that Workspace's server-side
+catalogue. Search and publication status filters apply to the complete server
+catalogue and use its cursor for additional results. A successful read reveals
+the link to the canonical Workspace authoring route. The same home links
+separately to Presentation events and Presentation feedback.
+
+The Presentation events route (/app/aq/manage) retains the operator access
+panel. Its catalogue link is shown only after the workspace-access endpoint
+explicitly returns canOpenCatalogue=true.
 
 A current Tenant Owner/Admin with a selected Workspace Owner/Admin membership
 can explicitly grant their own account survey.questions.edit and survey.manage,
@@ -32,8 +37,8 @@ Regression scope: component tests cover explicit grants, non-manager denial,
 malformed inventory, existing slots and stale access responses. The existing
 seven-question-type real-backend browser journey opens Forms through the
 mobile navigation. Chromium starts with the synthetic bootstrap owner,
-creates a Workspace through the dashboard and selects the new Workspace in
-Forms. The test confirms the catalogue is initially
+creates a Workspace through the dashboard, opens Presentation events from
+Forms, and selects the new Workspace in the operator access panel. The test confirms the catalogue is initially
 unavailable, explicitly obtains each grant through the page, waits for the
 resulting authorization reconnect and scope recheck, and publishes a version. WebKit exercises the separately provisioned operator. The isolated
 browser run must qualify independently of any production rehearsal.

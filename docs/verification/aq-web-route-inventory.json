@@ -51,6 +51,21 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/forms",
+      "kind": "screen",
+      "component": "AqFormsHome",
+      "ownerPath": "frontend/src/app/features/aq/aq-forms-home.ts",
+      "stateOwners": [
+        "AqFormsHome",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade",
+        "WorkspacesFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/manage",
       "kind": "screen",
       "component": "AqManagementIndex",
@@ -123,6 +138,11 @@
     {
       "name": "AqFeedbackInbox",
       "sourcePath": "frontend/src/app/features/aq/aq-feedback.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqFormsHome",
+      "sourcePath": "frontend/src/app/features/aq/aq-forms-home.ts",
       "kind": "component-local"
     },
     {

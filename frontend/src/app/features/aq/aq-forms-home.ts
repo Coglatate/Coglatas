@@ -1,0 +1,191 @@
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
+
+import { normalizeApiError } from '../../core/api/api-error.adapter';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { WorkspacesFacade } from '../workspaces/workspaces.facade';
+import { AqApi, Page, aqSegment } from './aq-api';
+
+type Publication = 'draft' | 'published';
+interface FormSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly state: Publication;
+}
+
+interface Filters {
+  readonly search: string;
+  readonly state: Publication | '';
+}
+
+interface CatalogueState {
+  readonly scope: string;
+  readonly status: 'loading' | 'ready' | 'denied' | 'error';
+  readonly page?: Page<FormSummary>;
+}
+
+const emptyFilters: Filters = { search: '', state: '' };
+const copy = {
+  en: {
+    heading: 'Forms', summary: 'Create surveys and manage the forms in your workspace.',
+    workspace: 'Workspace', select: 'Select a workspace', choose: 'Choose a workspace to see its forms.',
+    workspaces: 'Open Workspaces', events: 'Presentation events', feedback: 'Presentation feedback',
+    permissions: 'Operator access', catalogue: 'Workspace forms', openCatalogue: 'Create and manage forms',
+    search: 'Search by title or description', state: 'Publication status', all: 'All statuses',
+    draft: 'Draft', published: 'Published', apply: 'Apply filters', clear: 'Clear filters',
+    layout: 'Catalogue layout', cards: 'Cards', list: 'List', loading: 'Loading forms…',
+    workspaceLoading: 'Loading workspaces…', noWorkspace: 'No workspace is available.',
+    workspaceError: 'Workspaces could not be loaded.',
+    denied: 'You don’t have permission to open forms in this workspace.',
+    error: 'The forms catalogue could not be loaded.', retry: 'Try again',
+    empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
+    more: 'Load more forms',
+  },
+  ja: {
+    heading: 'フォーム', summary: 'アンケートを作成し、ワークスペースのフォームを管理します。',
+    workspace: 'ワークスペース', select: 'ワークスペースを選択', choose: 'フォームを表示するワークスペースを選択してください。',
+    workspaces: 'ワークスペースを開く', events: '発表イベント', feedback: '発表へのフィードバック',
+    permissions: '運営者の権限設定', catalogue: 'ワークスペースのフォーム', openCatalogue: 'フォームの作成と管理',
+    search: '名前または説明で検索', state: '公開状態', all: 'すべての状態',
+    draft: '下書き', published: '公開済み', apply: '絞り込む', clear: '絞り込みを解除',
+    layout: '一覧の表示形式', cards: 'カード', list: 'リスト', loading: 'フォームを読み込み中…',
+    workspaceLoading: 'ワークスペースを読み込み中…', noWorkspace: '利用できるワークスペースがありません。',
+    workspaceError: 'ワークスペースを読み込めませんでした。',
+    denied: 'このワークスペースのフォームを開く権限がありません。',
+    error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
+    empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
+    more: 'さらに表示',
+  },
+} as const;
+
+@Component({
+  imports: [RouterLink],
+  templateUrl: './aq-forms-home.html',
+  styleUrl: './aq-forms-home.css',
+})
+export class AqFormsHome {
+  protected readonly i18n = inject(I18nService);
+  private readonly api = inject(AqApi);
+  private readonly workspaces = inject(WorkspacesFacade);
+  private readonly auth = inject(AuthSessionFacade);
+  private readonly selection = inject(WorkspaceSelectionFacade);
+  private readonly realtime = inject(RealtimeFacade);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly labels = computed(() => copy[this.i18n.locale()]);
+  protected readonly dashboard = this.workspaces.dashboard;
+  protected readonly workspaceOptions = computed(() => {
+    const dashboard = this.dashboard();
+    return dashboard.status === 'ready'
+      ? dashboard.workspaces.filter(workspace => workspace.capabilities.includes('openWorkspace'))
+      : [];
+  });
+  protected readonly workspace = computed(() =>
+    this.workspaceOptions().find(workspace => workspace.id === this.selection.selection().workspaceId));
+  protected readonly workspaceLoading = computed(() =>
+    this.dashboard().status === 'loading' || this.selection.selection().status === 'loading');
+
+  private readonly scope = computed(() => {
+    const workspace = this.workspace();
+    const actor = this.auth.currentUser();
+    const tenant = this.auth.currentTenant();
+    if (!workspace || !actor || !tenant?.isAvailable || tenant.isPlatformScope) return null;
+    return JSON.stringify([
+      tenant.tenantId, actor.userId, workspace.id, this.selection.transitionRevision(), this.realtime.authorizationRevision(),
+    ]);
+  });
+  private readonly state = signal<CatalogueState | null>(null);
+  protected readonly view = computed(() => {
+    const state = this.state();
+    return state?.scope === this.scope() ? state : null;
+  });
+  protected readonly search = signal('');
+  protected readonly publication = signal<Publication | ''>('');
+  protected readonly layout = signal<'cards' | 'list'>('cards');
+  protected readonly filters = signal<Filters>(emptyFilters);
+  protected readonly canOpenCatalogue = computed(() => !!this.view()?.page);
+  private activeRequest?: Subscription;
+  private failedCursor?: string;
+
+  constructor() {
+    effect(onCleanup => {
+      const scope = this.scope();
+      this.search.set('');
+      this.publication.set('');
+      this.filters.set(emptyFilters);
+      this.state.set(null);
+      if (scope) untracked(() => this.load());
+      onCleanup(() => this.activeRequest?.unsubscribe());
+    });
+  }
+
+  protected selectWorkspace(select: HTMLSelectElement): void {
+    void this.selection.selectWorkspace(select.value);
+  }
+
+  protected reloadWorkspaces(): void {
+    void this.workspaces.loadWorkspaces();
+  }
+
+  protected applyFilters(event: Event): void {
+    event.preventDefault();
+    this.filters.set({ search: this.search().trim(), state: this.publication() });
+    this.load();
+  }
+
+  protected clearFilters(): void {
+    this.search.set('');
+    this.publication.set('');
+    this.filters.set(emptyFilters);
+    this.load();
+  }
+
+  protected setPublication(value: string): void {
+    this.publication.set(value === 'draft' || value === 'published' ? value : '');
+  }
+
+  protected retry(): void {
+    this.load(this.failedCursor);
+  }
+
+  protected load(cursor?: string): void {
+    const scope = this.scope();
+    const workspace = this.workspace();
+    if (!scope || !workspace) return;
+
+    this.activeRequest?.unsubscribe();
+    this.failedCursor = undefined;
+    const previous = this.view()?.page;
+    const { search, state } = this.filters();
+    const query: Record<string, string> = {};
+    if (search) query['search'] = search;
+    if (state) query['state'] = state;
+    if (cursor) query['cursor'] = cursor;
+    this.state.set({ scope, status: 'loading', page: cursor ? previous : undefined });
+    this.activeRequest = this.api.read<Page<FormSummary>>(
+      'workspaces/' + aqSegment(workspace.id) + '/survey-forms', query,
+    ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: page => {
+        if (this.scope() !== scope) return;
+        const combined = cursor && previous ? { ...page, items: [...previous.items, ...page.items] } : page;
+        this.state.set({ scope, status: 'ready', page: combined });
+      },
+      error: error => {
+        if (this.scope() !== scope) return;
+        const { httpStatus } = normalizeApiError(error);
+        if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.state.set({ scope, status: 'denied' });
+          return;
+        }
+        this.failedCursor = cursor;
+        this.state.set({ scope, status: 'error', page: cursor ? previous : undefined });
+      },
+    });
+  }
+}

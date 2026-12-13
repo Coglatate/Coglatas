@@ -1,0 +1,100 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+
+import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { WorkspacesFacade } from '../workspaces/workspaces.facade';
+import { AqApi } from './aq-api';
+import { AqFormsHome } from './aq-forms-home';
+
+const form = { id: 'survey-a', title: 'One study', state: 'draft', description: 'Planning interview questions.' };
+
+describe('AQ Forms home', () => {
+  function render(read = vi.fn().mockReturnValue(of({ items: [form] }))) {
+    const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
+    const authorizationRevision = signal(0);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthSessionFacade, useValue: {
+          currentUser: () => DEFAULT_AUTH_SESSION.currentUser,
+          currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
+        } },
+        { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
+        { provide: RealtimeFacade, useValue: { authorizationRevision } },
+        { provide: WorkspaceSelectionFacade, useValue: { selection, transitionRevision: signal(0) } },
+        { provide: WorkspacesFacade, useValue: { dashboard: signal({ status: 'ready', workspaces: [
+          { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
+          { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
+        ] }) } },
+        { provide: AqApi, useValue: { read } },
+      ],
+    });
+    const fixture = TestBed.createComponent(AqFormsHome);
+    fixture.detectChanges();
+    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision };
+  }
+
+  it('reads the selected Workspace and exposes separate catalogue and event destinations', () => {
+    const { root, read } = render();
+    expect(read).toHaveBeenCalledExactlyOnceWith('workspaces/workspace-a/survey-forms', {});
+    expect(root.textContent).toContain('One study');
+    expect(root.textContent).toContain('Draft');
+    expect(root.querySelector('[data-testid="aq-open-catalogue"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms');
+    expect(root.querySelector('[data-testid="aq-open-events"]')?.getAttribute('href')).toBe('/aq/manage');
+    expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
+  });
+
+  it('filters on the server and carries the applied filters into subsequent pages', () => {
+    const result = { id: 'survey-b', title: 'Published study', state: 'published' };
+    const next = { id: 'survey-c', title: 'Another study', state: 'published' };
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(of({ items: [result], nextCursor: 'next-page' }))
+      .mockReturnValueOnce(of({ items: [next] }));
+    const { fixture, root, read } = render(api);
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = ' study ';
+    search.dispatchEvent(new Event('input'));
+    const state = root.querySelectorAll<HTMLSelectElement>('select')[1];
+    state.value = 'published';
+    state.dispatchEvent(new Event('change'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { search: 'study', state: 'published' });
+    expect(root.textContent).not.toContain('One study');
+    const loadMore = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('Load more forms'));
+    loadMore!.click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(
+      'workspaces/workspace-a/survey-forms', { search: 'study', state: 'published', cursor: 'next-page' },
+    );
+    expect(root.textContent).toContain('Published study');
+    expect(root.textContent).toContain('Another study');
+  });
+
+  it('drops stale Workspace data and removes capability links when the new read is denied', () => {
+    const refresh = new Subject<{ items: typeof form[] }>();
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(refresh)
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const { fixture, root, selection, authorizationRevision } = render(api);
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('One study');
+    selection.set({ status: 'selected', workspaceId: 'workspace-b' });
+    fixture.detectChanges();
+    refresh.next({ items: [form] });
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('One study');
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('permission');
+    expect(root.querySelector('[data-testid="aq-open-catalogue"]')).toBeNull();
+  });
+});

@@ -510,7 +510,8 @@ test('authors and publishes all seven Workspace survey question types', async ({
     await page.goto('/app/workspaces');
   }
   await page.getByTestId('mobile-nav-toggle').click();
-  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
+  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
+  if (firstUse) await page.getByTestId('aq-open-events').click();
 
   const workspace = page.getByTestId('aq-forms-workspace');
   const [workspaceId] = await workspace.selectOption(createdWorkspaceId ?? fixture('WORKSPACE_ID'));
@@ -804,7 +805,8 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   await expect(page).toHaveURL(new RegExp('/projects/' + project.id + '(?:[/?#]|$)'));
 
   await page.getByTestId('mobile-nav-toggle').click();
-  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
+  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
+  await page.getByTestId('aq-open-events').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
   const realtime = page.getByTestId('realtime-connection-state');
   await expect(realtime).toHaveText('Realtime updates connected.');
@@ -845,7 +847,7 @@ test('joins a Tenant and assigns a Survey to an Event presentation through the f
   await expect(page).toHaveURL(new URL(managementUrl, page.url()).href);
 
   await page.getByTestId('mobile-nav-toggle').click();
-  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
+  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
   const catalogue = page.getByTestId('aq-open-catalogue');
   await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspace.id}/survey-forms`);
