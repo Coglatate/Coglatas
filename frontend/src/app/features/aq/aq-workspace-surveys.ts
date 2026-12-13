@@ -12,7 +12,7 @@ import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCr
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqFormHistory } from './aq-form-history';
-import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -117,6 +117,7 @@ const copy = {
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true"
           [canPublishNextVersion]="form.canReadHistory === true"
+          [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else if (page(); as available) {
         <form (submit)="create($event)">
@@ -273,6 +274,7 @@ export class AqWorkspaceSurveys {
   private readonly auth = inject(AuthSessionFacade);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly draftEditor = viewChild(AqWorkspaceDraftEditor);
   private readonly templateControl = viewChild<ElementRef<HTMLSelectElement>>('templateControl');
   private readonly libraryToggle = viewChild<ElementRef<HTMLButtonElement>>('libraryToggle');
   private readonly cancelRetirementControl = viewChild<ElementRef<HTMLButtonElement>>('cancelRetirementControl');
@@ -325,6 +327,7 @@ export class AqWorkspaceSurveys {
   private templateGeneration = 0;
   private templateIntent?: { title: string; description: string; versionId: string; id: string };
   protected readonly editing = signal<SurveySummary | null>(null);
+  protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
   protected readonly publicationForm = signal<string | null>(null);
   protected readonly editingMetadata = signal<SurveySummary | null>(null);
   protected readonly metadataConflict = signal(false);
@@ -343,8 +346,14 @@ export class AqWorkspaceSurveys {
       const route = scope ?? pendingScope;
       const sameScope = route && previousScope && route.workspaceId === previousScope.workspaceId &&
         route.tenantId === previousScope.tenantId && route.actorId === previousScope.actorId;
-      // Keep only the draft ID during a same-scope recheck. A fresh catalogue still gates restoration.
+      // Preserve unsaved edits in memory while the same scope is reauthorized.
       this.draftToReopen = sameScope ? untracked(() => this.editing()?.id) ?? this.draftToReopen : undefined;
+      if (sameScope) {
+        const recovery = untracked(() => this.draftEditor()?.captureRecovery());
+        if (recovery) this.draftRecovery.set(recovery);
+      } else {
+        this.draftRecovery.set(undefined);
+      }
       previousScope = scope ?? (sameScope ? previousScope : null);
       this.revision++;
       this.page.set(null);
@@ -387,6 +396,7 @@ export class AqWorkspaceSurveys {
 
   protected closeEditor(): void {
     this.editing.set(null);
+    this.draftRecovery.set(undefined);
     this.load();
   }
 
@@ -426,7 +436,9 @@ export class AqWorkspaceSurveys {
           if (!this.current(scope, revision)) return;
           this.page.set(cursor ? { ...value, items: [...(this.page()?.items ?? []), ...value.items] } : value);
           if (this.draftToReopen) {
-            this.editing.set(value.items.find(item => item.id === this.draftToReopen) ?? null);
+            const draft = value.items.find(item => item.id === this.draftToReopen) ?? null;
+            if (!draft) this.draftRecovery.set(undefined);
+            this.editing.set(draft);
             this.draftToReopen = undefined;
           }
           this.busy.set(false);
@@ -673,6 +685,7 @@ export class AqWorkspaceSurveys {
   private fail(scope: CatalogueScope, revision: number): void {
     if (!this.current(scope, revision)) return;
     this.draftToReopen = undefined;
+    this.draftRecovery.set(undefined);
     this.creationPending = false;
     this.page.set(null);
     this.failed.set(true);
