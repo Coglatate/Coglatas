@@ -792,6 +792,7 @@ export class AqManagement {
   protected readonly durationDays = signal('30');
   protected id = '';
   private generation = 0;
+  private eventScopeGeneration = 0;
   private targetGeneration = 0;
   private presentationResultsGeneration = 0;
   private formGeneration = 0;
@@ -822,6 +823,10 @@ export class AqManagement {
       () => {
         this.resetSelectedQr();
         this.resetRollout(true);
+        ++this.eventScopeGeneration;
+        this.eventScope.set(null);
+        this.reviewingEventPublication.set(false);
+        this.eventPublicationUncertain.set(false);
       }));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''),
@@ -902,11 +907,12 @@ export class AqManagement {
         this.failed.set(true);
       },
     });
+    const eventScopeGeneration = ++this.eventScopeGeneration;
     this.api.eventScope(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: scope => {
         if (generation === this.generation) {
           this.projectId.set(scope.projectId ?? '');
-          this.eventScope.set(scope);
+          if (eventScopeGeneration === this.eventScopeGeneration) this.eventScope.set(scope);
         }
       },
       error: () => {
@@ -1030,7 +1036,9 @@ export class AqManagement {
         this.eventPublicationUncertain() || this.busy()) return;
     this.reviewingEventPublication.set(false);
     this.act(this.api.publishDraftEvent(this.id, scope.projectId), this.eventPublicationCopy().published,
-      undefined, true, () => this.eventPublicationUncertain.set(true));
+      undefined, true, () => {
+        if (this.eventScope() === scope) this.eventPublicationUncertain.set(true);
+      }, () => this.eventScope() === scope);
   }
 
   protected initializeReception(event: Event): void {
