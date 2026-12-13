@@ -1,0 +1,57 @@
+<section class="aq-page aq-event-directory" [attr.lang]="i18n.localeTag()">
+  <header class="aq-directory-header">
+    <div>
+      <a routerLink="/aq/forms">{{ labels().forms }}</a>
+      <h1>{{ labels().title }}</h1>
+    </div>
+    <a routerLink="/aq/feedback">{{ labels().feedback }}</a>
+  </header>
+  @if (scope()) {
+    <div class="aq-directory-layout">
+      <div class="aq-directory-actions">
+        @for (context of operatorContexts(); track context.key) {
+          <app-aq-event-create-panel />
+          <app-aq-workspace-access-panel [workspaceId]="workspaceSelection().workspaceId" />
+        }
+      </div>
+      <section aria-labelledby="aq-event-directory-title" [attr.aria-busy]="pending()">
+        <h2 id="aq-event-directory-title">{{ labels().events }}</h2>
+        @if (pending()) {
+          <p role="status">{{ labels().loading }}</p>
+        }
+        @if (failedPage(); as page) {
+          <p role="alert">{{ labels().error }}</p>
+          <button type="button" (click)="load(page)">{{ labels().retry }}</button>
+          @if (page > 1) {
+            <button type="button" (click)="load(page - 1)">{{ labels().previous }}</button>
+          }
+        }
+        @if (current(); as result) {
+          @if (result.items.length) {
+            <ul class="aq-event-list">
+              @for (event of result.items; track event.id) {
+                <li>
+                  <a [routerLink]="['/aq/manage', event.id]">{{ event.title }}</a>
+                  <time [attr.datetime]="event.startsAt">{{ i18n.formatDateTime(event.startsAt, dateOptions) }}</time>
+                </li>
+              }
+            </ul>
+          } @else if (!pending()) {
+            <p class="aq-directory-empty">{{ labels().empty }}</p>
+          }
+          @if (result.page > 1 || result.next) {
+            <nav class="aq-directory-pages" [attr.aria-label]="labels().pagination">
+              <button type="button" [disabled]="pending() || result.page === 1"
+                (click)="load(result.page - 1)">{{ labels().previous }}</button>
+              <span aria-live="polite">{{ labels().page(result.page) }}</span>
+              <button type="button" [disabled]="pending() || !result.next"
+                (click)="load(result.page + 1)">{{ labels().next }}</button>
+            </nav>
+          }
+        }
+      </section>
+    </div>
+  } @else {
+    <p role="status">{{ labels().unavailable }}</p>
+  }
+</section>

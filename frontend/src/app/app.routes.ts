@@ -72,7 +72,7 @@ export const routes: Routes = [
       },
       {
         path: 'aq/manage',
-        loadComponent: () => import('./features/aq/aq-management').then(module => module.AqManagementIndex),
+        loadComponent: () => import('./features/aq/aq-management-index').then(module => module.AqManagementIndex),
       },
       {
         path: 'aq/manage/:eventId',
