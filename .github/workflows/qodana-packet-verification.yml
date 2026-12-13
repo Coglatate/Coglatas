@@ -11,7 +11,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  verifier-tests:
+    name: Isolated verifier tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout test candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test packet evidence verifier and protected dispatch
+        run: |
+          python3 -B -m unittest discover -s scripts/ci/qodana-packets -p 'test_*.py' -v
+          python3 -B tests/ci/test_qodana_packet_dispatch.py
+
   packet-proof:
+    needs: verifier-tests
     name: Qodana packet baseline and candidate
     if: startsWith(github.head_ref, 'qodana/packet-')
     runs-on: ubuntu-24.04
@@ -50,34 +67,52 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up pinned .NET SDK
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
-        with:
-          global-json-file: global.json
-
-      # Historical packet worktrees retain the audited .NET SDK 10.0.401.
-      # Install both SDKs so a 10.0.402 current head can verify those
-      # immutable baseline revisions without changing any captured evidence.
-      - name: Install historical baseline SDK 10.0.401
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
-        with:
-          dotnet-version: '11.0.100'
-
       - name: Initialize revision evidence
         run: |
-          python3 - <<'PY'
+          python3 -I - <<'PY'
           import json, os
           from pathlib import Path
           evidence = Path("artifacts/qodana-packet-proof")
+          if evidence.parent.is_symlink():
+              raise ValueError("Untrusted evidence parent")
           evidence.mkdir(parents=True, exist_ok=False)
           (evidence / "revision-context.json").write_text(json.dumps({key: os.environ[key] for key in ["PACKET_HEAD_SHA", "PACKET_BASE_SHA", "PACKET_BRANCH"]}, indent=2) + "\n")
           PY
 
-      - name: Test packet evidence verifier
-        run: python3 -m unittest discover -s scripts/ci/qodana-packets -p 'test_*.py' -v
+      - name: Stage the trusted packet policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PACKET_BASE_SHA" =~ ^[a-f0-9]{40}$ && "$PACKET_HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$PACKET_HEAD_SHA" ]]
+          git merge-base --is-ancestor "$PACKET_BASE_SHA" "$PACKET_HEAD_SHA"
+          git diff --quiet --no-ext-diff "$PACKET_BASE_SHA" "$PACKET_HEAD_SHA" -- \
+            .github/workflows/qodana-packet-verification.yml global.json \
+            scripts/ci/ci_safe_xml.py scripts/ci/qodana-packets
+          trusted="$RUNNER_TEMP/trusted-qodana-verifier"
+          mkdir -m 700 "$trusted"
+          # Existing dispatchers read the approved selection beside the script.
+          # Include that entire reviewed directory and the XML dependency.
+          git archive "$PACKET_BASE_SHA" scripts/ci/ci_safe_xml.py scripts/ci/qodana-packets \
+            | tar -x -C "$trusted"
 
-      - name: Run selected packet verification
-        run: python3 scripts/ci/qodana-packets/dispatch.py
+      - name: Set up pinned .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+          dotnet-version: |
+            10.0.401
+            10.0.402
+
+      - name: Run selected packet verification from trusted base revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - "$RUNNER_TEMP/trusted-qodana-verifier/scripts/ci/qodana-packets" <<'PY'
+          import runpy, sys
+          sys.path.insert(0, sys.argv[1])
+          runpy.run_module("dispatch", run_name="__main__")
+          PY
 
       - name: Preserve baseline and candidate evidence
         if: always()
