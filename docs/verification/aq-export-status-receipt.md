@@ -1,23 +1,29 @@
-# AQ export status receipt validation
+# AQ export status and cancellation receipt validation
 
-The protected feedback UI uses the same status receipt reader for the
-initial durable check, each bounded polling step, and the explicit
-status check preceding download authorization. Empty completion, missing
-or unknown state, and malformed supplied attempt counts are treated as
-errors before they can affect the displayed execution state or issue a
-download grant. The existing seven server states and omitted attempt
-count remain supported.
+The protected feedback UI uses a shared validator for the initial durable
+check, each bounded polling step, the explicit status check preceding
+download authorization, and the cancellation response. Empty completion,
+a missing or mismatched export request ID, missing or unknown state, and
+malformed supplied attempt counts are treated as errors before they can
+change local execution state or authorize download. The server's seven
+status states and omitted attempt count remain supported. Cancellation
+requires the matching ID and the `cancelled` state from the server.
 
-An invalid durable polling response leaves the last valid local status
-unchanged and exposes the existing error message. An explicit status
-check clears that error before requesting fresh status. An invalid save
-status response releases the existing action-busy state without issuing
-a grant or fetching content. The next save is explicit. Existing
-protected-state clearing and server-side authorization remain in force.
+An invalid polling response leaves the last valid local status unchanged
+and exposes the existing error message. An explicit status check clears
+that error before requesting fresh status. An invalid save status response
+releases the existing action-busy state without issuing a grant or
+fetching content. An unconfirmed cancellation likewise releases the busy
+state without reporting success, permitting an explicit retry or a fresh
+status check. A valid cancellation displays the server's attempt count.
+No automatic save or cancellation retry is introduced. Existing
+protected-state clearing and server authorization remain in force.
 
-The Angular regression matrix exercises seven malformed or empty
-receipts through both the durable status-check and save paths. It checks
-that no grant or content request occurs before successful verification,
-that manual recovery remains available, and that a successful retry
-restores the normal flow. Fresh hosted CI is required; no local test
-execution or production activation is claimed.
+The Angular matrix exercises nine invalid status receipts through each of
+the status-check and save paths, seven invalid cancellation receipts, and
+one cancellation reconciliation without another command (26 new cases).
+It verifies the absence of premature grant/content requests and false
+cancellation success, and recovery via explicit user action. The existing
+successful cancellation case also verifies the returned attempt count.
+Fresh hosted CI is required; no local runtime execution or production
+activation is claimed.

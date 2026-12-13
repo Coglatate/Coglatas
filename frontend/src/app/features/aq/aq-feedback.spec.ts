@@ -14,17 +14,19 @@ describe('AQ historical answer labels', () => {
   let exportCapabilities: { exportAggregate: boolean; exportDetail: boolean };
   let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
-  let exportState: 'ready' | 'queued' | 'expired';
+  let exportState: 'ready' | 'queued' | 'expired' | 'cancelled';
   let exportStatusOverride: Observable<unknown> | undefined;
   let durableExport: boolean;
   const invalidStatusReceipts = [
     { label: 'empty completion', response: EMPTY },
     { label: 'null status', response: of(null) },
-    { label: 'missing state', response: of({}) },
-    { label: 'unknown state', response: of({ state: 'unknown' }) },
-    { label: 'negative attempt count', response: of({ state: 'ready', attemptCount: -1 }) },
-    { label: 'fractional attempt count', response: of({ state: 'ready', attemptCount: 1.5 }) },
-    { label: 'non-numeric attempt count', response: of({ state: 'ready', attemptCount: '2' }) },
+    { label: 'missing export identity', response: of({ state: 'ready' }) },
+    { label: 'different export identity', response: of({ exportRequestId: 'other', state: 'ready' }) },
+    { label: 'missing state', response: of({ exportRequestId: 'export' }) },
+    { label: 'unknown state', response: of({ exportRequestId: 'export', state: 'unknown' }) },
+    { label: 'negative attempt count', response: of({ exportRequestId: 'export', state: 'ready', attemptCount: -1 }) },
+    { label: 'fractional attempt count', response: of({ exportRequestId: 'export', state: 'ready', attemptCount: 1.5 }) },
+    { label: 'non-numeric attempt count', response: of({ exportRequestId: 'export', state: 'ready', attemptCount: '2' }) },
   ];
   const answerRow = {
     id: 'synthetic-response',
@@ -62,8 +64,11 @@ describe('AQ historical answer labels', () => {
     ],
   };
 
-  const command = vi.fn((_method: string, path: string) => of(path.endsWith('/download-grants')
-    ? { grantId: 'grant' } : { exportRequestId: 'export', ...(durableExport ? { execution: 'durable' } : {}) }));
+  const command = vi.fn((_method: string, path: string): Observable<unknown> => {
+    if (path.endsWith('/download-grants')) return of({ grantId: 'grant' });
+    if (path.endsWith('/cancel')) return of({ exportRequestId: 'export', state: 'cancelled', attemptCount: 3 });
+    return of({ exportRequestId: 'export', ...(durableExport ? { execution: 'durable' } : {}) });
+  });
   const download = vi.fn(() => of(new Blob(['{}'], { type: 'application/json' })));
   const queriedFeedback = vi.fn();
 
@@ -140,7 +145,7 @@ describe('AQ historical answer labels', () => {
                   if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
-                  return exportStatusOverride ?? of({ state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
+                  return exportStatusOverride ?? of({ exportRequestId: 'export', state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
                 case 'feedback/inbox':
                   return of({
                     unreadCount: 1,
@@ -585,6 +590,77 @@ describe('AQ historical answer labels', () => {
     harness.detectChanges();
     expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/cancel', {});
     expect(root.textContent).toContain('取り消し済み');
+    expect(root.textContent).toContain('試行回数 3');
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: 'empty completion', response: EMPTY },
+    { label: 'null receipt', response: of(null) },
+    { label: 'missing identity', response: of({ state: 'cancelled' }) },
+    { label: 'different identity', response: of({ exportRequestId: 'other', state: 'cancelled' }) },
+    { label: 'missing state', response: of({ exportRequestId: 'export' }) },
+    { label: 'non-cancelled state', response: of({ exportRequestId: 'export', state: 'ready' }) },
+    { label: 'invalid attempt count', response: of({ exportRequestId: 'export', state: 'cancelled', attemptCount: -1 }) },
+  ])('does not claim cancellation after $label and permits an explicit retry', async ({ response }) => {
+    durableExport = true;
+    exportState = 'queued';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    button('出力を取り消す')!.click();
+    harness.detectChanges();
+    command.mockReturnValueOnce(response);
+    button('取り消す')!.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain('待機中');
+    expect(root.textContent).toContain('試行回数 2');
+    expect(root.textContent).toContain('操作を完了できませんでした。');
+    expect(root.textContent).not.toContain('取り消し済み');
+    expect(root.textContent).not.toContain('出力を取り消しました。');
+    expect(button('状態を確認')?.disabled).toBe(false);
+    expect(button('取り消す')?.disabled).toBe(false);
+    expect(button('CSVを確認・保存')).toBeUndefined();
+    expect(download).not.toHaveBeenCalled();
+
+    button('取り消す')!.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledTimes(3);
+    expect(command).toHaveBeenNthCalledWith(3, 'POST', 'presentation-feedback-exports/export/cancel', {});
+    expect(root.textContent).toContain('取り消し済み');
+    expect(root.textContent).toContain('試行回数 3');
+    expect(root.textContent).not.toContain('操作を完了できませんでした。');
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('can reconcile an unconfirmed cancellation by reading the current status without another command', async () => {
+    durableExport = true;
+    exportState = 'queued';
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+    button('出力を取り消す')!.click();
+    harness.detectChanges();
+    command.mockReturnValueOnce(EMPTY);
+    button('取り消す')!.click();
+    harness.detectChanges();
+
+    exportState = 'cancelled';
+    button('状態を確認')!.click();
+    harness.detectChanges();
+
+    expect(root.textContent).toContain('取り消し済み');
+    expect(root.textContent).not.toContain('操作を完了できませんでした。');
+    expect(root.textContent).not.toContain('出力を取り消しました。');
+    expect(button('取り消す')).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(2);
     expect(download).not.toHaveBeenCalled();
   });
 
