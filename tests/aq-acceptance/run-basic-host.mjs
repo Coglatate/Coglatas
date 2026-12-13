@@ -95,7 +95,7 @@ try {
     const stat = lstatSync(browserPath);
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
     browser = JSON.parse(read(browserPath));
-    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT|WORKSPACE-SURVEY))$/;
+    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL|AUTHORIZATION_SETTLE)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT|WORKSPACE-SURVEY))$/;
     if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
     if (browser.qualification === 'INCOMPLETE') {
       const failure = validatedBrowserFailureSummary(browser.browserFailure, profile);
@@ -138,6 +138,7 @@ try {
     for (const item of receipt.browserFailure.failures)
       console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
         + (item.line === undefined ? '' : '; test source line: ' + item.line)
-        + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint));
+        + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint)
+        + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus));
   }
 }
