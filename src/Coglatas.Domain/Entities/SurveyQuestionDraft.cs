@@ -49,6 +49,18 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         var draft = Create(form);
         var fields = SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson);
         var appearance = publication.ReadWorkspaceAppearance();
+        if (publication.ReadWorkspaceBranches() is { } branches)
+        {
+            var current = draft.ReadContent();
+            var restored = current with
+            {
+                PublicThemePreset = appearance?.Preset,
+                CustomTheme = appearance?.Custom == true ? ValidateCustomTheme(appearance.Theme) : null,
+                BranchRulesV1Json = branches.WriteDraftRules()
+            };
+            draft.ReplaceQuestions(fields, null, restored, current, replaceBranchRules: true);
+            return draft;
+        }
         if (appearance?.Custom == true)
             draft.ReplaceQuestionsAndCustomTheme(fields, null, appearance.Theme);
         else if (appearance?.Preset is { } preset)

@@ -97,17 +97,23 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
     public string SnapshotJson { get; private init; } = string.Empty;
     public DateTimeOffset PublishedAtUtc { get; private init; }
     public string? WorkspaceAppearanceSnapshotJson { get; private init; }
+    public string? WorkspaceBranchSnapshotJson { get; private init; }
     // The existing column also records the reason for a reviewed publication without analytical lineage.
     public string? CompatibilityChangeReason { get; private set; }
     public IReadOnlyList<FormFieldDefinition> Fields => _fields.AsReadOnly();
 
     public static FormVersion Publish(
         FormDefinition definition, int number, IReadOnlyList<SurveyField> fields, DateTimeOffset publishedAt,
-        string? changeReason = null, WorkspaceFormAppearance? workspaceAppearance = null)
+        string? changeReason = null, WorkspaceFormAppearance? workspaceAppearance = null,
+        SurveyBranchSnapshot? workspaceBranches = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
         if (workspaceAppearance is not null && (definition.WorkspaceId is null || definition.Purpose != FormPurpose.Survey))
             throw new ArgumentException("Only Workspace surveys support a pinned Workspace appearance.", nameof(workspaceAppearance));
+
+        if (workspaceBranches is not null && (definition.WorkspaceId is null || definition.Purpose != FormPurpose.Survey))
+            throw new ArgumentException("Only Workspace surveys support a pinned branch layout.", nameof(workspaceBranches));
+        workspaceBranches?.RequirePublishedFields(fields);
 
         var snapshot = SurveySchemaSnapshot.Write(fields);
         SurveySections.Validate(SurveySections.FromFields(fields), fields, publishing: true);
@@ -118,6 +124,7 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
             Number = number,
             SnapshotJson = snapshot,
             WorkspaceAppearanceSnapshotJson = workspaceAppearance?.WriteSnapshot(),
+            WorkspaceBranchSnapshotJson = workspaceBranches?.Json,
             PublishedAtUtc = publishedAt.ToUniversalTime(),
             CompatibilityChangeReason = changeReason
         };
@@ -128,7 +135,8 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
 
     public static FormVersion PublishCorrection(
         FormDefinition definition, FormVersion previous, int number, IReadOnlyList<SurveyField> fields,
-        DateTimeOffset publishedAt, string changeReason, WorkspaceFormAppearance? workspaceAppearance = null)
+        DateTimeOffset publishedAt, string changeReason, WorkspaceFormAppearance? workspaceAppearance = null,
+        SurveyBranchSnapshot? workspaceBranches = null)
     {
         if (definition.Purpose != FormPurpose.Survey || previous.TenantId != definition.TenantId ||
             previous.FormDefinitionId != definition.Id || previous.Number != number - 1 ||
@@ -138,11 +146,16 @@ public sealed class FormVersion : AuditableEntity, ITenantEntity
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(changeReason);
-        var version = Publish(definition, number, fields, publishedAt, workspaceAppearance: workspaceAppearance);
+        var version = Publish(definition, number, fields, publishedAt, workspaceAppearance: workspaceAppearance,
+            workspaceBranches: workspaceBranches);
         FormFieldDefinition.LinkCorrections(previous.Fields, version._fields);
         version.CompatibilityChangeReason = changeReason.Trim();
         return version;
     }
+
+    public SurveyBranchSnapshot? ReadWorkspaceBranches() => WorkspaceBranchSnapshotJson is { } snapshot
+        ? SurveyBranchSnapshot.ReadForReviewedDraft(snapshot, SurveySchemaSnapshot.ReadPart<SurveyField[]>(SnapshotJson))
+        : null;
 
     public WorkspaceFormAppearance? ReadWorkspaceAppearance() => WorkspaceAppearanceSnapshotJson is { } snapshot
         ? WorkspaceFormAppearance.ReadSnapshot(snapshot)

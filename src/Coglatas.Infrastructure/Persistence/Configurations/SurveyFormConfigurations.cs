@@ -39,7 +39,11 @@ public sealed class FormVersionConfiguration : IEntityTypeConfiguration<FormVers
     public void Configure(EntityTypeBuilder<FormVersion> builder)
     {
         builder.ToTable("form_versions", table =>
-            table.HasCheckConstraint("CK_form_versions_number", "\"Number\" > 0"));
+        {
+            table.HasCheckConstraint("CK_form_versions_number", "\"Number\" > 0");
+            table.HasCheckConstraint("CK_form_versions_workspace_branch_bytes",
+                """ "WorkspaceBranchSnapshotJson" IS NULL OR octet_length("WorkspaceBranchSnapshotJson") BETWEEN 1 AND 65536 """);
+        });
         builder.ConfigureEntity();
         builder.Property(version => version.SnapshotJson).IsRequired();
         builder.Property<bool>("IsLegacyObservedSnapshot").HasDefaultValue(false);

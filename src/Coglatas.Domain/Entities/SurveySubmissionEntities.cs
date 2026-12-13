@@ -123,6 +123,17 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             throw new ArgumentException("A Workspace Survey response requires open reception, answers and the active version.");
         }
 
+        var fields = version.Fields;
+        if (version.ReadWorkspaceBranches() is { } branches)
+        {
+            var validation = branches.ValidateAnswers(answers);
+            if (validation.Error is not null)
+                throw new ArgumentException("Answers do not match the active Workspace Survey path.", nameof(answers));
+
+            var reached = validation.ReachedFields.ToHashSet(StringComparer.Ordinal);
+            fields = fields.Where(field => reached.Contains(field.FieldKey)).ToArray();
+        }
+
         var submission = new FormSubmission
         {
             TenantId = publication.TenantId,
@@ -131,9 +142,9 @@ public class FormSubmission : AuditableEntity, ITenantEntity
             WorkspaceSurveyPublicationId = publication.Id,
             SubmittedAtUtc = submittedAt.ToUniversalTime(),
             FieldLockSnapshotJson = SurveySchemaSnapshot.WritePart(
-                new { mode = "permanent", fieldKeys = version.Fields.Select(field => field.FieldKey) })
+                new { mode = "permanent", fieldKeys = fields.Select(field => field.FieldKey) })
         };
-        submission.AddValues(version.Fields, answers);
+        submission.AddValues(fields, answers);
         return submission;
     }
 

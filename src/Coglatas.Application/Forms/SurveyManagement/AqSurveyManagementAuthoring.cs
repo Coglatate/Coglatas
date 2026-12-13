@@ -303,7 +303,8 @@ public sealed partial class AqSurveyManagementService
             var versionError = CheckVersion<AqVersionSummary>(form.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
-            var reviewed = await ResolvePublicationFieldsAsync(formId, false, request, token);
+            var reviewed = await ResolvePublicationFieldsAsync(formId, false, request, token,
+                supportsWorkspaceBranches: form.WorkspaceId is not null && form.Purpose == FormPurpose.Survey);
             if (!reviewed.IsSuccess)
                 return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
             var (fields, draft) = reviewed.Value;
@@ -338,9 +339,11 @@ public sealed partial class AqSurveyManagementService
 
             var nextNumber = checked((int)form.VersionNo);
             var now = clock.UtcNow;
+            var branches = draft?.CompileSavedBranchRules();
             var version = previous is null
-                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason, appearance.Value)
-                : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!, appearance.Value);
+                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason, appearance.Value, branches)
+                : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!,
+                    appearance.Value, branches);
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
             draft?.AdvancePublicationRevision();
             store.Add(version);

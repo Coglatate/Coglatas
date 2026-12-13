@@ -340,10 +340,11 @@ public sealed partial class AqSurveyManagementService
     }
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
-        Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)
+        Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken,
+        bool supportsWorkspaceBranches = false)
     {
         var draft = await FindDraftAsync(ownerId, forTarget, cancellationToken);
-        if (draft?.HasBranchRules() == true &&
+        if (!supportsWorkspaceBranches && draft?.HasBranchRules() == true &&
             (request.ExpectedDraftRevision is null || draft.Revision == request.ExpectedDraftRevision))
         {
             return Conflict<(IReadOnlyList<SurveyField>, SurveyQuestionDraft?)>(

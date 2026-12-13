@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -90,6 +91,45 @@ public sealed class WorkspaceSurveyPublicationTests
         Assert.Equal(theme, first.ReadWorkspaceAppearance()?.Theme);
         Assert.Null(second.ReadWorkspaceAppearance());
         Assert.Equal(theme, SurveyQuestionDraft.CreateFromPublication(definition, first).ReadCustomTheme());
+    }
+
+    [Fact]
+    public void BranchPublicationPersistsOnlyAnswersOnTheApplicableRoute()
+    {
+        var workspace = new Workspace { TenantId = Guid.NewGuid() };
+        var definition = CreateForm(workspace, FormPurpose.Survey);
+        var rating = new SurveyField("rating", "Rating", SurveyFieldType.Number, true, []);
+        SurveyField[] fields = [rating, Question];
+        var metadata = """
+            {"version":1,"questions":[
+              {"fieldKey":"rating","transitions":[
+                {"condition":{"kind":"comparison","fieldKey":"rating","comparison":"atLeast","operand":3.0000000000000001},
+                 "destination":{"kind":"complete"}}
+              ]},
+              {"fieldKey":"feedback","transitions":[]}
+            ]}
+            """;
+        var branches = SurveyBranchSnapshot.ReadForReviewedDraft(metadata, fields);
+        var version = FormVersion.Publish(definition, 1, fields, DateTimeOffset.UtcNow, workspaceBranches: branches);
+        var publication = WorkspaceSurveyPublication.Publish(workspace, definition, version);
+        Assert.Equal(branches.Json, version.ReadWorkspaceBranches()?.Json);
+        Assert.Equal(branches.Json, SurveyQuestionDraft.CreateFromPublication(definition, version)
+            .CompileSavedBranchRules()?.Json);
+
+        var answers = new Dictionary<string, JsonElement>
+        {
+            ["rating"] = JsonSerializer.SerializeToElement(3.0000000000000001m)
+        };
+        var accepted = FormSubmission.SubmitWorkspaceSurvey(publication, version, answers, DateTimeOffset.UtcNow);
+        Assert.Equal(version.Fields[0].Id, Assert.Single(accepted.Values).FormFieldDefinitionId);
+        answers["feedback"] = JsonSerializer.SerializeToElement("More details");
+        Assert.Throws<ArgumentException>(() =>
+            FormSubmission.SubmitWorkspaceSurvey(publication, version, answers, DateTimeOffset.UtcNow));
+        answers["rating"] = JsonSerializer.SerializeToElement(3m);
+        Assert.Equal(2, FormSubmission.SubmitWorkspaceSurvey(publication, version, answers, DateTimeOffset.UtcNow).Values.Count);
+        answers.Remove("feedback");
+        Assert.Throws<ArgumentException>(() =>
+            FormSubmission.SubmitWorkspaceSurvey(publication, version, answers, DateTimeOffset.UtcNow));
     }
 
     private static FormDefinition CreateForm(Workspace workspace, FormPurpose purpose) =>
