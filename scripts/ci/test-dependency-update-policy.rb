@@ -194,7 +194,7 @@ def update_errors(config)
   errors << 'Only proven broken Angular tooling patches may be excluded; future fixes remain eligible' unless
     angular_build.is_a?(Hash) && angular_build['matchManagers'] == ['npm'] &&
     angular_build['matchPackageNames'] == ['@angular/build', '@angular-devkit/build-angular', '@angular/cli'] &&
-    angular_build['allowedVersions'] == '!/^22\\.2\\.[5-7]$/' &&
+    angular_build['allowedVersions'] == '!/^22\\.(2\\.[5-7]|3\\.1)$/' &&
     !angular_build.key?('enabled') && !angular_build.key?('matchUpdateTypes')
 
   stylelint = find_rule.call('Hold Stylelint 18 and SCSS preset 18 until coordinated migration')
@@ -232,12 +232,44 @@ def update_errors(config)
     pinned_third_party['matchPackageNames'] == %w[
       @microsoft/signalr @syncfusion/ej2-angular-gantt @syncfusion/ej2-angular-grids
       @syncfusion/ej2-angular-inputs @syncfusion/ej2-angular-popups ag-grid-angular
-      ag-grid-community rxjs tslib zone.js jsdom
+      ag-grid-community rxjs tslib zone.js jsdom fork-ts-checker-webpack-plugin
     ] && pinned_third_party['matchUpdateTypes'] == ['minor', 'patch'] &&
     pinned_third_party['dependencyDashboardApproval'] == true &&
     pinned_third_party['groupName'] == 'ANG22 third-party reviewed candidates' &&
     pinned_third_party['groupSlug'] == 'ang22-third-party-reviewed' &&
     !pinned_third_party.key?('enabled') && rules.index(pinned_third_party) > rules.index(npm_updates)
+
+  candidate = find_rule.call('Exclude Angular 22.3.1 tooling with invalid native dependency trees')
+  errors << 'Exclude Angular 22.3.1 tooling with invalid native dependency trees must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['@angular-devkit/core'] &&
+    candidate['allowedVersions'] == '!/^22\\.3\\.1$/' &&
+    !candidate.key?('matchFileNames') &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude Angular architect 0.2203.1 pending coordinated tooling repair')
+  errors << 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['@angular-devkit/architect'] &&
+    candidate['allowedVersions'] == '!/^0\\.2203\\.1$/' &&
+    !candidate.key?('matchFileNames') &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude jsdom 31.3.0 pending Blob compatibility repair')
+  errors << 'Exclude jsdom 31.3.0 pending Blob compatibility repair must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['jsdom'] &&
+    candidate['allowedVersions'] == '!/^31\\.3\\.0$/' &&
+    candidate['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
+
+  candidate = find_rule.call('Exclude Storybook checker 9.2.4 pending secure minimatch graph')
+  errors << 'Exclude Storybook checker 9.2.4 pending secure minimatch graph must remain narrowly scoped to the observed failing version' unless
+    candidate.is_a?(Hash) && candidate['matchManagers'] == ['npm'] &&
+    candidate['matchPackageNames'] == ['fork-ts-checker-webpack-plugin'] &&
+    candidate['allowedVersions'] == '!/^9\\.2\\.4$/' &&
+    candidate['matchFileNames'] == ['frontend/package.json', 'coglatas-frontend/package.json'] &&
+    !candidate.key?('enabled') && !candidate.key?('matchUpdateTypes')
 
   # Apply a seven-day cooldown to the four Semgrep findings. MCR does not
   # expose Renovate-supported Docker release timestamps; keep that narrow
@@ -417,6 +449,14 @@ errors = update_errors(config) + storybook_alignment_errors + image_errors({}, s
 abort(errors.join("\n")) unless errors.empty?
 
 mutations = {
+  'reallow observed failing candidate 1' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.3.1 tooling with invalid native dependency trees' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 1' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular 22.3.1 tooling with invalid native dependency trees' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 2' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 2' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Angular architect 0.2203.1 pending coordinated tooling repair' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 3' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude jsdom 31.3.0 pending Blob compatibility repair' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 3' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude jsdom 31.3.0 pending Blob compatibility repair' }['allowedVersions'] = '<1' },
+  'reallow observed failing candidate 4' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Storybook checker 9.2.4 pending secure minimatch graph' }.delete('allowedVersions') },
+  'broaden failed candidate exclusion 4' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Exclude Storybook checker 9.2.4 pending secure minimatch graph' }['allowedVersions'] = '<1' },
   'remove Playwright release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Playwright Docker image must match the root Playwright lockfile' }.delete('minimumReleaseAge') },
   'remove PostgreSQL release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Keep PostgreSQL images on the qualified 18.x major' }.delete('minimumReleaseAge') },
   'remove coordinated toolchain release age' => ->(x) { x['packageRules'].find { |p| p['description'] == 'Coordinate SDK, runtime and Renovate tool constraints behind owner approval' }.delete('minimumReleaseAge') },
