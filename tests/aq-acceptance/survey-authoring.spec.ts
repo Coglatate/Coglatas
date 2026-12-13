@@ -641,7 +641,7 @@ test('selects a published Workspace template and opens an independent draft', as
   const name = `Workspace template ${suffix}`;
   const title = `Template copy ${suffix}`;
   const sourceTitle = `Template source ${suffix}`;
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   const source = await csrfAwareRequest(page.request, 'POST', formPath, {
     data: { owner, purpose: 'survey', title: sourceTitle },
@@ -702,6 +702,42 @@ test('selects a published Workspace template and opens an independent draft', as
   const { data: copiedData } = await copiedDraft.json();
   expect(copiedData.questions[0].field.label).toBe('Template question');
   expect(copiedData.questions[0].field.fieldKey).not.toBe('original');
+
+  const personalTemplates = core + '/survey-templates';
+  const personalTitle = `Personal template ${suffix}`;
+  const revisionTitle = `Revised personal template ${suffix}`;
+  await page.goto('/app/aq/forms');
+  await page.getByRole('link', { name: '個人テンプレートを管理', exact: true }).click();
+  const choosePersonalSource = async () => {
+    await page.getByRole('searchbox', { name: '元のアンケートを探す', exact: true }).fill(sourceTitle);
+    await page.locator('.template-manager').getByRole('button', { name: '検索', exact: true }).click();
+    await page.getByRole('combobox', { name: '公開済みアンケート', exact: true }).selectOption(sourceForm.id);
+    await page.getByRole('button', { name: '版 ' + sourceVersion.versionNo, exact: true }).click();
+    await expect(page.getByText('Template question', { exact: false })).toBeVisible();
+  };
+
+  await page.getByRole('button', { name: '個人テンプレートを作成', exact: true }).click();
+  await choosePersonalSource();
+  await page.getByRole('textbox', { name: 'テンプレート名', exact: true }).fill(personalTitle);
+  const publishingPersonal = observe(page, 'POST', personalTemplates);
+  await page.getByRole('button', { name: 'テンプレートを公開', exact: true }).click();
+  const personal = await readData<{ id: string; scope: string; revision: number }>(await publishingPersonal, 201);
+  expect(personal).toMatchObject({ scope: 'personal', revision: 1 });
+  await page.getByRole('button', { name: '新しい版を公開 · ' + personalTitle, exact: true }).click();
+  await choosePersonalSource();
+  await page.getByRole('textbox', { name: 'テンプレート名', exact: true }).fill(revisionTitle);
+  const publishingRevision = observe(page, 'POST', `${personalTemplates}/${personal.id}/versions`);
+  await page.getByRole('button', { name: '新しい版を公開', exact: true }).click();
+  const revision = await readData<{ id: string; revision: number }>(await publishingRevision, 201);
+  expect(revision).toMatchObject({ id: personal.id, revision: 2 });
+  await page.getByRole('button', { name: '利用を終了 · ' + revisionTitle, exact: true }).click();
+  const retiring = observe(page, 'POST', `${personalTemplates}/${personal.id}/retire`);
+  await page.getByRole('button', { name: '利用終了を確認', exact: true }).click();
+  const retired = await retiring;
+  expect(retired.request().postDataJSON()).toEqual({ expectedRevision: 2 });
+  expect(await readData<{ id: string; revision: number }>(retired, 200)).toMatchObject({ id: personal.id, revision: 3 });
+  await expect(page.getByText('テンプレートの利用を終了しました。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: revisionTitle, exact: true })).toHaveCount(0);
 });
 
 test('creates independent Workspace drafts from the standard template version', async ({ page }) => {

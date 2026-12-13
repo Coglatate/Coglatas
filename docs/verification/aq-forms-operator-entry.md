@@ -91,3 +91,13 @@ catalogue route, then lets the author inspect a published version before
 submitting its exact form and version IDs. The canonical copy command creates
 an independent draft with fresh question and option IDs. Ambiguous copy
 outcomes use the same catalogue reconciliation as blank creation.
+
+## Personal template management
+
+Forms Home links to a Workspace-scoped page for the signed-in actor's personal
+library. Authors can select a published form from the authorized Workspace,
+inspect its immutable questions, publish a personal template, and publish a new
+version against the displayed revision. Retirement requires explicit review and
+uses the same revision check. The page refreshes the library after every
+mutation outcome. Workspace and Tenant libraries remain consumable from the
+creation page.
