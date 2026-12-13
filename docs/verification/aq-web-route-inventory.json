@@ -112,6 +112,7 @@
         "AqWorkspaceSurveys",
         "AqApi",
         "AuthSessionFacade",
+        "RealtimeFacade",
         "WorkspaceSelectionFacade"
       ],
       "access": "workspace"
