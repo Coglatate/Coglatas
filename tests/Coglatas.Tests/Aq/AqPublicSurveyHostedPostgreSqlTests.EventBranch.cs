@@ -120,6 +120,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 await ReadMinimalReceiptAsync(completed);
 
             var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == fixture.SettingsId);
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == fixture.TargetId);
+            target.Configure(target.VersionNo, settings, null, null, enabled: true, resultsStopped: false, receptionStopped: true);
+            await db.SaveChangesAsync();
+            using (var stoppedTarget = await SubmitAsync(guest, fixture.TargetCode, "target-stopped-branch", early))
+                await AssertErrorAsync(stoppedTarget, HttpStatusCode.Conflict, "InvalidStateTransition");
+            target.Configure(target.VersionNo, settings, null, null, enabled: true, resultsStopped: false, receptionStopped: false);
+            await db.SaveChangesAsync();
             settings.SetReception(settings.VersionNo, settings.StartsAtUtc, settings.EndsAtUtc, settings.TimeZoneId, true);
             await db.SaveChangesAsync();
             using (var stopped = await SubmitAsync(guest, fixture.TargetCode, "closed-branch", early))
