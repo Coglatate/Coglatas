@@ -24,6 +24,15 @@ public sealed class PreferenceAwareNotificationService(
         CancellationToken cancellationToken = default) =>
         inner.StageTaskDeadlineDigestByLogicalKeyAsync(userId, digestJobId, logicalKey, cancellationToken);
 
+    public Task<Guid> StageAqReceptionStopAsync(
+        Guid recipientId,
+        Guid targetId,
+        long stopRevision,
+        Guid subscriptionId,
+        long subscriptionVersion,
+        CancellationToken cancellationToken = default) =>
+        inner.StageAqReceptionStopAsync(recipientId, targetId, stopRevision, subscriptionId, subscriptionVersion, cancellationToken);
+
     public Task<Guid> StageTaskByLogicalKeyAsync(
         Guid userId,
         NotificationType type,

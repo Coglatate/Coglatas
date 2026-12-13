@@ -1,0 +1,68 @@
+@let labels = copy;
+@let program = !!eventId();
+@let headingId = program ? 'aq-program-qr-share-heading' : 'aq-qr-share-heading';
+@let projectionTitleId = program ? 'aq-program-qr-projection-title' : 'aq-qr-projection-title';
+<section class="qr-share" [attr.aria-labelledby]="headingId">
+  <div class="qr-actions">
+    <h3 [id]="headingId">{{ program ? labels.programHeading : labels.targetHeading }}</h3>
+    <button type="button" [disabled]="loading() || suspended()" (click)="refresh()">{{ labels.refresh }}</button>
+  </div>
+  @if (suspended()) { <p role="status">{{ labels.suspended }}</p> }
+  @if (loading()) { <p role="status">{{ labels.loading }}</p> }
+  @if (unavailable()) {
+    <p role="alert">{{ program ? labels.programUnavailable : labels.targetUnavailable }}</p>
+  }
+  @if (share(); as current) {
+    <p class="qr-title">{{ current.title }}</p>
+    <img class="qr-preview" [src]="qrSrc()" [alt]="program ? labels.programQr : labels.targetQr">
+    <label>{{ program ? labels.programUrl : labels.targetUrl }}
+      <input #urlField type="url" readonly [value]="current.surveyUrl" (focus)="$any($event.target).select()">
+    </label>
+    <a [href]="current.surveyUrl" target="_blank" rel="noopener noreferrer">{{ program ? labels.openProgram : labels.openTarget }}</a>
+    <div class="qr-actions">
+      <button type="button" (click)="copyUrl()">{{ program ? labels.copyProgram : labels.copyTarget }}</button>
+      <button type="button" [disabled]="sharing() || suspended()" (click)="shareUrl(urlField)">{{ labels.shareOnDevice }}</button>
+      <button type="button" (click)="copyQr()">{{ labels.copyQr }}</button>
+      <button type="button" (click)="showProjection(projection, projectionSurface)">{{ labels.showProjection }}</button>
+      @if (projectId()) {
+        <button #projectShareButton type="button" [disabled]="suspended()" [attr.aria-expanded]="projectShareOpen()"
+          (click)="projectShareOpen.set(true)">{{ labels.shareInCoglatas }}</button>
+        @if (projectShareOpen()) {
+          <app-aq-project-link-share [projectId]="projectId()" [url]="current.surveyUrl" [refreshUrl]="refreshProjectShareUrl"
+            (dismissed)="projectShareOpen.set(false); projectShareButton.focus()" />
+        }
+      }
+    </div>
+    <dialog #projection class="qr-projection" [attr.aria-labelledby]="projectionTitleId"
+      (cancel)="$event.preventDefault(); closeProjection(projection)" (close)="closeProjection(projection)">
+      <div #projectionSurface class="qr-projection-surface">
+        <button type="button" class="qr-close" (click)="closeProjection(projection)">{{ labels.closeProjection }}</button>
+        <div class="qr-projection-content">
+          <h2 [id]="projectionTitleId">{{ current.title }}</h2>
+          <img [src]="qrSrc()" [alt]="program ? labels.programProjectionQr : labels.targetProjectionQr">
+          <p>{{ program ? labels.programProjectionHint : labels.targetProjectionHint }}</p>
+        </div>
+      </div>
+    </dialog>
+    @if (!program) {
+      <fieldset class="qr-poster">
+        <legend>{{ labels.posterHeading }}</legend>
+        <p>{{ labels.posterDescription }}</p>
+        <label>{{ labels.logoLabel }}
+          <input type="file" accept="image/png,image/jpeg" [disabled]="printing()" (change)="selectLogo($event)">
+        </label>
+        @if (logoLoading()) { <p role="status">{{ labels.logoLoading }}</p> }
+        @if (logo(); as image) {
+          <img class="qr-logo" [src]="image" [alt]="labels.logoAlt">
+          <button type="button" [disabled]="printing()" (click)="removeLogo()">{{ labels.removeLogo }}</button>
+        }
+        <p class="qr-hint">{{ labels.logoHint }}</p>
+        <button type="button" [disabled]="printing() || logoLoading()" (click)="downloadPoster()">
+          {{ printing() ? labels.printing : labels.downloadPoster }}
+        </button>
+      </fieldset>
+    }
+  }
+  @if (notice(); as message) { <p role="status">{{ labels[message] }}</p> }
+  @if (error(); as message) { <p role="alert">{{ labels[message] }}</p> }
+</section>
