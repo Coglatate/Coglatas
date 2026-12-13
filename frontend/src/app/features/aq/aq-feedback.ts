@@ -936,7 +936,17 @@ export class AqFeedbackDetail {
       const durable = this.durableStatus() !== null;
       const grantKey = durable ? this.pendingDurableGrantKey ??= createCryptographicUuid() : createCryptographicUuid();
       this.perform(this.api.command<{ grantId: string; expiresAt?: string }>(
-        'POST', path + '/download-grants', {}, grantKey),
+        'POST', path + '/download-grants', {}, grantKey).pipe(
+        throwIfEmpty(() => new Error('Missing AQ export download grant receipt')),
+        map(grant => {
+          if (typeof grant?.grantId !== 'string' || !grant.grantId.trim() ||
+              (grant.expiresAt !== undefined &&
+                (typeof grant.expiresAt !== 'string' || !Number.isFinite(Date.parse(grant.expiresAt))))) {
+            throw new Error('Invalid AQ export download grant receipt');
+          }
+          return grant;
+        }),
+      ),
         { exportStatus: 'saveReady' }, grant => {
           this.pendingDurableGrantKey = undefined;
           if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) {
