@@ -73,6 +73,12 @@ interface ExportRequest { exportRequestId: string; execution?: 'durable' }
 type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
 type ExportMode = 'aggregate' | 'detail';
 interface PreparedExport { id: string; mode: ExportMode; execution?: 'durable' }
+interface PendingExportCreation {
+  readonly presentationId: string;
+  readonly mode: ExportMode;
+  readonly columns: readonly string[];
+  readonly key: string;
+}
 interface ExportStatus {
   state: 'queued' | 'building' | 'ready' | 'failed' | 'cancelled' | 'expired' | 'revoked';
   attemptCount?: number;
@@ -468,11 +474,19 @@ export class AqFeedbackHome {
         @if (capabilities()?.exportAggregate || capabilities()?.exportDetail) {
           <div [attr.lang]="i18n.localeTag()">
             <h2>{{ exportCopy.title }}</h2>
-            @if (capabilities()?.exportAggregate) {
-              <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
-            }
-            @if (capabilities()?.exportDetail) {
-              <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
+            @if (exportCreationPending()) {
+              @if (!actionBusy()) {
+                <p role="status">{{ exportCopy.creationUnconfirmed }}</p>
+              }
+              <button type="button" [disabled]="actionBusy()" (click)="retryExportCreation()">{{ exportCopy.retryCreation }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="stopCheckingExportCreation()">{{ exportCopy.stopCheckingCreation }}</button>
+            } @else {
+              @if (capabilities()?.exportAggregate) {
+                <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
+              }
+              @if (capabilities()?.exportDetail) {
+                <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
+              }
             }
             @if (exportId() && durableStatus(); as status) {
               <p role="status">
@@ -566,6 +580,11 @@ export class AqFeedbackDetail {
     return { text, language };
   });
   private readonly preparedExport = signal<PreparedExport | null>(null);
+  private readonly pendingExportCreation = signal<PendingExportCreation | null>(null);
+  protected readonly exportCreationPending = computed(() => {
+    const pending = this.pendingExportCreation();
+    return pending !== null && pending.presentationId === this.id && this.canExport(pending.mode);
+  });
   protected readonly durableStatus = signal<ExportStatus | null>(null);
   protected readonly confirmExportCancel = signal(false);
   protected readonly exportPending = computed(() => {
@@ -802,21 +821,62 @@ export class AqFeedbackDetail {
   }
 
   protected requestExport(mode: ExportMode): void {
-    if (this.actionBusy() || !this.canExport(mode)) return;
+    if (this.actionBusy() || !this.canExport(mode) || this.pendingExportCreation()) return;
     this.clearExport();
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
     if (mode === 'aggregate' && this.summary()?.questions.some(question => question.statistics)) {
       columns.push('eligibleDenominator', 'numericMean', 'numericMedian', 'numericModes',
         'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
     }
-    this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
-      mode, columns,
-    }, createCryptographicUuid()), { exportStatus: 'requested' }, result => {
-      this.preparedExport.set({ id: result.exportRequestId, mode, execution: result.execution });
+    const pending: PendingExportCreation = {
+      presentationId: this.id, mode, columns, key: createCryptographicUuid(),
+    };
+    this.pendingExportCreation.set(pending);
+    this.sendExportCreation(pending);
+  }
+
+  protected retryExportCreation(): void {
+    const pending = this.pendingExportCreation();
+    if (!pending || this.actionBusy() || pending.presentationId !== this.id || !this.canExport(pending.mode)) return;
+    this.sendExportCreation(pending);
+  }
+
+  protected stopCheckingExportCreation(): void {
+    if (!this.actionBusy() && this.exportCreationPending()) this.clearExport();
+  }
+
+  private sendExportCreation(pending: PendingExportCreation): void {
+    // Preserve the exact original columns, mode and key even if the
+    // authorized summary changes while an earlier response is unconfirmed.
+    const create = this.api.command<ExportRequest>('POST',
+      'presentations/' + aqSegment(pending.presentationId) + '/feedback-export',
+      { mode: pending.mode, columns: pending.columns }, pending.key).pipe(
+      map(result => {
+        if (typeof result?.exportRequestId !== 'string' || !result.exportRequestId.trim() ||
+            (result.execution !== undefined && result.execution !== 'durable')) {
+          throw new Error('Invalid AQ export creation receipt');
+        }
+        return result;
+      }),
+    );
+    this.perform(create, { exportStatus: 'requested' }, result => {
+      if (this.pendingExportCreation() !== pending || !this.canExport(pending.mode)) return;
+      this.pendingExportCreation.set(null);
+      this.preparedExport.set({ id: result.exportRequestId, mode: pending.mode, execution: result.execution });
       if (result.execution === 'durable') {
         this.durableStatus.set({ state: 'queued', attemptCount: 0 });
         this.checkDurableExport();
       }
+    }, error => {
+      if (this.pendingExportCreation() !== pending) return;
+      const { httpStatus, code } = normalizeApiError(error);
+      // Transport, timeout, invalid success response, throttling and server
+      // failures may leave an accepted request with an unconfirmed receipt.
+      // Reuse the key only on explicit retry; never submit automatically.
+      if (httpStatus === 0 || httpStatus === 408 || httpStatus === 429 ||
+          (httpStatus >= 200 && httpStatus < 300) || httpStatus >= 500 ||
+          (httpStatus === 409 && code === 'ConcurrentModification')) return;
+      this.clearExport();
     });
   }
 
@@ -906,6 +966,7 @@ export class AqFeedbackDetail {
     this.durableStatus.set(null);
     this.confirmExportCancel.set(false);
     this.pendingDurableGrantKey = undefined;
+    this.pendingExportCreation.set(null);
     this.preparedExport.set(null);
     const result = this.actionResult();
     if (result && 'exportStatus' in result) this.actionResult.set(null);
@@ -952,7 +1013,9 @@ export class AqFeedbackDetail {
       if (this.generation !== generation || this.failed()) return;
       const capabilities = page.items.find(item => item.presentation.id === this.id)?.capabilities;
       this.capabilities.set(capabilities);
-      if (this.preparedExport() && !this.exportId()) this.clearExport();
+      const pending = this.pendingExportCreation();
+      if ((this.preparedExport() && !this.exportId()) ||
+          (pending && (pending.presentationId !== this.id || !this.canExport(pending.mode)))) this.clearExport();
       this.noteKind.set(capabilities?.privateNote ? 'private-notes' : 'shared-feedback');
       if (capabilities?.invite) {
         this.api.read<Page<Recipient>>(this.presentationPath() + '/feedback-invitation-recipients')
