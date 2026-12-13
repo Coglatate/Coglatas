@@ -118,17 +118,72 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 sourceFile.Status = FileObjectStatus.Active;
                 await db.SaveChangesAsync();
 
-                var revoke = publicationRoute + $"/header?expectedVersionNo={rotated.GetProperty("versionNo").GetInt64()}";
+                var revisedDraft = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                    new AqReplaceQuestionDraftRequest(review.GetProperty("draftRevision").GetInt64(),
+                    [
+                        new("comment", "Comment", "text", true, null, null),
+                        new("follow-up", "Replacement follow-up", "text", false, null, null)
+                    ]));
+                var next = await WriteAsync(host.Client, HttpMethod.Post, formRoute + "/versions",
+                    new AqPublishQuestionVersionRequest(2, "publish", null, null, null,
+                        ExpectedDraftRevision: revisedDraft.GetProperty("revision").GetInt64()), HttpStatusCode.Created);
+                var nextVersionId = next.GetProperty("id").GetGuid();
+                using (var stillPublished = await guest.GetAsync(activeRoute + headerRoute))
+                    Assert.Equal(HttpStatusCode.OK, stillPublished.StatusCode);
+                var replacement = await WriteAsync(host.Client, HttpMethod.Put, publicationRoute,
+                    new AqWorkspaceSurveyPublishRequest(nextVersionId, rotated.GetProperty("versionNo").GetInt64()));
+                Assert.False(replacement.TryGetProperty("headerImageRef", out _));
+                using (var superseded = await guest.GetAsync(activeRoute + headerRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, superseded.StatusCode);
+                Assert.False((await GetAsync(guest, activeRoute)).TryGetProperty("headerImage", out _));
+
+                var nextReview = await GetAsync(host.Client, publicationRoute + $"/header-review?formVersionId={nextVersionId:D}");
+                var republished = await WriteAsync(host.Client, HttpMethod.Put, publicationRoute,
+                    new AqWorkspaceSurveyPublishRequest(nextVersionId, replacement.GetProperty("versionNo").GetInt64(),
+                        nextReview.GetProperty("reviewDigest").GetString()));
+                var nextHeaderId = republished.GetProperty("headerImageRef").GetGuid();
+                Assert.NotEqual(headerId, nextHeaderId);
+                var activeImageRoute = activeRoute + $"/header/{nextHeaderId:D}";
+                using (var current = await guest.GetAsync(activeImageRoute))
+                    Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+
+                var workspace = await db.Workspaces.SingleAsync(row => row.Id == host.Workspace.Id);
+                workspace.Status = WorkspaceStatus.Archived;
+                await db.SaveChangesAsync();
+                using (var archivedWorkspace = await guest.GetAsync(activeImageRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, archivedWorkspace.StatusCode);
+                workspace.Status = WorkspaceStatus.Active;
+                await db.SaveChangesAsync();
+
+                var tenant = await db.Tenants.SingleAsync(row => row.Id == host.Tenant.Id);
+                tenant.Status = TenantStatus.Suspended;
+                await db.SaveChangesAsync();
+                using (var anonymous = AqPostgreSqlScenario.CreateGuestClient(host))
+                using (var suspendedTenant = await anonymous.GetAsync(activeImageRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, suspendedTenant.StatusCode);
+                tenant.Status = TenantStatus.Active;
+                await db.SaveChangesAsync();
+
+                using (var discard = await SendAsync(host.Client, HttpMethod.Delete,
+                           $"/api/files/{source.Id:D}?reason=Synthetic%20source%20removal", new { }))
+                    Assert.True(discard.IsSuccessStatusCode, await discard.Content.ReadAsStringAsync());
+                using (var removedSource = await guest.GetAsync(activeImageRoute))
+                    Assert.Equal(HttpStatusCode.NotFound, removedSource.StatusCode);
+
+                var revoke = publicationRoute + $"/header?expectedVersionNo={republished.GetProperty("versionNo").GetInt64()}";
                 var revoked = await WriteAsync(host.Client, HttpMethod.Delete, revoke, new { });
                 Assert.False(revoked.TryGetProperty("headerImageRef", out _));
                 Assert.False((await GetAsync(guest, activeRoute)).TryGetProperty("headerImage", out _));
-                using (var removed = await guest.GetAsync(activeRoute + headerRoute))
+                using (var removed = await guest.GetAsync(activeImageRoute))
                     Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
                 var historical = await db.Set<SurveyPublishedHeader>().AsNoTracking().SingleAsync(header => header.Id == headerId);
                 Assert.NotNull(historical.RevokedAtUtc);
                 Assert.Equal(versionId, historical.FormVersionId);
                 Assert.Equal(source.Id, historical.SourceFileVersionId);
                 Assert.Equal(source.Digest, historical.SourceContentSha256);
+                var replacementHistory = await db.Set<SurveyPublishedHeader>().AsNoTracking().SingleAsync(header => header.Id == nextHeaderId);
+                Assert.NotNull(replacementHistory.RevokedAtUtc);
+                Assert.Equal(nextVersionId, replacementHistory.FormVersionId);
             });
 
     internal static Task<(Guid Id, string Digest)> UploadWorkspaceHeaderAsync(AdmissionHost host) =>

@@ -15,8 +15,10 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     [PostgreSqlFact]
-    public Task EventPublishedHeaderFollowsCurrentAuthorityAndRequiresFreshReviewAfterSchemaReplacement() =>
-        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+    public Task EventPublishedHeaderFollowsCurrentAuthorityAndRequiresFreshReviewAfterSchemaReplacement()
+    {
+        var clock = new HeaderReviewClock();
+        return AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var survey = await SeedAsync(database, host, project, activity);
             await host.LoginAsync();
@@ -60,10 +62,19 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var reviewRoute = targetRoute + $"/header-review?expectedVersionNo={targetVersion}";
             using (var guestReview = await guest.GetAsync(reviewRoute))
                 Assert.Equal(HttpStatusCode.Unauthorized, guestReview.StatusCode);
+            var headerPath = targetRoute + "/header";
+            using var earlierReview = await GetDataAsync(host.Client, reviewRoute);
+            var expiredToken = earlierReview.RootElement.GetProperty("data").GetProperty("reviewDigest").GetString();
+            clock.UtcNow = clock.UtcNow.AddMinutes(16);
+            using (var expired = await SendHeaderCommandAsync(HttpMethod.Put, headerPath,
+                       new AqPublishEventHeaderRequest(targetVersion, expiredToken)))
+                Assert.Equal(HttpStatusCode.Conflict, expired.StatusCode);
+            using (var stillPrivate = await GetDataAsync(guest, publicRoute))
+                Assert.False(stillPrivate.RootElement.GetProperty("data").TryGetProperty("headerImage", out _));
+
             using var reviewDocument = await GetDataAsync(host.Client, reviewRoute);
             var review = reviewDocument.RootElement.GetProperty("data");
             var publish = new AqPublishEventHeaderRequest(targetVersion, review.GetProperty("reviewDigest").GetString());
-            var headerPath = targetRoute + "/header";
             using (var foreignApproval = await SendHeaderCommandAsync(HttpMethod.Put, headerPath, publish, foreign))
                 Assert.Equal(HttpStatusCode.NotFound, foreignApproval.StatusCode);
             using var published = await SendHeaderCommandAsync(HttpMethod.Put, headerPath, publish);
@@ -86,7 +97,21 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
             using (var wrongTenant = await foreign.GetAsync(imageRoute))
                 Assert.Equal(HttpStatusCode.NotFound, wrongTenant.StatusCode);
-            var previousRevision = publication.GetProperty("targetVersionNo").GetInt64();
+            using var rotation = await SendHeaderCommandAsync(HttpMethod.Post, targetRoute + "/public-code/rotate",
+                new AqChangeCodeRequest(publication.GetProperty("targetVersionNo").GetInt64(), null));
+            var rotated = await ReadBranchCommandDataAsync(rotation);
+            using (var oldCode = await guest.GetAsync(imageRoute))
+                Assert.Equal(HttpStatusCode.NotFound, oldCode.StatusCode);
+            publicRoute = SurveyRoute + rotated.GetProperty("entryRef").GetString();
+            imageRoute = publicRoute + $"/header/{headerId:D}";
+            using (var rotatedDelivery = await guest.GetAsync(imageRoute))
+            {
+                Assert.Equal(HttpStatusCode.OK, rotatedDelivery.StatusCode);
+                Assert.Equal(review.GetProperty("imageBase64").GetBytesFromBase64(),
+                    await rotatedDelivery.Content.ReadAsByteArrayAsync());
+            }
+
+            var previousRevision = rotated.GetProperty("versionNo").GetInt64();
             using var beforeAuthorityLoss = await GetDataAsync(host.Client,
                 targetRoute + $"/header-review?expectedVersionNo={previousRevision}");
             var tokenBeforeLoss = beforeAuthorityLoss.RootElement.GetProperty("data").GetProperty("reviewDigest").GetString();
@@ -150,7 +175,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 using var command = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
                 return await SendAsync(client ?? host.Client, command, includeCsrf: true);
             }
-        });
+        }, clock: clock);
+    }
+
+    private sealed class HeaderReviewClock : IClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
+    }
 
     private static async Task<Guid> PrepareForeignImagePublisherAsync(AppDbContext db,
         AdmissionHost host, HttpClient client)
