@@ -39,6 +39,9 @@ public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, IC
         var survey = await store.ReadTargetAsync(codeDigest, GetSession(), cancellationToken);
         if (survey is null)
             return await ReadWorkspaceSurveyAsync(codeDigest, cancellationToken);
+        var branchSnapshot = survey.Components is { } components
+            ? ToPublicBranchSnapshot(survey.Schema.ReadSubmissionBranchSnapshot(components))
+            : null;
         var fields = survey.Fields.Select(ToPublicField).ToArray();
         var now = clock.UtcNow;
         var receptionReason = ClosedReason(survey, now);
@@ -63,7 +66,8 @@ public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, IC
                 : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
             receptionReason, survey.Target.RequiresConfirmation, appearance?.DescriptionMarkdown,
             ToPublicTheme(theme),
-            requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null);
+            requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null,
+            BranchSnapshot: branchSnapshot);
     }
 
     private static AqPublicTheme? ToPublicTheme(FormDesignTheme? theme) => theme is null ? null : new AqPublicTheme(

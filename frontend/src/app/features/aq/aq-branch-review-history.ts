@@ -1,10 +1,12 @@
-import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, map } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, Page, SurveyField, aqSegment } from './aq-api';
+import { readBranchDecimal } from './aq-branch-decimal';
+import type { AqPublicBranchSnapshot } from './aq-public-branch-path';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
@@ -16,7 +18,7 @@ interface SnapshotSummary {
 }
 
 interface SnapshotPage extends Page<SnapshotSummary> { canFreeze: boolean }
-interface SnapshotDetail { snapshot: SnapshotSummary; fields: SurveyField[] }
+interface SnapshotDetail { snapshot: SnapshotSummary; fields: SurveyField[]; commonFieldCount?: number }
 interface TargetBinding {
   targetVersionNo: number;
   publicationId: string;
@@ -45,20 +47,40 @@ interface SnapshotPreview {
   snapshotDigest?: string;
   binding?: TargetBinding;
   candidateSchemaDigest?: string;
+  branchSnapshot?: AqPublicBranchSnapshot;
   reachedFields: string[];
   error?: 'required' | 'invalid' | 'outsidePath' | 'empty';
   fieldKey?: string | null;
 }
 
+interface PublishedBranch {
+  id: string;
+  targetVersionNo: number;
+  branchGraphVersionId: string;
+  schemaDigest: string;
+}
+
+type BranchQuestion = AqPublicBranchSnapshot['questions'][number];
+type BranchTransition = BranchQuestion['transitions'][number];
+
 const copy = {
   en: {
-    heading: 'Branch review history', targetHeading: 'Preview branches with this presentation',
+    heading: 'Branch review history', targetHeading: 'Review branches for this presentation',
     targetNote: 'Use sample answers to test a frozen review with the published presentation questions.',
     bindGraph: 'Bind graph to common version', graphBound: 'The graph version was recorded.',
     graphUnavailable: 'Graph versions are unavailable.', graphEmpty: 'No graph versions are bound to this common version.',
     loadGraphs: 'Load bound graph versions', moreGraphs: 'Load more graph versions', chooseGraph: 'Preview graph version',
     graphSelected: 'Bound graph version',
     targetPreview: 'Preview this composition', targetValid: 'The frozen review matches this target’s pinned questions.',
+    rules: 'Reviewed branch rules', commonQuestion: 'Common question', supplementalQuestion: 'Supplemental question',
+    defaultRoute: 'Otherwise', nextQuestion: 'Continue to the next question', nextSupplement: 'Continue to the supplemental questions',
+    complete: 'Complete the survey', goToQuestion: 'Go to question', goToSection: 'Go to section',
+    all: 'All of', any: 'Any of', trueAnswer: 'Yes', falseAnswer: 'No',
+    comparisons: { equal: 'equals', notEqual: 'does not equal', lessThan: 'is less than', atMost: 'is at most',
+      greaterThan: 'is greater than', atLeast: 'is at least', isPresent: 'has an answer', isAbsent: 'has no answer',
+      containsOption: 'includes the option' },
+    publishConfirmation: 'Publish these reviewed rules for respondents to this presentation.',
+    publish: 'Publish reviewed branching', published: 'Reviewed branching was published.',
     targetStale: 'The target publication changed. Reload the review history to check the current version.',
     targetConflict: 'This frozen review could not be verified against the target’s pinned questions.',
     load: 'Load review history', retry: 'Reload review history',
@@ -74,13 +96,22 @@ const copy = {
     },
   },
   ja: {
-    heading: '分岐レビュー履歴', targetHeading: 'この発表の設問を含む分岐プレビュー',
+    heading: '分岐レビュー履歴', targetHeading: 'この発表の分岐をレビュー',
     targetNote: '回答例を使って、固定したレビューと発表の公開済み設問の組み合わせを確認できます。',
     bindGraph: '共通版に分岐グラフを関連付ける', graphBound: '分岐グラフの版を記録しました。',
     graphUnavailable: '分岐グラフの版を取得できません。', graphEmpty: 'この共通版に関連付けられた分岐グラフはありません。',
     loadGraphs: '関連付け済みの分岐グラフを読み込む', moreGraphs: 'さらに分岐グラフを読み込む', chooseGraph: '分岐グラフをプレビュー',
     graphSelected: '関連付け済みの分岐グラフ',
     targetPreview: 'この構成をプレビュー', targetValid: '固定したレビューは、この発表の公開済み設問と一致しています。',
+    rules: 'レビュー済みの分岐ルール', commonQuestion: '共通設問', supplementalQuestion: '追加設問',
+    defaultRoute: '条件に該当しない場合', nextQuestion: '次の設問へ進む', nextSupplement: '追加設問へ進む',
+    complete: 'アンケートを終了する', goToQuestion: '設問へ進む', goToSection: 'セクションへ進む',
+    all: 'すべての条件', any: 'いずれかの条件', trueAnswer: 'はい', falseAnswer: 'いいえ',
+    comparisons: { equal: 'と等しい', notEqual: 'と異なる', lessThan: '未満', atMost: '以下',
+      greaterThan: 'より大きい', atLeast: '以上', isPresent: 'に回答あり', isAbsent: 'に回答なし',
+      containsOption: 'の選択肢を含む' },
+    publishConfirmation: 'レビューしたルールをこの発表の回答者に公開します。',
+    publish: 'レビュー済みの分岐を公開する', published: 'レビュー済みの分岐を公開しました。',
     targetStale: '公開版が変更されました。レビュー履歴を再読み込みして現在の版を確認してください。',
     targetConflict: '固定したレビューと、この発表の公開済み設問の組み合わせを確認できませんでした。',
     load: 'レビュー履歴を読み込む', retry: 'レビュー履歴を再読み込み',
@@ -177,6 +208,33 @@ const copy = {
         }
         <button type="button" [disabled]="pending()" (click)="preview(current)">{{ targetId() ? labels().targetPreview : labels().preview }}</button>
         @if (result(); as outcome) {
+          @if (reviewLayout(); as layout) {
+            <h3>{{ labels().rules }}</h3>
+            <ul>
+              @for (question of layout.questions; track question.fieldKey; let index = $index) {
+                <li>
+                  <strong>{{ questionLabel(current.fields, question.fieldKey) }}</strong>
+                  <span> · {{ index < (current.commonFieldCount ?? 0) ? labels().commonQuestion : labels().supplementalQuestion }}</span>
+                  @if (question.transitions.length) {
+                    <ol>
+                      @for (transition of question.transitions; track $index) {
+                        <li>{{ conditionText(current.fields, transition.condition) }} → {{ destinationLabel(current.fields, transition.destination) }}</li>
+                      }
+                    </ol>
+                  }
+                  <p>{{ labels().defaultRoute }} · {{ destinationText(current, question, index) }}</p>
+                </li>
+              }
+            </ul>
+          }
+          @if (publicationReview()) {
+            <label>
+              <input type="checkbox" [checked]="publishConfirmed()" [disabled]="pending()"
+                (change)="publishConfirmed.set($any($event.target).checked)" />
+              {{ labels().publishConfirmation }}
+            </label>
+            <button type="button" [disabled]="pending() || !publishConfirmed()" (click)="publish()">{{ labels().publish }}</button>
+          }
           @if (outcome.reachedFields.length) {
             <p>{{ labels().reached }}</p>
             <ol>
@@ -204,6 +262,7 @@ export class AqBranchReviewHistory {
   readonly targetId = input<string>();
   readonly freezeRevision = input<number | null>(null);
   readonly selectedCommonVersion = input<CommonGraphBinding | null>(null);
+  readonly branchPublished = output<void>();
 
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
@@ -224,6 +283,23 @@ export class AqBranchReviewHistory {
   protected readonly questionPages = computed(() => surveyPages(this.detail()?.fields ?? []));
   protected readonly answers = signal(new Map<string, AnswerValue>());
   protected readonly result = signal<SnapshotPreview | null>(null);
+  protected readonly publishConfirmed = signal(false);
+  protected readonly reviewLayout = computed(() => {
+    const layout = this.result()?.branchSnapshot;
+    const fields = this.detail()?.fields;
+    return layout?.version === 1 && fields && layout.questions.length === fields.length &&
+      layout.questions.every((question, index) => question.fieldKey === fields[index].fieldKey) ? layout : null;
+  });
+  protected readonly publicationReview = computed(() => {
+    const preview = this.result();
+    const graph = this.selectedGraph();
+    const binding = this.binding();
+    const targetPath = this.targetPath();
+    const detail = this.detail();
+    if (!targetPath || !graph || !binding || !preview?.candidateSchemaDigest || !this.reviewLayout() ||
+        !detail || preview.graphVersionId !== graph.id || !this.matchesPreview(preview, detail.snapshot, binding)) return null;
+    return { targetPath, graph, binding, candidateSchemaDigest: preview.candidateSchemaDigest };
+  });
   protected readonly skippedSampleKey = computed(() => {
     const outcome = this.result();
     if (outcome?.error !== 'outsidePath') return null;
@@ -233,7 +309,7 @@ export class AqBranchReviewHistory {
     const skipped = this.detail()?.fields.filter(field => answers.has(field.fieldKey) && !reached.has(field.fieldKey)) ?? [];
     return skipped.find(field => field.fieldKey === outcome.fieldKey)?.fieldKey ?? skipped[0]?.fieldKey ?? null;
   });
-  protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | 'graphBound' | 'graphUnavailable' | null>(null);
+  protected readonly message = signal<'unavailable' | 'stale' | 'failed' | 'targetStale' | 'targetConflict' | 'graphBound' | 'graphUnavailable' | 'published' | null>(null);
 
   protected loadWhenOpened(event: Event): void {
     if (event.target instanceof HTMLDetailsElement && event.target.open && !this.attempted()) this.load();
@@ -382,7 +458,7 @@ export class AqBranchReviewHistory {
           if (new Set(fields.map(field => field.fieldKey)).size !== fields.length) this.message.set('targetConflict');
           else {
             this.selectedGraph.set(graph ?? null);
-            this.detail.set({ ...detail, fields });
+            this.detail.set({ ...detail, fields, commonFieldCount: detail.fields.length });
           }
         } else this.message.set('failed');
         this.pending.set(false);
@@ -396,6 +472,7 @@ export class AqBranchReviewHistory {
     this.selectedGraph.set(null);
     this.answers.set(new Map());
     this.result.set(null);
+    this.publishConfirmed.set(false);
     this.message.set(null);
   }
 
@@ -406,6 +483,7 @@ export class AqBranchReviewHistory {
     else answers.delete(key);
     this.answers.set(answers);
     this.result.set(null);
+    this.publishConfirmed.set(false);
   }
 
   protected clearSkippedSample(key: string): void {
@@ -415,6 +493,7 @@ export class AqBranchReviewHistory {
     answers.delete(key);
     this.answers.set(answers);
     this.result.set(null);
+    this.publishConfirmed.set(false);
   }
 
   protected preview(detail: SnapshotDetail): void {
@@ -422,6 +501,7 @@ export class AqBranchReviewHistory {
     this.pending.set(true);
     this.message.set(null);
     this.result.set(null);
+    this.publishConfirmed.set(false);
     const answers = [...this.answers()].map(([fieldKey, value]) => ({ fieldKey, value }));
     const targetPath = this.targetPath();
     const binding = this.binding();
@@ -450,6 +530,65 @@ export class AqBranchReviewHistory {
           this.fail(error);
         },
       });
+  }
+
+  protected publish(): void {
+    const review = this.publicationReview();
+    if (!review || this.pending() || !this.publishConfirmed()) return;
+    const { targetPath, graph, binding, candidateSchemaDigest } = review;
+    this.publishConfirmed.set(false);
+    this.pending.set(true);
+    this.message.set(null);
+    this.api.command<PublishedBranch>('POST', targetPath + '/branch-publication', {
+      binding,
+      branchGraphVersionId: graph.id,
+      snapshotDigest: graph.snapshotDigest,
+      candidateSchemaDigest,
+      confirmPublicPublication: true,
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: publication => {
+        this.pending.set(false);
+        this.closeSnapshot();
+        this.binding.set(null);
+        this.graphs.set(null);
+        if (!publication.id || publication.id === binding.publicationId || publication.targetVersionNo <= binding.targetVersionNo ||
+            publication.branchGraphVersionId !== graph.id || publication.schemaDigest !== candidateSchemaDigest) {
+          this.message.set('failed');
+          return;
+        }
+        this.message.set('published');
+        this.branchPublished.emit();
+      },
+      error: error => this.fail(error),
+    });
+  }
+
+  protected conditionText(fields: SurveyField[], condition: BranchTransition['condition']): string {
+    const labels = this.labels();
+    if (condition.kind !== 'comparison') {
+      return labels[condition.kind] + ' (' + condition.children.map(child => this.conditionText(fields, child)).join(' · ') + ')';
+    }
+    const field = fields.find(item => item.fieldKey === condition.fieldKey);
+    const operand = condition.operand;
+    const decimal = readBranchDecimal(operand);
+    const option = field?.options?.find(item => item.optionKey === operand);
+    const value = option?.labelTranslations?.[this.i18n.locale()] ?? option?.label ?? decimal?.decimal ??
+      (typeof operand === 'boolean' ? (operand ? labels.trueAnswer : labels.falseAnswer) : operand);
+    return [this.questionLabel(fields, condition.fieldKey), labels.comparisons[condition.comparison], value].filter(Boolean).join(' ');
+  }
+
+  protected destinationText(detail: SnapshotDetail, question: BranchQuestion, index: number): string {
+    if (question.fallback) return this.destinationLabel(detail.fields, question.fallback);
+    if (index + 1 === detail.fields.length) return this.labels().complete;
+    return index + 1 === detail.commonFieldCount ? this.labels().nextSupplement : this.labels().nextQuestion;
+  }
+
+  protected destinationLabel(fields: SurveyField[], destination: BranchTransition['destination']): string {
+    const labels = this.labels();
+    if (destination.kind === 'complete') return labels.complete;
+    if (destination.kind === 'question') return labels.goToQuestion + ' · ' + this.questionLabel(fields, destination.key);
+    const section = fields.find(field => field.constraints?.section?.sectionKey === destination.key)?.constraints?.section;
+    return labels.goToSection + ' · ' + (section?.labelTranslations?.[this.i18n.locale()] ?? section?.label ?? destination.key);
   }
 
   protected questionLabel(fields: SurveyField[], key?: string | null): string {

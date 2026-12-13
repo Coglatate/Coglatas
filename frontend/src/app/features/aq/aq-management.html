@@ -678,7 +678,8 @@
               ? (commonBranchDraft()?.revision ?? null) : null" />
         }
         @for (target of branchReviewTargets(); track target.id + '/' + target.version + '/' + target.formId) {
-          <app-aq-branch-review-history data-testid="aq-target-branch-review" [formId]="target.formId" [targetId]="target.id" />
+          <app-aq-branch-review-history data-testid="aq-target-branch-review" [formId]="target.formId"
+            [targetId]="target.id" (branchPublished)="onEventBranchPublished()" />
         }
         @if (commonBranchDraft(); as draft) {
           <app-aq-workspace-branch-preview [formId]="draft.formId" [revision]="draft.revision" [fields]="fields()"
