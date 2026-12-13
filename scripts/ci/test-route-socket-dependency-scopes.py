@@ -68,9 +68,20 @@ class SocketScopeTests(unittest.TestCase):
 
     def test_legacy_guard_covers_security_test_base_and_merge_queue(self):
         guard = (MODULE_PATH.parents[2] / ".github/workflows/legacy-name-guard.yml").read_text(encoding="utf-8")
-        self.assertIn("  pull_request:\n", guard)
-        self.assertIn("  merge_group:\n", guard)
-        self.assertIn("    branches: [main, SecurityTestImplimation]", guard)
+        # Only queue branches are excluded from push. Their exact SHA runs via merge_group.
+        triggers = guard.partition("\non:\n")[2].partition("\npermissions:\n")[0]
+        self.assertEqual(
+            [line for line in triggers.splitlines() if line.strip() and not line.lstrip().startswith("#")],
+            [
+                "  pull_request:",
+                "  push:",
+                "    branches-ignore: ['gh-readonly-queue/**']",
+                "    tags: ['**']",
+                "  merge_group:",
+                "    types: [checks_requested]",
+                "  workflow_dispatch:",
+            ],
+        )
 
     def test_irrelevant_or_empty_paths_fall_back_to_full(self):
         self.assertEqual(ROUTER.scopes_for_paths(["README.md"]), FULL)
