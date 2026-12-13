@@ -27,6 +27,9 @@
       <svg lucideCalendarDays aria-hidden="true"></svg>{{ text.events }}
     </a>
     <a routerLink="/aq/feedback">{{ text.feedback }}</a>
+    @if (currentWorkspace && canOpenCatalogue()) {
+      <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-templates']">{{ text.personalTemplates }}</a>
+    }
   </nav>
 
   <section class="forms-catalogue" aria-labelledby="forms-catalogue-title">

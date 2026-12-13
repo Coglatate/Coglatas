@@ -1,0 +1,137 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+
+import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { AqApi } from './aq-api';
+import { AqPersonalTemplates } from './aq-personal-templates';
+
+const actorId = DEFAULT_AUTH_SESSION.currentUser?.userId;
+const existing = { id: 'personal-template', title: 'My template', scope: 'personal', revision: 4 };
+const source = { id: 'source-form', title: 'Source form', state: 'published' };
+const version = { id: 'source-version', versionNo: 2 };
+const field = { fieldKey: 'q-1', label: 'Reviewed source question', type: 'text', required: true };
+
+function backend(path: string) {
+  switch (path) {
+    case 'forms/workspace-access': return of({ canOpenCatalogue: true });
+    case 'survey-templates': return of({ items: [existing, { ...existing, id: 'other', scope: 'workspace' }] });
+    case 'workspaces/workspace-a/survey-forms': return of({ items: [source] });
+    case 'workspaces/workspace-a/survey-forms/source-form': return of(source);
+    case 'forms/source-form/versions': return of({ items: [version] });
+    case 'forms/source-form/versions/source-version': return of({ ...version, fields: [field] });
+    default: throw new Error('Unexpected route ' + path);
+  }
+}
+
+function render(command = vi.fn(), read = vi.fn(backend)) {
+  const authorizationRevision = signal(0);
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: {
+        paramMap: of(convertToParamMap({ workspaceId: 'workspace-a' })),
+      } },
+      { provide: AuthSessionFacade, useValue: {
+        currentUser: () => DEFAULT_AUTH_SESSION.currentUser,
+        currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
+      } },
+      { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
+      { provide: RealtimeFacade, useValue: { authorizationRevision } },
+      { provide: WorkspaceSelectionFacade, useValue: {
+        selection: signal({ status: 'selected', workspaceId: 'workspace-a' }), transitionRevision: signal(0),
+      } },
+      { provide: AqApi, useValue: { read, command } },
+    ],
+  });
+  const fixture = TestBed.createComponent(AqPersonalTemplates);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const button = (label: string) => Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+    .find(button => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === label)!;
+  const click = (label: string) => {
+    button(label).click();
+    fixture.detectChanges();
+  };
+  const review = () => {
+    const select = root.querySelector<HTMLSelectElement>('select')!;
+    select.value = source.id;
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    click('Version 2');
+  };
+  const setTitle = (value: string) => {
+    const input = root.querySelector<HTMLInputElement>('input[required]')!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  return { authorizationRevision, fixture, root, button, click, review, setTitle };
+}
+
+describe('AQ personal template management', () => {
+  it('publishes a personal template from a reviewed immutable version', () => {
+    const command = vi.fn().mockReturnValue(of(existing));
+    const read = vi.fn(backend);
+    const { button, click, review, setTitle, root } = render(command, read);
+    expect(read).toHaveBeenCalledWith('survey-templates', { scopeType: 'personal', scopeId: actorId });
+    expect(root.querySelectorAll('.template').length).toBe(1);
+    click('New personal template');
+    expect(button('Publish template').disabled).toBe(true);
+    setTitle('My personal preset');
+    expect(button('Publish template').disabled).toBe(true);
+    review();
+    expect(root.textContent).toContain(field.label);
+    click('Publish template');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'survey-templates', {
+      expectedRevision: 0, source: { formId: source.id, versionId: version.id }, title: 'My personal preset',
+      owner: { scopeType: 'personal', scopeId: actorId },
+    });
+    expect(root.textContent).toContain('Template published.');
+  });
+
+  it('publishes a new version against only the reviewed template revision', () => {
+    const command = vi.fn().mockReturnValue(of({ ...existing, revision: 5 }));
+    const { click, review } = render(command);
+    click('Publish new version · My template');
+    review();
+    click('Publish new version');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'survey-templates/personal-template/versions', {
+      expectedRevision: 4, source: { formId: source.id, versionId: version.id }, title: existing.title,
+    });
+  });
+
+  it('requires retirement confirmation and reloads after a revision conflict', () => {
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const read = vi.fn(backend);
+    const { click, root } = render(command, read);
+    click('Retire · My template');
+    expect(command).not.toHaveBeenCalled();
+    click('Confirm retirement');
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'survey-templates/personal-template/retire', { expectedRevision: 4 });
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('The template changed');
+    expect(root.querySelector('#retire-template-title')).toBeNull();
+  });
+
+  it('drops pending write messages after authorization invalidation', () => {
+    const pending = new Subject<typeof existing>();
+    const read = vi.fn(backend);
+    const { authorizationRevision, click, fixture, root } = render(vi.fn().mockReturnValue(pending), read);
+    click('Retire · My template');
+    click('Confirm retirement');
+    read.mockReturnValueOnce(of({ canOpenCatalogue: false }));
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    pending.next(existing);
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Personal templates are unavailable');
+    expect(root.textContent).not.toContain(existing.title);
+    expect(root.textContent).not.toContain('Template retired');
+  });
+});

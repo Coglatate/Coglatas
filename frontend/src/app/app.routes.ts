@@ -160,6 +160,11 @@ export const routes: Routes = [
           ).then((m) => m.WorkspaceResearchQuickCreatePageComponent)
       },
       {
+        path: 'workspaces/:workspaceId/survey-templates',
+        canActivate: [workspaceContextGuard],
+        loadComponent: () => import('./features/aq/aq-personal-templates').then(module => module.AqPersonalTemplates),
+      },
+      {
         path: 'workspaces/:workspaceId/survey-forms/new',
         canActivate: [workspaceContextGuard],
         loadComponent: () => import('./features/aq/aq-survey-creation').then(module => module.AqSurveyCreation),
