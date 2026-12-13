@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(91, operations.Length);
+        Assert.Equal(92, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -59,6 +59,7 @@ public sealed class AqManagementOpenApiTests
         Assert.True(workspacePublicationData.TryGetProperty("formVersionId", out _));
         Assert.True(workspacePublicationData.TryGetProperty("versionNo", out _));
         Assert.True(workspacePublicationData.TryGetProperty("receptionOpen", out _));
+        Assert.True(workspacePublicationData.TryGetProperty("hasActivePublicCode", out _));
         var publishWorkspace = workspacePublication.GetProperty("put");
         Assert.True(publishWorkspace.GetProperty("responses").TryGetProperty("409", out _));
         var publishWorkspaceRequest = JsonSchema(root, publishWorkspace.GetProperty("requestBody"));
@@ -67,6 +68,10 @@ public sealed class AqManagementOpenApiTests
         var reception = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/reception").GetProperty("patch");
         Assert.True(reception.GetProperty("responses").TryGetProperty("409", out _));
         Assert.True(JsonSchema(root, reception.GetProperty("requestBody")).TryGetProperty("receptionOpen", out _));
+        var workspaceHistory = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/history").GetProperty("get");
+        var workspaceHistoryData = EnvelopeData(root, workspaceHistory.GetProperty("responses"), "200");
+        Assert.True(workspaceHistoryData.TryGetProperty("items", out _));
+        Assert.True(workspaceHistoryData.TryGetProperty("nextCursor", out _));
 
         var cataloguePath = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/response-catalogue");
         var catalogue = EnvelopeData(root, cataloguePath.GetProperty("get").GetProperty("responses"), "200");

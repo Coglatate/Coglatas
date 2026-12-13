@@ -8,6 +8,7 @@ import { AqQrShare } from './aq-qr-share';
 import { AQ_FEEDBACK_DETAIL_COPY } from './aq-feedback-detail-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AqWorkspacePublicationHistory } from './aq-workspace-publication-history';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
 interface Publication {
@@ -80,7 +81,7 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-publication',
-  imports: [AqQrShare, AqQuestionSummaryCard, AqWorkspaceSurveyExport],
+  imports: [AqQrShare, AqQuestionSummaryCard, AqWorkspaceSurveyExport, AqWorkspacePublicationHistory],
   styleUrls: ['./aq-page.css', './aq-workspace-publication.css'],
   template: `
     <section class="aq-page aq-panel aq-workspace-publication" [attr.aria-label]="labels().heading">
@@ -159,6 +160,9 @@ const copy = {
         }
         @if (showShare() && current.hasActivePublicCode && !failed()) {
           <app-aq-qr-share [workspaceSurveyId]="formId()" [programRevision]="current.versionNo" [suspended]="busy()" />
+        }
+        @if (!failed()) {
+          <app-aq-workspace-publication-history [formId]="formId()" [revision]="current.versionNo" [versions]="versions()" />
         }
         @if (resultsBusy()) { <p role="status">{{ labels().loading }}</p> }
         @if (resultsFailed()) { <p role="alert">{{ labels().resultsFailed }}</p> }
