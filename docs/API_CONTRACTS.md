@@ -1505,6 +1505,12 @@ caller needs current survey management authority for the target and current
 Files download authority for a direct attachment in the target's Workspace.
 Unavailable files, versions and resources use the standard concealed response.
 
+`GET /api/v1/core/forms/{formId}/design-image-candidates/{fileObjectId}/versions/{versionId}`
+provides the same transient preview for a Survey owned directly by a Workspace.
+The current actor needs Form editor authority and Files download authority for
+the selected version's direct Workspace attachment. Archived Forms and Forms
+owned by a Group or Project are outside this route.
+
 The private, non-cacheable attachment accepts PNG or JPEG metadata and
 checks the signature, stored length and existing content hash against at
 most 2 MiB of bytes. Clients must decode, bound the dimensions and normalize

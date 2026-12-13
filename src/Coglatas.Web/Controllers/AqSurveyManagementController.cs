@@ -1,4 +1,5 @@
 using Coglatas.Application.Common;
+using Coglatas.Application.Files;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Web.Models;
@@ -244,6 +245,12 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> CommonQuestionDraft(Guid formId, CancellationToken ct) =>
         Respond(await service.GetQuestionDraftAsync(formId, false, ct));
 
+    [HttpGet("forms/{formId:guid}/design-image-candidates/{fileObjectId:guid}/versions/{versionId:guid}")]
+    [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/jpeg")]
+    public async Task<IActionResult> WorkspaceSurveyDesignImageCandidate(
+        Guid formId, Guid fileObjectId, Guid versionId, CancellationToken ct) =>
+        DesignImageCandidate(await service.ReadWorkspaceSurveyDesignImageCandidateAsync(formId, fileObjectId, versionId, ct));
+
     [HttpPost("forms/{formId:guid}/question-draft/branch-preview")]
     [ProducesResponseType<ApiSuccessEnvelope<AqBranchPreview>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -465,9 +472,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("survey-targets/{targetId:guid}/design-image-candidates/{fileObjectId:guid}/versions/{versionId:guid}")]
     [ProducesResponseType<Stream>(StatusCodes.Status200OK, "image/png", "image/jpeg")]
     public async Task<IActionResult> TargetDesignImageCandidate(Guid targetId, Guid fileObjectId, Guid versionId,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        DesignImageCandidate(await service.ReadTargetDesignImageCandidateAsync(targetId, fileObjectId, versionId, ct));
+
+    private IActionResult DesignImageCandidate(Result<FileImageCandidate> result)
     {
-        var result = await service.ReadTargetDesignImageCandidateAsync(targetId, fileObjectId, versionId, ct);
         if (!result.IsSuccess)
             return Respond(result);
 
