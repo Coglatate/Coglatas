@@ -37,3 +37,18 @@ cover the success and fail-closed paths.
 A green job does not establish school/pilot/production approval, numerical
 performance, physical device/QR testing or complete extension acceptance.
 RELEASE_NO_GO.
+
+## Forms UI integration and source identity
+
+The actor-replacement consumer checks the producer merge tree against the
+reviewed PR head tree before running any browser case. When the integration
+branch has moved, synchronize the feature branch, rerun the checks on the new
+PR revision, and retain the previous admission receipt as incomplete.
+
+For the Forms branching designer, run 49090759655 attempt 1 used producer
+`d42d7b10519d253dc0e5fd4260b87f3600d2cad0` with tree
+`238a19356909cf9c032b191fcef767982f546eac`. Its reviewed head was
+`b2d78e949fd1b6b3dfe3312cc8482638a3493194` with tree
+`a7f3d06cb739b6e771f167d22f5fb61ff0a65794`. The actor receipt reports
+`INCOMPLETE / ADMISSION`. The basic and cross-Tenant profiles from that run
+have their own receipts. They provide no actor-replacement acceptance.

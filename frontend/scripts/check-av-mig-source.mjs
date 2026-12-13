@@ -19,7 +19,8 @@ const aqWebScreens = {
   '/aq/surveys/:code': 'AqPublicSurvey',
   '/workspaces/:workspaceId/survey-forms': 'AqWorkspaceSurveys',
   '/workspaces/:workspaceId/survey-forms/:formId/edit': 'AqWorkspaceSurveys',
-  '/workspaces/:workspaceId/survey-forms/new': 'AqWorkspaceSurveys',
+  '/workspaces/:workspaceId/survey-forms/new': 'AqSurveyCreation',
+  '/workspaces/:workspaceId/survey-templates': 'AqPersonalTemplates',
 };
 
 const isPathInside = (baseDir, targetPath) => {
@@ -351,7 +352,8 @@ export class SourceInventory {
       assert.equal(route.kind, 'screen', `${route.path}: AQ Web route kind drift`);
       assert.equal(route.component, aqWebScreens[route.path], `${route.path}: AQ Web component role drift`);
       const publicRoute = route.path === '/aq/events/:code' || route.path === '/aq/surveys/:code';
-      const workspaceRoute = route.path === '/workspaces/:workspaceId/survey-forms' || route.path.startsWith('/workspaces/:workspaceId/survey-forms/');
+      const workspaceRoute = route.path === '/workspaces/:workspaceId/survey-templates' ||
+        route.path === '/workspaces/:workspaceId/survey-forms' || route.path.startsWith('/workspaces/:workspaceId/survey-forms/');
       assert.equal(route.access, publicRoute ? 'public' : workspaceRoute ? 'workspace' : 'signed-in', `${route.path}: AQ Web access drift`);
       SourceInventory.unique(route.stateOwners, `${route.path} AQ Web owners`);
       for (const owner of route.stateOwners) { assert.ok(owners.has(owner), `${route.path}: unknown AQ Web owner ${owner}`); }
