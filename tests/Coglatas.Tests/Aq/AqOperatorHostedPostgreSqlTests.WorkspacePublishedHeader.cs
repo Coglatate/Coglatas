@@ -131,7 +131,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(source.Digest, historical.SourceContentSha256);
             });
 
-    internal static async Task<(Guid Id, string Digest)> UploadWorkspaceHeaderAsync(AdmissionHost host)
+    internal static Task<(Guid Id, string Digest)> UploadWorkspaceHeaderAsync(AdmissionHost host) =>
+        UploadWorkspaceHeaderAsync(host.Client, host.Workspace.Id);
+
+    internal static async Task<(Guid Id, string Digest)> UploadWorkspaceHeaderAsync(HttpClient client, Guid workspaceId)
     {
         using var bitmap = new SKBitmap(16, 8);
         bitmap.Erase(SKColors.SteelBlue);
@@ -139,13 +142,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         var bytes = encoded.ToArray();
         using var upload = new MultipartFormDataContent();
         upload.Add(new StringContent("Workspace"), "OwnerType");
-        upload.Add(new StringContent(host.Workspace.Id.ToString("D")), "OwnerId");
+        upload.Add(new StringContent(workspaceId.ToString("D")), "OwnerId");
         using var content = new ByteArrayContent(bytes);
         content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         upload.Add(content, "File", "synthetic-header.png");
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/files") { Content = upload };
-        request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(host.Client));
-        using var response = await host.Client.SendAsync(request);
+        request.Headers.Add(SecurityOptions.CsrfHeaderName, await ReadCsrfAsync(client));
+        using var response = await client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
         using var receipt = System.Text.Json.JsonDocument.Parse(body);
