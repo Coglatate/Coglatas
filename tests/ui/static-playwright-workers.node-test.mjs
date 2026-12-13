@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { staticPlaywrightWorkerArgs } from './static-playwright-workers.mjs';
+import { evidenceProjects, settingsFromConfig } from './frontend-execution-evidence.mjs';
 
 const hostedStatic = Object.freeze({
   CI: 'true',
@@ -20,6 +21,20 @@ test('exact prebuilt CI static suite uses only a bounded two-worker override', (
     COGLATAS_STATIC_PLAYWRIGHT_WORKERS: '2',
   });
   assert.ok(argv.every((arg) => arg.startsWith('--workers=')));
+});
+
+test('hosted evidence keeps the same worker settings for discovery and execution', () => {
+  const config = {
+    workers: 1,
+    fullyParallel: true,
+    projects: evidenceProjects.map(name => ({ name, retries: 2, repeatEach: 1 })),
+  };
+  assert.equal(settingsFromConfig(config).workers, 1);
+  assert.throws(() => settingsFromConfig({ ...config, workers: 2 }), /evidence is invalid/);
+  const args = staticPlaywrightWorkerArgs({ ...hostedStatic, COGLATAS_FRONTEND_EXECUTION_EVIDENCE: '1' });
+  assert.deepEqual(args, []);
+  assert.deepEqual(staticPlaywrightWorkerArgs({ ...hostedStatic, COGLATAS_FRONTEND_EXECUTION_EVIDENCE: '0' }),
+    ['--workers=2']);
 });
 
 test('default and unknown worker values fail closed to project-wide single worker', () => {
