@@ -1,3 +1,15 @@
+.aq-display-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+
+.aq-display-controls app-aq-public-language {
+  margin-block-end: 0;
+}
+
 .aq-response-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
