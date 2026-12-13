@@ -20,6 +20,9 @@ public interface IAqSurveyManagementStore
         Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<AqWorkspaceCataloguePublication>> ReadWorkspacePublicationStatesAsync(
+        Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken);
+
     Task<bool> AnyAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken)
         where T : Entity, ITenantEntity;
 
@@ -83,6 +86,7 @@ public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
     string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue);
+public sealed record AqWorkspaceCataloguePublication(Guid FormId, bool HasActivePublicCode, WorkspaceSurveyReceptionState Reception);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null,
@@ -90,7 +94,9 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEditPublishedMetadata = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CreatedByCurrentActor = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAtUtc = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAtUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkspacePublicationState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadWorkspaceResponses = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
