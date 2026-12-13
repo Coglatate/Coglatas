@@ -485,6 +485,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
   test.setTimeout(75_000);
   const title = `Synthetic Workspace types ${randomUUID()}`;
   const firstUse = testInfo.project.name === 'chromium-mobile-viewport';
+  let createdWorkspaceId: string | undefined;
   if (firstUse) {
     // The isolated basic profile provisions this owner through application startup.
     // The other browser retains coverage for the separately provisioned operator.
@@ -495,6 +496,15 @@ test('authors and publishes all seven Workspace survey question types', async ({
     await page.getByTestId('login-email').fill(email);
     await page.getByTestId('login-password').fill(password);
     await page.getByTestId('login-submit').click();
+    await page.getByTestId('create-workspace-action').click();
+    const workspaceName = `AQ first use ${randomUUID()}`;
+    await page.getByTestId('workspace-create-name').fill(workspaceName);
+    const creation = observe(page, 'POST', '/api/workspaces');
+    await page.getByRole('dialog').locator('button[type=submit]').click();
+    const created = await readData<{ id: string; name: string }>(await creation, 201);
+    expect(created.name).toBe(workspaceName);
+    createdWorkspaceId = created.id;
+    await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
   } else {
     await loginViaApi(page.request, credentials('SYNTHETIC'));
     await page.goto('/app/workspaces');
@@ -503,7 +513,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
 
   const workspace = page.getByTestId('aq-forms-workspace');
-  const [workspaceId] = await workspace.selectOption(firstUse ? { label: 'Default Workspace' } : fixture('WORKSPACE_ID'));
+  const [workspaceId] = await workspace.selectOption(createdWorkspaceId ?? fixture('WORKSPACE_ID'));
   expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/i);
   const catalogue = page.getByTestId('aq-open-catalogue');
   if (firstUse) {
@@ -693,4 +703,46 @@ test('creates independent Workspace drafts from the standard template version', 
   await openEditor(secondTitle);
   await expect(firstQuestion).toHaveValue(original);
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
+});
+
+test('creates a Workspace and Project through the signed-in first-use UI', async ({ page }) => {
+  const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
+  const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
+  if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+
+  await page.goto('/app/login');
+  await page.getByTestId('login-email').fill(email);
+  await page.getByTestId('login-password').fill(password);
+  await page.getByTestId('login-submit').click();
+
+  const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
+  await page.getByTestId('create-workspace-action').click();
+  await page.getByTestId('workspace-create-name').fill(workspaceName);
+  const workspaceCreation = observe(page, 'POST', '/api/workspaces');
+  await page.getByRole('dialog').locator('button[type=submit]').click();
+  const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
+  expect(workspace.name).toBe(workspaceName);
+  await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
+  const switcher = page.getByTestId('workspace-switcher');
+  await switcher.selectOption(workspace.id);
+  await expect(switcher).toHaveValue(workspace.id);
+
+  await page.goto('/app/projects');
+  const projectPath = `/api/workspaces/${workspace.id}/projects`;
+  const optionsRead = observe(page, 'GET', projectPath + '/create-options');
+  await page.getByTestId('projects-create-project').click();
+  expect(await readData<{ workspaceId: string; canCreateUngrouped: boolean }>(await optionsRead, 200))
+    .toMatchObject({ workspaceId: workspace.id, canCreateUngrouped: true });
+
+  const projectTitle = `AQ first-use Project ${randomUUID()}`;
+  const dialog = page.getByRole('dialog');
+  const form = dialog.getByTestId('project-create-form');
+  await form.getByTestId('project-create-title').fill(projectTitle);
+  const projectCreation = observe(page, 'POST', projectPath);
+  await dialog.locator('button[form="project-create-form"]').click();
+  const project = await readData<{ id: string; workspaceId: string; title: string }>(await projectCreation, 201);
+  expect(project).toMatchObject({ workspaceId: workspace.id, title: projectTitle });
+  expect(project.id).toMatch(/^[0-9a-f-]{36}$/i);
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(new RegExp('/projects/' + project.id + '(?:[/?#]|$)'));
 });
