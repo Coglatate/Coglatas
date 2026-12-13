@@ -484,6 +484,7 @@ test('renders pinned public sections and distributes the authorized target QR', 
 test('authors and publishes all seven Workspace survey question types', async ({ page }, testInfo) => {
   test.setTimeout(75_000);
   const title = `Synthetic Workspace types ${randomUUID()}`;
+  const initialTitle = title + ' draft';
   const firstUse = testInfo.project.name === 'chromium-mobile-viewport';
   if (firstUse) {
     // The isolated basic profile provisions this owner through application startup.
@@ -531,10 +532,22 @@ test('authors and publishes all seven Workspace survey question types', async ({
   await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspaceId}/survey-forms`);
   await catalogue.click();
   await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);
-  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+  await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(initialTitle);
   const creating = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
   const { id } = await readData<{ id: string }>(await creating, 201);
+  await page.getByRole('button', { name: `下書きの詳細を編集 · ${initialTitle}`, exact: true }).click();
+  const details = page.locator('li form').filter({
+    has: page.getByRole('button', { name: '下書きの詳細を保存', exact: true }),
+  });
+  const description = 'Synthetic survey description';
+  await details.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+  await details.getByRole('textbox', { name: '説明（任意）', exact: true }).fill(description);
+  const savingDetails = observe(page, 'PATCH', `${formPath}/${id}/metadata`);
+  await details.getByRole('button', { name: '下書きの詳細を保存', exact: true }).click();
+  expect(await readData<{ id: string; title: string; description: string }>(await savingDetails, 200))
+    .toMatchObject({ id, title, description });
+  await expect(page.getByText(description, { exact: true })).toBeVisible();
   const openEditor = () => page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
   await openEditor();
 
