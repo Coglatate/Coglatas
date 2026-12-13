@@ -64,7 +64,8 @@ export class AqWorkspaceSurveyExport {
   protected request(): void {
     if (this.busy() || (this.status() && !this.terminal())) return;
     this.grantKey = undefined;
-    const key = this.creationKey ??= createCryptographicUuid();
+    this.creationKey ??= createCryptographicUuid();
+    const key = this.creationKey;
     this.run(this.api.command<ExportStatus & { execution?: string }>(
       'POST', this.path() + '?versionId=' + aqSegment(this.versionId()),
       { mode: 'aggregate', columns: ['questionLabel', 'responseCount', 'choiceLabel', 'choiceCount'] }, key,
@@ -93,7 +94,8 @@ export class AqWorkspaceSurveyExport {
     const status = this.status();
     if (status?.state !== 'ready' || this.busy()) return;
     const path = this.exportPath(status.exportRequestId) + '/download-grants';
-    const key = this.grantKey ??= createCryptographicUuid();
+    this.grantKey ??= createCryptographicUuid();
+    const key = this.grantKey;
     this.run(this.api.command<{ grantId: string; expiresAt: string }>('POST', path, {}, key).pipe(
       switchMap(grant => {
         const expires = Date.parse(grant?.expiresAt);

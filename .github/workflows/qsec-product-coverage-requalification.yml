@@ -8,6 +8,8 @@ on:
     branches: ["migration/qsec-mig-main-reconciliation-20261212"]
     paths:
       - ".github/workflows/qsec-product-coverage-requalification.yml"
+      - "scripts/ci/test-product-coverage-evidence.py"
+      - "scripts/ci/verify_product_coverage_evidence.py"
 
 concurrency:
   group: qsec-product-coverage-${{ github.ref }}

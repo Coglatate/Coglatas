@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "status": "EXACT_CANDIDATE_COHORT_CORRECTED_HOSTED_REQUALIFICATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-13",
+  "sourceSha": "1d7712d808da40bc522eb4bc82474467ea9189b6",
+  "treeSha": "44e340df689eb5cf17da081d65764766cbc42683",
+  "baseSha": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+  "qualification": {
+    "runId": 49120600036,
+    "passedJobs": 7,
+    "failedJobs": 1,
+    "failedLane": "Exact Main frontend lint control",
+    "ordinaryAngular": {
+      "jobId": 151100799175,
+      "sourceSha": "1d7712d808da40bc522eb4bc82474467ea9189b6",
+      "passedFiles": 201,
+      "passedTests": 2686
+    },
+    "toolingControls": "SUCCESS"
+  },
+  "priorCohort": {
+    "expectedFiles": 201,
+    "expectedTests": 2684,
+    "observedPriorCandidate": "39c15bf082fe3a7411351193bae6a9888f7fd2b8",
+    "priorMainRun": 49111763819,
+    "limitation": "Prior Main log also reported 2684; actual exact reconciled candidate ordinary run reports 2686. Two new parameterized CSV grant regression cases are present. Cause of prior Main discrepancy not independently established."
+  },
+  "reviewedCohort": {
+    "files": 201,
+    "tests": 2686,
+    "actualInstrumented": "PENDING_AT_READBACK",
+    "priorReplayRun": 49120599663,
+    "priorReplayWindows": "SUCCESS",
+    "priorReplayLinux": "IN_PROGRESS_AT_READBACK",
+    "failClosedCountCheckRetained": true,
+    "canonicalReplayParityVerified": true,
+    "oldCountRejected": true
+  },
+  "lint": {
+    "candidate": {
+      "runId": 49120600028,
+      "artifactId": 16679046847,
+      "archiveSha256": "118c90d880e9074ef84fcfe35841ee99e9e3dcd7feacf1d936d2b9ef6f5212f9",
+      "eslint": 97320,
+      "stylelint": 3026,
+      "overCeilingRules": 136
+    },
+    "main": {
+      "runId": 49120600036,
+      "artifactId": 16678179410,
+      "archiveSha256": "498681b3f95edfecffd13bb817e478b4336cd36b2c18423ef945589f77298246",
+      "eslint": 97422,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "archiveHashesAndNativeRowsVerified": true,
+    "ruleUnion": 201,
+    "increasedRules": 0,
+    "ceilingMismatches": 0,
+    "absoluteStatus": "FAIL",
+    "plannedCorrections": [
+      {
+        "rule": "@angular-eslint/use-lifecycle-interface",
+        "count": 1
+      },
+      {
+        "rule": "no-multi-assign",
+        "count": 2
+      },
+      {
+        "rule": "@typescript-eslint/no-unnecessary-type-arguments",
+        "count": 1
+      }
+    ],
+    "newHeadMeasured": "PENDING"
+  },
+  "sdk": {
+    "artifactId": 16678709380,
+    "archiveSha256": "0956d8fdd97033052fb34e37c84279bb4634d35cddf8fd09de98b5dead857fe1",
+    "receiptSha256": "75ac5985739238fddb5bf509ceb54e1d030a61a116a326313486cb9434579d3b",
+    "archiveAndReceiptVerified": true,
+    "sourceProjects": 5,
+    "trackedSourceCsFiles": 949,
+    "trackedCompiledCsFiles": 949,
+    "diagnostics": 701,
+    "securityDescriptors": 475,
+    "securityDiagnostics": 8,
+    "securitySuppressedDiagnostics": 0,
+    "warningDisposition": "NOT_EVALUATED"
+  },
+  "duplication": {
+    "artifactId": 16678738232,
+    "archiveSha256": "d9f27ea154d794452e0ab7a29f0c4afef9545c6679844bae2096ab33da706eb3",
+    "sourceSha": "1d7712d808da40bc522eb4bc82474467ea9189b6",
+    "baseSha": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+    "changedRepeatedNonblankLinesByFamily": {
+      "csharp": 0,
+      "css": 0,
+      "html": 0,
+      "javascript": 0,
+      "python": 0,
+      "scss": 0,
+      "typescript": 0
+    },
+    "csharpChangedSubject": false,
+    "metric": "EXACT_REPEATED_NONBLANK_PHYSICAL_LINES",
+    "qualityStatus": "NOT_EVALUATED"
+  },
+  "validation": {
+    "localFullSuite": "NOT_EXECUTED",
+    "hostedNewHead": "PENDING"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO",
+  "pythonProductCoverageTarget": false
+}

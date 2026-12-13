@@ -50,7 +50,7 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
         replay = (root / ".github/workflows/qsec-product-coverage-requalification.yml").read_text(encoding="utf-8")
         substitutions = (
             ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
-            ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"", 1),
+            ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"\n      - \"scripts/ci/test-product-coverage-evidence.py\"\n      - \"scripts/ci/verify_product_coverage_evidence.py\"", 1),
             ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
             ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"ce373e03143a2d8c5fa372bb6aff8d2ac9e089da\"", 1),
             ("# Product-only evidence; not a required gate or release authorization.",
@@ -63,25 +63,25 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
         self.assertEqual(replay, canonical)
 
     def test_audited_angular_cohort(self):
-        log = "\x1b[32m Test Files  201 passed (201)\x1b[0m\n      Tests  2684 passed (2684)\n"
-        self.assertEqual(angular_counts(log), {"passedFiles": 201, "passedTests": 2684})
+        log = "\x1b[32m Test Files  201 passed (201)\x1b[0m\n      Tests  2686 passed (2686)\n"
+        self.assertEqual(angular_counts(log), {"passedFiles": 201, "passedTests": 2686})
 
     def test_refuse_empty_skipped_or_wrong_cohort(self):
-        for log in ("", "Test Files 201 passed (201)\nTests 2683 passed | 1 skipped (2684)\n",
+        for log in ("", "Test Files 201 passed (201)\nTests 2685 passed | 1 skipped (2686)\n",
                     "Test Files 1 passed (1)\nTests 1 passed (1)\n",
                     "Test Files 176 passed (176)\nTests 2361 passed (2361)\n",
                     "Test Files 196 passed (196)\nTests 2650 passed (2650)\n",
-                    "Test Files 200 passed (200)\nTests 2684 passed (2684)\n",
-                    "Test Files 202 passed (202)\nTests 2684 passed (2684)\n",
-                    "Test Files 201 passed (201)\nTests 2682 passed (2682)\n",
-                    "Test Files 201 passed (201)\nTests 2685 passed (2685)\n"):
+                    "Test Files 200 passed (200)\nTests 2686 passed (2686)\n",
+                    "Test Files 202 passed (202)\nTests 2686 passed (2686)\n",
+                    "Test Files 201 passed (201)\nTests 2684 passed (2684)\n",
+                    "Test Files 201 passed (201)\nTests 2687 passed (2687)\n"):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 angular_counts(log)
 
     def test_angular_duplicate_or_nonpassing_summary_refused(self):
-        log = "Test Files 201 passed (201)\nTests 2684 passed (2684)\n"
+        log = "Test Files 201 passed (201)\nTests 2686 passed (2686)\n"
         for extra in ("Tests 1 failed (1)\n", "Test Files 1 passed (1)\n",
-                      "Tests 2684 passed (2684)\n", "Tests 2683 passed | 1 skipped (2684)\n"):
+                      "Tests 2686 passed (2686)\n", "Tests 2685 passed | 1 skipped (2686)\n"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 angular_counts(log + extra)
 

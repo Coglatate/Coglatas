@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, type OnInit, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, Observable, of, throwIfEmpty } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -119,7 +119,7 @@ const copy = {
     </section>
   `,
 })
-export class AqWorkspacePublication {
+export class AqWorkspacePublication implements OnInit {
   readonly formId = input.required<string>();
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);

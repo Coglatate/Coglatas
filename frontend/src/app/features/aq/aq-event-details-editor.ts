@@ -52,7 +52,7 @@ function utcInput(value: string | undefined): string {
 })
 export class AqEventDetailsEditor {
   readonly event = input.required<AqEventScope>();
-  readonly saved = output<void>();
+  readonly saved = output();
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
