@@ -15,9 +15,7 @@ async function read<T>(response: Response | APIResponse, status: number): Promis
   return (await response.json() as { data: T }).data;
 }
 
-test('publishes and runs a Workspace Survey through the public response and CSV lifecycle', async ({ page, browser }, testInfo) => {
-  test.setTimeout(90_000);
-  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+async function provisionWorkspace(page: Page, checkpoint: (description: string) => void, capabilities: readonly string[]) {
   checkpoint('authenticate');
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
@@ -44,13 +42,21 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByTestId('workspace-switcher').selectOption(workspace.id);
 
   checkpoint('grant-operator');
-  // Provision the synthetic owner's Workspace capabilities before using the Forms UI.
-  for (const capabilityKey of ['survey.questions.edit', 'survey.manage', 'feedback.read.managed', 'feedback.export.aggregate']) {
+  for (const capabilityKey of capabilities) {
     const granting = await csrfAwareRequest(page.request, 'POST', '/api/tenant/capability-grants', {
       data: { subjectUserId: userId, capabilityKey, scopeType: 1, scopeId: workspace.id, expiresAt: null },
     });
     expect(await read(granting, 200)).toMatchObject({ capabilityKey, scopeId: workspace.id });
   }
+  return workspace;
+}
+
+test('publishes and runs a Workspace Survey through the public response and CSV lifecycle', async ({ page, browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  const workspace = await provisionWorkspace(page, checkpoint, [
+    'survey.questions.edit', 'survey.manage', 'feedback.read.managed', 'feedback.export.aggregate',
+  ]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   checkpoint('open-forms');
   await page.getByTestId('mobile-nav-toggle').click();
@@ -217,5 +223,95 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
   } finally {
     await Promise.all([guest.close(), lateGuest.close()]);
+  }
+});
+
+test('follows published conditional Workspace Survey routes and drops abandoned answers', async ({ page, browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  const workspace = await provisionWorkspace(page, checkpoint, ['survey.questions.edit', 'survey.manage']);
+  const write = async <T>(method: string, path: string, data: unknown, status = 200) =>
+    read<T>(await csrfAwareRequest(page.request, method, path, { data }), status);
+
+  checkpoint('publish-branch-version');
+  const form = await write<{ id: string; versionNo: number }>('POST', forms, {
+    owner: { scopeType: 'workspace', scopeId: workspace.id }, purpose: 'survey', title: 'Synthetic conditional paths',
+  }, 201);
+  const formPath = `${forms}/${form.id}`;
+  const fields = [
+    { fieldKey: 'path', label: 'Choose a route', type: 'singleChoice', required: true, options: [
+      { optionKey: 'short', label: 'Short route' }, { optionKey: 'long', label: 'Long route' },
+    ] },
+    { fieldKey: 'detail', label: 'Route details', type: 'text', required: true },
+    { fieldKey: 'final', label: 'Final note', type: 'text', required: true },
+  ];
+  const draft = await write<{ revision: number }>('PUT', formPath + '/question-draft', {
+    expectedVersionNo: 0, fields, branch: { rules: [{
+      fieldKey: 'path',
+      transitions: [{
+        condition: { kind: 'comparison', fieldKey: 'path', comparison: 'equal', operand: 'short' },
+        destination: { kind: 'question', key: 'final' },
+      }],
+    }] },
+  });
+  const version = await write<{ id: string }>('POST', formPath + '/versions', {
+    expectedVersionNo: form.versionNo, action: 'publish', expectedDraftRevision: draft.revision,
+  }, 201);
+  const publicationPath = formPath + '/workspace-publication';
+  const publication = await write<{ versionNo: number }>('PUT', publicationPath, {
+    formVersionId: version.id, expectedVersionNo: 0,
+  });
+  const { entryRef } = await write<{ entryRef: string }>('POST', publicationPath + '/public-code/rotate', {
+    expectedVersionNo: publication.versionNo,
+  });
+
+  const url = new URL(`/app/aq/surveys/${entryRef}`, page.url());
+  const submissionPath = `/api/v1/public/surveys/${entryRef}/submissions`;
+  const long = await browser.newPage({ locale: 'ja-JP' });
+  const changed = await browser.newPage({ locale: 'ja-JP' });
+  const next = (guest: Page) => guest.getByRole('button', { name: '次のページ', exact: true }).click();
+  const previous = (guest: Page) => guest.getByRole('button', { name: '前のページ', exact: true }).click();
+  const submit = async (guest: Page, expectedKeys: readonly string[]) => {
+    const submitting = responseFor(guest, 'POST', submissionPath);
+    await guest.getByRole('button', { name: '送信', exact: true }).click();
+    const response = await submitting;
+    const body = response.request().postDataJSON() as { answers: { fieldKey: string }[] };
+    expect(body.answers.map(answer => answer.fieldKey)).toEqual(expectedKeys);
+    expect(await read(response, 201)).toMatchObject({ accepted: true });
+  };
+
+  try {
+    checkpoint('complete-long-branch');
+    await long.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await long.getByRole('radio', { name: 'Long route', exact: true }).check();
+    await next(long);
+    const required = long.getByRole('textbox', { name: 'Route details', exact: true });
+    await expect(required).toBeVisible();
+    await next(long);
+    await expect(required).toBeVisible();
+    await expect(long.getByRole('textbox', { name: 'Final note', exact: true })).toHaveCount(0);
+    await required.fill('Details on the active branch');
+    await next(long);
+    await long.getByRole('textbox', { name: 'Final note', exact: true }).fill('Completed long route');
+    await submit(long, ['path', 'detail', 'final']);
+
+    checkpoint('change-path-and-complete-short-branch');
+    await changed.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await changed.getByRole('radio', { name: 'Long route', exact: true }).check();
+    await next(changed);
+    await changed.getByRole('textbox', { name: 'Route details', exact: true }).fill('Abandoned branch answer');
+    await previous(changed);
+    await changed.getByRole('radio', { name: 'Short route', exact: true }).check();
+    await next(changed);
+    await expect(changed.getByRole('textbox', { name: 'Route details', exact: true })).toHaveCount(0);
+    const final = changed.getByRole('textbox', { name: 'Final note', exact: true });
+    await expect(final).toBeVisible();
+    await previous(changed);
+    await expect(changed.getByRole('radio', { name: 'Short route', exact: true })).toBeChecked();
+    await next(changed);
+    await final.fill('Completed short route');
+    await submit(changed, ['path', 'final']);
+  } finally {
+    await Promise.all([long.close(), changed.close()]);
   }
 });
