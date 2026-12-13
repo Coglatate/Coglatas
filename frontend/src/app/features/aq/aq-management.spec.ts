@@ -132,6 +132,30 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelector('#aq-management-program')).toBeNull();
   });
 
+
+  it.each([
+    ['evaluation-forms', 'New form name', '新しいフォーム名'],
+    ['publication', 'Check publication readiness', '公開前の確認を実行'],
+  ])('updates focused %s controls when the locale changes', async (route, english, japanese) => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Sample' }));
+    const i18n = TestBed.inject(I18nService);
+    i18n.setLocale('en');
+    try {
+      const harness = await RouterTestingHarness.create('/manage/event/' + route);
+      const root = harness.routeNativeElement!;
+      expect(root.querySelector('.aq-management')?.getAttribute('lang')).toBe('en');
+      expect(root.textContent).toContain(english);
+      expect(root.textContent).not.toContain(japanese);
+      i18n.setLocale('ja');
+      harness.detectChanges();
+      expect(root.querySelector('.aq-management')?.getAttribute('lang')).toBe('ja');
+      expect(root.textContent).toContain(japanese);
+    } finally {
+      i18n.setLocale('ja');
+    }
+  });
+
   function select(harness: RouterTestingHarness, testId: string, value: string): void {
     const control = harness.routeNativeElement!.querySelector<HTMLSelectElement>(`[data-testid="${testId}"]`)!;
     control.value = value;
