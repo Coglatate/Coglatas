@@ -7,6 +7,7 @@ export const suites = Object.freeze({
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
+    'creates a Workspace and Project through the signed-in first-use UI',
   ]),
   public: Object.freeze([
     'guest program and direct survey resolve to the same form and commit an answer',
