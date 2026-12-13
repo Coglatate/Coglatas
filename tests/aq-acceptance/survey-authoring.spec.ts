@@ -106,8 +106,9 @@ async function openEventReception(page: Page, eventId: string) {
   return eventFormTitle;
 }
 
-test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }) => {
+test('authors and publishes a generic survey and Event common survey through the shared editor', async ({ page, browser }, testInfo) => {
   test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   // The disposable backend fixture grants the operator authoring and publication
   // within this Workspace and Event. The foreign actor belongs to a separate Tenant.
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
@@ -119,9 +120,11 @@ test('authors and publishes a generic survey and Event common survey through the
   const suffix = randomUUID();
   const workspaceTitle = `Synthetic workspace survey ${suffix}`;
   const eventTitle = `Synthetic Event survey ${suffix}`;
+  checkpoint('authenticate');
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   const primaryTenant = await readTenant(page.request, primaryTenantSlug);
 
+  checkpoint('workspace-draft');
   await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(workspaceTitle);
   const workspaceCreate = observe(page, 'POST', formPath);
@@ -150,6 +153,7 @@ test('authors and publishes a generic survey and Event common survey through the
   });
   expect(staleSave.status()).toBe(409);
 
+  checkpoint('workspace-reopen');
   await page.evaluate(() => localStorage.setItem('coglatas.locale', 'en'));
   await page.reload();
   await page.getByRole('button', { name: `Edit draft · ${workspaceTitle}`, exact: true }).click();
@@ -161,6 +165,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
   await expect(workspaceRow.nth(0).getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('First after reorder');
   await expect(workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('Workspace common review');
+  checkpoint('workspace-sections');
   const draftPath = `${formPath}/${workspaceForm.id}/question-draft`;
   const addSection = page.getByRole('button', { name: 'セクションを追加', exact: true });
   await addSection.click();
@@ -199,6 +204,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(preview.getByText('プレビューの回答を確認しました。')).toBeVisible();
   const stillSaved = await page.request.get(draftPath);
   expect(await stillSaved.json()).toMatchObject({ data: { revision: redone.revision } });
+  checkpoint('workspace-publish');
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   await readPublication(page, workspaceForm.id, [
     { fieldKey: reorderedFields[1].fieldKey, label: 'Workspace common review',
@@ -208,6 +214,7 @@ test('authors and publishes a generic survey and Event common survey through the
   ], redone.revision, () =>
     page.getByRole('button', { name: '保存した設問を公開', exact: true }).click());
 
+  checkpoint('event-draft');
   const eventFormTitle = await openEventReception(page, eventId);
   await eventFormTitle.fill(eventTitle);
   const eventCreate = observe(page, 'POST', formPath);
@@ -227,6 +234,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByTestId('aq-save-question-draft').click();
   const eventDraft = await readData<{ revision: number }>(await eventSave, 200);
 
+  checkpoint('foreign-denials');
   const foreign = await browser.newContext({
     baseURL: fixture('SYNTHETIC_ORIGIN'),
     extraHTTPHeaders: tenantHeaders('FOREIGN'),
@@ -247,9 +255,11 @@ test('authors and publishes a generic survey and Event common survey through the
     await foreign.close();
   }
 
+  checkpoint('event-publish');
   const commonVersionId = await readPublication(page, eventForm.id, [{ label: 'Event common review', constraints: { minLength: 3 } }], eventDraft.revision, () =>
     page.getByTestId('aq-publish-common').click());
 
+  checkpoint('campaign-target');
   const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;
   const wrongParent = await csrfAwareRequest(page.request, 'POST', campaignsPath, {
     data: { formDefinitionId: eventForm.id, policyRef: randomUUID() },
@@ -287,6 +297,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('button', { name: '設問を追加', exact: true }).click();
   await editWithKeyboard(questions.locator('li'), 'Presentation supplemental review');
 
+  checkpoint('presentation-draft');
   const targetPath = `${core}/survey-targets/${target.id}`;
   const targetSave = observe(page, 'PUT', targetPath + '/question-draft');
   await page.getByTestId('aq-save-question-draft').press('Enter');
