@@ -16,6 +16,8 @@ CASES = json.loads(r'''{"2546-entry":{"run":48579963406,"head":"36ac3777fa7b889d
 # Later source-bound cases retain historical cases and their original base.
 CASES.update(json.loads(r'''{"2228-current-entry":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48987061015,"head":"a12134cd755c365829db2c28b9f1900e271cac3e","merge":"44a9c579d50538f3cc619d98e03d9d7d4c1197d2","tree":"da1ceb75e7a8ca0788ccae35c91ee626d2491d98","mode":"entry","archives":[[16621563995,"projectide-pure-entry-ubuntu-24.04-1",1151710,"c52b0355c16e3fa9ff056f819c768fe3ae57637b941b0dbef26b5eadef7f420d"],[16621539027,"projectide-pure-entry-windows-latest-1",1150256,"b7ea4d1d8b22749077a146d88989fb8c49ec7dd84ba112812113b2c7a48a955e"]]},"2228-current-parity":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48987060990,"head":"a12134cd755c365829db2c28b9f1900e271cac3e","merge":"44a9c579d50538f3cc619d98e03d9d7d4c1197d2","tree":"da1ceb75e7a8ca0788ccae35c91ee626d2491d98","mode":"parity","archives":[[16621793413,"projectide-prototype-ubuntu-24.04-1",1983439,"7c27cfeca23809e07cc6a91868f297145aff20a75d109ac94f3bc09c4961e0bc"],[16622516335,"projectide-prototype-windows-latest-1",1981808,"8c833602294efd67f2fe750a6e9d4cfed8de2b7bbca05cefa8696eb46e359cab"]]},"2228-current-messaging":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48987060988,"head":"a12134cd755c365829db2c28b9f1900e271cac3e","merge":"44a9c579d50538f3cc619d98e03d9d7d4c1197d2","tree":"da1ceb75e7a8ca0788ccae35c91ee626d2491d98","mode":"messaging-current","archives":[[16622412101,"functional-lane-functional-fast-collaboration-1",456,"3e7d1dc22b2ac4af7fada21a4890c9fbf873602bce931c5a51f1a1b8b8a1f7cb"],[16622616922,"functional-execution-diagnostics-functional-fast-collaboration-1",2543,"dbc844f37789056b7edbc3920e0b30734c788b37f5e46e474e6e508eab937d14"]]}}'''))
 CASES.update(json.loads(r'''{"2827-current-entry":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48994431449,"head":"3e11d989252c93910f0c0e7ad5ed581c8f01da0e","merge":"c2034f10fd43ba42840f224d6bc1243e8e4515da","tree":"89ad29be73eb8dd8b0410c273926d2d28cefff68","mode":"entry","archives":[[16624904235,"projectide-pure-entry-ubuntu-24.04-1",1151189,"dcb396e02fe7f785fb4e3f40d6a6a8d0a92b148da8d14fd6f892a6c3065be152"],[16624988011,"projectide-pure-entry-windows-latest-1",1148648,"c34b79a4afc8414d621b641085f9419b972ca9d2b1b076d13d97411c48f293fa"]]}}'''))
+# Current R06/R09 source-bound cases; retained historical cases remain unchanged.
+CASES.update(json.loads(r'''{"2228-r09-entry":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591087,"mode":"entry","archives":[[16673458571,"projectide-pure-entry-ubuntu-24.04-1",1150955,"fa8d07c13726fd5b206dc5ee93a11f854062095aa895efaabf833e966a3dbc7a"],[16674090595,"projectide-pure-entry-windows-latest-1",1150856,"80d2b808cded87ff78659bc35a7067ebb2c10f0ae31862f134ad7ab6677b5068"]]},"2228-r09-parity":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591104,"mode":"parity","archives":[[16673294273,"projectide-prototype-ubuntu-24.04-1",1984425,"d923187a705f8020e5aac2e1701be438a43cf0b0531f2660ddd868d095a272ea"],[16674065474,"projectide-prototype-windows-latest-1",1983436,"d49389d4f1c8a12fb74093f3564c0671a0b5aae44ae70ae4c75706b10b1e5514"]]},"2228-r09-messaging":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591216,"mode":"messaging-current","archives":[[16674045723,"functional-lane-functional-fast-collaboration-1",454,"a000172fdf2bf88d3d32d5fc056928a741be7d6c574ecfe828247cd756c2a8f0"],[16673452988,"functional-execution-diagnostics-functional-fast-collaboration-1",2560,"a10df4195201760ac849c9bb1f88fc49fdb4dccb4c63112d39b86900108b030c"]]},"2550-r06-container":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"700f314f4e1da797f427ccd81201703611cbba2c","merge":"3271122ec645d40d4694ed02ff9a3382f3ebc614","tree":"f257278ab1ff7c0241c84966ec2f108f2666bfe6","run":49107709707,"mode":"container-receipts","producer_head":"1088e98858688d148a10b980848a4317352bb834","archives":[[16673737395,"qualification-2550-compose-default",289,"278fc8a41be83d6b65a96edfe44c11a742e17967aad0bb48784b1777a644338e"],[16673418696,"qualification-2550-compose-host",288,"9754cd8608aa30fc1cf6c33f394b88eb6fc4a22f76244fc1e0609f6c0b4f9a99"],[16673428265,"qualification-2550-prebuilt",295,"3457ca97d8a24afcf62e346174aba1b6a005eeaf86186430fa66d84d5556f9b3"]]}}'''))
 LIMIT = 64_000_000
 
 def require(condition, message):
@@ -41,7 +43,7 @@ def open_archive(spec, candidate):
     require(meta["id"] == ident and meta["name"] == name and not meta["expired"]
             and meta["size_in_bytes"] == size and meta["digest"] == "sha256:" + expected,
             "Artifact metadata mismatch")
-    require(run["id"] == candidate["run"] and run["head_sha"] == candidate["head"]
+    require(run["id"] == candidate["run"] and run["head_sha"] == candidate.get("producer_head", candidate["head"])
             and run["repository_id"] == run["head_repository_id"] == REPO_ID,
             "Artifact producer mismatch")
     raw = gh(f"actions/artifacts/{ident}/zip")
@@ -57,7 +59,7 @@ def open_archive(spec, candidate):
 
 def expected_execution_sha(candidate):
     """Supplemental producers explicitly checkout HEAD; ordinary CI tests its merge."""
-    if candidate["mode"] in {"entry", "parity"}:
+    if candidate["mode"] in {"entry", "parity", "container-receipts"}:
         return candidate["head"]
     if candidate["mode"] in {"messaging", "messaging-current"}:
         return candidate["merge"]
@@ -79,6 +81,16 @@ def checked_source(candidate):
             and [p["sha"] for p in commit["parents"]] == [base, candidate["head"]],
             "Original merge identity mismatch")
     run = read_json(gh(f"actions/runs/{candidate['run']}"))
+    if candidate["mode"] == "container-receipts":
+        require(run["head_sha"] == candidate["producer_head"]
+                and run["repository"]["id"] == REPO_ID
+                and run["event"] == "push"
+                and run["head_branch"] == "verification/projectide-aikido-focused-refresh-20261212"
+                and run["path"] == ".github/workflows/projectide-aikido-focused-refresh.yml"
+                and run["status"] == "completed"
+                and run["run_attempt"] == 1 and run["conclusion"] == "success",
+                "Container qualification producer mismatch")
+        return
     paths = {"entry": ".github/workflows/projectide-entry-isolated.yml",
              "parity": ".github/workflows/projectide-artifact-candidates.yml",
              "messaging": ".github/workflows/ci.yml",
@@ -264,6 +276,36 @@ def verify_current_messaging(candidate, archives):
             "historical_first_attempt": "FAIL", "historical_causal_fix": "NOT_ESTABLISHED",
             "merge_credit": False}
 
+def container_receipt_fields(candidate, lane):
+    fields = {"candidate": candidate["head"], "tree": candidate["tree"],
+              "lane": lane, "cleanup": "PASS", "qualification": "PASS"}
+    if lane in {"default", "host"}:
+        identity = "1000" if lane == "default" else "1001"
+        fields.update({"cold": "PASS", "warm": "PASS", "uid": identity, "gid": identity,
+                       "incompatible_data_refused": "PASS"})
+    elif lane == "prebuilt-security":
+        fields.update({"prebuilt_image_nonroot": "PASS", "migration_and_ready": "PASS", "sec03": "PASS"})
+    else:
+        raise ValueError("Unknown container qualification lane")
+    return fields
+
+def verify_container_receipts(candidate, archives):
+    lanes = ("default", "host", "prebuilt-security")
+    require(len(archives) == len(lanes), "Container qualification archive roster mismatch")
+    results = {}
+    for lane, files in zip(lanes, archives):
+        require(set(files) == {"receipt.txt"}, "Container receipt member roster mismatch")
+        observed = {}
+        for line in files["receipt.txt"].decode("utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            require(bool(sep) and bool(key) and key not in observed, "Malformed or duplicate receipt field")
+            observed[key] = value
+        expected = container_receipt_fields(candidate, lane)
+        require(observed == expected, "Container receipt source, identity, or qualification mismatch")
+        results[lane] = {"qualification": "PASS", "receipt_sha256": digest(files["receipt.txt"])}
+    return {"lanes": results, "diagnostic_producer": candidate["producer_head"],
+            "synthetic_only": True, "real_data_migration": "NOT_QUALIFIED", "merge_credit": False}
+
 def main():
     case, root, output = sys.argv[1:]
     canonical = Path(root).resolve()
@@ -276,6 +318,8 @@ def main():
         result = verify_messaging(candidate, archives)
     elif candidate["mode"] == "messaging-current":
         result = verify_current_messaging(candidate, archives)
+    elif candidate["mode"] == "container-receipts":
+        result = verify_container_receipts(candidate, archives)
     else:
         if candidate["mode"] == "entry":
             results = [verify_entry(a, candidate, canonical) for a in archives]
