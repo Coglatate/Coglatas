@@ -107,6 +107,18 @@
       "access": "signed-in"
     },
     {
+      "path": "/aq/manage/:eventId/analytics",
+      "kind": "screen",
+      "component": "AqEventAnalytics",
+      "ownerPath": "frontend/src/app/features/aq/aq-event-analytics.ts",
+      "stateOwners": [
+        "AqEventAnalytics",
+        "AqApi",
+        "RealtimeFacade"
+      ],
+      "access": "signed-in"
+    },
+    {
       "path": "/aq/manage/:eventId/exports",
       "kind": "screen",
       "component": "AqEventExports",
@@ -298,6 +310,11 @@
     {
       "name": "AqManagement",
       "sourcePath": "frontend/src/app/features/aq/aq-management.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqEventAnalytics",
+      "sourcePath": "frontend/src/app/features/aq/aq-event-analytics.ts",
       "kind": "component-local"
     },
     {

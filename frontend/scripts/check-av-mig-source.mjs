@@ -21,6 +21,7 @@ const aqWebScreens = {
   '/aq/forms': 'AqFormsHome',
   '/aq/manage': 'AqManagementIndex',
   '/aq/manage/:eventId': 'AqManagement',
+  '/aq/manage/:eventId/analytics': 'AqEventAnalytics',
   '/aq/manage/:eventId/exports': 'AqEventExports',
   '/aq/manage/:eventId/general': 'AqEventGeneral',
   '/aq/manage/:eventId/participants': 'AqEventParticipants',
