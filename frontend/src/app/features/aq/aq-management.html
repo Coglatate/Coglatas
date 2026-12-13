@@ -15,6 +15,10 @@
   }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
   @if (eventScope(); as scope) {
+    @if (!busy() && !failed()) {
+      <app-aq-event-overview [event]="scope" [receptionStopped]="data()?.settings?.receptionStopped ?? null"
+        [programPublished]="data()?.settings?.programPublished ?? null" />
+    }
     @if (!busy() && !failed() && scope.canManage === true) {
       <app-aq-event-details-editor [event]="scope" (saved)="load()" />
     }
