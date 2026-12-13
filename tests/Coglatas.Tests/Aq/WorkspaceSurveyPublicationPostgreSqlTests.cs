@@ -27,6 +27,18 @@ public sealed class WorkspaceSurveyPublicationPostgreSqlTests
                     await writer.SaveChangesAsync();
                 }
 
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213104300_PinWorkspaceSurveyAppearance");
+                await PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213112422_ScheduleWorkspaceSurveyReception");
+                await using (var migrated = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+                {
+                    var preserved = await migrated.WorkspaceSurveyPublications.SingleAsync();
+                    Assert.Equal(publication.Id, preserved.Id);
+                    Assert.Equal(first.Id, preserved.FormVersionId);
+                    Assert.True(preserved.IsReceptionOpen);
+                    Assert.Null(preserved.ReceptionOpensAtUtc);
+                    Assert.Null(preserved.ReceptionClosesAtUtc);
+                }
+
                 await using (var duplicate = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
                 {
                     duplicate.Add(WorkspaceSurveyPublication.Publish(host.Workspace, definition, second));
