@@ -280,13 +280,17 @@ export class AqWorkspaceSurveys {
   private readonly routeWorkspace = toSignal(inject(ActivatedRoute).paramMap.pipe(
     map(params => params.get('workspaceId'))), { initialValue: null });
   private readonly realtime = inject(RealtimeFacade);
-  private readonly scope = computed<CatalogueScope | null>(() => {
+  private readonly routeScope = computed(() => {
     const workspaceId = this.routeWorkspace();
     const actorId = this.auth.currentUser()?.userId;
     const tenant = this.auth.currentTenant();
-    if (!workspaceId || this.selection().workspaceId !== workspaceId || !actorId ||
-        !tenant?.isAvailable || tenant.isPlatformScope) return null;
-    return { workspaceId, actorId, tenantId: tenant.tenantId, authorizationRevision: this.realtime.authorizationRevision() };
+    if (!workspaceId || !actorId || !tenant?.isAvailable || tenant.isPlatformScope) return null;
+    return { workspaceId, actorId, tenantId: tenant.tenantId };
+  });
+  private readonly scope = computed<CatalogueScope | null>(() => {
+    const route = this.routeScope();
+    if (!route || this.selection().workspaceId !== route.workspaceId) return null;
+    return { ...route, authorizationRevision: this.realtime.authorizationRevision() };
   }, { equal: (a, b) => a?.workspaceId === b?.workspaceId && a?.tenantId === b?.tenantId &&
     a?.actorId === b?.actorId && a?.authorizationRevision === b?.authorizationRevision });
   protected readonly appearanceContexts = computed(() => {
@@ -334,11 +338,13 @@ export class AqWorkspaceSurveys {
     let previousScope: CatalogueScope | null = null;
     effect(() => {
       const scope = this.scope();
-      const sameScope = scope && previousScope && scope.workspaceId === previousScope.workspaceId &&
-        scope.tenantId === previousScope.tenantId && scope.actorId === previousScope.actorId;
-      // Keep only the draft ID until the refreshed catalogue confirms access.
+      const pendingScope = !scope && this.selection().status === 'loading' ? this.routeScope() : null;
+      const route = scope ?? pendingScope;
+      const sameScope = route && previousScope && route.workspaceId === previousScope.workspaceId &&
+        route.tenantId === previousScope.tenantId && route.actorId === previousScope.actorId;
+      // Keep only the draft ID during a same-scope recheck. A fresh catalogue still gates restoration.
       this.draftToReopen = sameScope ? untracked(() => this.editing()?.id) ?? this.draftToReopen : undefined;
-      previousScope = scope;
+      previousScope = scope ?? (sameScope ? previousScope : null);
       this.revision++;
       this.page.set(null);
       this.editing.set(null);

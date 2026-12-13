@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { signal, type Signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -6,7 +6,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { WorkspaceSelectionFacade, type WorkspaceSelectionSnapshot } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
@@ -20,7 +20,7 @@ describe('AQ workspace survey forms', () => {
     authorizationRevision.set(0);
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
-    selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' })) {
+    selection: Signal<{ workspaceId: string | null }> = signal({ workspaceId: 'workspace' })) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -260,6 +260,49 @@ describe('AQ workspace survey forms', () => {
     expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
     expect(root.textContent).toContain('Replacement actor draft');
   });
+
+  it.each(['same actor', 'replacement actor', 'confirmed denial'])(
+    'restores an open draft across selection revalidation for %s only with current access', outcome => {
+      const cataloguePath = 'workspaces/workspace/survey-forms';
+      const initialForm = { id: 'survey', title: 'Prior protected draft', versionNo: 1 };
+      const renewedPage = new Subject();
+      let catalogueReads = 0;
+      const read = vi.fn((path: string) => path === cataloguePath
+        ? (++catalogueReads === 1 ? of({ items: [initialForm] }) : renewedPage)
+        : path.endsWith('/question-draft') ? of({ revision: 0, questions: [] }) : of({ items: [] }));
+      const selected: WorkspaceSelectionSnapshot = { status: 'selected', workspaceId: 'workspace', source: 'route' };
+      const selection = signal<WorkspaceSelectionSnapshot>(selected);
+      const fixture = render(read, undefined, selection);
+      const root = fixture.nativeElement as HTMLElement;
+      root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft · Prior protected draft"]')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+
+      selection.set({ status: 'loading', workspaceId: null, source: null });
+      authorizationRevision.update(value => value + 1);
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+      expect(root.textContent).not.toContain(initialForm.title);
+      expect(catalogueReads).toBe(1);
+
+      if (outcome === 'replacement actor') currentUser.set({ userId: 'new-person', displayName: 'New operator' });
+      if (outcome === 'confirmed denial') selection.set({ status: 'unavailable', workspaceId: null, source: null });
+      fixture.detectChanges();
+      selection.set(selected);
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+      expect(catalogueReads).toBe(2);
+
+      renewedPage.next({ items: [{ ...initialForm, title: 'Fresh authorized draft' }] });
+      fixture.detectChanges();
+      if (outcome === 'same actor') {
+        const editor = root.querySelector('app-aq-workspace-draft-editor');
+        expect(editor).not.toBeNull();
+        expect(editor!.textContent).toContain('Fresh authorized draft');
+      } else {
+        expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+      }
+    });
 
   it('submits an optional survey description and shows the authoritative catalogue value', () => {
     const description = 'Synthetic instructions for respondents';
