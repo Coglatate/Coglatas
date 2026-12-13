@@ -131,6 +131,7 @@ public sealed class AqManagementOpenApiTests
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("createdByCurrentActor", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("createdAtUtc", out _));
         Assert.False(workspaceForm.GetProperty("properties").TryGetProperty("createdByUserId", out _));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canEditPublishedMetadata", out _));
         var workspaceFormDetail = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}")
             .GetProperty("get").GetProperty("responses");
         var detailProperties = EnvelopeData(root, workspaceFormDetail, "200");
@@ -140,6 +141,7 @@ public sealed class AqManagementOpenApiTests
         var metadataBody = JsonSchema(root, metadata.GetProperty("requestBody"));
         Assert.True(metadataBody.TryGetProperty("expectedTitle", out _));
         Assert.True(metadataBody.TryGetProperty("expectedDescription", out _));
+        Assert.True(metadataBody.TryGetProperty("expectedVersionNo", out _));
         var metadataResponses = metadata.GetProperty("responses");
         Assert.True(EnvelopeData(root, metadataResponses, "200").TryGetProperty("title", out _));
         Assert.True(metadataResponses.TryGetProperty("409", out _));
