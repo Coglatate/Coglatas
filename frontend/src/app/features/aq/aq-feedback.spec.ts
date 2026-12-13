@@ -146,6 +146,9 @@ describe('AQ historical answer labels', () => {
         },
       ],
     });
+    // Every case starts in the same locale, independent of a preceding language switch.
+    TestBed.inject(I18nService).setLocale('ja');
+    TestBed.tick();
   });
 
   it.each(['/feedback/presentation', '/inbox'])('shows published choice labels and omits internal keys on %s', async path => {
@@ -450,6 +453,8 @@ describe('AQ historical answer labels', () => {
       expect(download).not.toHaveBeenCalled();
     } finally {
       i18n.setLocale(original);
+      // Flush the root persistence effect before TestBed destroys the service.
+      TestBed.tick();
     }
   });
 
