@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "status": "NATIVE_REPLAY_INDEPENDENTLY_VERIFIED_NEW_MAIN_RECONCILED_CURRENT_QUALIFICATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "previousCandidateSha": "9766d91107285291caf4ac901ce5f17e357c2d8a",
+  "previousCandidateTree": "82447fd3b10e2e8515bc31befb82d87f9b6b8546",
+  "previousMainSha": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+  "reconciledMainSha": "19e0b2b53cdb94748020262de73fe655af4c2705",
+  "reconciledMainTree": "7c505a0df3cb670ef9b56e653e16815efec57812",
+  "nativeCoverage": {
+    "runId": 49122029798,
+    "sourceSha": "9766d91107285291caf4ac901ce5f17e357c2d8a",
+    "treeSha": "82447fd3b10e2e8515bc31befb82d87f9b6b8546",
+    "baseSha": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+    "attempt": "1",
+    "hostedStatus": "SUCCESS",
+    "archiveAndNativeCountsVerified": true,
+    "combinedReceipt": {
+      "artifactId": 16681227833,
+      "archiveSha256": "5984444fa1b62218c6151b1ca0a1c7121457707aefad077fb360b043ffe8cf4a",
+      "receiptSha256": "de677d90a6f19213b768996195e40d0cef6c837ac5b6fa3da4bc62b8879f6346"
+    },
+    "angular": {
+      "unit": "native-line-records",
+      "points": 32562,
+      "visited": 28391,
+      "measuredProductFiles": 353,
+      "testFiles": 201,
+      "tests": 2686,
+      "reportSha256": "a7c019e6798fe355fe095b029f121c597f93114c45be3db08343b50356f5d712",
+      "nativeSummaryDisagreementFiles": 0
+    },
+    "linux": {
+      "artifactId": 16681033322,
+      "archiveSha256": "92e69ad6c8e469538b86f20cb63bc4733985abdcc0e10088ae2c39132d537505",
+      "unit": "product-sequence-points",
+      "points": 640088,
+      "visited": 632050,
+      "measuredFiles": 858,
+      "passedTests": 5122,
+      "reportSha256": "29e0c83a7e8bc19393b3ba0024b4e7e8a524b25ab821398d9da88a8f124f1df3",
+      "migrationDirectory": {
+        "points": 571606,
+        "visited": 571341
+      },
+      "otherPaths": {
+        "points": 68482,
+        "visited": 60709
+      },
+      "productionBinaryHashEqualityVerified": true
+    },
+    "windows": {
+      "artifactId": 16679283250,
+      "archiveSha256": "c03127c1010cfd87d41874901650f729201a0d26e086b2506b6e9ad7a30ccc73",
+      "unit": "distinct-native-product-file-lines",
+      "points": 640088,
+      "visited": 628,
+      "measuredFiles": 858,
+      "passedTests": 161,
+      "filter": "Portability=CrossPlatform",
+      "reportSha256": "d5060fcd68c511d9f4d36228be0ffdef2b4610598aa57edbfff24138b1ff6390"
+    },
+    "trxRowsAndCountersVerified": true,
+    "allNativeReportCopiesIdentical": true,
+    "executedBinaryHashesVerified": true,
+    "fullCheckoutSourceMappingIndependentlyVerified": false,
+    "partitionMeaning": "Descriptive only; no scope or denominator change.",
+    "currentHeadQualification": false
+  },
+  "qualification": {
+    "runId": 49122029803,
+    "passedJobs": 7,
+    "failedJobs": 1,
+    "failedLane": "Exact Main frontend lint control",
+    "ordinaryAngular": {
+      "jobId": 151105276761,
+      "files": 201,
+      "tests": 2686
+    },
+    "actionsStaticAnalysis": "SUCCESS",
+    "legacyNameGuard": "SUCCESS"
+  },
+  "lint": {
+    "candidate": {
+      "runId": 49122029784,
+      "artifactId": 16678953598,
+      "archiveSha256": "e546d44366c24997ebf8de4f2b99bd455715804619dbfccfc0b7baf014ea74f9",
+      "eslint": 97315,
+      "stylelint": 3026,
+      "overCeilingRules": 133
+    },
+    "main": {
+      "runId": 49122029803,
+      "artifactId": 16679043614,
+      "archiveSha256": "e683590d0174cc45f32b77ecef32fd49e9685b1aa6c31d1d3347eb8a89e3373e",
+      "eslint": 97422,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "archiveHashesAndNativeRuleRowsVerified": true,
+    "ruleUnion": 201,
+    "increases": 0,
+    "ceilingMismatches": 0,
+    "priorCandidateOverCeilingRules": 136,
+    "absoluteStatus": "FAIL"
+  },
+  "sdk": {
+    "artifactId": 16680145066,
+    "archiveSha256": "43c23c3af79e70a3713d9681d0f891c483afcab46aa2b2323e492412d225246c",
+    "receiptSha256": "6219e4e6580573998f1fca615c3d9b561810858ab708d9b0574ebad90264c69a",
+    "archiveAndReceiptIdentityVerified": true,
+    "tracked": 949,
+    "compiled": 949,
+    "projects": 5,
+    "diagnostics": 701,
+    "securityDescriptors": 475,
+    "securityFindings": 8,
+    "reportedSecuritySuppressions": 0,
+    "individualWarningDisposition": "NOT_EVALUATED"
+  },
+  "containment": {
+    "sonarCloud": {
+      "workflowId": 398232671,
+      "workflowPath": ".github/workflows/sonarcloud-ci.yml",
+      "observedState": "disabled_manually"
+    },
+    "codeQL": {
+      "workflowId": 349015429,
+      "workflowPath": ".github/workflows/codeql.yml",
+      "observedState": "disabled_manually"
+    },
+    "scope": "GitHub individual workflow API state only. Recent workflow run listing endpoint rejected by connector. Default Setup, automatic analysis, external account integration and secrets not verified."
+  },
+  "mainReconciliation": {
+    "changedPaths": 12,
+    "exactMainBlobTransfers": 11,
+    "overlap": {
+      "path": "frontend/src/app/features/aq/aq-workspace-surveys.spec.ts",
+      "mergedBlob": "f4af7e0104dbc8bbcadc934164122abba54c9b82",
+      "method": "Reconstructed prior candidate changes byte-for-byte against previous Main, applied identical two transformations to current Main, retained added test cases."
+    }
+  },
+  "next": {
+    "ordinaryMainObservation": {
+      "sourceSha": "19e0b2b53cdb94748020262de73fe655af4c2705",
+      "runId": 49126141364,
+      "jobId": 151119487739,
+      "files": 201,
+      "tests": 2696
+    },
+    "ordinaryMergedCandidate": "PENDING",
+    "productReplayBaseRemains": "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da",
+    "productReplayExpectedTestsRemains": 2686,
+    "replayDeferredUntilExactCandidateOrdinaryCohortObserved": true,
+    "lintAndDuplicationBase": "19e0b2b53cdb94748020262de73fe655af4c2705"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO",
+  "pythonProductCoverageTarget": false
+}

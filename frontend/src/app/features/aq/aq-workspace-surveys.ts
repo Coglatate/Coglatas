@@ -12,7 +12,7 @@ import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCr
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqFormHistory } from './aq-form-history';
-import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -117,6 +117,7 @@ const copy = {
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title" [formVersionNo]="form.versionNo"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true"
           [canPublishNextVersion]="form.canReadHistory === true"
+          [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else if (page(); as available) {
         <form (submit)="create($event)">
@@ -273,6 +274,7 @@ export class AqWorkspaceSurveys {
   private readonly auth = inject(AuthSessionFacade);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly draftEditor = viewChild(AqWorkspaceDraftEditor);
   private readonly templateControl = viewChild<ElementRef<HTMLSelectElement>>('templateControl');
   private readonly libraryToggle = viewChild<ElementRef<HTMLButtonElement>>('libraryToggle');
   private readonly cancelRetirementControl = viewChild<ElementRef<HTMLButtonElement>>('cancelRetirementControl');
@@ -280,13 +282,17 @@ export class AqWorkspaceSurveys {
   private readonly routeWorkspace = toSignal(inject(ActivatedRoute).paramMap.pipe(
     map(params => params.get('workspaceId'))), { initialValue: null });
   private readonly realtime = inject(RealtimeFacade);
-  private readonly scope = computed<CatalogueScope | null>(() => {
+  private readonly routeScope = computed(() => {
     const workspaceId = this.routeWorkspace();
     const actorId = this.auth.currentUser()?.userId;
     const tenant = this.auth.currentTenant();
-    if (!workspaceId || this.selection().workspaceId !== workspaceId || !actorId ||
-        !tenant?.isAvailable || tenant.isPlatformScope) return null;
-    return { workspaceId, actorId, tenantId: tenant.tenantId, authorizationRevision: this.realtime.authorizationRevision() };
+    if (!workspaceId || !actorId || !tenant?.isAvailable || tenant.isPlatformScope) return null;
+    return { workspaceId, actorId, tenantId: tenant.tenantId };
+  });
+  private readonly scope = computed<CatalogueScope | null>(() => {
+    const route = this.routeScope();
+    if (!route || this.selection().workspaceId !== route.workspaceId) return null;
+    return { ...route, authorizationRevision: this.realtime.authorizationRevision() };
   }, { equal: (a, b) => a?.workspaceId === b?.workspaceId && a?.tenantId === b?.tenantId &&
     a?.actorId === b?.actorId && a?.authorizationRevision === b?.authorizationRevision });
   protected readonly appearanceContexts = computed(() => {
@@ -321,6 +327,7 @@ export class AqWorkspaceSurveys {
   private templateGeneration = 0;
   private templateIntent?: { title: string; description: string; versionId: string; id: string };
   protected readonly editing = signal<SurveySummary | null>(null);
+  protected readonly draftRecovery = signal<AqDraftRecovery | undefined>(undefined);
   protected readonly publicationForm = signal<string | null>(null);
   protected readonly editingMetadata = signal<SurveySummary | null>(null);
   protected readonly metadataConflict = signal(false);
@@ -328,10 +335,26 @@ export class AqWorkspaceSurveys {
   protected readonly failed = signal(false);
   protected readonly created = signal(false);
   protected readonly publishedVersion = signal<number | null>(null);
+  private draftToReopen?: string;
+  private creationPending = false;
 
   constructor() {
+    let previousScope: CatalogueScope | null = null;
     effect(() => {
       const scope = this.scope();
+      const pendingScope = !scope && this.selection().status === 'loading' ? this.routeScope() : null;
+      const route = scope ?? pendingScope;
+      const sameScope = route && previousScope && route.workspaceId === previousScope.workspaceId &&
+        route.tenantId === previousScope.tenantId && route.actorId === previousScope.actorId;
+      // Preserve unsaved edits in memory while the same scope is reauthorized.
+      this.draftToReopen = sameScope ? untracked(() => this.editing()?.id) ?? this.draftToReopen : undefined;
+      if (sameScope) {
+        const recovery = untracked(() => this.draftEditor()?.captureRecovery());
+        if (recovery) this.draftRecovery.set(recovery);
+      } else {
+        this.draftRecovery.set(undefined);
+      }
+      previousScope = scope ?? (sameScope ? previousScope : null);
       this.revision++;
       this.page.set(null);
       this.editing.set(null);
@@ -341,8 +364,12 @@ export class AqWorkspaceSurveys {
       this.searchText.set('');
       this.selectedState.set('');
       this.catalogueFilters.set({ search: '', state: '' });
-      this.title.set('');
-      this.description.set('');
+      // Locally authored details can survive a same-scope recheck until a create is sent.
+      if (!sameScope || this.creationPending) {
+        this.title.set('');
+        this.description.set('');
+      }
+      this.creationPending = false;
       this.templateVersion.set('');
       this.selectedTemplate.set(null);
       this.templateLibraryOpen.set(false);
@@ -369,6 +396,7 @@ export class AqWorkspaceSurveys {
 
   protected closeEditor(): void {
     this.editing.set(null);
+    this.draftRecovery.set(undefined);
     this.load();
   }
 
@@ -407,6 +435,12 @@ export class AqWorkspaceSurveys {
         next: value => {
           if (!this.current(scope, revision)) return;
           this.page.set(cursor ? { ...value, items: [...(this.page()?.items ?? []), ...value.items] } : value);
+          if (this.draftToReopen) {
+            const draft = value.items.find(item => item.id === this.draftToReopen) ?? null;
+            if (!draft) this.draftRecovery.set(undefined);
+            this.editing.set(draft);
+            this.draftToReopen = undefined;
+          }
           this.busy.set(false);
         },
         error: () => this.fail(scope, revision),
@@ -465,10 +499,12 @@ export class AqWorkspaceSurveys {
         this.templateIntent = { title, description, versionId: selected.versionId, id: createCryptographicUuid() };
       body = { ...body, template: { templateId: selected.id, templateVersionId: selected.versionId, intentId: this.templateIntent.id } };
     }
+    this.creationPending = true;
     this.api.command<{ id: string; versionNo: number }>('POST', 'forms', body)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: () => {
           if (!this.current(scope, revision)) return;
+          this.creationPending = false;
           this.title.set('');
           this.description.set('');
           this.templateVersion.set('');
@@ -648,6 +684,9 @@ export class AqWorkspaceSurveys {
 
   private fail(scope: CatalogueScope, revision: number): void {
     if (!this.current(scope, revision)) return;
+    this.draftToReopen = undefined;
+    this.draftRecovery.set(undefined);
+    this.creationPending = false;
     this.page.set(null);
     this.failed.set(true);
     this.busy.set(false);

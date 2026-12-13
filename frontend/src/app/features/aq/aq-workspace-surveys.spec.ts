@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { signal, type Signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -6,7 +6,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { WorkspaceSelectionFacade, type WorkspaceSelectionSnapshot } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 import { requireFontSelection } from './testing/appearance-controls';
@@ -21,7 +21,7 @@ describe('AQ workspace survey forms', () => {
     authorizationRevision.set(0);
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
-    selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' })) {
+    selection: Signal<{ workspaceId: string | null }> = signal({ workspaceId: 'workspace' })) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -201,6 +201,54 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['same actor', 'replacement actor', 'submitted draft'])(
+    'keeps only unsubmitted same-scope Survey details during Workspace authorization loading for %s', outcome => {
+      const read = vi.fn().mockReturnValue(of({ items: [] }));
+      const command = vi.fn().mockReturnValue(new Subject());
+      const selected: WorkspaceSelectionSnapshot = { status: 'selected', workspaceId: 'workspace', source: 'route' };
+      const selection = signal<WorkspaceSelectionSnapshot>(selected);
+      const fixture = render(read, command, selection);
+      const root = fixture.nativeElement as HTMLElement;
+      const creation = () => root.querySelector('form')!;
+      const title = creation().querySelector('input')!;
+      const description = creation().querySelector('textarea')!;
+      title.value = 'New Workspace Survey';
+      title.dispatchEvent(new Event('input'));
+      description.value = 'Locally entered description';
+      description.dispatchEvent(new Event('input'));
+
+      if (outcome === 'submitted draft') {
+        creation().dispatchEvent(new Event('submit', { cancelable: true }));
+        expect(command).toHaveBeenCalledOnce();
+      }
+      selection.set({ status: 'loading', workspaceId: null, source: null });
+      authorizationRevision.update(value => value + 1);
+      fixture.detectChanges();
+      expect(root.querySelector('form')).toBeNull();
+
+      if (outcome === 'replacement actor') {
+        currentUser.set({ userId: 'replacement', displayName: 'Replacement Operator' });
+        fixture.detectChanges();
+      }
+      selection.set(selected);
+      fixture.detectChanges();
+
+      const retainedTitle = creation().querySelector('input')!.value;
+      const retainedDescription = creation().querySelector('textarea')!.value;
+      if (outcome === 'same actor') {
+        expect(retainedTitle).toBe(title.value);
+        expect(retainedDescription).toBe(description.value);
+        creation().dispatchEvent(new Event('submit', { cancelable: true }));
+        expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+          owner: { scopeType: 'workspace', scopeId: 'workspace' },
+          purpose: 'survey', title: 'New Workspace Survey', description: 'Locally entered description',
+        });
+      } else {
+        expect(retainedTitle).toBe('');
+        expect(retainedDescription).toBe('');
+      }
+    });
+
   it('discards an old Workspace list response after same-route actor replacement', () => {
     const stale = new Subject();
     const read = vi.fn().mockReturnValueOnce(stale).mockReturnValue(of({ items: [] }));
@@ -226,6 +274,161 @@ describe('AQ workspace survey forms', () => {
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });
+
+  it('reopens a selected draft only after fresh authorization for the same actor', () => {
+    const renewedPage = new Subject();
+    const cataloguePath = 'workspaces/workspace/survey-forms';
+    const initialForm = { id: 'survey', title: 'Previous draft title', versionNo: 1 };
+    let catalogueReads = 0;
+    const read = vi.fn((path: string) => {
+      if (path === cataloguePath) {
+        catalogueReads++;
+        if (catalogueReads === 1) return of({ items: [initialForm] });
+        if (catalogueReads === 2) return renewedPage;
+        return of({ items: [{ ...initialForm, title: 'Replacement actor draft' }] });
+      }
+      return path.endsWith('/question-draft') ? of({ revision: 0, questions: [] }) : of({ items: [] });
+    });
+    const fixture = render(read);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft · Previous draft title"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+    expect(root.textContent).not.toContain('Previous draft title');
+    renewedPage.next({ items: [{ ...initialForm, title: 'Current draft title' }] });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')?.textContent).toContain('Current draft title');
+
+    currentUser.set({ userId: 'another-operator', displayName: 'Replacement' });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+    expect(root.textContent).toContain('Replacement actor draft');
+  });
+
+  it.each(['same actor', 'replacement actor', 'confirmed denial'])(
+    'restores an open draft across selection revalidation for %s only with current access', outcome => {
+      const cataloguePath = 'workspaces/workspace/survey-forms';
+      const initialForm = { id: 'survey', title: 'Prior protected draft', versionNo: 1 };
+      const renewedPage = new Subject();
+      let catalogueReads = 0;
+      const read = vi.fn((path: string) => path === cataloguePath
+        ? (++catalogueReads === 1 ? of({ items: [initialForm] }) : renewedPage)
+        : path.endsWith('/question-draft') ? of({ revision: 0, questions: [] }) : of({ items: [] }));
+      const selected: WorkspaceSelectionSnapshot = { status: 'selected', workspaceId: 'workspace', source: 'route' };
+      const selection = signal<WorkspaceSelectionSnapshot>(selected);
+      const fixture = render(read, undefined, selection);
+      const root = fixture.nativeElement as HTMLElement;
+      root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft · Prior protected draft"]')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
+
+      selection.set({ status: 'loading', workspaceId: null, source: null });
+      authorizationRevision.update(value => value + 1);
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+      expect(root.textContent).not.toContain(initialForm.title);
+      expect(catalogueReads).toBe(1);
+
+      if (outcome === 'replacement actor') currentUser.set({ userId: 'new-person', displayName: 'New operator' });
+      if (outcome === 'confirmed denial') selection.set({ status: 'unavailable', workspaceId: null, source: null });
+      fixture.detectChanges();
+      selection.set(selected);
+      fixture.detectChanges();
+      expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+      expect(catalogueReads).toBe(2);
+
+      renewedPage.next({ items: [{ ...initialForm, title: 'Fresh authorized draft' }] });
+      fixture.detectChanges();
+      if (outcome === 'same actor') {
+        const editor = root.querySelector('app-aq-workspace-draft-editor');
+        expect(editor).not.toBeNull();
+        expect(editor!.textContent).toContain('Fresh authorized draft');
+      } else {
+        expect(root.querySelector('app-aq-workspace-draft-editor')).toBeNull();
+      }
+    });
+
+  it.each(['new draft', 'same revision', 'changed revision', 'already persisted', 'replacement actor'])(
+    'recovers an unsaved draft after authorization only within the current draft boundary for %s', outcome => {
+      const catalogue = 'workspaces/workspace/survey-forms';
+      const form = { id: 'survey', title: 'Workspace draft', versionNo: 1 };
+      const field = { fieldKey: 'versioned-question', label: 'Saved question', type: 'text', required: false };
+      const latest = { ...field, label: 'Another writer saved' };
+      const local = { ...field, label: 'Unsaved question' };
+      let questionReads = 0;
+      const read = vi.fn((path: string) => {
+        if (path === catalogue) return of({ items: [form] });
+        if (!path.endsWith('/question-draft')) return of({ items: [] });
+        questionReads++;
+        if (outcome === 'new draft') return of({ revision: 0, questions: [] });
+        if (questionReads > 1 && outcome === 'changed revision') {
+          return of({ revision: 2, questions: [{ field: latest, versionNo: 2 }] });
+        }
+        if (questionReads > 1 && outcome === 'already persisted') {
+          return of({ revision: 2, questions: [{ field: local, versionNo: 2 }] });
+        }
+        return of({ revision: 1, questions: [{ field, versionNo: 1 }] });
+      });
+      const command = vi.fn().mockReturnValue(of({ revision: 2, questions: [{ field: local, versionNo: 2 }] }));
+      const selected: WorkspaceSelectionSnapshot = { status: 'selected', workspaceId: 'workspace', source: 'route' };
+      const selection = signal<WorkspaceSelectionSnapshot>(selected);
+      const fixture = render(read, command, selection);
+      const root = fixture.nativeElement as HTMLElement;
+      const editor = () => root.querySelector('app-aq-workspace-draft-editor');
+      const questionInput = () => editor()?.querySelector<HTMLInputElement>('form app-aq-common-question-row input[type=text]');
+      root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft · Workspace draft"]')!.click();
+      fixture.detectChanges();
+      if (outcome === 'new draft') {
+        [...editor()!.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Add text question')!.click();
+        fixture.detectChanges();
+      }
+      const question = questionInput()!;
+      question.value = local.label;
+      question.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(command).not.toHaveBeenCalled();
+
+      selection.set({ status: 'loading', workspaceId: null, source: null });
+      authorizationRevision.update(value => value + 1);
+      fixture.detectChanges();
+      expect(editor()).toBeNull();
+      expect(root.textContent).not.toContain('Unsaved question');
+
+      if (outcome === 'replacement actor') {
+        currentUser.set({ userId: 'replacement', displayName: 'Replacement Operator' });
+        fixture.detectChanges();
+      }
+      selection.set(selected);
+      fixture.detectChanges();
+
+      if (outcome === 'replacement actor') {
+        expect(editor()).toBeNull();
+        expect(questionReads).toBe(1);
+      } else {
+        expect(questionInput()?.value).toBe(local.label);
+        expect(questionReads).toBe(2);
+        editor()!.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+        if (outcome === 'changed revision') {
+          expect(editor()!.querySelector('.aq-panel input[type=text]')).toHaveProperty('value', latest.label);
+          expect(command).not.toHaveBeenCalled();
+        } else if (outcome === 'already persisted') {
+          expect(command).not.toHaveBeenCalled();
+        } else if (outcome === 'new draft') {
+          expect(command).toHaveBeenCalledExactlyOnceWith('PUT', 'forms/survey/question-draft', {
+            expectedVersionNo: 0,
+            fields: [expect.objectContaining({ fieldKey: expect.any(String), label: local.label, type: 'text' })],
+          });
+        } else {
+          expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/survey/question-draft/questions', {
+            field: local, expectedVersionNo: 1,
+          });
+        }
+      }
+    });
 
   it('submits an optional survey description and shows the authoritative catalogue value', () => {
     const description = 'Synthetic instructions for respondents';
