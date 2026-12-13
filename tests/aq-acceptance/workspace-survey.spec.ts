@@ -227,17 +227,18 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     const content = await readingContent;
     expect(new URL(content.url()).pathname).toBe(grantPath + '/' + grantId + '/content');
     expect(content.status()).toBe(200);
-    const receivedBytes = await content.body();
-    expect(receivedBytes.length).toBeGreaterThan(0);
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    // Browser response inspection can omit the UTF-8 BOM present in the download.
+    const receivedText = decoder.decode(await content.body());
+    expect(receivedText.includes('Choose an activity')).toBe(true);
+    expect(receivedText.includes('Robotics')).toBe(true);
     checkpoint('save-export-download');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('workspace-survey.csv');
     expect(await csv.failure()).toBeNull();
     const savedBytes = await readFile(await csv.path());
-    expect(savedBytes.equals(receivedBytes)).toBe(true);
-    const contents = savedBytes.toString('utf8');
-    expect(contents).toContain('Choose an activity');
-    expect(contents).toContain('Robotics');
+    expect(savedBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
+    expect(decoder.decode(savedBytes) === receivedText).toBe(true);
     await csv.delete();
 
     checkpoint('close-reception');

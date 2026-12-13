@@ -1680,15 +1680,17 @@ test('publishes an Event Survey, exports its results and closes reception throug
     checkpoint('event-csv-content');
     const content = await downloadContent;
     expect(content.status()).toBe(200);
-    const receivedBytes = await content.body();
-    expect(receivedBytes.length).toBeGreaterThan(0);
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    // Browser response inspection can omit the UTF-8 BOM present in the download.
+    const receivedText = decoder.decode(await content.body());
+    expect(receivedText.includes('Choose a workshop')).toBe(true);
     checkpoint('event-csv-browser-save');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
     expect(await csv.failure()).toBeNull();
     const savedBytes = await readFile(await csv.path());
-    expect(savedBytes.equals(receivedBytes)).toBe(true);
-    expect(savedBytes.toString('utf8')).toContain('Choose a workshop');
+    expect(savedBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
+    expect(decoder.decode(savedBytes) === receivedText).toBe(true);
     await csv.delete();
 
     checkpoint('event-first-use-close');
