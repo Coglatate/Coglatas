@@ -359,6 +359,69 @@ describe('AQ historical answer labels', () => {
     expect(download).not.toHaveBeenCalled();
   });
 
+
+  it.each([
+    { label: 'empty completion', response: EMPTY },
+    { label: 'missing request identity', response: of({ grantId: 'grant' }) },
+    { label: 'blank request identity', response: of({ exportRequestId: ' ' }) },
+    { label: 'unknown execution mode', response: of({ exportRequestId: 'export', execution: 'unknown' }) },
+  ])('retains an unconfirmed creation after $label without automatic retry', async ({ response }) => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    command.mockReturnValueOnce(response);
+    button('集計を準備')!.click();
+    harness.detectChanges();
+
+    expect(root.textContent).toContain('受付結果を確認できていません');
+    expect(button('集計を準備')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(button('同じ要求を再確認')?.disabled).toBe(false);
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
+
+    button('同じ要求を再確認')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command.mock.calls[0]).toEqual(command.mock.calls[1]);
+    expect(button('同じ要求を再確認')).toBeUndefined();
+    expect(button('JSONを確認・保存')).toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { code: 'ConcurrentModification', retryable: true },
+    { code: 'IdempotencyConflict', retryable: false },
+  ])('distinguishes export creation conflict $code', async ({ code, retryable }) => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    command.mockImplementationOnce(() => throwError(() => new HttpErrorResponse({
+      status: 409, error: { error: { code } },
+    })));
+    button('集計を準備')!.click();
+    harness.detectChanges();
+
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(button('JSONを確認・保存')).toBeUndefined();
+    expect(download).not.toHaveBeenCalled();
+    if (retryable) {
+      expect(button('集計を準備')).toBeUndefined();
+      expect(button('同じ要求を再確認')?.disabled).toBe(false);
+      button('同じ要求を再確認')!.click();
+      expect(command.mock.calls[0]).toEqual(command.mock.calls[1]);
+    } else {
+      expect(button('同じ要求を再確認')).toBeUndefined();
+      expect(button('集計を準備')).toBeDefined();
+      button('集計を準備')!.click();
+      expect(command.mock.calls[0]).not.toEqual(command.mock.calls[1]);
+    }
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(button('JSONを確認・保存')).toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it('keeps an interrupted in-flight creation pending across ordinary catch-up but ignores the late receipt', async () => {
     const harness = await RouterTestingHarness.create('/feedback/presentation');
     const root = harness.routeNativeElement!;
