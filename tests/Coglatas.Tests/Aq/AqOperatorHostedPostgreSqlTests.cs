@@ -1346,7 +1346,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             }, HttpStatusCode.Created);
             var targetId = target.GetProperty("id").GetGuid();
             var code = target.GetProperty("surveyEntryRef").GetString();
-            await AssertProtectedDesignCandidateAsync(database, host, project, targetId);
+            await AssertProtectedDesignCandidateAsync(database, host, project, targetId, formId);
 
             // A presentation can have one target in each of several campaigns.
             var otherCampaign = await WriteAsync(host.Client, HttpMethod.Post, eventRoute + "/survey-campaigns", new
@@ -2386,7 +2386,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         }, HttpStatusCode.Created);
 
     private static async Task AssertProtectedDesignCandidateAsync(
-        string database, AdmissionHost host, Project project, Guid targetId)
+        string database, AdmissionHost host, Project project, Guid targetId, Guid projectFormId)
     {
         var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=");
         var file = new FileObject
@@ -2428,24 +2428,58 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         db.Attachments.Add(attachment);
         await db.SaveChangesAsync();
 
-        var path = $"/api/v1/core/survey-targets/{targetId:D}/design-image-candidates/{file.Id:D}/versions/";
-        using var preview = await host.Client.GetAsync(path + file.Id.ToString("D"));
-        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
-        Assert.True(preview.Headers.CacheControl?.NoStore is true);
-        Assert.Equal("image/png", preview.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("attachment", preview.Content.Headers.ContentDisposition?.DispositionType);
-        Assert.Equal(png, await preview.Content.ReadAsByteArrayAsync());
-
-        using var missing = await host.Client.GetAsync(path + Guid.NewGuid().ToString("D"));
-        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        var asset = $"/design-image-candidates/{file.Id:D}/versions/";
+        var targetPath = $"/api/v1/core/survey-targets/{targetId:D}";
         using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
-        using var guestDenied = await guest.GetAsync(path + file.Id.ToString("D"));
-        Assert.Equal(HttpStatusCode.Unauthorized, guestDenied.StatusCode);
+        await AssertCandidateAsync(targetPath);
+
+        var workspaceMember = await db.WorkspaceMembers.SingleAsync(row =>
+            row.WorkspaceId == project.WorkspaceId && row.UserId == host.Actor.Id);
+        var originalRole = workspaceMember.Role;
+        workspaceMember.Role = WorkspaceRole.Admin;
+        await db.SaveChangesAsync();
+        var workspaceForm = await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms", new
+        {
+            owner = new AqFormOwnerRequest("workspace", project.WorkspaceId),
+            purpose = "survey",
+            title = "Synthetic Workspace appearance",
+        }, HttpStatusCode.Created);
+        var workspaceFormId = workspaceForm.GetProperty("id").GetGuid();
+        var workspaceFormPath = $"/api/v1/core/forms/{workspaceFormId:D}";
+        await AssertCandidateAsync(workspaceFormPath);
+        using var wrongScope = await host.Client.GetAsync($"/api/v1/core/forms/{projectFormId:D}" + asset + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.NotFound, wrongScope.StatusCode);
 
         file.Status = FileObjectStatus.Quarantined;
         await db.SaveChangesAsync();
-        using var quarantined = await host.Client.GetAsync(path + file.Id.ToString("D"));
-        Assert.Equal(HttpStatusCode.NotFound, quarantined.StatusCode);
+        foreach (var ownerPath in new[] { targetPath, workspaceFormPath })
+        {
+            using var quarantined = await host.Client.GetAsync(ownerPath + asset + file.Id.ToString("D"));
+            Assert.Equal(HttpStatusCode.NotFound, quarantined.StatusCode);
+        }
+
+        file.Status = FileObjectStatus.Active;
+        workspaceMember.Role = originalRole;
+        await db.SaveChangesAsync();
+        using var revoked = await host.Client.GetAsync(workspaceFormPath + asset + file.Id.ToString("D"));
+        Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+        file.Status = FileObjectStatus.Quarantined;
+        await db.SaveChangesAsync();
+
+        async Task AssertCandidateAsync(string ownerPath)
+        {
+            using var preview = await host.Client.GetAsync(ownerPath + asset + file.Id.ToString("D"));
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            Assert.True(preview.Headers.CacheControl?.NoStore is true);
+            Assert.Equal("image/png", preview.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("attachment", preview.Content.Headers.ContentDisposition?.DispositionType);
+            Assert.Equal(png, await preview.Content.ReadAsByteArrayAsync());
+
+            using var missing = await host.Client.GetAsync(ownerPath + asset + Guid.NewGuid().ToString("D"));
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+            using var guestDenied = await guest.GetAsync(ownerPath + asset + file.Id.ToString("D"));
+            Assert.Equal(HttpStatusCode.Unauthorized, guestDenied.StatusCode);
+        }
     }
 
     private static async Task<byte[]> AssertTargetQrAsync(HttpClient client, string path, string mediaType, string fileName)
