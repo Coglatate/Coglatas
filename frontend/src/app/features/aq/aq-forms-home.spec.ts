@@ -155,6 +155,23 @@ describe('AQ Forms home', () => {
     expect(storage.setItem).toHaveBeenCalledWith('coglatas.aq.forms.layout', 'cards');
   });
 
+  it('requests the recently edited order and renders recorded edit and creation times separately', () => {
+    const createdAtUtc = '2026-12-10T10:00:00Z';
+    const lastEditedAtUtc = '2026-12-11T10:00:00Z';
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(of({ items: [{ ...form, createdAtUtc, lastEditedAtUtc }] }));
+    const { fixture, root, read } = render(api);
+    const sort = root.querySelector<HTMLSelectElement>('.sort-control select')!;
+    sort.value = 'recently-edited';
+    sort.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { sort: 'recently-edited' });
+    expect(root.querySelector('time[datetime="' + createdAtUtc + '"]')?.parentElement?.textContent).toContain('Created');
+    expect(root.querySelector('time[datetime="' + lastEditedAtUtc + '"]')?.parentElement?.textContent).toContain('Last edited');
+  });
+
   it('drops stale Workspace data and removes capability links when the new read is denied', () => {
     const refresh = new Subject<{ items: typeof form[] }>();
     const api = vi.fn()

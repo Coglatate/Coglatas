@@ -16,7 +16,7 @@ import { AqApi, Page, aqSegment } from './aq-api';
 type Publication = 'draft' | 'published';
 type PublicState = 'awaitingLink' | 'open' | 'manualStop' | 'notStarted' | 'windowExpired';
 type Layout = 'cards' | 'list';
-type Sort = '' | 'title-asc' | 'title-desc';
+type Sort = '' | 'title-asc' | 'title-desc' | 'recently-edited';
 const layoutKey = 'coglatas.aq.forms.layout';
 interface FormSummary {
   readonly id: string;
@@ -29,6 +29,7 @@ interface FormSummary {
   readonly canReadWorkspaceResponses?: boolean;
   readonly workspacePublicationState?: PublicState;
   readonly createdAtUtc?: string;
+  readonly lastEditedAtUtc?: string;
 }
 
 interface Filters {
@@ -50,7 +51,7 @@ const copy = {
     workspace: 'Workspace', select: 'Select a workspace', choose: 'Choose a workspace to see its forms.',
     workspaces: 'Open Workspaces', events: 'Presentation events', feedback: 'Presentation feedback',
     permissions: 'Operator access', catalogue: 'Workspace forms', openCatalogue: 'Manage forms', create: 'New survey',
-    creator: 'Creator', allCreators: 'Anyone', createdByMe: 'Created by me', createdOn: 'Created',
+    creator: 'Creator', allCreators: 'Anyone', createdByMe: 'Created by me', createdOn: 'Created', editedOn: 'Last edited',
     search: 'Search by title or description', state: 'Publication status', all: 'All statuses',
     draft: 'Draft', published: 'Questions published', apply: 'Apply filters', clear: 'Clear filters',
     layout: 'Catalogue layout', cards: 'Cards', list: 'List', loading: 'Loading forms…',
@@ -64,7 +65,7 @@ const copy = {
       awaitingLink: 'Response link pending', open: 'Accepting responses', manualStop: 'Reception closed',
       notStarted: 'Reception scheduled', windowExpired: 'Reception ended',
     },
-    sort: 'Sort forms', defaultSort: 'Catalogue order', az: 'Title ascending', za: 'Title descending',
+    sort: 'Sort forms', defaultSort: 'Catalogue order', az: 'Title ascending', za: 'Title descending', recentlyEdited: 'Recently edited',
     shown: (count: string) => `${count} loaded`,
   },
   ja: {
@@ -72,7 +73,7 @@ const copy = {
     workspace: 'ワークスペース', select: 'ワークスペースを選択', choose: 'フォームを表示するワークスペースを選択してください。',
     workspaces: 'ワークスペースを開く', events: '発表イベント', feedback: '発表へのフィードバック',
     permissions: '運営者の権限設定', catalogue: 'ワークスペースのフォーム', openCatalogue: 'フォームを管理', create: '新しいアンケート',
-    creator: '作成者', allCreators: 'すべての作成者', createdByMe: '自分が作成', createdOn: '作成日',
+    creator: '作成者', allCreators: 'すべての作成者', createdByMe: '自分が作成', createdOn: '作成日', editedOn: '最終編集日',
     search: '名前または説明で検索', state: '公開状態', all: 'すべての状態',
     draft: '下書き', published: '設問を公開済み', apply: '絞り込む', clear: '絞り込みを解除',
     layout: '一覧の表示形式', cards: 'カード', list: 'リスト', loading: 'フォームを読み込み中…',
@@ -86,7 +87,7 @@ const copy = {
       awaitingLink: '回答リンク未発行', open: '回答受付中', manualStop: '回答受付終了',
       notStarted: '回答受付予定', windowExpired: '回答受付期間終了',
     },
-    sort: 'フォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順',
+    sort: 'フォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順', recentlyEdited: '最近編集した順',
     shown: (count: string) => `${count} 件を表示`,
   },
 } as const;
@@ -165,13 +166,13 @@ export class AqFormsHome {
     return this.labels().shown(new Intl.NumberFormat(this.i18n.localeTag()).format(count));
   }
 
-  protected formatCreatedDate(value: string): string | null {
+  protected formatDate(value: string): string | null {
     const time = Date.parse(value);
     return Number.isNaN(time) ? null : this.dateFormatter().format(time);
   }
 
   protected setSort(value: string): void {
-    const sort = value === 'title-asc' || value === 'title-desc' ? value : '';
+    const sort = value === 'title-asc' || value === 'title-desc' || value === 'recently-edited' ? value : '';
     if (sort === this.sort()) return;
     this.sort.set(sort);
     this.load();

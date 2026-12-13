@@ -53,7 +53,7 @@ public sealed partial class AqSurveyManagementService
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
         if (query.Length > 100 || state is not (null or "draft" or "published") ||
-            sort is not (null or "title-asc" or "title-desc"))
+            sort is not (null or "title-asc" or "title-desc" or "recently-edited"))
             return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters, a valid survey state and a supported sort.");
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
@@ -70,11 +70,24 @@ public sealed partial class AqSurveyManagementService
             ? await PageAsync<FormDefinition, AqFormSummary>(filter, workspaceId, cursor, pageSize,
                 form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext)
             : await PageAsync<FormDefinition, AqFormSummary>(
-                (after, take, ct) => store.PageWorkspaceFormsByTitleAsync(filter, after, take, sort == "title-desc", ct),
+                (after, take, ct) => sort == "recently-edited"
+                    ? store.PageWorkspaceFormsByLastEditAsync(filter, after, take, ct)
+                    : store.PageWorkspaceFormsByTitleAsync(filter, after, take, sort == "title-desc", ct),
                 workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage),
                 token, $"{sort}:{cursorContext}");
 
-        if (!page.IsSuccess || !canManage || page.Value!.Items.All(row => row.State == "draft"))
+        if (!page.IsSuccess || page.Value!.Items.Count == 0)
+            return page;
+
+        var lastEdits = await store.ReadWorkspaceFormLastEditsAsync(page.Value.Items.Select(row => row.Id).ToArray(), token);
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        page = Success(page.Value with { Items = page.Value.Items.Select(row => row with
+        {
+            LastEditedAtUtc = lastEdits.TryGetValue(row.Id, out var editedAt) ? editedAt.ToUniversalTime() : null,
+        }).ToArray() });
+
+        if (!canManage || page.Value!.Items.All(row => row.State == "draft"))
             return page;
 
         var states = (await store.ReadWorkspacePublicationStatesAsync(
