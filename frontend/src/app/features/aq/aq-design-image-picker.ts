@@ -12,6 +12,14 @@ interface ImageFile { fileObjectId: string; workspaceId: string; originalFileNam
 interface FilePage { items: ImageFile[]; page: number; pageSize: number; totalCount: number }
 interface ImageVersion { versionId: string; versionNumber: number; fileName: string; contentType: string; sizeBytes: number; createdAt: string }
 interface FileActivity { fileObjectId: string; items: { version?: ImageVersion }[] }
+interface ImageUploadReceipt {
+  fileObjectId: string;
+  ownerId: string;
+  originalFileName: string;
+  contentType: string;
+  fileSize: number;
+  createdAt: string;
+}
 
 export const AQ_DESIGN_IMAGE_NORMALIZER = new InjectionToken<typeof aqReadLogo>('AQ design image normalization', {
   providedIn: 'root',
@@ -30,6 +38,10 @@ const copy = {
   en: {
     title: 'Review an image from Files', only: 'The image is shown in this preview only.',
     chooseHeader: 'Choose a header image from Files', applyHeader: 'Use this image in the draft',
+    uploadHeader: 'Upload a header image to Workspace Files', uploadHint: 'Choose a PNG or JPEG up to 2 MiB. The upload is kept in Workspace Files.',
+    uploadWaiting: 'Uploading to Workspace Files…', uploaded: 'Image uploaded to Files. Choose its version to configure the draft header.',
+    uploadInvalid: 'Choose a valid PNG or JPEG up to 2 MiB and 4,096 pixels per side.',
+    uploadFailed: 'The upload could not be confirmed. Check Workspace Files before uploading again.',
     files: 'Workspace image', file: 'Choose an image', versions: 'File version', version: 'Choose a version', untitled: 'Image', versionNumber: 'Version',
     more: 'Load more files', retry: 'Reload files', waiting: 'Loading…', remove: 'Clear image',
     empty: 'No images found on this page.', noVersions: 'No compatible image versions were found.',
@@ -42,6 +54,12 @@ const copy = {
   ja: {
     title: 'ファイルから画像を確認', only: '画像はこのプレビューにのみ表示されます。',
     chooseHeader: 'ファイルからヘッダー画像を選択', applyHeader: '下書きでこの画像を使用',
+    uploadHeader: 'ヘッダー画像をワークスペースのファイルにアップロード',
+    uploadHint: '2 MiB までの PNG または JPEG を選択してください。画像はワークスペースのファイルに保存されます。',
+    uploadWaiting: 'ワークスペースのファイルにアップロード中…',
+    uploaded: 'ファイルにアップロードしました。下書きのヘッダーに使う版を選んでください。',
+    uploadInvalid: '2 MiB かつ縦横 4,096 ピクセルまでの有効な PNG または JPEG を選択してください。',
+    uploadFailed: 'アップロードを確認できませんでした。再試行する前にワークスペースのファイルを確認してください。',
     files: 'ワークスペースの画像', file: '画像を選択', versions: 'ファイルの版', version: '版を選択', untitled: '画像', versionNumber: '版',
     more: 'さらに読み込む', retry: 'ファイルを再読み込み', waiting: '読み込み中…', remove: '画像を消去',
     empty: 'このページに画像はありません。', noVersions: '使用できる画像の版が見つかりませんでした。',
@@ -59,12 +77,19 @@ const copy = {
     <details class="aq-panel" [attr.lang]="i18n.localeTag()" #picker (toggle)="toggle(picker.open)">
       <summary>{{ formId() ? labels().chooseHeader : labels().title }}</summary>
       @if (!formId()) { <p>{{ labels().only }}</p> }
-      @if (pending()) { <p role="status">{{ labels().waiting }}</p> }
+      @if (formId() && workspaceId()) {
+        <label>{{ labels().uploadHeader }}
+          <input type="file" accept="image/png,image/jpeg" [disabled]="pending()" (change)="chooseUpload($event)">
+        </label>
+        <p>{{ labels().uploadHint }}</p>
+      }
+      @if (uploadStatus(); as state) { <p role="status">{{ labels()[state] }}</p> }
+      @if (pending() && uploadStatus() !== 'uploadWaiting') { <p role="status">{{ labels().waiting }}</p> }
       @if (unavailable()) { <p role="status">{{ labels().unavailable }}</p> }
       @if (page()) {
         @if (files().length) {
           <label>{{ labels().files }}
-            <select #file [value]="selectedFile()" (change)="selectFile(file.value)">
+            <select #file [value]="selectedFile()" [disabled]="uploadStatus() === 'uploadWaiting'" (change)="selectFile(file.value)">
               <option value="">{{ labels().file }}</option>
               @for (item of files(); track item.fileObjectId; let index = $index) {
                 <option [value]="item.fileObjectId">{{ fileLabel(item, index) }}</option>
@@ -83,7 +108,7 @@ const copy = {
       @if (versions(); as choices) {
         @if (choices.length) {
           <label>{{ labels().versions }}
-            <select #version [value]="selectedVersion()" (change)="selectVersion(version.value)">
+            <select #version [value]="selectedVersion()" [disabled]="uploadStatus() === 'uploadWaiting'" (change)="selectVersion(version.value)">
               <option value="">{{ labels().version }}</option>
               @for (item of choices; track item.versionId) {
                 <option [value]="item.versionId">{{ versionLabel(item) }}</option>
@@ -131,10 +156,10 @@ const copy = {
           </div>
         }
         @if (formId()) {
-          <button type="button" [disabled]="!imageHash() || !cropClip() || (!decorative() && !alternativeText().trim())"
+          <button type="button" [disabled]="uploadStatus() === 'uploadWaiting' || !imageHash() || !cropClip() || (!decorative() && !alternativeText().trim())"
             (click)="applyHeader()">{{ labels().applyHeader }}</button>
         }
-        <button type="button" (click)="selectVersion('')">{{ labels().remove }}</button>
+        <button type="button" [disabled]="uploadStatus() === 'uploadWaiting'" (click)="selectVersion('')">{{ labels().remove }}</button>
       }
     </details>
   `,
@@ -155,6 +180,7 @@ export class AqDesignImagePicker {
   protected readonly hasMore = signal(false);
   protected readonly pending = signal(false);
   protected readonly unavailable = signal(false);
+  protected readonly uploadStatus = signal<'uploadWaiting' | 'uploaded' | 'uploadInvalid' | 'uploadFailed' | undefined>(undefined);
   protected readonly selectedFile = signal('');
   protected readonly versions = signal<ImageVersion[] | null>(null);
   protected readonly selectedVersion = signal('');
@@ -265,6 +291,7 @@ export class AqDesignImagePicker {
       this.selectedVersion.set('');
       this.clearImage();
       this.unavailable.set(false);
+      this.uploadStatus.set(undefined);
     }
   }
 
@@ -302,6 +329,7 @@ export class AqDesignImagePicker {
   }
 
   protected selectFile(fileId: string): void {
+    if (this.uploadStatus() === 'uploadWaiting') return;
     const file = this.files().find(item => item.fileObjectId === fileId);
     const generation = this.start();
     this.selectedFile.set(file?.fileObjectId ?? '');
@@ -329,6 +357,7 @@ export class AqDesignImagePicker {
   }
 
   protected selectVersion(versionId: string): void {
+    if (this.uploadStatus() === 'uploadWaiting') return;
     const fileId = this.selectedFile();
     const version = this.versions()?.find(item => item.versionId === versionId);
     const generation = this.start();
@@ -391,6 +420,64 @@ export class AqDesignImagePicker {
       picker.open = false;
       picker.querySelector('summary')?.focus();
     }
+  }
+
+  protected chooseUpload(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const workspaceId = this.workspaceId();
+    if (!file || !workspaceId || !this.formId() || this.pending()) return;
+    if (!imageTypes.includes(file.type) || !file.size || file.size > maxImageBytes) {
+      this.uploadStatus.set('uploadInvalid');
+      return;
+    }
+    const generation = this.start();
+    this.uploadStatus.set('uploadWaiting');
+    void this.uploadHeader(file, workspaceId, generation);
+  }
+
+  private async uploadHeader(file: File, workspaceId: string, generation: number): Promise<void> {
+    try {
+      const bytes = await file.arrayBuffer();
+      if (this.generation !== generation) return;
+      if (!boundedAqDesignImageHeader(bytes, file.type)) {
+        this.uploadStatus.set('uploadInvalid');
+        this.pending.set(false);
+        return;
+      }
+      const body = new FormData();
+      body.append('OwnerType', 'Workspace');
+      body.append('OwnerId', workspaceId);
+      body.append('File', file);
+      this.request = this.http.post<ImageUploadReceipt>('/api/files', body, { withCredentials: true })
+        .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+          next: receipt => {
+            if (this.generation !== generation) return;
+            if (!receipt.fileObjectId || receipt.ownerId !== workspaceId || receipt.contentType !== file.type ||
+                receipt.fileSize !== file.size) {
+              this.failUpload(generation);
+              return;
+            }
+            const uploaded: ImageFile = {
+              workspaceId, fileObjectId: receipt.fileObjectId, originalFileName: receipt.originalFileName,
+              contentType: receipt.contentType, sizeBytes: receipt.fileSize, createdAt: receipt.createdAt,
+            };
+            this.files.update(files => [uploaded, ...files.filter(item => item.fileObjectId !== uploaded.fileObjectId)]);
+            this.uploadStatus.set('uploaded');
+            this.selectFile(uploaded.fileObjectId);
+          },
+          error: () => this.failUpload(generation),
+        });
+    } catch {
+      this.failUpload(generation);
+    }
+  }
+
+  private failUpload(generation: number): void {
+    if (this.generation !== generation) return;
+    this.pending.set(false);
+    this.uploadStatus.set('uploadFailed');
   }
 
   private start(): number {
