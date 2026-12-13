@@ -42,7 +42,7 @@ function scenario(receipt: Observable<unknown>, libraryPage: Observable<unknown>
         currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
       } },
       { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
-      { provide: RealtimeFacade, useValue: { authorizationRevision: signal(0) } },
+      { provide: RealtimeFacade, useValue: { authorizationRevision: signal(0), initialSynchronizationSettled: signal(true) } },
       { provide: ActiveWorkspaceFacade, useValue: { activeWorkspace: signal(workspace) } },
       { provide: WorkspaceSelectionFacade, useValue: {
         selection: signal({ status: 'selected', workspaceId: workspace.id }), transitionRevision: signal(0),

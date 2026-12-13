@@ -114,7 +114,8 @@ export class AqSurveyCreation {
   protected readonly state = computed(() => {
     const scope = this.scope();
     if (!scope) return this.selection.selection().status === 'loading' ? 'loading' : 'denied';
-    return scope === this.confirmedScope() ? this.phase() : 'loading';
+    return scope === this.confirmedScope() && this.realtime.initialSynchronizationSettled()
+      ? this.phase() : 'loading';
   });
   protected readonly source = signal<Source>('blank');
   protected readonly copySelection = signal<SurveyCopySource | null>(null);

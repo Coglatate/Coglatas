@@ -18,6 +18,7 @@ const historical = { id: 'version-1', title: 'First workshop', versionNo: 1 };
 
 function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragment: string | null = null, duplicateId = '') {
   const authorizationRevision = signal(0);
+  const initialSynchronizationSettled = signal(true);
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -29,7 +30,7 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
         currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
       } },
       { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
-      { provide: RealtimeFacade, useValue: { authorizationRevision } },
+      { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
       { provide: ActiveWorkspaceFacade, useValue: { activeWorkspace: signal({ id: 'workspace-a', label: 'Workspace A' }) } },
       { provide: WorkspaceSelectionFacade, useValue: {
         selection: signal({ status: 'selected', workspaceId: 'workspace-a' }), transitionRevision: signal(0),
@@ -50,10 +51,24 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
       .find(button => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === label)!.click();
     fixture.detectChanges();
   };
-  return { authorizationRevision, fixture, root, navigate, submit, click };
+  return { authorizationRevision, initialSynchronizationSettled, fixture, root, navigate, submit, click };
 }
 
 describe('AQ survey creation', () => {
+  it('waits for initial authorization synchronization before showing editable inputs', () => {
+    const { authorizationRevision, initialSynchronizationSettled, fixture, root } = render();
+    initialSynchronizationSettled.set(false);
+    fixture.detectChanges();
+    expect(root.querySelector('form')).toBeNull();
+
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('form')).toBeNull();
+
+    initialSynchronizationSettled.set(true);
+    fixture.detectChanges();
+    expect(root.querySelector('form')).not.toBeNull();
+  });
   it('creates a blank survey once and opens the exact returned editor', () => {
     const pending = new Subject<{ id: string }>();
     const command = vi.fn().mockReturnValue(pending);
