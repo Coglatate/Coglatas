@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../../workspaces/workspaces.facade';
 import { CapabilityGrantsComponent } from './capability-grants.component';
@@ -23,9 +24,11 @@ const row = {
 describe('CapabilityGrantsComponent', () => {
   let fixture: ComponentFixture<CapabilityGrantsComponent>;
   let http: HttpTestingController;
+  const authorizationRevision = signal(0);
   let session: ReturnType<typeof signal<typeof DEFAULT_AUTH_SESSION>>;
 
   beforeEach(async () => {
+    authorizationRevision.set(0);
     session = signal({
       ...DEFAULT_AUTH_SESSION,
       currentUser: { ...DEFAULT_AUTH_SESSION.currentUser!, userId: actor },
@@ -37,6 +40,7 @@ describe('CapabilityGrantsComponent', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
+        { provide: RealtimeFacade, useValue: { authorizationRevision } },
         { provide: AuthSessionFacade, useValue: { session, loading: signal(false) } },
         { provide: I18nService, useValue: { locale: signal('en'), localeTag: signal('en') } },
         { provide: WorkspaceSelectionFacade, useValue: { transitionRevision: signal(0) } },
@@ -117,6 +121,22 @@ describe('CapabilityGrantsComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Synthetic Operator');
     expect(button('Confirm revocation')).toBeUndefined();
     http.expectNone(endpoint + '/' + grantId + '/revoke');
+  });
+
+  it('clears the old projection as soon as authorization is invalidated', () => {
+    load();
+    button('Revoke grant').click();
+    fixture.detectChanges();
+
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Synthetic Operator');
+    expect(button('Confirm revocation')).toBeUndefined();
+
+    http.expectOne(endpoint).flush({}, { status: 403, statusText: 'Forbidden' });
+    expect(http.expectOne('/api/tenant/users').cancelled).toBe(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Tenant Owner or Admin access is required');
   });
 
   it('rejects a mismatched tenant projection', () => {

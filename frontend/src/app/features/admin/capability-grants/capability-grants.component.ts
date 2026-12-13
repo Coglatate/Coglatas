@@ -7,6 +7,7 @@ import { catchError, finalize, forkJoin, map, of, startWith, switchMap } from 'r
 
 import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../../workspaces/workspaces.facade';
 import { capabilityGrantTenant } from './capability-grant-authority';
@@ -89,6 +90,7 @@ const labels = {
 export class CapabilityGrantsComponent {
   private readonly auth = inject(AuthSessionFacade);
   private readonly selection = inject(WorkspaceSelectionFacade);
+  private readonly realtime = inject(RealtimeFacade);
   private readonly http = inject(HttpClient);
   private readonly destroy = inject(DestroyRef);
   private readonly revision = signal(0);
@@ -111,7 +113,8 @@ export class CapabilityGrantsComponent {
     const tenantId = capabilityGrantTenant(session);
     return tenantId && !this.auth.loading() ? {
       tenantId,
-      key: JSON.stringify([tenantId, session.currentUser?.userId, this.selection.transitionRevision(), this.revision()]),
+      key: JSON.stringify([tenantId, session.currentUser?.userId, this.selection.transitionRevision(),
+        this.realtime.authorizationRevision(), this.revision()]),
     } : null;
   }, { equal: (a, b) => a?.key === b?.key });
   private readonly load = toSignal(toObservable(this.scope).pipe(switchMap(scope => {
