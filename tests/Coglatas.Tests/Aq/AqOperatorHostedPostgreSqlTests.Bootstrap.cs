@@ -135,8 +135,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     .Where(row => row.TenantId == tenantId && row.SubjectUserId == actorId).ToListAsync();
                 Assert.Equal(2, stored.Count);
                 Assert.All(stored, row => Assert.Equal(workspaceId, row.ScopeId));
-                Assert.NotNull(Assert.Single(stored.Where(row => row.CapabilityKey == "survey.questions.edit")).RevokedAt);
-                Assert.Null(Assert.Single(stored.Where(row => row.CapabilityKey == "survey.manage")).RevokedAt);
+                Assert.NotNull(Assert.Single(stored, row => row.CapabilityKey == "survey.questions.edit").RevokedAt);
+                Assert.Null(Assert.Single(stored, row => row.CapabilityKey == "survey.manage").RevokedAt);
                 Assert.Equal(2, await persisted.AuditLogs.CountAsync(row =>
                     row.TenantId == tenantId && row.Action == "CapabilityGranted"));
                 Assert.Equal(1, await persisted.AuditLogs.CountAsync(row =>
