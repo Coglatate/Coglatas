@@ -10,8 +10,9 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.PublicSurveys;
 
-public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUser currentUser, IClock clock,
-    AqPublicAttemptPolicy? attemptPolicy = null, IAqPublicAttemptCodec? attempts = null)
+public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUser currentUser, IClock clock,
+    AqPublicAttemptPolicy? attemptPolicy = null, IAqPublicAttemptCodec? attempts = null,
+    IAqWorkspacePublicSurveyStore? workspaceSurveys = null)
 {
     public const int DefaultPageSize = 25;
     public const int MaximumPageSize = 100;
@@ -34,11 +35,10 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
 
     public async Task<AqPublicForm?> ReadFormAsync(string code, CancellationToken cancellationToken, bool requestAttempt = false)
     {
-        var survey = await store.ReadTargetAsync(Hash(code), GetSession(), cancellationToken);
+        var codeDigest = Hash(code);
+        var survey = await store.ReadTargetAsync(codeDigest, GetSession(), cancellationToken);
         if (survey is null)
-        {
-            return null;
-        }
+            return await ReadWorkspaceSurveyAsync(codeDigest, cancellationToken);
         var fields = survey.Fields.Select(ToPublicField).ToArray();
         var now = clock.UtcNow;
         var receptionReason = ClosedReason(survey, now);
@@ -137,10 +137,18 @@ public sealed class AqPublicSurveyService(IAqPublicSurveyStore store, ICurrentUs
                 return AqPublicCommandResult.Reject("ValidationFailed");
             }
             var session = input.AccountOptIn ? GetSession() : null;
+            var codeDigest = Hash(code);
+            var keyDigest = Hash(idempotencyKey);
             var result = await store.SubmitAsync(
-                Hash(code), Hash(idempotencyKey), session,
+                codeDigest, keyDigest, session,
                 (survey, receipt) => Decide(survey, receipt, session, input, requestId),
                 cancellationToken);
+            if (result.ErrorCode == "NotFound" && workspaceSurveys is not null)
+            {
+                var entryKey = Hash(codeDigest + keyDigest);
+                result = await workspaceSurveys.SubmitWorkspaceSurveyAsync(codeDigest, entryKey,
+                    (survey, receipt) => DecideWorkspaceSubmission(survey, receipt, input, requestId), cancellationToken);
+            }
             outcome = result.Receipt is null ? "rejected" : "success";
             return result;
         }

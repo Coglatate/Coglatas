@@ -12,18 +12,18 @@ using Npgsql;
 
 namespace Coglatas.Infrastructure.Persistence;
 
-public sealed class EfAqPublicSurveyStore(
+public sealed partial class EfAqPublicSurveyStore(
     AppDbContext context,
     ICurrentTenantAccessor currentTenant,
     IAqPublicProjectionCodec codec,
     IClock clock,
     ISurveyFeedbackInvalidation invalidation,
     IAqSyntheticSubmissionQueue? syntheticQueue = null,
-    IAqSyntheticSubmissionRouteObserver? routeObserver = null) : IAqPublicSurveyStore
+    IAqSyntheticSubmissionRouteObserver? routeObserver = null) : IAqPublicSurveyStore, IAqWorkspacePublicSurveyStore
 {
     public Task<AqPublicProgram?> ReadProgramAsync(
         string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken, AqProgramFilters? filters = null) =>
-        InPublicScopeAsync(codeDigest, isProgram: true, async (code, token) =>
+        InPublicScopeAsync(codeDigest, PublicEntry.Program, async (code, token) =>
         {
             var eventId = code.EventId!.Value;
             var parent = await FindParentAsync(eventId, token);
@@ -164,7 +164,7 @@ public sealed class EfAqPublicSurveyStore(
 
     public Task<AqPublicSurveyTarget?> ReadTargetAsync(
         string codeDigest, AqPublicSession? session, CancellationToken cancellationToken) =>
-        InPublicScopeAsync(codeDigest, isProgram: false,
+        InPublicScopeAsync(codeDigest, PublicEntry.EventSurvey,
             (code, token) => FindTargetAsync(code, session, lockIdentity: false, token), cancellationToken);
 
     public async Task<AqPublicCommandResult> SubmitAsync(
@@ -176,7 +176,7 @@ public sealed class EfAqPublicSurveyStore(
     {
         try
         {
-            var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, isProgram: false, async (code, token) =>
+            var result = await InPublicScopeAsync<AqPublicCommandResult>(codeDigest, PublicEntry.EventSurvey, async (code, token) =>
             {
                 Guid? campaignId = null;
                 if (syntheticQueue is not null)
@@ -262,15 +262,21 @@ public sealed class EfAqPublicSurveyStore(
         error.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected;
 
     private async Task<T?> InPublicScopeAsync<T>(
-        string codeDigest, bool isProgram,
+        string codeDigest, PublicEntry entry,
         Func<PublicCodeBinding, CancellationToken, Task<T?>> use,
         CancellationToken cancellationToken) where T : class
     {
         // The globally unique high-entropy digest is the only pretenant lookup.
         // Never lift filters on submissions, memberships or tenant resources.
-        var code = await context.Set<SurveyPublicCode>().IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.CodeDigest == codeDigest && row.RevokedAtUtc == null &&
-                (isProgram ? row.EventId != null : row.SurveyTargetId != null))
+        var candidates = context.Set<SurveyPublicCode>().IgnoreQueryFilters().AsNoTracking()
+            .Where(row => row.CodeDigest == codeDigest && row.RevokedAtUtc == null);
+        var code = await (entry switch
+            {
+                PublicEntry.Program => candidates.Where(row => row.EventId != null),
+                PublicEntry.EventSurvey => candidates.Where(row => row.SurveyTargetId != null),
+                PublicEntry.WorkspaceSurvey => candidates.Where(row => row.WorkspaceSurveyPublicationId != null),
+                _ => throw new ArgumentOutOfRangeException(nameof(entry))
+            })
             .Select(row => new PublicCodeBinding(row.Id, row.TenantId, row.EventId, row.SurveyTargetId))
             .SingleOrDefaultAsync(cancellationToken);
         if (code is null || currentTenant.IsPlatformScope ||
@@ -472,6 +478,7 @@ public sealed class EfAqPublicSurveyStore(
             .SingleAsync(token);
     }
 
+    private enum PublicEntry { Program, EventSurvey, WorkspaceSurvey }
     private sealed record PublicCodeBinding(Guid Id, Guid TenantId, Guid? EventId, Guid? SurveyTargetId);
     private sealed record PublicParent(string EventTitle, Guid ProjectId, Guid WorkspaceId, bool CanReceive);
     private sealed record PublicTargetRow(

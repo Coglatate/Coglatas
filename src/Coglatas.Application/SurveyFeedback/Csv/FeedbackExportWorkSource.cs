@@ -10,9 +10,38 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 /// </summary>
 public sealed record FeedbackExportWorkInput(
     SurveyFeedbackExportRequest Request,
-    PresentationFeedbackScope Scope,
+    FeedbackExportScope Scope,
     FeedbackCsvSnapshot Snapshot,
     AuthorizationContext Context);
+
+public sealed record WorkspaceSurveyExportScope(Guid TenantId, Guid WorkspaceId, Guid PublicationId, Guid FormId, Guid VersionId);
+
+public sealed record FeedbackExportScope
+{
+    private FeedbackExportScope() { }
+
+    public PresentationFeedbackScope? Presentation { get; private init; }
+    private WorkspaceSurveyExportScope? WorkspaceSurvey { get; init; }
+    public Guid WorkspaceId => Presentation?.WorkspaceId ?? WorkspaceSurvey!.WorkspaceId;
+    public Guid? ProjectId => Presentation?.ProjectId;
+
+    public static implicit operator FeedbackExportScope(PresentationFeedbackScope scope) => new() { Presentation = scope };
+
+    public static FeedbackExportScope ForWorkspaceSurvey(WorkspaceSurveyExportScope scope) => new() { WorkspaceSurvey = scope };
+
+    public bool Matches(SurveyFeedbackExportRequest request) =>
+        request.HasValidSource && (Presentation is { ResultsStopped: false } presentation
+            ? presentation.TenantId == request.TenantId && presentation.Id == request.PresentationId
+            : WorkspaceSurvey is { } workspace && workspace.TenantId == request.TenantId &&
+              workspace.PublicationId == request.WorkspaceSurveyPublicationId &&
+              workspace.FormId == request.FormDefinitionId && workspace.VersionId == request.FormVersionId);
+
+    public bool Matches(SurveyFeedbackExportExecution execution) =>
+        Presentation is { ResultsStopped: false } presentation
+            ? presentation.TenantId == execution.TenantId && presentation.Id == execution.PresentationId
+            : WorkspaceSurvey is { } workspace && workspace.TenantId == execution.TenantId &&
+              workspace.PublicationId == execution.WorkspaceSurveyPublicationId && workspace.VersionId == execution.FormVersionId;
+}
 
 /// <summary>
 /// Resolves the exact requester, current authority, immutable column selection

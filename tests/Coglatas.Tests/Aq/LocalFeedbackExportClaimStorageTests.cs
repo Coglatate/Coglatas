@@ -28,6 +28,26 @@ public sealed class LocalFeedbackExportClaimStorageTests
     }
 
     [LinuxSharedMemoryFact]
+    public void ConfiguredRootAcceptsPrivateLocalStorageAndRejectsRedirectedDirectories()
+    {
+        var root = Directory.CreateDirectory(Path.Combine("/dev/shm", "aq-claim-root-" + Guid.NewGuid()));
+        try
+        {
+            var privateDirectory = Directory.CreateDirectory(Path.Combine(root.FullName, "private"));
+            var link = Directory.CreateSymbolicLink(Path.Combine(root.FullName, "redirect"), privateDirectory.FullName);
+
+            LocalFeedbackExportClaimStorage.ValidateRoot(Path.Combine(privateDirectory.FullName, "exports"));
+            Assert.Throws<NotSupportedException>(() =>
+                LocalFeedbackExportClaimStorage.ValidateRoot(Path.Combine(link.FullName, "exports")));
+            Assert.Throws<NotSupportedException>(() => LocalFeedbackExportClaimStorage.ValidateRoot("relative/exports"));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [LinuxSharedMemoryFact]
     public async Task SealingSurvivesAdapterRestartAndDeletesOnlyReservedArtifactsAndTheirInterruptedWrites()
     {
         var fixtureRoot = Directory.CreateDirectory(Path.Combine("/dev/shm", "aq-claim-cleanup-" + Guid.NewGuid()));

@@ -230,11 +230,11 @@ class FunctionalGateTests(WorkflowBashTests):
                 self.assert_exit(self.step(), unselected | {"AQ_RESULT": result}, success=False)
         self.assert_exit(self.step(), unselected | {"FUNCTIONAL_RESULT": "skipped"}, success=False)
 
-    def test_selected_aq_matrix_runs_both_profiles_without_step_exemptions(self) -> None:
+    def test_selected_aq_matrix_runs_each_profile_without_step_exemptions(self) -> None:
         job = workflow_jobs(CI)["aq-basic-browser"]
         self.assertEqual("needs.changes.outputs.aq_browser == 'true'", job["if"])
         self.assertEqual(["changes", "functional-runtime"], job["needs"])
-        self.assertEqual(["basic", "cross-tenant"], job["strategy"]["matrix"]["profile"])
+        self.assertEqual(["basic", "cross-tenant", "workspace-survey"], job["strategy"]["matrix"]["profile"])
         self.assertNotIn("continue-on-error", job)
         for step in job["steps"]:
             self.assertNotIn("continue-on-error", step)

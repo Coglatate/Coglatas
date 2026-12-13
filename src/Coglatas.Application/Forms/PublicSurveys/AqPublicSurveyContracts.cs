@@ -99,6 +99,17 @@ public sealed record AqPublicWritePlan(
 
 public sealed record AqPublicWriteDecision(AqPublicCommandResult Result, AqPublicWritePlan? Plan = null);
 
+public sealed record AqWorkspacePublicSurvey(WorkspaceSurveyPublication Publication, FormDefinition Definition, FormVersion Version);
+
+public interface IAqWorkspacePublicSurveyStore
+{
+    Task<AqWorkspacePublicSurvey?> ReadWorkspaceSurveyAsync(string codeDigest, CancellationToken cancellationToken);
+
+    Task<AqPublicCommandResult> SubmitWorkspaceSurveyAsync(string codeDigest, string entryKeyDigest,
+        Func<AqWorkspacePublicSurvey, SubmissionIdempotency?, AqPublicWriteDecision> decide,
+        CancellationToken cancellationToken);
+}
+
 public interface IAqPublicSurveyStore
 {
     Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,

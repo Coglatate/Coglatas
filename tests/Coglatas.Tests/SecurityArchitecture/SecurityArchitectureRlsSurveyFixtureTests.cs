@@ -58,6 +58,21 @@ public sealed class SecurityArchitectureRlsSurveyFixtureTests
                         """, ("answer", ordinary.Id), ("tenant", fixture.Tenant));
                     Assert.Equal(1, ordinaryCount);
 
+                    var workspacePublication = (WorkspaceSurveyPublication)fixture.Entities["workspace_survey_publications"];
+                    var workspaceCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                        SELECT count(*)
+                        FROM workspace_survey_publications AS publication
+                        JOIN form_versions AS version
+                          ON (version."Id", version."TenantId", version."FormDefinitionId") =
+                             (publication."FormVersionId", publication."TenantId", publication."FormDefinitionId")
+                        JOIN form_definitions AS definition
+                          ON definition."Id" = version."FormDefinitionId" AND definition."TenantId" = version."TenantId"
+                        WHERE publication."Id" = @publication AND publication."TenantId" = @tenant
+                          AND definition."WorkspaceId" = @workspace AND definition."ProjectId" IS NULL
+                        """, ("publication", workspacePublication.Id), ("tenant", fixture.Tenant),
+                        ("workspace", ((Workspace)fixture.Entities["workspaces"]).Id));
+                    Assert.Equal(1, workspaceCount);
+
                     var feedbackCount = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                         SELECT count(*)
                         FROM feedback_viewer_grants AS invitation

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 
-public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurveyFeedbackRepository
+public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurveyFeedbackRepository, IWorkspaceSurveyResultsRepository
 {
     public Task<PresentationFeedbackScope?> GetScopeAsync(Guid tenantId, Guid presentationId,
         CancellationToken cancellationToken) =>
@@ -67,6 +67,21 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             submissions = submissions.Where(submission =>
                 questions.Any(answer => answer.SubmissionId == submission.Id));
         }
+        var responseRows = await ReadResponseRowsAsync(submissions, questions, after, take, cancellationToken);
+        return responseRows.Select(row => new SurveyFeedbackSnapshot(row.Id, presentationId, row.SubmittedAt, row.Answers)).ToArray();
+    }
+
+    public Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadWorkspaceResponsesAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, FeedbackPagePosition? after, int take, CancellationToken token)
+    {
+        var submissions = WorkspaceSubmissions(tenantId, publicationId, versionId);
+        return ReadResponseRowsAsync(submissions, Values(submissions, tenantId, null).Where(answer => !answer.IsHidden), after, take, token);
+    }
+
+    private static async Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadResponseRowsAsync(
+        IQueryable<FormSubmission> submissions, IQueryable<AnswerProjection> questions, FeedbackPagePosition? after,
+        int take, CancellationToken cancellationToken)
+    {
         if (after is not null)
         {
             submissions = submissions.Where(submission => submission.SubmittedAtUtc < after.SubmittedAt ||
@@ -86,21 +101,33 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             .ToListAsync(cancellationToken);
 
         var bySubmission = values.ToLookup(answer => answer.SubmissionId);
-        return rows.Select(row => new SurveyFeedbackSnapshot(row.Id, presentationId, row.SubmittedAtUtc,
+        return rows.Select(row => new WorkspaceSurveyResponseSnapshot(row.Id, row.SubmittedAtUtc,
             bySubmission[row.Id].Select(ToValue).ToArray())).ToArray();
     }
 
-    public async Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
+    public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
         string? versionRef, CancellationToken cancellationToken)
+    {
+        var submissions = Submissions(tenantId, presentationId, versionRef);
+        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, fieldKey), cancellationToken);
+    }
+
+    public Task<FeedbackSummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, CancellationToken token)
+    {
+        var submissions = WorkspaceSubmissions(tenantId, publicationId, versionId);
+        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, null).Where(answer => !answer.IsHidden), token);
+    }
+
+    private async Task<FeedbackSummaryInput> ReadSummarySnapshotAsync(IQueryable<FormSubmission> submissions,
+        IQueryable<AnswerProjection> query, CancellationToken cancellationToken)
     {
         // The count and question cells must describe the same admitted responses
         // even if a guest submit, void or visibility decision commits mid-read.
         await using var snapshot = dbContext.Database.IsNpgsql()
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
             : null;
-        var submissions = Submissions(tenantId, presentationId, versionRef);
         var total = await submissions.LongCountAsync(cancellationToken);
-        var query = Values(submissions, tenantId, fieldKey);
         var values = snapshot is null
             ? (await query.ToListAsync(cancellationToken)).Select(ToValue).ToArray()
             : await ReadSummaryValuesAsync(query, cancellationToken);
@@ -109,6 +136,11 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
 
         return new FeedbackSummaryInput(total, values);
     }
+
+    private IQueryable<FormSubmission> WorkspaceSubmissions(Guid tenantId, Guid publicationId, Guid versionId) =>
+        dbContext.FormSubmissions.AsNoTracking().Where(submission => submission.TenantId == tenantId &&
+            submission.WorkspaceSurveyPublicationId == publicationId && submission.FormVersionId == versionId &&
+            submission.Status == FormSubmissionStatus.Submitted);
 
     private static async Task<FeedbackValueSnapshot[]> ReadSummaryValuesAsync(
         IQueryable<AnswerProjection> query, CancellationToken cancellationToken)
