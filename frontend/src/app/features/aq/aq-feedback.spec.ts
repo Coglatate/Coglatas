@@ -11,7 +11,7 @@ import { AqFeedbackDetail, AqFeedbackInbox } from './aq-feedback';
 describe('AQ historical answer labels', () => {
   let feedbackClearer: (() => void) | undefined;
   let feedbackCatchUp: (() => void) | undefined;
-  let exportCapabilities: { exportAggregate: boolean; exportDetail: boolean };
+  let exportCapabilities: { exportAggregate: boolean; exportDetail: boolean; report?: boolean };
   let workspaceDenied: boolean;
   let summaryMode: 'empty' | 'available' | 'withdrawn' | 'revoked';
   let exportState: 'ready' | 'queued' | 'expired';
@@ -196,6 +196,49 @@ describe('AQ historical answer labels', () => {
     } finally {
       i18n.setLocale(original);
     }
+  });
+
+  it('jumps to permitted workflow headings without issuing additional protected requests', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const nav = root.querySelector('nav.aq-feedback-jump')!;
+    const reads = queriedFeedback.mock.calls.length;
+    for (const key of ['analysis', 'individual', 'export']) {
+      const link = nav.querySelector<HTMLAnchorElement>('a[href="#aq-feedback-' + key + '"]')!;
+      expect(link).not.toBeNull();
+      link.click();
+      expect(root.ownerDocument.activeElement).toBe(root.querySelector('#aq-feedback-' + key));
+    }
+    expect(queriedFeedback).toHaveBeenCalledTimes(reads);
+    expect(command).not.toHaveBeenCalled();
+
+    exportCapabilities = { exportAggregate: false, exportDetail: false };
+    feedbackClearer?.();
+    harness.detectChanges();
+    expect(root.querySelector('nav a[href="#aq-feedback-export"]')).toBeNull();
+    expect(root.querySelector('#aq-feedback-export')).toBeNull();
+    expect(root.querySelector('#aq-feedback-analysis')).not.toBeNull();
+    expect(root.querySelector('#aq-feedback-individual')).not.toBeNull();
+  });
+
+  it('keeps the report editor and its draft reason attached to the selected answer', async () => {
+    exportCapabilities.report = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const answers = root.querySelectorAll<HTMLElement>('.aq-feedback-answer');
+    const report = (answer: HTMLElement) => [...answer.querySelectorAll('button')]
+      .find(button => button.textContent?.trim() === 'この回答を通報')!;
+
+    report(answers[0]).click();
+    harness.detectChanges();
+    const first = answers[0].querySelector('textarea')!;
+    first.value = 'Reason for the first answer';
+    first.dispatchEvent(new Event('input'));
+    report(answers[1]).click();
+    harness.detectChanges();
+    expect(answers[0].querySelector('textarea')).toBeNull();
+    expect(answers[1].querySelector('textarea')?.value).toBe('');
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('switches the review inbox locale without changing the response or read-state command', async () => {

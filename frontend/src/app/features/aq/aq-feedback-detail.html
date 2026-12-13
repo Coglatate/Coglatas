@@ -1,0 +1,471 @@
+<section [attr.lang]="i18n.localeTag()" class="aq-page aq-feedback-detail">
+  <header class="aq-feedback-header">
+    <a routerLink="/aq/feedback">{{ copy.back }}</a>
+    <div class="aq-feedback-title">
+      <div>
+        <h1>{{ copy.title }}</h1>
+        @if (presentationTitle(); as title) {
+          <p class="aq-feedback-presentation">{{ title }}</p>
+        }
+      </div>
+      <button type="button" [disabled]="loading()" (click)="load()">{{ copy.refresh }}</button>
+    </div>
+  </header>
+  @if (loading()) {
+    <p class="aq-notice" role="status">{{ copy.loading }}</p>
+  }
+  @if (failed()) {
+    <p role="alert">{{ copy.failed }}</p>
+  }
+  @if (summary(); as totals) {
+    <nav class="aq-feedback-jump" [attr.aria-label]="copy.sections">
+      <a href="#aq-feedback-analysis" (click)="jumpTo($event)">{{ copy.summary }}</a>
+      <a href="#aq-feedback-individual" (click)="jumpTo($event)">{{ copy.individual }}</a>
+      @if (mayExport()) {
+        <a href="#aq-feedback-export" (click)="jumpTo($event)">{{ copy.exports }}</a>
+      }
+      @if (hasReviewSection()) {
+        <a href="#aq-feedback-review" (click)="jumpTo($event)">{{ copy.reviewSection }}</a>
+      }
+    </nav>
+    @if (actionMessage(); as message) {
+      @if (!message.exportAction) {
+        <p
+          class="aq-notice"
+          role="status"
+          [attr.lang]="message.language"
+          [textContent]="message.text"
+        ></p>
+      }
+    }
+    @if (actionFailed()) {
+      <p role="alert" [attr.lang]="i18n.localeTag()">{{ exportCopy.actionFailed }}</p>
+    }
+
+    <section class="aq-feedback-section" aria-labelledby="aq-feedback-analysis">
+      <header class="aq-feedback-section-header">
+        <h2 id="aq-feedback-analysis" tabindex="-1">{{ copy.summary }}</h2>
+        <p class="aq-response-total">
+          {{ copy.responses }} <strong>{{ i18n.formatNumber(totals.responses) }}</strong>
+        </p>
+      </header>
+      <ul class="aq-list aq-feedback-summary-list" role="list">
+        @for (question of totals.questions; track question.fieldKey) {
+          <li><app-aq-question-summary-card [question]="question" /></li>
+        } @empty {
+          <li class="aq-feedback-empty">{{ copy.noAnalysis }}</li>
+        }
+      </ul>
+    </section>
+    <section
+      class="aq-feedback-section"
+      aria-labelledby="aq-feedback-individual"
+      [attr.aria-busy]="loading()"
+    >
+      <header class="aq-feedback-section-header">
+        <h2 id="aq-feedback-individual" tabindex="-1">{{ copy.individual }}</h2>
+      </header>
+      @if (questionFilters().length) {
+        <div class="aq-feedback-filter">
+          <label>
+            {{ copy.feedbackQuestionFilter }}
+            <select
+              aria-describedby="aq-feedback-question-scope"
+              (change)="filterQuestion($any($event.target).value)"
+            >
+              <option value="" [selected]="!selectedQuestion()">
+                {{ copy.allFeedbackQuestions }}
+              </option>
+              @for (question of questionFilters(); track question.fieldKey) {
+                <option
+                  [value]="question.fieldKey"
+                  [selected]="selectedQuestion() === question.fieldKey"
+                >
+                  {{ question.labels?.join(' / ') }}
+                </option>
+              }
+            </select>
+          </label>
+          <p id="aq-feedback-question-scope" class="aq-meta">{{ copy.feedbackQuestionScope }}</p>
+        </div>
+      }
+      <ul class="aq-list aq-feedback-response-list" role="list">
+        @for (response of rows(); track response.id) {
+          <li class="aq-feedback-response">
+            <header class="aq-feedback-response-header">
+              <span>{{ copy.submittedAt }}</span>
+              <time [attr.datetime]="response.submittedAt">{{
+                i18n.formatDateTime(response.submittedAt, dateOptions)
+              }}</time>
+            </header>
+            <ul class="aq-feedback-answer-list" role="list">
+              @for (answer of response.answers; track answer.id) {
+                <li class="aq-feedback-answer">
+                  @if (answer.visibility === 'visible') {
+                    <p>
+                      <strong>{{ answer.label || copy.unavailableQuestionLabel }}</strong>
+                      {{ display(answer) }}
+                    </p>
+                    @if (mayReport()) {
+                      <button
+                        #reportTrigger
+                        type="button"
+                        [disabled]="actionBusy()"
+                        (click)="beginReport(answer.id)"
+                      >
+                        {{ copy.reportAnswer }}
+                      </button>
+                      @if (reportAnswer() === answer.id) {
+                        <form class="aq-panel" (submit)="sendReport($event)">
+                          <label
+                            >{{ copy.reportReason }}
+                            <textarea
+                              #reportReason
+                              required
+                              [value]="reason()"
+                              (input)="reason.set($any($event.target).value)"
+                            ></textarea>
+                          </label>
+                          <div class="aq-actions">
+                            <button type="submit" [disabled]="actionBusy()">
+                              {{ copy.submitReport }}
+                            </button>
+                            <button type="button" (click)="closeReport(reportTrigger)">
+                              {{ copy.cancel }}
+                            </button>
+                          </div>
+                        </form>
+                      }
+                    }
+                  } @else if (answer.visibilityVersionNo) {
+                    <p>
+                      {{ answer.label || copy.unavailableQuestionLabel }} ·
+                      <span [attr.lang]="i18n.localeTag()">{{ moderationCopy.hidden }}</span>
+                    </p>
+                    <button
+                      type="button"
+                      [attr.lang]="i18n.localeTag()"
+                      [disabled]="actionBusy()"
+                      (click)="readHidden(answer)"
+                    >
+                      {{ moderationCopy.readHidden }}
+                    </button>
+                  }
+                  @if (answer.visibilityVersionNo) {
+                    <button
+                      type="button"
+                      [attr.lang]="i18n.localeTag()"
+                      [disabled]="actionBusy()"
+                      (click)="beginModeration(answer)"
+                    >
+                      {{
+                        answer.visibility === 'visible'
+                          ? moderationCopy.hide
+                          : moderationCopy.restore
+                      }}
+                    </button>
+                  }
+                  @if (hiddenAnswer()?.answerId === answer.id && hiddenAnswer(); as original) {
+                    <p class="aq-panel">{{ original.body }}</p>
+                    <button
+                      type="button"
+                      [attr.lang]="i18n.localeTag()"
+                      (click)="hiddenAnswer.set(null)"
+                    >
+                      {{ moderationCopy.closeHidden }}
+                    </button>
+                  }
+                  @if (moderating()?.id === answer.id) {
+                    <form
+                      class="aq-panel"
+                      [attr.lang]="i18n.localeTag()"
+                      (submit)="moderate($event, answer)"
+                    >
+                      <label
+                        >{{ moderationCopy.reason }}
+                        <textarea
+                          required
+                          [value]="moderationReason()"
+                          (input)="moderationReason.set($any($event.target).value)"
+                        ></textarea>
+                      </label>
+                      <div class="aq-actions">
+                        <button type="submit" [disabled]="actionBusy()">
+                          {{ moderationCopy.confirm }}
+                        </button>
+                        <button type="button" (click)="moderating.set(null)">
+                          {{ moderationCopy.cancel }}
+                        </button>
+                      </div>
+                    </form>
+                  }
+                </li>
+              } @empty {
+                <li class="aq-meta">{{ copy.noAnswersInResponse }}</li>
+              }
+            </ul>
+          </li>
+        } @empty {
+          @if (!loading()) {
+            <li class="aq-feedback-empty">{{ copy.noAnswers }}</li>
+          }
+        }
+      </ul>
+      @if (more()) {
+        <button type="button" [disabled]="loading() || actionBusy()" (click)="load(more())">
+          {{ copy.moreAnswers }}
+        </button>
+      }
+    </section>
+    @if (mayExport()) {
+      <section class="aq-feedback-section" aria-labelledby="aq-feedback-export">
+        <header class="aq-feedback-section-header">
+          <h2 id="aq-feedback-export" tabindex="-1">{{ exportCopy.title }}</h2>
+          <p>{{ copy.exportScope }}</p>
+        </header>
+        <div class="aq-feedback-export-body">
+          @if (actionMessage(); as message) {
+            @if (message.exportAction) {
+              <p
+                class="aq-notice"
+                role="status"
+                [attr.lang]="message.language"
+                [textContent]="message.text"
+              ></p>
+            }
+          }
+          @if (exportCreationPending()) {
+            @if (!actionBusy()) {
+              <p role="status">{{ exportCopy.creationUnconfirmed }}</p>
+            }
+            <button type="button" [disabled]="actionBusy()" (click)="retryExportCreation()">
+              {{ exportCopy.retryCreation }}
+            </button>
+            <button type="button" [disabled]="actionBusy()" (click)="stopCheckingExportCreation()">
+              {{ exportCopy.stopCheckingCreation }}
+            </button>
+          } @else {
+            <div class="aq-feedback-export-choices">
+              @if (capabilities()?.exportAggregate) {
+                <div class="aq-panel aq-feedback-export-option">
+                  <h3>{{ copy.summaryExport }}</h3>
+                  <p>{{ copy.summaryExportDescription }}</p>
+                  <button
+                    type="button"
+                    [disabled]="actionBusy()"
+                    (click)="requestExport('aggregate')"
+                  >
+                    {{ exportCopy.prepareAggregate }}
+                  </button>
+                </div>
+              }
+              @if (capabilities()?.exportDetail) {
+                <div class="aq-panel aq-feedback-export-option">
+                  <h3>{{ copy.detailExport }}</h3>
+                  <p>{{ copy.detailExportDescription }}</p>
+                  <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">
+                    {{ exportCopy.prepareDetail }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+          @if (activeExportMode(); as mode) {
+            <section class="aq-panel aq-feedback-export-request">
+              <h3>{{ mode === 'aggregate' ? copy.summaryExport : copy.detailExport }}</h3>
+              @if (durableStatus(); as status) {
+                <p role="status">
+                  {{ exportCopy.execution[status.state] }}
+                  @if (status.attemptCount !== undefined) {
+                    {{ exportCopy.attempts }} {{ status.attemptCount }}
+                  }
+                </p>
+                @if (exportPending()) {
+                  <button type="button" [disabled]="actionBusy()" (click)="checkDurableExport()">
+                    {{ exportCopy.checkStatus }}
+                  </button>
+                  @if (confirmExportCancel()) {
+                    <div role="group" [attr.aria-label]="exportCopy.cancelQuestion">
+                      <p>{{ exportCopy.cancelQuestion }}</p>
+                      <button
+                        type="button"
+                        [disabled]="actionBusy()"
+                        (click)="cancelDurableExport()"
+                      >
+                        {{ exportCopy.confirmCancel }}
+                      </button>
+                      <button
+                        type="button"
+                        [disabled]="actionBusy()"
+                        (click)="confirmExportCancel.set(false)"
+                      >
+                        {{ exportCopy.keepExport }}
+                      </button>
+                    </div>
+                  } @else {
+                    <button
+                      type="button"
+                      [disabled]="actionBusy()"
+                      (click)="confirmExportCancel.set(true)"
+                    >
+                      {{ exportCopy.cancel }}
+                    </button>
+                  }
+                }
+              }
+              @if (exportId() && (!durableStatus() || durableStatus()?.state === 'ready')) {
+                <div class="aq-actions">
+                  <button type="button" [disabled]="actionBusy()" (click)="receiveExport('csv')">
+                    {{ exportCopy.saveCsv }}
+                  </button>
+                  <button type="button" [disabled]="actionBusy()" (click)="receiveExport('json')">
+                    {{ exportCopy.saveJson }}
+                  </button>
+                  <button type="button" [disabled]="actionBusy()" (click)="receiveExport('xlsx')">
+                    {{ exportCopy.saveXlsx }}
+                  </button>
+                  <button type="button" [disabled]="actionBusy()" (click)="receiveExport('pdf')">
+                    {{ exportCopy.savePdf }}
+                  </button>
+                </div>
+              }
+            </section>
+          }
+        </div>
+      </section>
+    }
+
+    @if (hasReviewSection()) {
+      <section class="aq-feedback-section aq-feedback-review" aria-labelledby="aq-feedback-review">
+        <h2 id="aq-feedback-review" tabindex="-1">{{ copy.reviewSection }}</h2>
+        @if (capabilities()?.invite) {
+          <h3>{{ copy.invitations }}</h3>
+          @if (recipients().length) {
+            <label
+              >{{ copy.recipient }}
+              <select (change)="recipient.set($any($event.target).value)">
+                <option value="">{{ copy.chooseRecipient }}</option>
+                @for (entry of recipients(); track entry.recipientRef) {
+                  <option [value]="entry.recipientRef">{{ entry.label }}</option>
+                }
+              </select>
+            </label>
+            <button type="button" [disabled]="!recipient() || actionBusy()" (click)="invite()">
+              {{ copy.sendInvitation }}
+            </button>
+          } @else {
+            <p>{{ copy.noRecipients }}</p>
+          }
+        }
+        @if (reportQueueAvailable()) {
+          <h3>{{ copy.openReports }}</h3>
+          <ul class="aq-list">
+            @for (entry of reportQueue(); track entry.report.reportId) {
+              <li>
+                <time [attr.datetime]="entry.openedAtUtc">{{
+                  i18n.formatDateTime(entry.openedAtUtc, dateOptions)
+                }}</time>
+                <button type="button" [disabled]="actionBusy()" (click)="reviewReport(entry)">
+                  {{ copy.reviewReport }}
+                </button>
+              </li>
+            } @empty {
+              <li>{{ copy.openReportsEmpty }}</li>
+            }
+          </ul>
+          @if (reportQueueMore(); as cursor) {
+            <button
+              type="button"
+              class="aq-more"
+              data-testid="aq-more-reports"
+              [disabled]="reportQueueLoading()"
+              (click)="loadReportQueue(cursor)"
+            >
+              {{ copy.moreReports }}
+            </button>
+          }
+          @if (reportUnderReview(); as entry) {
+            <p class="aq-panel">{{ reportOriginalReason() }}</p>
+            @if (followUpTask(); as task) {
+              <a
+                [attr.lang]="i18n.localeTag()"
+                [routerLink]="['/projects', task.projectId, 'tasks', task.taskId]"
+              >
+                {{ followUpCopy.open }}
+              </a>
+            } @else if (canCreateFollowUpTask()) {
+              <button
+                type="button"
+                [attr.lang]="i18n.localeTag()"
+                [disabled]="actionBusy()"
+                (click)="createFollowUpTask(entry)"
+              >
+                {{ followUpCopy.create }}
+              </button>
+            }
+            <form class="aq-panel" (submit)="resolveReport($event, entry)">
+              <label
+                >{{ copy.resolutionReason }}
+                <textarea
+                  required
+                  [value]="resolutionReason()"
+                  (input)="resolutionReason.set($any($event.target).value)"
+                ></textarea>
+              </label>
+              <label
+                >{{ copy.resolution }}
+                <select [value]="resolution()" (change)="resolution.set($any($event.target).value)">
+                  <option value="resolve">{{ copy.resolve }}</option>
+                  <option value="dismiss">{{ copy.dismiss }}</option>
+                </select>
+              </label>
+              <button type="submit" [disabled]="actionBusy()">{{ copy.saveResolution }}</button>
+            </form>
+          }
+        }
+        @if (reportQueueFailed()) {
+          <p role="alert">{{ copy.reportPageUnavailable }}</p>
+          @if (!reportQueueAvailable()) {
+            <button type="button" [disabled]="reportQueueLoading()" (click)="loadReportQueue()">
+              {{ copy.retryReports }}
+            </button>
+          }
+        }
+        @if (capabilities()?.privateNote || capabilities()?.share) {
+          <h3>{{ copy.review }}</h3>
+          <form (submit)="writeNote($event)">
+            <label
+              >{{ copy.comment }}
+              <textarea
+                required
+                [value]="noteBody()"
+                (input)="noteBody.set($any($event.target).value)"
+              ></textarea>
+            </label>
+            <label
+              >{{ copy.audience }}
+              <select (change)="noteKind.set($any($event.target).value)">
+                @if (capabilities()?.privateNote) {
+                  <option value="private-notes">{{ copy.privateNote }}</option>
+                }
+                @if (capabilities()?.share) {
+                  <option value="shared-feedback">{{ copy.share }}</option>
+                }
+              </select>
+            </label>
+            <button type="submit" [disabled]="actionBusy()">{{ copy.save }}</button>
+          </form>
+          @for (note of privateNotes(); track $index) {
+            <p class="aq-panel">{{ note.body }}</p>
+          }
+        }
+        @if (shared().length) {
+          <h3>{{ copy.sharedFeedback }}</h3>
+          @for (item of shared(); track $index) {
+            <p class="aq-panel">{{ item.body }}</p>
+          }
+        }
+      </section>
+    }
+  }
+</section>
