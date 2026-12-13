@@ -95,32 +95,42 @@ public sealed class SecurityArchitectureApiInventoryTests
             var endpoints = report.GetProperty("endpoints").EnumerateArray().ToArray();
             Assert.Equal(report.GetProperty("endpointCount").GetInt32(), endpoints.Length);
             Assert.True(endpoints.Length > 393);
-            var login = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/api/auth/login" &&
-                row.GetProperty("method").GetString() == "POST");
-            // Login is implicit anonymous access through a null fallback, without AllowAnonymous metadata.
-            Assert.False(login.GetProperty("allowAnonymous").GetBoolean());
-            Assert.Equal("NONE", login.GetProperty("policySource").GetString());
-            Assert.Equal(JsonValueKind.Null, login.GetProperty("effectivePolicy").ValueKind);
-            Assert.False(login.GetProperty("authenticatedUserRequired").GetBoolean());
-            // Invitation bootstrap routes are intentionally public: authentication is
-            // established only after application-owned current-token validation.
+            // Controller authentication remains the default. Only these bootstrap actions
+            // explicitly bypass the transport policy, without bypassing service checks.
             foreach (var (route, method) in new[]
             {
+                ("/api/auth/login", "POST"),
+                ("/api/auth/register-by-invite", "POST"),
+                ("/api/auth/status", "GET"),
                 ("/api/invites/validate", "GET"),
-                ("/api/invites/accept", "POST")
+                ("/api/invites/accept", "POST"),
+                ("/api/security/csrf-token", "GET")
             })
             {
-                var invite = Assert.Single(endpoints, row =>
+                var bootstrap = Assert.Single(endpoints, row =>
                     row.GetProperty("normalizedPath").GetString() == route &&
                     row.GetProperty("method").GetString() == method);
-                Assert.True(invite.GetProperty("allowAnonymous").GetBoolean());
-                Assert.False(invite.GetProperty("authorizationRequired").GetBoolean());
-                Assert.False(invite.GetProperty("authenticatedUserRequired").GetBoolean());
-                Assert.Equal(JsonValueKind.Null, invite.GetProperty("effectivePolicy").ValueKind);
+                Assert.True(bootstrap.GetProperty("allowAnonymous").GetBoolean());
+                Assert.Equal("ANONYMOUS_BYPASS", bootstrap.GetProperty("policySource").GetString());
+                Assert.False(bootstrap.GetProperty("authorizationRequired").GetBoolean());
+                Assert.False(bootstrap.GetProperty("authenticatedUserRequired").GetBoolean());
+                Assert.Contains(bootstrap.GetProperty("effectivePolicy").GetProperty("requirementTypes").EnumerateArray(),
+                    requirement => requirement.GetString() == typeof(Microsoft.AspNetCore.Authorization.Infrastructure.DenyAnonymousAuthorizationRequirement).FullName);
             }
-            var logout = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/api/auth/logout" &&
-                row.GetProperty("method").GetString() == "POST");
-            Assert.True(logout.GetProperty("authenticatedUserRequired").GetBoolean());
+            foreach (var (route, method) in new[]
+            {
+                ("/api/auth/logout", "POST"),
+                ("/api/auth/change-password", "POST"),
+                ("/api/auth/me", "GET")
+            })
+            {
+                var authenticated = Assert.Single(endpoints, row =>
+                    row.GetProperty("normalizedPath").GetString() == route &&
+                    row.GetProperty("method").GetString() == method);
+                Assert.False(authenticated.GetProperty("allowAnonymous").GetBoolean());
+                Assert.True(authenticated.GetProperty("authorizationRequired").GetBoolean());
+                Assert.True(authenticated.GetProperty("authenticatedUserRequired").GetBoolean());
+            }
             var hub = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/hubs/app/negotiate");
             Assert.True(hub.GetProperty("authenticatedUserRequired").GetBoolean());
             var live = Assert.Single(endpoints, row => row.GetProperty("normalizedPath").GetString() == "/health/live");
