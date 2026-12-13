@@ -75,7 +75,7 @@
   @if (status() === 'saving') { <p role="status">{{ copy().saving }}</p> }
   @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
   @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
-  @if (saved()) { <p role="status">{{ copy().saved }}</p> }
+  @if (saved() && !metadataPending() && !hasUnsavedChanges()) { <p role="status">{{ copy().saved }}</p> }
   @if (status() !== 'unavailable' && (readyToEdit() || settings() || publication() || responses() || analytics())) {
     <nav class="aq-editor-views" [attr.aria-label]="copy().navigation">
       <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="selectView('questions')">
