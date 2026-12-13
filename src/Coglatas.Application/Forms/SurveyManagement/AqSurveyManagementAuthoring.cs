@@ -92,6 +92,9 @@ public sealed partial class AqSurveyManagementService
 
         var states = (await store.ReadWorkspacePublicationStatesAsync(
             page.Value.Items.Select(row => row.Id).ToArray(), clock.UtcNow, token)).ToDictionary(row => row.FormId);
+        var counts = states.Count > 0 && await HasAsync(actor, workspaceId, "feedback.read.managed", token)
+            ? await store.ReadWorkspaceSubmittedResponseCountsAsync(workspaceId, states.Keys.ToArray(), token)
+            : null;
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
         if (!await HasAsync(actor, workspaceId, Manage, token))
@@ -111,6 +114,8 @@ public sealed partial class AqSurveyManagementService
                 WorkspacePublicationState = publication is null ? null : publication.HasActivePublicCode
                     ? Wire(publication.Reception) : "awaitingLink",
                 CanReadWorkspaceResponses = canReadResponses && publication is not null,
+                WorkspaceSubmittedResponseCount = canReadResponses && publication is not null
+                    ? counts?.GetValueOrDefault(row.Id) : null,
             };
         }).ToArray();
         return Success(page.Value with { Items = items });

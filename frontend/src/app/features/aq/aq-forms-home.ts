@@ -27,6 +27,7 @@ interface FormSummary {
   readonly createdByCurrentActor?: boolean;
   readonly canReadHistory?: boolean;
   readonly canReadWorkspaceResponses?: boolean;
+  readonly workspaceSubmittedResponseCount?: number;
   readonly workspacePublicationState?: PublicState;
   readonly createdAtUtc?: string;
   readonly lastEditedAtUtc?: string;
@@ -67,6 +68,7 @@ const copy = {
     },
     sort: 'Sort forms', defaultSort: 'Catalogue order', az: 'Title ascending', za: 'Title descending', recentlyEdited: 'Recently edited',
     shown: (count: string) => `${count} loaded`,
+    submitted: (count: string) => `${count} submitted`,
   },
   ja: {
     heading: 'フォーム', summary: 'アンケートを作成し、ワークスペースのフォームを管理します。',
@@ -88,6 +90,7 @@ const copy = {
       notStarted: '回答受付予定', windowExpired: '回答受付期間終了',
     },
     sort: 'フォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順', recentlyEdited: '最近編集した順',
+    submitted: (count: string) => "回答受付済み " + count + " 件",
     shown: (count: string) => `${count} 件を表示`,
   },
 } as const;
@@ -164,6 +167,10 @@ export class AqFormsHome {
 
   protected countLabel(count: number): string {
     return this.labels().shown(new Intl.NumberFormat(this.i18n.localeTag()).format(count));
+  }
+
+  protected responseCountLabel(count: number): string {
+    return this.labels().submitted(new Intl.NumberFormat(this.i18n.localeTag()).format(count));
   }
 
   protected formatDate(value: string): string | null {

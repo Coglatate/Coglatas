@@ -159,6 +159,9 @@
                      [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
                   @if (form.state === 'published') {
                     @if (form.workspacePublicationState; as reception) { <span>{{ text.reception[reception] }}</span> }
+                    @if (form.canReadWorkspaceResponses && form.workspaceSubmittedResponseCount !== undefined) {
+                      <span>{{ responseCountLabel(form.workspaceSubmittedResponseCount) }}</span>
+                    }
                     @if (form.canReadHistory) {
                       <a class="duplicate-link"
                          [attr.aria-label]="text.publication + ' · ' + form.title"

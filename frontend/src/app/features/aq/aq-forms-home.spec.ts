@@ -64,10 +64,12 @@ describe('AQ Forms home', () => {
 
   it('shows authoritative publication state and only the available operator actions', () => {
     const available = { ...form, state: 'published', canReadHistory: true, canReadWorkspaceResponses: true,
-      workspacePublicationState: 'notStarted' };
-    const denied = { ...available, id: 'survey-b', title: 'Managed without response access', canReadWorkspaceResponses: false };
+      workspacePublicationState: 'notStarted', workspaceSubmittedResponseCount: 0 };
+    const denied = { ...available, id: 'survey-b', title: 'Managed without response access', canReadWorkspaceResponses: false, workspaceSubmittedResponseCount: 39 };
     const { root } = render(vi.fn().mockReturnValue(of({ items: [available, denied] })));
     expect(root.textContent).toContain('Reception scheduled');
+    expect(root.textContent).toContain('0 submitted');
+    expect(root.textContent).not.toContain('39 submitted');
     expect(root.querySelector('a[aria-label="Publication · One study"]')?.getAttribute('href'))
       .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit?view=publication');
     expect(root.querySelector('a[aria-label="Responses · One study"]')?.getAttribute('href'))

@@ -29,6 +29,9 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlyList<AqWorkspaceCataloguePublication>> ReadWorkspacePublicationStatesAsync(
         Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken);
 
+    Task<IReadOnlyDictionary<Guid, long>> ReadWorkspaceSubmittedResponseCountsAsync(
+        Guid workspaceId, Guid[] formIds, CancellationToken cancellationToken);
+
     Task<bool> AnyAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken)
         where T : Entity, ITenantEntity;
 
@@ -105,7 +108,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAtUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkspacePublicationState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadWorkspaceResponses = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEditedAtUtc = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEditedAtUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WorkspaceSubmittedResponseCount = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
