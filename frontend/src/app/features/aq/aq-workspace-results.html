@@ -34,6 +34,18 @@
         </select>
       </label>
     }
+    @if (mode() === 'analytics' && textQuestions().length) {
+      <label>{{ text().exploreText }}
+        <select (change)="explore($any($event.target).value)">
+          <option value="" [selected]="!exploredQuestion()">{{ text().summaryView }}</option>
+          @for (question of textQuestions(); track question.fieldKey) {
+            <option [value]="question.fieldKey" [selected]="exploredQuestion()?.fieldKey === question.fieldKey">
+              {{ question.label }}
+            </option>
+          }
+        </select>
+      </label>
+    }
     @if (questionsFailed()) {
       <span role="alert">{{ text().error }}</span>
       <button type="button" (click)="loadQuestions()">{{ text().retry }}</button>
@@ -46,6 +58,9 @@
   @if (error(); as failure) {
     <p role="alert">{{ text()[failure] }}</p>
     <button type="button" (click)="loadPage(pageIndex())">{{ text().retry }}</button>
+  }
+  @if (exploredQuestion(); as question) {
+    <h4>{{ question.label }}</h4>
   }
   @if (catalogue(); as page) {
     <p role="status">{{ text().totals(i18n.formatNumber(page.matchingTotal), i18n.formatNumber(page.total)) }}</p>

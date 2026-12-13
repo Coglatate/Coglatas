@@ -9,9 +9,9 @@ import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
 interface Version { id: string; versionNo: number }
-interface VersionQuestion { fieldKey: string; label: string }
+interface VersionQuestion { fieldKey: string; label: string; type: string }
 interface Entry { id: string; submittedAt: string; versionId: string; versionNo: number; status: 'submitted' }
-interface Answer { id: string; label?: string; visibility: string; value?: AnswerValue; choiceLabels?: (string | null)[] }
+interface Answer { id: string; fieldKey: string; label?: string; visibility: string; value?: AnswerValue; choiceLabels?: (string | null)[] }
 interface Detail extends Entry { answers: Answer[] }
 interface Catalogue extends Page<Entry> { total: number; matchingTotal: number }
 interface Summary {
@@ -27,6 +27,7 @@ const copy = {
     more: 'Load more versions', search: 'Search by response ID or visible text', from: 'Submitted from', through: 'Submitted through',
     order: 'Submission order', newest: 'Newest first', oldest: 'Oldest first', apply: 'Apply filters', clear: 'Clear filters',
     question: 'Answered question', allQuestions: 'Any question',
+    exploreText: 'Explore written answers', summaryView: 'Show summary',
     time: 'Submitted at', status: 'Status', submitted: 'Submitted', detail: 'Response details', open: 'View response',
     close: 'Close details', previous: 'Previous', next: 'Next', loading: 'Loading…', retry: 'Try again',
     error: 'Results could not be loaded.', unavailable: 'Results are unavailable.', empty: 'No responses match these filters.',
@@ -42,6 +43,7 @@ const copy = {
     more: 'さらに版を表示', search: '回答 ID または表示可能なテキストで検索', from: '回答日（開始）', through: '回答日（終了）',
     order: '回答順', newest: '新しい順', oldest: '古い順', apply: '絞り込む', clear: '絞り込みを解除',
     question: '回答済みの設問', allQuestions: 'すべての設問',
+    exploreText: '自由記述の回答を確認', summaryView: '集計を表示',
     time: '回答日時', status: '状態', submitted: '回答済み', detail: '回答の詳細', open: '回答を見る',
     close: '詳細を閉じる', previous: '前へ', next: '次へ', loading: '読み込み中…', retry: '再試行',
     error: '結果を読み込めませんでした。', unavailable: '結果を表示できません。', empty: '条件に一致する回答がありません。',
@@ -74,6 +76,9 @@ export class AqWorkspaceResults {
   protected readonly selected = signal('');
   protected readonly questions = signal<VersionQuestion[]>([]);
   protected readonly questionKey = signal('');
+  protected readonly textQuestions = computed(() => this.questions().filter(question => question.type === 'text'));
+  protected readonly exploredQuestion = signal<VersionQuestion | null>(null);
+  protected readonly browsing = computed(() => this.mode() === 'responses' || this.exploredQuestion() !== null);
   protected readonly questionsFailed = signal(false);
   protected readonly catalogue = signal<Catalogue | null>(null);
   protected readonly summary = signal<Summary | null>(null);
@@ -87,7 +92,11 @@ export class AqWorkspaceResults {
   protected readonly dateError = signal(false);
   protected readonly dateOptions = { dateStyle: 'medium', timeStyle: 'short' } as const;
   protected readonly detailIndex = computed(() => this.catalogue()?.items.findIndex(row => row.id === this.detailId()) ?? -1);
-  protected readonly visibleAnswers = computed(() => this.detail()?.answers.filter(answer => answer.visibility === 'visible') ?? []);
+  protected readonly visibleAnswers = computed(() => {
+    const question = this.exploredQuestion();
+    return this.detail()?.answers.filter(answer => answer.visibility === 'visible' &&
+      (!question || answer.fieldKey === question.fieldKey)) ?? [];
+  });
   protected readonly pageIndex = signal(0);
   private cursors: (string | undefined)[] = [undefined];
   private filters: Record<string, string> = {};
@@ -104,6 +113,7 @@ export class AqWorkspaceResults {
         this.selected.set('');
         this.questions.set([]);
         this.questionKey.set('');
+        this.exploredQuestion.set(null);
         this.questionsFailed.set(false);
         this.questionsGeneration++;
         this.filters = {};
@@ -146,8 +156,14 @@ export class AqWorkspaceResults {
   protected chooseVersion(versionId: string): void {
     this.selected.set(versionId);
     this.questionKey.set('');
+    this.exploredQuestion.set(null);
     delete this.filters['questionKey'];
-    if (this.mode() === 'responses') this.loadQuestions();
+    this.loadQuestions();
+    this.loadFirstPage();
+  }
+
+  protected explore(fieldKey: string): void {
+    this.exploredQuestion.set(this.textQuestions().find(question => question.fieldKey === fieldKey) ?? null);
     this.loadFirstPage();
   }
 
@@ -161,7 +177,7 @@ export class AqWorkspaceResults {
     if (!versionId) return;
     this.api.read<{ fields: VersionQuestion[] }>(this.root() + '/versions/' + aqSegment(versionId))
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
-        next: result => { if (current()) this.questions.set(result.fields); },
+        next: result => { if (current()) this.questions.set(result.fields ?? []); },
         error: () => { if (current()) this.questionsFailed.set(true); },
       });
   }
@@ -190,6 +206,7 @@ export class AqWorkspaceResults {
   protected clear(): void {
     this.filters = {};
     this.dateError.set(false);
+    this.exploredQuestion.set(null);
     if (this.mode() === 'responses') {
       this.selected.set('');
       this.questionKey.set('');
@@ -215,6 +232,7 @@ export class AqWorkspaceResults {
     const generation = ++this.pageGeneration;
     const cursor = this.cursors[index];
     const versionId = this.selected();
+    const question = this.exploredQuestion();
     const path = this.root() + '/workspace-publication/';
     const current = () => generation === this.pageGeneration && formId === this.formId() && mode === this.mode();
     this.pageIndex.set(index);
@@ -229,9 +247,10 @@ export class AqWorkspaceResults {
       this.error.set(httpStatus === 401 || httpStatus === 403 || httpStatus === 404 ? 'unavailable' : 'error');
       this.busy.set(false);
     };
-    if (mode === 'responses') {
+    if (this.browsing()) {
       this.api.read<Catalogue>(path + 'response-catalogue', {
         ...this.filters, pageSize: '25', ...(versionId ? { versionId } : {}), ...(cursor ? { cursor } : {}),
+        ...(question ? { questionKey: question.fieldKey } : {}),
       }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
           if (!current()) return;
@@ -263,7 +282,7 @@ export class AqWorkspaceResults {
   protected openDetail(entry: Entry): void {
     const formId = this.formId();
     const generation = ++this.detailGeneration;
-    const current = () => generation === this.detailGeneration && formId === this.formId() && this.mode() === 'responses';
+    const current = () => generation === this.detailGeneration && formId === this.formId() && this.browsing();
     this.detailId.set(entry.id);
     this.detail.set(null);
     this.detailError.set(false);

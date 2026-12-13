@@ -64,6 +64,7 @@ describe('Workspace Survey results workspaces', () => {
     const earlierSummary = new Subject<unknown>();
     const read = vi.fn((path: string, params?: { versionId?: string }) => {
       if (path.endsWith('/versions')) return of({ items: [{ id: 'current', versionNo: 2 }, { id: 'old', versionNo: 1 }] });
+      if (path.includes('/versions/')) return of({ fields: [] });
       return params?.versionId === 'current' ? earlierSummary : of({ responses: 0, questions: [], canExportAggregate: false });
     });
     const { fixture, root } = render('analytics', read);
@@ -77,5 +78,45 @@ describe('Workspace Survey results workspaces', () => {
     expect(root.querySelector('app-aq-workspace-survey-export')).toBeNull();
     expect(root.textContent).not.toContain('20 responses');
     expect(read.mock.calls.map(([path]) => path)).not.toContain(rootPath + 'response-catalogue');
+  });
+
+  it('explores visible written answers under the selected version and date filter', () => {
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
+      if (path.endsWith('/versions/old')) return of({ fields: [
+        { fieldKey: 'comment', label: 'Comment', type: 'text' },
+        { fieldKey: 'rating', label: 'Rating', type: 'scale' },
+      ] });
+      if (path.endsWith('/responses/first')) return of({ ...entry, answers: [
+        { id: '1', fieldKey: 'comment', label: 'Comment', visibility: 'visible', value: 'Visible comment' },
+        { id: '2', fieldKey: 'comment', label: 'Comment', visibility: 'hidden', value: 'Hidden comment' },
+        { id: '3', fieldKey: 'rating', label: 'Rating', visibility: 'visible', value: 'Another question' },
+      ] });
+      if (path.endsWith('/response-catalogue')) return of({ items: [entry], total: 2, matchingTotal: 1 });
+      return of({ responses: 2, questions: [], canExportAggregate: false });
+    });
+    const { fixture, root, button } = render('analytics', read);
+    root.querySelector<HTMLInputElement>('input[type=date]')!.value = '2026-12-01';
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const picker = [...root.querySelectorAll('select')].find(select => select.options[1]?.value === 'comment')!;
+    expect([...picker.options].map(option => option.value)).toEqual(['', 'comment']);
+    picker.value = 'comment';
+    picker.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(rootPath + 'response-catalogue', {
+      versionId: 'old', questionKey: 'comment', pageSize: '25', submittedFrom: new Date(2026, 11, 1).toISOString(),
+    });
+    button('View response').click();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Visible comment');
+    expect(root.textContent).not.toContain('Hidden comment');
+    expect(root.textContent).not.toContain('Another question');
+    picker.value = '';
+    picker.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(rootPath + 'summary', {
+      versionId: 'old', submittedFrom: new Date(2026, 11, 1).toISOString(),
+    });
+    expect(root.textContent).not.toContain('Visible comment');
   });
 });
