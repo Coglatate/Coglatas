@@ -110,8 +110,10 @@
                     <li class="template-card">
                       <div class="template-heading">
                         <svg lucideFileText aria-hidden="true"></svg>
-                        <h3>{{ template.title }}</h3>
-                        @if (libraryScope() === 'all' && template.scope; as scope) { <span>{{ copy.scopes[scope] }}</span> }
+                        <div>
+                          <h3>{{ template.title }}</h3>
+                          @if (libraryScope() === 'all' && template.scope; as scope) { <small>{{ copy.scopes[scope] }}</small> }
+                        </div>
                       </div>
                       <div class="template-actions">
                         <button class="coglatas-button coglatas-button--secondary" type="button"
