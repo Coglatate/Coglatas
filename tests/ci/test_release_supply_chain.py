@@ -507,7 +507,15 @@ class ReleaseSupplyChainTests(unittest.TestCase):
              "puts JSON.generate(Psych.safe_load_file(ARGV[0], aliases: false))",
              str(workflow)], text=True, capture_output=True, check=True,
         )
-        steps = json.loads(parsed.stdout)["jobs"]["publish-release-image"]["steps"]
+        jobs = json.loads(parsed.stdout)["jobs"]
+        admission = jobs["admit-release"]
+        self.assertEqual({"contents": "read"}, admission["permissions"])
+        self.assertNotIn("environment", admission)
+        self.assertNotIn("secrets.", json.dumps(admission))
+        self.assertEqual("admit-release", jobs["publish-release-image"]["needs"])
+        self.assertEqual("${{ needs.admit-release.outputs.release_sha }}",
+                         jobs["publish-release-image"]["steps"][0]["with"]["ref"])
+        steps = admission["steps"]
         index, step = next((i, item) for i, item in enumerate(steps)
                            if item.get("id") == "release")
         self.assertEqual(1, index)
@@ -525,7 +533,15 @@ class ReleaseSupplyChainTests(unittest.TestCase):
         git("init", "--object-format=sha1", "--initial-branch=main")
         git("config", "user.name", "Release fixture")
         git("config", "user.email", "release-fixture@example.test")
-        git("commit", "--allow-empty", "-m", "historical main")
+        definition = repo / ".github/workflows/release-supply-chain.yml"
+        definition.parent.mkdir(parents=True)
+        definition.write_text("previous workflow")
+        git("add", ".")
+        git("commit", "-m", "prior workflow")
+        stale = git("rev-parse", "HEAD")
+        definition.write_text("reviewed workflow")
+        git("add", ".")
+        git("commit", "-m", "historical main")
         ancestor = git("rev-parse", "HEAD")
         git("commit", "--allow-empty", "-m", "current main")
         main = git("rev-parse", "HEAD")
@@ -535,14 +551,16 @@ class ReleaseSupplyChainTests(unittest.TestCase):
         unmerged = git("rev-parse", "HEAD")
         output = self.root / "github-output"
 
-        def verify(commit: str, expected: bool) -> None:
+        def verify(commit: str, expected: bool, tag_target=None, workflow_sha=None) -> None:
             git("checkout", "--detach", commit)
+            git("update-ref", "refs/tags/v1.2.3", tag_target or commit)
             output.write_text("", encoding="utf-8")
             result = subprocess.run(
                 ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step["run"]],
                 cwd=repo, capture_output=True, text=True,
                 env={**os.environ, "BASH_ENV": "/dev/null",
                      "GITHUB_REF": "refs/tags/v1.2.3", "GITHUB_SHA": commit,
+                     "GITHUB_WORKFLOW_SHA": workflow_sha or commit,
                      "RELEASE_TAG": "v1.2.3", "GITHUB_OUTPUT": str(output)},
                 check=False,
             )
@@ -556,6 +574,9 @@ class ReleaseSupplyChainTests(unittest.TestCase):
         verify(ancestor, True)
         verify(main, True)
         verify(unmerged, False)
+        verify(stale, False)
+        verify(main, False, tag_target=ancestor)
+        verify(main, False, workflow_sha=ancestor)
         git("update-ref", "-d", "refs/remotes/origin/main")
         verify(main, False)
 

@@ -18,24 +18,14 @@ env:
   TRIVY_VERSION: "0.65.0"
 
 jobs:
-  publish-release-image:
-    name: sec11-publish-digest-bound-image
+  admit-release:
+    name: Verify released revision and workflow against main
     runs-on: ubuntu-24.04
-    environment: syncfusion-licensed-build
-    timeout-minutes: 90
+    timeout-minutes: 10
     permissions:
       contents: read
-      packages: write
     outputs:
       release_sha: ${{ steps.release.outputs.release_sha }}
-      subject: ${{ steps.publish.outputs.subject }}
-      subject_digest: ${{ steps.publish.outputs.subject_digest }}
-      staging_ref: ${{ steps.publish.outputs.staging_ref }}
-
-    env:
-      DOCKER_BUILDKIT: "1"
-      BUILDKIT_PROGRESS: plain
-
     steps:
       - name: Checkout released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -69,9 +59,8 @@ jobs:
             echo "GitHub release event SHA does not match the checked out tag commit." >&2
             exit 1
           }
-          # Defense in depth for this reviewed workflow: validate the source
-          # before build and SBOM steps receive the license. External release
-          # ref and environment protections remain independently required.
+          # Restrict this job to read-only admission. Independent release-tag
+          # and environment protections are still required for workflow trust.
           git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null || {
             echo "origin/main is not available to verify the release commit." >&2
             exit 1
@@ -80,7 +69,38 @@ jobs:
             echo "Release commit $release_sha is not reachable from main; refusing to run privileged release jobs." >&2
             exit 1
           }
+          [[ "$(git rev-parse --verify "$expected_ref^{commit}")" == "$release_sha" ]]
+          [[ "$GITHUB_WORKFLOW_SHA" == "$release_sha" ]]
+          workflow=.github/workflows/release-supply-chain.yml
+          reviewed="$(git rev-parse --verify "refs/remotes/origin/main:$workflow")"
+          [[ "$(git rev-parse --verify "$release_sha:$workflow")" == "$reviewed" ]]
           printf 'release_sha=%s\n' "$release_sha" >> "$GITHUB_OUTPUT"
+
+  publish-release-image:
+    needs: admit-release
+    name: sec11-publish-digest-bound-image
+    runs-on: ubuntu-24.04
+    environment: syncfusion-licensed-build
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      release_sha: ${{ needs.admit-release.outputs.release_sha }}
+      subject: ${{ steps.publish.outputs.subject }}
+      subject_digest: ${{ steps.publish.outputs.subject_digest }}
+      staging_ref: ${{ steps.publish.outputs.staging_ref }}
+
+    env:
+      DOCKER_BUILDKIT: "1"
+      BUILDKIT_PROGRESS: plain
+
+    steps:
+      - name: Checkout admitted release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.admit-release.outputs.release_sha }}
+          persist-credentials: false
 
       - name: Install pinned Syft
         run: bash scripts/ci/install-syft.sh
@@ -164,7 +184,7 @@ jobs:
           printf '%s\n' "$subject" > artifacts/release/subject.txt
           printf '%s\n' "$subject_digest" > artifacts/release/image.digest
           printf '%s\n' "$STAGING_REF" > artifacts/release/staging-ref.txt
-          printf '%s\n' "${{ steps.release.outputs.release_sha }}" > artifacts/release/repository.sha
+          printf '%s\n' "${{ needs.admit-release.outputs.release_sha }}" > artifacts/release/repository.sha
 
           {
             printf 'subject=%s\n' "$subject"
@@ -193,7 +213,7 @@ jobs:
           SYNCFUSION_LICENSE: ${{ secrets.SYNCFUSION_LICENSE }}
           SUBJECT: ${{ steps.publish.outputs.subject }}
           SUBJECT_DIGEST: ${{ steps.publish.outputs.subject_digest }}
-          RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
+          RELEASE_SHA: ${{ needs.admit-release.outputs.release_sha }}
         run: |
           set -euo pipefail
           first="${RUNNER_TEMP}/coglatas-sec11-sbom-first"
@@ -275,7 +295,7 @@ jobs:
       - name: Checkout released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.publish-release-image.outputs.release_sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -387,7 +407,7 @@ jobs:
       - name: Checkout released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.publish-release-image.outputs.release_sha }}
           fetch-depth: 1
           persist-credentials: false
 
