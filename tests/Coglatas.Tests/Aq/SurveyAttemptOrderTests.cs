@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coglatas.Domain.Entities;
 
 namespace Coglatas.Tests.Aq;
@@ -25,6 +26,24 @@ public class SurveyAttemptOrderTests
     }
 
     [Fact]
+    public void SharedVectorJsonRetainsFixedSlotAndOrderingContract()
+    {
+        var expected = new OrderVector("fixed-single", 1, "seed", "questions", "group",
+            [new("fixed", true)], ["fixed"]);
+        var json = JsonSerializer.Serialize(expected, JsonSerializerOptions.Web);
+        var actual = Assert.IsType<OrderVector>(JsonSerializer.Deserialize<OrderVector>(json, JsonSerializerOptions.Web));
+        Assert.Equal(expected.Name, actual.Name);
+        Assert.Equal(expected.Version, actual.Version);
+        Assert.Equal(expected.Seed, actual.Seed);
+        Assert.Equal(expected.Kind, actual.Kind);
+        Assert.Equal(expected.GroupKey, actual.GroupKey);
+        Assert.Equal(expected.Slots, actual.Slots);
+        Assert.Equal(expected.Expected, actual.Expected);
+        Assert.Equal(actual.Expected, SurveyAttemptOrder.Order(actual.Version, actual.Seed,
+            SurveyShuffleGroupKind.Questions, actual.GroupKey, actual.Slots).Select(slot => slot.Key));
+    }
+
+    [Fact]
     public void UnsupportedVersionsAndGroupsAreRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => SurveyAttemptOrder.Order(2, "seed", SurveyShuffleGroupKind.Questions, "group", []));
@@ -40,6 +59,7 @@ public class SurveyAttemptOrderTests
         Assert.Throws<EncoderFallbackException>(() => SurveyAttemptOrder.Order(1, "seed", kind, "group", [new("\uD800")]));
     }
 
+    [method: JsonConstructor]
     private sealed record OrderVector(
         string Name,
         int Version,

@@ -153,6 +153,34 @@ public sealed class SurveyBranchSnapshotTests
         Assert.Throws<ArgumentException>(() => SurveyBranchSnapshot.Read(Metadata + new string(' ', 64 * 1024), fields));
     }
 
+    [Theory]
+    [InlineData("""[{"transitions":[],"fallback":{"kind":"complete"}}]""")]
+    [InlineData("""[{"fieldKey":"rating","fallback":{"kind":"complete"}}]""")]
+    [InlineData("""[{"fieldKey":"rating","transitions":[{"destination":{"kind":"complete"}}]}]""")]
+    [InlineData("""[{"fieldKey":"rating","transitions":[{"condition":{"kind":"comparison","fieldKey":"rating","comparison":"atLeast","operand":3}}]}]""")]
+    [InlineData("""[{"fieldKey":"rating","transitions":[{"condition":{"fieldKey":"rating","comparison":"atLeast","operand":3},"destination":{"kind":"complete"}}]}]""")]
+    [InlineData("""[{"fieldKey":"rating","transitions":[{"condition":{"kind":"comparison","fieldKey":"rating","comparison":"atLeast","operand":3},"destination":{}}]}]""")]
+    public void DraftRuleJsonRejectsMissingRequiredConstructorMembers(string rules)
+    {
+        var fields = PublishedSurveySchema.ReadFields(Common, Additional);
+        Assert.Throws<JsonException>(() => SurveyBranchSnapshot.ReadDraftRules(rules, fields, out _));
+    }
+
+    [Fact]
+    public void DraftRuleJsonPreservesCanonicalBytesAndNumericOperands()
+    {
+        const string rules = """[{"fieldKey":"rating","transitions":[{"condition":{"kind":"comparison","fieldKey":"rating","comparison":"atLeast","operand":3.00},"destination":{"kind":"complete"}}]}]""";
+        const string expected = """[{"fieldKey":"rating","transitions":[{"condition":{"kind":"comparison","fieldKey":"rating","comparison":"atLeast","operand":3},"destination":{"kind":"complete"}}]}]""";
+        var fields = PublishedSurveySchema.ReadFields(Common, Additional);
+        var first = SurveyBranchSnapshot.ReadDraftRules(rules, fields, out var canonical);
+        Assert.Equal(expected, canonical);
+        var second = SurveyBranchSnapshot.ReadDraftRules(canonical, fields, out var roundTrip);
+        Assert.Equal(canonical, roundTrip);
+        Assert.Equal(first.Json, second.Json);
+        Assert.Equal(PublishedSurveySchema.ComputeDigest(Common, Additional, first),
+            PublishedSurveySchema.ComputeDigest(Common, Additional, second));
+    }
+
     [Fact]
     public void AcceptsDisjointNumericBoundsAndPreservesTheirRuntimeResults()
     {
