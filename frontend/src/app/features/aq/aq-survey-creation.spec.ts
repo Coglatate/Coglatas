@@ -1,0 +1,122 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
+
+import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { AqApi } from './aq-api';
+import { AqSurveyCreation } from './aq-survey-creation';
+
+const access = of({ canOpenCatalogue: true });
+const template = { id: 'template-a', title: 'Workshop', versionId: 'version-2' };
+const historical = { id: 'version-1', title: 'First workshop', versionNo: 1 };
+
+function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragment: string | null = null) {
+  const authorizationRevision = signal(0);
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: {
+        paramMap: of(convertToParamMap({ workspaceId: 'workspace-a' })), snapshot: { fragment },
+      } },
+      { provide: AuthSessionFacade, useValue: {
+        currentUser: () => DEFAULT_AUTH_SESSION.currentUser,
+        currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
+      } },
+      { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
+      { provide: RealtimeFacade, useValue: { authorizationRevision } },
+      { provide: ActiveWorkspaceFacade, useValue: { activeWorkspace: signal({ id: 'workspace-a', label: 'Workspace A' }) } },
+      { provide: WorkspaceSelectionFacade, useValue: {
+        selection: signal({ status: 'selected', workspaceId: 'workspace-a' }), transitionRevision: signal(0),
+      } },
+      { provide: AqApi, useValue: { read, command } },
+    ],
+  });
+  const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+  const fixture = TestBed.createComponent(AqSurveyCreation);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const submit = () => {
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+  };
+  const click = (label: string) => {
+    Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+      .find(button => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === label)!.click();
+    fixture.detectChanges();
+  };
+  return { authorizationRevision, fixture, root, navigate, submit, click };
+}
+
+describe('AQ survey creation', () => {
+  it('creates a blank survey once and opens the exact returned editor', () => {
+    const pending = new Subject<{ id: string }>();
+    const command = vi.fn().mockReturnValue(pending);
+    const { root, navigate, submit } = render(undefined, command);
+    expect(root.textContent).toContain('Workspace A');
+    submit();
+    submit();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace-a' }, purpose: 'survey', title: 'Untitled survey',
+    });
+    pending.next({ id: 'created-survey' });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      ['/workspaces', 'workspace-a', 'survey-forms', 'created-survey', 'edit'], { replaceUrl: true },
+    );
+  });
+
+  it('previews the standard template and locks ambiguous non-idempotent creation', () => {
+    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const { root, click, submit, navigate } = render(undefined, command);
+    click('Presentation feedback');
+    expect(root.textContent).toContain('What stood out from the presentation?');
+    submit();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', expect.objectContaining({
+      standardTemplateVersion: 'presentation-feedback-v1',
+    }));
+    expect(root.textContent).toContain('Creation could not be confirmed');
+    expect(root.querySelector('form')).toBeNull();
+    expect(root.textContent).not.toContain('Retry the same creation');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('uses the exact reviewed version and reuses its creation intent after an uncertain result', () => {
+    const read = vi.fn().mockReturnValueOnce(access)
+      .mockReturnValueOnce(of({ items: [template] }))
+      .mockReturnValueOnce(of({ items: [historical] }));
+    const command = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })))
+      .mockReturnValueOnce(of({ id: 'from-template' }));
+    const { click, submit, navigate } = render(read, command, 'templates');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'workspace', scopeId: 'workspace-a' });
+    click('Versions · Workshop');
+    click('Version 1 · First workshop');
+    submit();
+    click('Retry the same creation');
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command.mock.calls[0][2]).toMatchObject({
+      title: historical.title, template: { templateId: template.id, templateVersionId: historical.id },
+    });
+    expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+    expect(navigate).toHaveBeenCalledWith(
+      ['/workspaces', 'workspace-a', 'survey-forms', 'from-template', 'edit'], { replaceUrl: true },
+    );
+  });
+
+  it('ignores a pending create response after authorization changes', () => {
+    const pending = new Subject<{ id: string }>();
+    const read = vi.fn().mockReturnValueOnce(access).mockReturnValueOnce(of({ canOpenCatalogue: false }));
+    const { authorizationRevision, fixture, root, submit, navigate } = render(read, vi.fn().mockReturnValue(pending));
+    submit();
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    pending.next({ id: 'old-scope' });
+    fixture.detectChanges();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('unavailable');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+});

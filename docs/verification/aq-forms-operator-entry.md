@@ -62,3 +62,25 @@ These changes update descriptive fields on the form definition and produce the
 existing metadata audit event. Readers that display the live form definition
 can see the new details. The command does not advance the question version or
 modify published fields, composed schemas, or submissions.
+
+## Dedicated creation and catalogue presentation
+
+The Workspace new-survey route has a dedicated creation screen. The Workspace
+access endpoint gates the screen before it reads any library or accepts a
+create action. The form can start blank, from the versioned standard
+presentation template, or from the Workspace, Personal, and Tenant libraries.
+The library shows published template versions and searches the currently loaded
+results. Only the standard template has a question preview because the library
+responses include version metadata. Publishing and retiring templates continue
+through the existing management paths.
+
+The create command binds the authorized Workspace to the selected source. A
+successful command opens the editor for the returned ID. An uncertain blank or
+standard create asks the author to check the catalogue before starting over.
+An uncertain library create offers a retry using the same payload and intent.
+The scope generation prevents stale replies from opening another actor's editor.
+
+On Forms Home, search and publication filters remain server-side. Optional title
+ordering applies to the loaded results. The card or compact list layout is a
+device preference stored independently of the catalogue data. Published cards
+show the question version when the server supplies it.

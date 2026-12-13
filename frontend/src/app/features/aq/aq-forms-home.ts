@@ -1,22 +1,28 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { LucideCalendarDays, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus } from '@lucide/angular';
 import { Subscription } from 'rxjs';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { COGLATAS_WORKSPACE_PREFERENCE_STORAGE } from '../../core/workspace/workspace-preference.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { AqApi, Page, aqSegment } from './aq-api';
 
 type Publication = 'draft' | 'published';
+type Layout = 'cards' | 'list';
+type Sort = 'catalogue' | 'a-z' | 'z-a';
+const layoutKey = 'coglatas.aq.forms.layout';
 interface FormSummary {
   readonly id: string;
   readonly title: string;
   readonly description?: string;
   readonly state: Publication;
+  readonly versionNo?: number;
 }
 
 interface Filters {
@@ -45,7 +51,9 @@ const copy = {
     denied: 'You don’t have permission to open forms in this workspace.',
     error: 'The forms catalogue could not be loaded.', retry: 'Try again',
     empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
-    more: 'Load more forms',
+    more: 'Load more forms', templates: 'Browse templates', version: 'Question version',
+    sort: 'Sort loaded forms', defaultSort: 'Catalogue order', az: 'Title A–Z', za: 'Title Z–A',
+    shown: (count: string) => `${count} loaded`,
   },
   ja: {
     heading: 'フォーム', summary: 'アンケートを作成し、ワークスペースのフォームを管理します。',
@@ -60,12 +68,14 @@ const copy = {
     denied: 'このワークスペースのフォームを開く権限がありません。',
     error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
     empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
-    more: 'さらに表示',
+    more: 'さらに表示', templates: 'テンプレートを見る', version: '設問の版',
+    sort: '読み込み済みフォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順',
+    shown: (count: string) => `${count} 件を表示`,
   },
 } as const;
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, LucideCalendarDays, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
   templateUrl: './aq-forms-home.html',
   styleUrl: './aq-forms-home.css',
 })
@@ -77,6 +87,7 @@ export class AqFormsHome {
   private readonly selection = inject(WorkspaceSelectionFacade);
   private readonly realtime = inject(RealtimeFacade);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly storage = inject(COGLATAS_WORKSPACE_PREFERENCE_STORAGE);
 
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly dashboard = this.workspaces.dashboard;
@@ -107,7 +118,16 @@ export class AqFormsHome {
   });
   protected readonly search = signal('');
   protected readonly publication = signal<Publication | ''>('');
-  protected readonly layout = signal<'cards' | 'list'>('cards');
+  protected readonly layout = signal<Layout>(this.readLayout());
+  protected readonly sort = signal<Sort>('catalogue');
+  protected readonly sortedItems = computed(() => {
+    const items = this.view()?.page?.items ?? [];
+    const sort = this.sort();
+    if (sort === 'catalogue') return items;
+    const collator = new Intl.Collator(this.i18n.localeTag(), { numeric: true, sensitivity: 'base' });
+    const direction = sort === 'a-z' ? 1 : -1;
+    return [...items].sort((a, b) => direction * collator.compare(a.title, b.title));
+  });
   protected readonly filters = signal<Filters>(emptyFilters);
   protected readonly canOpenCatalogue = computed(() => !!this.view()?.page);
   private activeRequest?: Subscription;
@@ -123,6 +143,31 @@ export class AqFormsHome {
       if (scope) untracked(() => this.load());
       onCleanup(() => this.activeRequest?.unsubscribe());
     });
+  }
+
+  protected countLabel(count: number): string {
+    return this.labels().shown(new Intl.NumberFormat(this.i18n.localeTag()).format(count));
+  }
+
+  protected setSort(value: string): void {
+    this.sort.set(value === 'a-z' || value === 'z-a' ? value : 'catalogue');
+  }
+
+  protected setLayout(layout: Layout): void {
+    this.layout.set(layout);
+    try {
+      this.storage?.setItem(layoutKey, layout);
+    } catch {
+      // The current layout remains available when browser storage is blocked.
+    }
+  }
+
+  private readLayout(): Layout {
+    try {
+      return this.storage?.getItem(layoutKey) === 'list' ? 'list' : 'cards';
+    } catch {
+      return 'cards';
+    }
   }
 
   protected selectWorkspace(select: HTMLSelectElement): void {
@@ -173,7 +218,7 @@ export class AqFormsHome {
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (this.scope() !== scope) return;
-        const combined = cursor && previous ? { ...page, items: [...previous.items, ...page.items] } : page;
+        const combined = cursor && previous ? { ...page, items: [...previous.items, ...page.items.filter(item => !previous.items.some(row => row.id === item.id))] } : page;
         this.state.set({ scope, status: 'ready', page: combined });
       },
       error: error => {

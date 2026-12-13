@@ -8,13 +8,26 @@
       <h1>{{ text.heading }}</h1>
       <p>{{ text.summary }}</p>
     </div>
-    <nav class="forms-actions" [attr.aria-label]="text.heading">
-      <a class="coglatas-button coglatas-button--secondary" data-testid="aq-open-events" routerLink="/aq/manage">
-        {{ text.events }}
-      </a>
-      <a class="coglatas-button coglatas-button--secondary" routerLink="/aq/feedback">{{ text.feedback }}</a>
-    </nav>
+    @if (currentWorkspace && canOpenCatalogue()) {
+      <div class="forms-actions">
+        <a class="coglatas-button coglatas-button--secondary"
+           [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']" fragment="templates">
+          <svg lucideLibraryBig aria-hidden="true"></svg>{{ text.templates }}
+        </a>
+        <a class="coglatas-button coglatas-button--primary" data-testid="aq-create-form"
+           [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">
+          <svg lucidePlus aria-hidden="true"></svg>{{ text.create }}
+        </a>
+      </div>
+    }
   </header>
+
+  <nav class="product-links" [attr.aria-label]="text.heading">
+    <a data-testid="aq-open-events" routerLink="/aq/manage">
+      <svg lucideCalendarDays aria-hidden="true"></svg>{{ text.events }}
+    </a>
+    <a routerLink="/aq/feedback">{{ text.feedback }}</a>
+  </nav>
 
   <section class="forms-catalogue" aria-labelledby="forms-catalogue-title">
     <header class="catalogue-header">
@@ -36,8 +49,6 @@
         @if (currentWorkspace && canOpenCatalogue()) {
           <a class="coglatas-button coglatas-button--secondary" data-testid="aq-open-catalogue"
              [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms']">{{ text.openCatalogue }}</a>
-          <a class="coglatas-button coglatas-button--primary" data-testid="aq-create-form"
-             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">{{ text.create }}</a>
         }
       </div>
     </header>
@@ -86,27 +97,55 @@
       }
       @if (catalogue?.page; as page) {
         @if (page.items.length) {
-          <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
-            <button class="coglatas-button coglatas-button--secondary" type="button"
-                    [attr.aria-pressed]="layout() === 'cards'" (click)="layout.set('cards')">{{ text.cards }}</button>
-            <button class="coglatas-button coglatas-button--secondary" type="button"
-                    [attr.aria-pressed]="layout() === 'list'" (click)="layout.set('list')">{{ text.list }}</button>
+          <div class="catalogue-options">
+            <span class="result-count" role="status">{{ countLabel(page.items.length) }}</span>
+            <label class="sort-control">{{ text.sort }}
+              <select #sortChoice [value]="sort()" (change)="setSort(sortChoice.value)">
+                <option value="catalogue">{{ text.defaultSort }}</option>
+                <option value="a-z">{{ text.az }}</option>
+                <option value="z-a">{{ text.za }}</option>
+              </select>
+            </label>
+            <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
+              <button class="coglatas-button coglatas-button--secondary" type="button"
+                      [attr.aria-pressed]="layout() === 'cards'" (click)="setLayout('cards')">
+                <svg lucideLayoutGrid aria-hidden="true"></svg>{{ text.cards }}
+              </button>
+              <button class="coglatas-button coglatas-button--secondary" type="button"
+                      [attr.aria-pressed]="layout() === 'list'" (click)="setLayout('list')">
+                <svg lucideList aria-hidden="true"></svg>{{ text.list }}
+              </button>
+            </div>
           </div>
           <ul class="forms-items" [class.forms-items--list]="layout() === 'list'">
-            @for (form of page.items; track form.id) {
+            @for (form of sortedItems(); track form.id) {
               <li class="forms-item">
-                <div class="forms-item-heading">
-                  <h3>
-                    <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
-                  </h3>
-                  <span class="forms-state">{{ text[form.state] }}</span>
+                <div class="forms-item-content">
+                  <div class="forms-item-heading">
+                    <svg lucideFileText aria-hidden="true"></svg>
+                    <h3>
+                      <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
+                    </h3>
+                  </div>
+                  @if (form.description) { <p>{{ form.description }}</p> }
                 </div>
-                @if (form.description) { <p>{{ form.description }}</p> }
+                <footer class="forms-item-meta">
+                  <span class="forms-state" [class.forms-state--published]="form.state === 'published'">{{ text[form.state] }}</span>
+                  @if (form.state === 'published' && form.versionNo; as version) {
+                    <span>{{ text.version }} {{ version }}</span>
+                  }
+                </footer>
               </li>
             }
           </ul>
         } @else {
-          <p class="forms-empty">{{ filters().search || filters().state ? text.noMatches : text.empty }}</p>
+          <div class="forms-empty">
+            <p>{{ filters().search || filters().state ? text.noMatches : text.empty }}</p>
+            @if (!filters().search && !filters().state) {
+              <a class="coglatas-button coglatas-button--primary"
+                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">{{ text.create }}</a>
+            }
+          </div>
         }
         @if (page.nextCursor; as cursor) {
           <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="catalogue?.status !== 'ready'"

@@ -1,0 +1,320 @@
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { LucideArrowLeft, LucideFilePlus, LucideFileText, LucideLibraryBig } from '@lucide/angular';
+
+import { normalizeApiError } from '../../core/api/api-error.adapter';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { createCryptographicUuid } from '../../core/security/client-id';
+import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
+import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { maximumAqDescriptionLength } from './aq-description';
+
+type LibraryScope = 'workspace' | 'personal' | 'tenant';
+type Source = 'blank' | 'standard' | 'library';
+type Phase = 'loading' | 'ready' | 'denied' | 'error' | 'saving' | 'uncertain' | 'created';
+interface Template { id: string; title: string; versionId: string }
+interface Version { id: string; title: string; versionNo: number }
+interface TemplateChoice { template: Template; version?: Version }
+
+const labels = {
+  en: {
+    home: 'Forms', heading: 'New survey', destination: 'Create in', source: 'Start from',
+    blank: 'Blank form', blankInfo: 'Build a survey one question at a time.',
+    standard: 'Presentation feedback', standardInfo: 'Start with two questions for presentation feedback.',
+    library: 'Browse template library', libraryInfo: 'Use a template from your workspace, personal library, or tenant.',
+    standardQuestions: ['What stood out from the presentation?', 'What would you suggest for the presentation?'],
+    scopes: { workspace: 'Workspace', personal: 'Personal', tenant: 'Tenant' },
+    search: 'Search loaded templates', empty: 'No templates in this library.', noMatches: 'No loaded templates match your search.',
+    select: 'Select template', versions: 'Versions', latest: 'Latest version', version: 'Version', noVersions: 'No versions available.',
+    more: 'Load more', preview: 'Starting point', required: 'Required', optional: 'Optional',
+    details: 'Survey details', title: 'Survey title', description: 'Description (optional)', defaultTitle: 'Untitled survey',
+    create: 'Create survey draft', loading: 'Loading…', saving: 'Creating survey…',
+    denied: 'Survey creation is unavailable in this workspace.', error: 'Could not check creation access.',
+    libraryError: 'Could not load templates or versions.', retry: 'Try again',
+    saveError: 'The survey could not be created. Review your inputs and try again.',
+    uncertain: 'Creation could not be confirmed. Check Workspace surveys before starting another draft.',
+    retryIntent: 'Retry the same creation', catalogue: 'Workspace surveys',
+    created: 'Survey draft created.', editor: 'Open survey editor',
+  },
+  ja: {
+    home: 'フォーム', heading: '新しいアンケート', destination: '作成先', source: '作成方法',
+    blank: '空のフォーム', blankInfo: '設問を追加してアンケートを作成します。',
+    standard: '発表へのフィードバック', standardInfo: '発表へのフィードバックを集める2つの設問から始めます。',
+    library: 'テンプレートライブラリを開く', libraryInfo: 'ワークスペース、個人、組織のテンプレートを利用できます。',
+    standardQuestions: ['発表で印象に残ったことは何ですか？', '発表への提案があればお書きください。'],
+    scopes: { workspace: 'ワークスペース', personal: '個人', tenant: 'テナント' },
+    search: '読み込み済みのテンプレートを検索', empty: 'この範囲にはテンプレートがありません。', noMatches: '読み込み済みのテンプレートに一致するものがありません。',
+    select: 'テンプレートを選択', versions: '公開版', latest: '最新版', version: '版', noVersions: '利用できる公開版がありません。',
+    more: 'さらに表示', preview: '作成内容', required: '必須', optional: '任意',
+    details: 'アンケートの詳細', title: 'アンケート名', description: '説明（任意）', defaultTitle: '無題のアンケート',
+    create: '下書きを作成', loading: '読み込み中…', saving: 'アンケートを作成中…',
+    denied: 'このワークスペースではアンケートを作成できません。', error: '作成権限を確認できませんでした。',
+    libraryError: 'テンプレートまたは公開版を読み込めませんでした。', retry: '再試行',
+    saveError: 'アンケートを作成できませんでした。入力内容を確認して再試行してください。',
+    uncertain: '作成を確認できませんでした。新しく作成する前にワークスペースのアンケートを確認してください。',
+    retryIntent: '同じ条件で作成を再試行', catalogue: 'ワークスペースのアンケート',
+    created: '下書きを作成しました。', editor: 'アンケート編集を開く',
+  },
+} as const;
+
+@Component({
+  imports: [RouterLink, LucideArrowLeft, LucideFilePlus, LucideFileText, LucideLibraryBig],
+  templateUrl: './aq-survey-creation.html',
+  styleUrl: './aq-survey-creation.css',
+})
+export class AqSurveyCreation {
+  private readonly api = inject(AqApi);
+  private readonly auth = inject(AuthSessionFacade);
+  private readonly activeWorkspace = inject(ActiveWorkspaceFacade);
+  private readonly selection = inject(WorkspaceSelectionFacade);
+  private readonly realtime = inject(RealtimeFacade);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly params = toSignal(this.route.paramMap);
+  protected readonly i18n = inject(I18nService);
+
+  protected readonly text = computed(() => labels[this.i18n.locale()]);
+  protected readonly workspaceId = computed(() => this.params()?.get('workspaceId') ?? null);
+  protected readonly workspaceLabel = computed(() => {
+    const workspace = this.activeWorkspace.activeWorkspace();
+    return workspace?.id === this.workspaceId() ? workspace?.label : null;
+  });
+  private readonly scope = computed(() => {
+    const workspaceId = this.workspaceId();
+    const actorId = this.auth.currentUser()?.userId;
+    const tenant = this.auth.currentTenant();
+    const revision = [this.selection.transitionRevision(), this.realtime.authorizationRevision()];
+    if (!workspaceId || this.selection.selection().workspaceId !== workspaceId || !actorId ||
+        !tenant?.isAvailable || tenant.isPlatformScope) return null;
+    return { workspaceId, actorId, tenantId: tenant.tenantId, revision };
+  }, { equal: (a, b) => a?.workspaceId === b?.workspaceId && a?.actorId === b?.actorId &&
+    a?.tenantId === b?.tenantId && a?.revision[0] === b?.revision[0] && a?.revision[1] === b?.revision[1] });
+  private readonly phase = signal<Phase>('loading');
+  private readonly confirmedScope = signal<ReturnType<typeof this.scope>>(null);
+  protected readonly state = computed(() => {
+    const scope = this.scope();
+    if (!scope) return this.selection.selection().status === 'loading' ? 'loading' : 'denied';
+    return scope === this.confirmedScope() ? this.phase() : 'loading';
+  });
+  protected readonly source = signal<Source>('blank');
+  protected readonly title = signal('');
+  protected readonly description = signal('');
+  protected readonly descriptionLimit = maximumAqDescriptionLength;
+  protected readonly saveError = signal(false);
+  protected readonly createdId = signal<string | null>(null);
+  protected readonly libraryScopes: readonly LibraryScope[] = ['workspace', 'personal', 'tenant'];
+  protected readonly libraryScope = signal<LibraryScope>('workspace');
+  protected readonly search = signal('');
+  protected readonly templatePage = signal<Page<Template> | null>(null);
+  protected readonly versions = signal<{ template: Template; page: Page<Version> | null } | null>(null);
+  protected readonly selectedTemplate = signal<TemplateChoice | null>(null);
+  protected readonly libraryLoading = signal(false);
+  protected readonly libraryError = signal(false);
+  protected readonly visibleTemplates = computed(() => {
+    const search = this.search().trim().toLocaleLowerCase(this.i18n.localeTag());
+    return this.templatePage()?.items.filter(item => item.title.toLocaleLowerCase(this.i18n.localeTag()).includes(search)) ?? [];
+  });
+  private request = 0;
+  private libraryRequest = 0;
+  private templateAttempt: {
+    body: ReturnType<typeof surveyFormCreateBody> & { template: { templateId: string; templateVersionId: string; intentId: string } };
+  } | null = null;
+
+  constructor() {
+    effect(() => {
+      const scope = this.scope();
+      this.request++;
+      this.libraryRequest++;
+      this.confirmedScope.set(null);
+      this.source.set('blank');
+      this.title.set('');
+      this.description.set('');
+      this.selectedTemplate.set(null);
+      this.templatePage.set(null);
+      this.versions.set(null);
+      this.libraryScope.set('workspace');
+      this.search.set('');
+      this.libraryLoading.set(false);
+      this.libraryError.set(false);
+      this.saveError.set(false);
+      this.createdId.set(null);
+      this.templateAttempt = null;
+      if (scope) untracked(() => this.checkAccess());
+    });
+  }
+
+  protected checkAccess(): void {
+    const scope = this.scope();
+    if (!scope) return;
+    this.confirmedScope.set(scope);
+    this.phase.set('loading');
+    const request = ++this.request;
+    this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: access => {
+          if (scope === this.scope() && request === this.request) {
+            this.phase.set(access?.canOpenCatalogue === true ? 'ready' : 'denied');
+            if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
+          }
+        },
+        error: error => {
+          if (scope === this.scope() && request === this.request)
+            this.phase.set(isAccessLost(error) ? 'denied' : 'error');
+        },
+      });
+  }
+
+  protected chooseSource(source: Source): void {
+    if (this.state() !== 'ready' || source === this.source()) return;
+    this.source.set(source);
+    this.selectedTemplate.set(null);
+    this.saveError.set(false);
+    if (source === 'library') this.loadTemplates(this.libraryScope());
+    else {
+      this.libraryRequest++;
+      this.libraryLoading.set(false);
+    }
+  }
+
+  protected loadTemplates(kind: LibraryScope, cursor?: string): void {
+    const scope = this.scope();
+    if (!scope || this.state() !== 'ready' || this.source() !== 'library') return;
+    const request = ++this.libraryRequest;
+    if (kind !== this.libraryScope()) {
+      this.selectedTemplate.set(null);
+      this.search.set('');
+    }
+    this.libraryScope.set(kind);
+    this.versions.set(null);
+    this.libraryError.set(false);
+    this.libraryLoading.set(true);
+    if (!cursor) this.templatePage.set(null);
+    const scopeId = { workspace: scope.workspaceId, personal: scope.actorId, tenant: scope.tenantId }[kind];
+    this.api.read<Page<Template>>('survey-templates', { scopeType: kind, scopeId, ...(cursor ? { cursor } : {}) })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: page => {
+          if (scope !== this.scope() || request !== this.libraryRequest) return;
+          this.templatePage.set(appendPage(page, cursor ? this.templatePage() : null));
+          this.libraryLoading.set(false);
+        },
+        error: () => this.failLibrary(scope, request),
+      });
+  }
+
+  protected loadVersions(template: Template, cursor?: string): void {
+    const scope = this.scope();
+    if (!scope || this.state() !== 'ready' || !this.templatePage()?.items.includes(template)) return;
+    const request = ++this.libraryRequest;
+    const current = this.versions();
+    if (!cursor && current?.template === template && !this.libraryError()) {
+      this.versions.set(null);
+      this.libraryLoading.set(false);
+      return;
+    }
+    this.versions.set({ template, page: cursor ? current?.page ?? null : null });
+    this.libraryError.set(false);
+    this.libraryLoading.set(true);
+    this.api.read<Page<Version>>('survey-templates/' + aqSegment(template.id) + '/versions', cursor ? { cursor } : {})
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: page => {
+          if (scope !== this.scope() || request !== this.libraryRequest) return;
+          this.versions.set({ template, page: appendPage(page, cursor ? current?.page : null) });
+          this.libraryLoading.set(false);
+        },
+        error: error => {
+          if (scope !== this.scope() || request !== this.libraryRequest) return;
+          if (isAccessLost(error)) {
+            this.versions.set(null);
+            this.templatePage.update(page => page && ({ ...page, items: page.items.filter(item => item !== template) }));
+            if (this.selectedTemplate()?.template === template) this.selectedTemplate.set(null);
+          }
+          this.failLibrary(scope, request);
+        },
+      });
+  }
+
+  protected pickTemplate(template: Template, version?: Version): void {
+    if (this.state() !== 'ready' || !this.templatePage()?.items.includes(template)) return;
+    if (version && !this.versions()?.page?.items.includes(version)) return;
+    this.selectedTemplate.set({ template, version });
+    this.saveError.set(false);
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    const scope = this.scope();
+    if (!scope || this.state() !== 'ready') return;
+    const selected = this.selectedTemplate();
+    if (this.source() === 'library' && !selected) return;
+    const title = this.title().trim() || selected?.version?.title || selected?.template.title || this.text().defaultTitle;
+    const description = this.description().trim();
+    if (title.length > 200 || description.length > this.descriptionLimit) return;
+    const body = surveyFormCreateBody('workspace', scope.workspaceId, title,
+      this.source() === 'standard' ? AQ_PRESENTATION_FEEDBACK_TEMPLATE : '', description);
+    if (selected) {
+      this.templateAttempt = { body: { ...body, template: {
+        templateId: selected.template.id, templateVersionId: selected.version?.id ?? selected.template.versionId,
+        intentId: createCryptographicUuid(),
+      } } };
+    }
+    this.persist(this.templateAttempt?.body ?? body);
+  }
+
+  protected canRetry = computed(() => this.state() === 'uncertain' && this.templateAttempt !== null);
+
+  protected retryCreation(): void {
+    if (this.canRetry() && this.templateAttempt) this.persist(this.templateAttempt.body);
+  }
+
+  private persist(body: ReturnType<typeof surveyFormCreateBody> & { template?: object }): void {
+    const scope = this.scope();
+    if (!scope) return;
+    const request = ++this.request;
+    this.phase.set('saving');
+    this.saveError.set(false);
+    this.api.command<{ id: string }>('POST', 'forms', body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        if (scope !== this.scope() || request !== this.request) return;
+        if (!result?.id) {
+          this.phase.set('uncertain');
+          return;
+        }
+        this.createdId.set(result.id);
+        this.phase.set('created');
+        void this.router.navigate(['/workspaces', scope.workspaceId, 'survey-forms', result.id, 'edit'], { replaceUrl: true });
+      },
+      error: error => {
+        if (scope !== this.scope() || request !== this.request) return;
+        const { httpStatus } = normalizeApiError(error);
+        if (isAccessLost(error)) this.phase.set('denied');
+        else if (!httpStatus || httpStatus >= 500) this.phase.set('uncertain');
+        else {
+          this.phase.set('ready');
+          this.templateAttempt = null;
+          this.saveError.set(true);
+        }
+      },
+    });
+  }
+
+  private failLibrary(scope: ReturnType<typeof this.scope>, request: number): void {
+    if (scope !== this.scope() || request !== this.libraryRequest) return;
+    this.libraryLoading.set(false);
+    this.libraryError.set(true);
+  }
+}
+
+function isAccessLost(error: unknown): boolean {
+  const { httpStatus } = normalizeApiError(error);
+  return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+}
+
+function appendPage<T extends { id: string }>(page: Page<T>, previous?: Page<T> | null): Page<T> {
+  if (!previous) return page;
+  return { ...page, items: [...previous.items, ...page.items.filter(item => !previous.items.some(row => row.id === item.id))] };
+}
