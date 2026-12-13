@@ -43,9 +43,9 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
     .AddWebServices(builder.Configuration);
-if (builder.Configuration["AQ:DurableExportBrowserFixtureRoot"] is { Length: > 0 } durableExportFixtureRoot)
+if (builder.Configuration.GetValue<bool>("AQ:EnableWorkspaceSurveyExports"))
 {
-    FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, durableExportFixtureRoot);
+    WorkspaceSurveyExportRuntime.AddConfigured(builder.Services, builder.Configuration);
 }
 if (browserSmokeResponseGateEnabled)
 {

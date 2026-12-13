@@ -1,10 +1,7 @@
 using Coglatas.Application.Common;
-using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
-using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
-using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Coglatas.Web.SurveyFeedback;
@@ -15,7 +12,7 @@ namespace Coglatas.Web.SurveyFeedback;
 /// </summary>
 public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedbackExportEnrollment enrollment,
     IFeedbackExportExecutionStore executions, FeedbackExportStoredGrantIssuer grants,
-    FeedbackExportStoredDelivery delivery, IFeedbackExportStoredMutationBoundary mutations, FeedbackExportSessionWorkRunner work)
+    FeedbackExportStoredDelivery delivery, IFeedbackExportStoredMutationBoundary mutations)
 {
     public Task<Result<FeedbackCsvRequestReceipt>> CreateAsync(Guid id, FeedbackCsvRequest request,
         string? key, string receiptId, CancellationToken token) =>
@@ -36,33 +33,6 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
 
     public Task<Result<FeedbackExportCancellationReceipt>> CancelAsync(Guid id, CancellationToken token) =>
         exports.CancelStoredAsync(id, mutations, token);
-
-    public Task<Result<FeedbackCsvRequestReceipt>> CreateWorkspaceAsync(Guid formId, Guid versionId, FeedbackCsvRequest request,
-        string key, string receiptId, CancellationToken token) =>
-        exports.RequestStoredWorkspaceAsync(formId, versionId, request, key, receiptId, enrollment, token);
-
-    public Task<Result<FeedbackCsvStatus>> WorkspaceStatusAsync(Guid formId, Guid id, CancellationToken token) =>
-        exports.WorkspaceStoredStatusAsync(formId, id, executions, token);
-
-    public async Task<Result<FeedbackCsvStatus>> RunWorkspaceAsync(Guid formId, Guid id, CancellationToken token)
-    {
-        var result = await work.RunWorkspaceAsync(formId, id, TimeSpan.FromMinutes(2), 3, token);
-        return result.IsSuccess ? await WorkspaceStatusAsync(formId, id, token) : Result<FeedbackCsvStatus>.Failure(result.ErrorDetail!);
-    }
-
-    public Task<Result<FeedbackCsvGrantResponse>> GrantWorkspaceAsync(Guid formId, Guid id, string key, string receiptId,
-        CancellationToken token) =>
-        WorkspaceRouteAsync(formId, id, execution => grants.IssueAsync(execution, key, receiptId, token), token);
-
-    public Task<Result<FeedbackCsvFile>> DownloadWorkspaceAsync(Guid formId, Guid id, Guid grantId, CancellationToken token) =>
-        WorkspaceRouteAsync(formId, id, key => delivery.DownloadAsync(key, grantId, SurveyFeedbackExportArtifactFormat.Csv, token), token);
-
-    private async Task<Result<T>> WorkspaceRouteAsync<T>(Guid formId, Guid id,
-        Func<FeedbackExportExecutionKey, Task<Result<T>>> action, CancellationToken token)
-    {
-        var key = await exports.FindWorkspaceStoredKeyAsync(formId, id, token);
-        return key.IsSuccess ? await action(key.Value!) : Result<T>.Failure(key.ErrorDetail!);
-    }
 
     private async Task<Result<T>> RouteAsync<T>(Guid id, Func<FeedbackExportExecutionKey, Task<Result<T>>> stored,
         Func<Task<Result<T>>> legacy, CancellationToken token)
@@ -99,25 +69,8 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
             throw new InvalidOperationException("Durable export test composition requires an isolated Linux test fixture.");
         }
 
-        var storageOptions = Options.Create(new FileStorageOptions
-        {
-            RootPath = Path.Combine(fixtureRoot, "durable-feedback-exports")
-        });
-        services.AddScoped<LocalFeedbackExportClaimStorage>(_ => new LocalFeedbackExportClaimStorage(storageOptions));
-        services.AddScoped(provider => new FeedbackExportArtifactStorage(
-            provider.GetRequiredService<LocalFeedbackExportClaimStorage>(), provider.GetRequiredService<IClock>()));
-        services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
-        services.AddScoped<IFeedbackExportWorkSource>(provider => provider.GetRequiredService<FeedbackCsvService>());
-        services.AddScoped<IFeedbackExportExecutionStore, EfFeedbackExportExecutionStore>();
-        services.AddScoped<IFeedbackExportReservationStore, EfFeedbackExportReservationStore>();
-        services.AddScoped<IFeedbackExportStoredGrantBoundary, EfFeedbackExportStoredGrantBoundary>();
-        services.AddScoped<IFeedbackExportStoredDeliveryBoundary, EfFeedbackExportStoredDeliveryBoundary>();
+        WorkspaceSurveyExportRuntime.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
         services.AddScoped<IFeedbackExportStoredMutationBoundary, EfFeedbackExportStoredMutationBoundary>();
-        services.AddScoped<FeedbackExportStoredGrantIssuer>();
-        services.AddScoped<FeedbackExportStoredDelivery>();
-        services.AddScoped<FeedbackExportArtifactRenderer>();
-        services.AddScoped<FeedbackExportWorkExecutor>();
-        services.AddScoped<FeedbackExportSessionWorkRunner>();
         services.AddScoped<FeedbackExportTestRuntime>();
     }
 }

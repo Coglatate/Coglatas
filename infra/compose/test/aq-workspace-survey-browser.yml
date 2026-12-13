@@ -11,7 +11,8 @@ services:
   app:
     environment:
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${AQ_WORKSPACE_BROWSER_DATABASE:?Disposable Workspace Survey database required};Username=coglatas_smoke;Password=coglatas_smoke_password
-      AQ__DurableExportBrowserFixtureRoot: /aq-workspace-export-fixture
+      AQ__EnableWorkspaceSurveyExports: "true"
+      FileStorage__RootPath: /aq-workspace-export-fixture
     tmpfs:
       - /aq-workspace-export-fixture:mode=1777
   real-backend-playwright:

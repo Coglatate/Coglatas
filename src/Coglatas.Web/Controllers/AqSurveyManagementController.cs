@@ -20,7 +20,7 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
 public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
-    FeedbackExportTestRuntime? durableExports = null) : ControllerBase
+    WorkspaceSurveyExportRuntime? durableExports = null) : ControllerBase
 {
     [HttpPost("events/{eventId:guid}/publish")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventPublication>>(StatusCodes.Status200OK, "application/json")]

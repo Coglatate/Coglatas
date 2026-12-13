@@ -23,9 +23,9 @@ public sealed partial class FeedbackCsvController
         var key = AqProtectedIdempotencyKey.Read(Request.Headers);
         if (!key.IsSuccess)
             return Fail(key);
-        if (durable is null)
+        if (workspaceExports is null)
             return WorkspaceExportsUnavailable();
-        var result = await durable.CreateWorkspaceAsync(formId, versionId, request, key.Value!, HttpContext.TraceIdentifier, ct);
+        var result = await workspaceExports.CreateWorkspaceAsync(formId, versionId, request, key.Value!, HttpContext.TraceIdentifier, ct);
         return result.IsSuccess
             ? StatusCode(StatusCodes.Status202Accepted, new ApiSuccessEnvelope<FeedbackCsvQueued>(
                 result.Value!.RequestId, result.Value.Data, []))
@@ -38,9 +38,9 @@ public sealed partial class FeedbackCsvController
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status410Gone, "application/json")]
     public async Task<IActionResult> GetWorkspaceExport(Guid formId, Guid id, CancellationToken ct)
     {
-        if (durable is null)
+        if (workspaceExports is null)
             return WorkspaceExportsUnavailable();
-        var result = await durable.WorkspaceStatusAsync(formId, id, ct);
+        var result = await workspaceExports.WorkspaceStatusAsync(formId, id, ct);
         return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
     }
 
@@ -50,9 +50,9 @@ public sealed partial class FeedbackCsvController
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
     public async Task<IActionResult> RunWorkspaceExport(Guid formId, Guid id, CancellationToken ct)
     {
-        if (durable is null)
+        if (workspaceExports is null)
             return WorkspaceExportsUnavailable();
-        var result = await durable.RunWorkspaceAsync(formId, id, ct);
+        var result = await workspaceExports.RunWorkspaceAsync(formId, id, ct);
         return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
     }
 
@@ -69,9 +69,9 @@ public sealed partial class FeedbackCsvController
         var key = AqProtectedIdempotencyKey.Read(Request.Headers);
         if (!key.IsSuccess)
             return Fail(key);
-        if (durable is null)
+        if (workspaceExports is null)
             return WorkspaceExportsUnavailable();
-        var result = await durable.GrantWorkspaceAsync(formId, id, key.Value!, HttpContext.TraceIdentifier, ct);
+        var result = await workspaceExports.GrantWorkspaceAsync(formId, id, key.Value!, HttpContext.TraceIdentifier, ct);
         return result.IsSuccess
             ? StatusCode(StatusCodes.Status201Created, new ApiSuccessEnvelope<FeedbackCsvGrantReceipt>(
                 result.Value!.RequestId, result.Value.Data, []))
@@ -83,9 +83,9 @@ public sealed partial class FeedbackCsvController
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status410Gone, "application/json")]
     public async Task<IActionResult> DownloadWorkspaceExport(Guid formId, Guid id, Guid grantId, CancellationToken ct)
     {
-        if (durable is null)
+        if (workspaceExports is null)
             return WorkspaceExportsUnavailable();
-        var result = await durable.DownloadWorkspaceAsync(formId, id, grantId, ct);
+        var result = await workspaceExports.DownloadWorkspaceAsync(formId, id, grantId, ct);
         return result.IsSuccess ? File(result.Value!.Content, "text/csv; charset=utf-8", "workspace-survey.csv") : Fail(result);
     }
 
