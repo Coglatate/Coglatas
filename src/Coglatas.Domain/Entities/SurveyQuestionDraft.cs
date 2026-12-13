@@ -199,8 +199,8 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public void ReplaceQuestionsAndHeader(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
         SurveyDraftHeader? header, bool replaceTheme = false, FormDesignPreset? preset = null, FormDesignTheme? theme = null)
     {
-        if (FormDefinitionId is null || header?.VersionId == Guid.Empty)
-            throw new ArgumentException("Only common survey drafts support an exact header image version.");
+        if ((FormDefinitionId is null && SurveyTargetId is null) || header?.VersionId == Guid.Empty)
+            throw new ArgumentException("A survey draft header requires an owning survey and an exact image version.");
         var current = ReadContent();
         if (preset is { } selected && !Enum.IsDefined(selected))
             throw new ArgumentException("Select a supported public theme preset.");
