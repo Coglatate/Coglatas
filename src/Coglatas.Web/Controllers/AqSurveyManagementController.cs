@@ -216,6 +216,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListTemplateVersionsAsync(templateId, cursor, pageSize, ct));
 
+    [HttpGet("survey-templates/{templateId:guid}/versions/{versionId:guid}")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqTemplateVersionPreview>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> SurveyTemplatePreview(Guid templateId, Guid versionId, CancellationToken ct) =>
+        Respond(await service.ReadTemplatePreviewAsync(templateId, versionId, ct));
+
     [HttpPost("survey-templates")]
     [HttpPost("survey-templates/{templateId:guid}/versions")]
     [ProducesResponseType<ApiSuccessEnvelope<AqTemplateSummary>>(StatusCodes.Status201Created, "application/json")]

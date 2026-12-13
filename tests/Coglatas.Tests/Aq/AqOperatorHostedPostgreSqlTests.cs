@@ -969,6 +969,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.NotEqual(firstVersion, current.RootElement.GetProperty("data").GetProperty("versionId").GetGuid());
                 Assert.Equal(2, (await GetAsync(host.Client, route + "/versions")).GetProperty("items").GetArrayLength());
 
+
+                var previewPath = route + $"/versions/{firstVersion:D}";
+                var preview = await GetAsync(host.Client, previewPath);
+                var previewQuestion = Assert.Single(preview.GetProperty("fields").EnumerateArray());
+                Assert.Equal("First version", preview.GetProperty("title").GetString());
+                Assert.Equal("Original", previewQuestion.GetProperty("label").GetString());
+                Assert.Equal("One", Assert.Single(previewQuestion.GetProperty("options").EnumerateArray()).GetProperty("label").GetString());
+                using (var denied = await foreign.GetAsync(previewPath))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
                 var use = new AqTemplateUseRequest(templateId, firstVersion, Guid.NewGuid());
                 var request = new AqCreateFormRequest(destination, "survey", "Independent copy", null, Template: use);
                 using (var stale = await SendAsync(host.Client, HttpMethod.Post, forms,
