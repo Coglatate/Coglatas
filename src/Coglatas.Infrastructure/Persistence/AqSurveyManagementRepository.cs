@@ -230,23 +230,27 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             .SingleOrDefaultAsync(x => x.Id == versionId && x.FormDefinitionId == formId, cancellationToken);
 
     public Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(
-        Guid targetId, Guid versionId, CancellationToken cancellationToken) =>
-        LinearPublishedAdditionalVersions(targetId).Include(x => x.Fields)
+        Guid targetId, Guid versionId, CancellationToken cancellationToken, bool includePrepared = false) =>
+        ReviewableAdditionalVersions(targetId, includePrepared).Include(x => x.Fields)
             .SingleOrDefaultAsync(x => x.Id == versionId, cancellationToken);
 
     public Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
-        Guid targetId, Guid? after, int take, CancellationToken cancellationToken) =>
-        PageRowsAsync(LinearPublishedAdditionalVersions(targetId), after, take, cancellationToken);
+        Guid targetId, Guid? after, int take, CancellationToken cancellationToken, bool includePrepared = false) =>
+        PageRowsAsync(ReviewableAdditionalVersions(targetId, includePrepared), after, take, cancellationToken);
 
     public Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken) =>
         Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId)
             .MaxAsync(version => (int?)version.Number, cancellationToken);
 
-    private IQueryable<TargetQuestionSetVersion> LinearPublishedAdditionalVersions(Guid targetId)
+    private IQueryable<TargetQuestionSetVersion> ReviewableAdditionalVersions(Guid targetId, bool includePrepared)
     {
-        var schemas = Rows<PublishedSurveySchema>().Where(schema => schema.SurveyTargetId == targetId && schema.BranchSnapshotJson == null);
+        var schemas = Rows<PublishedSurveySchema>().Where(schema => schema.SurveyTargetId == targetId);
+        // Prepared versions have no schema. A version linked only to dormant branch schemas stays outside this catalogue.
         return Rows<TargetQuestionSetVersion>().Where(version => version.SurveyTargetId == targetId &&
-            schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId));
+            (schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id && schema.TenantId == version.TenantId &&
+                (schema.BranchSnapshotJson == null || schema.PublicBranchGraphVersionId != null)) ||
+             (includePrepared && !schemas.Any(schema => schema.TargetQuestionSetVersionId == version.Id &&
+                 schema.TenantId == version.TenantId))));
     }
 
     public async Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(

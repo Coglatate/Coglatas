@@ -635,12 +635,13 @@ public sealed partial class AqSurveyManagementService
         Guid targetId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
         var scoped = await RequireTargetAsync(targetId, EditQuestions, cancellationToken);
-        return scoped.IsSuccess
-            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
-                (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token),
-                targetId, cursor, pageSize,
-                item => new(item.Id, "published", item.Number), cancellationToken)
-            : Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
+        if (!scoped.IsSuccess)
+            return Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
+        var current = await CurrentPublicationAsync(scoped.Value.Target, cancellationToken);
+        return await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
+            (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token,
+                includePrepared: current?.PublicBranchGraphVersionId is not null),
+            targetId, cursor, pageSize, item => new(item.Id, "published", item.Number), cancellationToken);
     }
 
     public async Task<Result<AqVersionDetail>> GetTargetVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken)
@@ -649,7 +650,9 @@ public sealed partial class AqSurveyManagementService
         if (!scoped.IsSuccess)
             return Failure<AqVersionDetail>(scoped.ErrorDetail!);
 
-        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken);
+        var current = await CurrentPublicationAsync(scoped.Value.Target, cancellationToken);
+        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken,
+            includePrepared: current?.PublicBranchGraphVersionId is not null);
         return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
     }
 
@@ -706,6 +709,18 @@ public sealed partial class AqSurveyManagementService
             var addition = previous is null
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
+            if (publication.PublicBranchGraphVersionId is not null)
+            {
+                store.Add(addition);
+                draft?.AdvancePublicationRevision();
+                await AuditQuestionVersionAsync(scope.Actor, "aq.target.questions.prepare-branch", addition.Id, targetId,
+                    nextNumber, request.ExpectedDraftRevision, token);
+                return Success(new AqVersionSummary(addition.Id, "prepared", addition.Number));
+            }
+
+            if (publication.BranchSnapshotJson is not null)
+                return Conflict<AqVersionSummary>("The current target publication could not be verified.");
+
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
             var preset = draft?.ReadPublicThemePreset();
             if (!TryCarryPublishedDesign(target, publication, composition, preset))

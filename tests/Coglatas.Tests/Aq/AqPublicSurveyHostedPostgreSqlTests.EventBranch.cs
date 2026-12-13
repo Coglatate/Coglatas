@@ -44,8 +44,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 """;
             using var rules = JsonDocument.Parse(branchRules);
 
-            var formVersionNo = await db.Set<FormDefinition>().AsNoTracking().Where(row => row.Id == original.FormDefinitionId)
-                .Select(row => row.VersionNo).SingleAsync();
+            var definition = await db.Set<FormDefinition>().SingleAsync(row => row.Id == original.FormDefinitionId);
+            definition.AdvancePublicationVersion(definition.VersionNo);
+            await db.SaveChangesAsync();
+            var formVersionNo = definition.VersionNo;
             using var saveDraft = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft")
             {
                 Content = JsonContent.Create(new
@@ -116,26 +118,126 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var reached = await SubmitAsync(guest, fixture.TargetCode, "continued-path",
                        fallthrough with { Answers = [.. fallthrough.Answers, supplement] }))
                 await ReadMinimalReceiptAsync(reached);
+            string branchReceipt;
             using (var completed = await SubmitAsync(guest, fixture.TargetCode, "completed-path", early))
-                await ReadMinimalReceiptAsync(completed);
+                branchReceipt = await ReadMinimalReceiptAsync(completed);
+
+            var revisedCommonFields = new[]
+            {
+                new { fieldKey = FieldKey, label = "Revised comment", type = "text", required = true },
+                new { fieldKey = "score", label = "Score", type = "number", required = false },
+            };
+            var noRule = new { rules = (JsonElement?)null };
+            using var prepareCommon = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft")
+            {
+                Content = JsonContent.Create(new { expectedVersionNo = revision, fields = revisedCommonFields, branch = noRule }),
+            };
+            using var preparedCommonResponse = await SendAsync(host.Client, prepareCommon, includeCsrf: true);
+            var preparedCommon = await ReadBranchCommandDataAsync(preparedCommonResponse);
+            var revisedDraft = preparedCommon.GetProperty("revision").GetInt64();
+            var newCommon = await PostBranchCommandAsync(formRoute + "/versions", new
+            {
+                expectedVersionNo = formVersionNo, action = "publish", expectedDraftRevision = revisedDraft, changeReason = "Clarify the comment",
+                compatibility = revisedCommonFields.Select(field => new { previousFieldKey = field.fieldKey, field.fieldKey }),
+            });
+            var newCommonId = newCommon.GetProperty("id").GetGuid();
+            using var currentDraft = await GetDataAsync(host.Client, formRoute + "/question-draft");
+            using var saveNewRules = new HttpRequestMessage(HttpMethod.Put, formRoute + "/question-draft")
+            {
+                Content = JsonContent.Create(new
+                {
+                    expectedVersionNo = currentDraft.RootElement.GetProperty("data").GetProperty("revision").GetInt64(),
+                    fields = revisedCommonFields,
+                    branch = new { rules = rules.RootElement },
+                }),
+            };
+            using var revisedRulesResponse = await SendAsync(host.Client, saveNewRules, includeCsrf: true);
+            var revisedRules = await ReadBranchCommandDataAsync(revisedRulesResponse);
+            var newDraftRevision = revisedRules.GetProperty("revision").GetInt64();
+            var nextFrozen = await PostBranchCommandAsync(formRoute + "/branch-review-snapshots", new { expectedDraftRevision = newDraftRevision });
+            var nextSnapshotDigest = nextFrozen.GetProperty("digest").GetString();
+            var newGraph = await PostBranchCommandAsync(formRoute + $"/versions/{newCommonId:D}/branch-graphs", new
+            {
+                expectedFormVersionNo = formVersionNo + 1, expectedDraftRevision = newDraftRevision,
+                snapshotId = nextFrozen.GetProperty("id").GetGuid(), snapshotDigest = nextSnapshotDigest,
+            });
+            var newGraphId = newGraph.GetProperty("id").GetGuid();
+            using var beforeRepin = await GetDataAsync(host.Client, targetRoute + "/branch-review-composition");
+            var currentBinding = beforeRepin.RootElement.GetProperty("data");
+            Assert.True(currentBinding.GetProperty("isPublicBranch").GetBoolean());
+            var newSupplemental = await PostBranchCommandAsync(targetRoute + "/question-set-versions", new
+            {
+                expectedVersionNo = currentBinding.GetProperty("targetVersionNo").GetInt64(), action = "publish", changeReason = "Clarify follow-up",
+                fields = new[] { new { fieldKey = followUp, label = "Revised follow-up", type = "boolean", required = true } },
+                compatibility = new[] { new { previousFieldKey = followUp, fieldKey = followUp } },
+            });
+            Assert.Equal("prepared", newSupplemental.GetProperty("state").GetString());
+            var newSupplementalId = newSupplemental.GetProperty("id").GetGuid();
+            using var versionCatalogue = await GetDataAsync(host.Client, targetRoute + "/question-set-versions");
+            Assert.Contains(versionCatalogue.RootElement.GetProperty("data").GetProperty("items").EnumerateArray(),
+                item => item.GetProperty("id").GetGuid() == newSupplementalId);
+            using (var versionDetail = await GetDataAsync(host.Client, targetRoute + $"/question-set-versions/{newSupplementalId:D}"))
+                Assert.Equal(newSupplementalId, versionDetail.RootElement.GetProperty("data").GetProperty("id").GetGuid());
+            using (var waitingForReview = await GetDataAsync(guest, SurveyRoute + fixture.TargetCode))
+                Assert.Equal(early.VersionRef, waitingForReview.RootElement.GetProperty("data").GetProperty("versionRef").GetString());
+
+            var candidateVersions = new { commonVersionId = newCommonId, supplementalVersionId = newSupplementalId };
+            var reviewedReplacement = await PostBranchCommandAsync(targetRoute + "/branch-review-composition", new
+            {
+                binding = currentBinding, graphVersionId = newGraphId, snapshotDigest = nextSnapshotDigest, candidateVersions,
+            });
+            Assert.Equal(candidateVersions.commonVersionId, reviewedReplacement.GetProperty("candidateVersions").GetProperty("commonVersionId").GetGuid());
+            var confirmReplacement = new
+            {
+                binding = currentBinding, branchGraphVersionId = newGraphId, snapshotDigest = nextSnapshotDigest,
+                candidateSchemaDigest = reviewedReplacement.GetProperty("candidateSchemaDigest").GetString(), candidateVersions,
+                confirmPublicPublication = true,
+            };
+            using (var unreviewed = await host.PostAsync(targetRoute + "/branch-publication", confirmReplacement with
+                   { candidateSchemaDigest = candidateSchemaDigest }))
+                await AssertErrorAsync(unreviewed, HttpStatusCode.Conflict, "InvalidStateTransition");
+            var replacement = await PostBranchCommandAsync(targetRoute + "/branch-publication", confirmReplacement);
+            var newSchemaId = replacement.GetProperty("id").GetGuid();
+            using (var replayedRepin = await host.PostAsync(targetRoute + "/branch-publication", confirmReplacement))
+                await AssertErrorAsync(replayedRepin, HttpStatusCode.Conflict, "RowVersionConflict");
+            using (var historicalReplay = await SubmitAsync(guest, fixture.TargetCode, "completed-path", early))
+                Assert.Equal(branchReceipt, await ReadMinimalReceiptAsync(historicalReplay));
+            using (var staleBranch = await SubmitAsync(guest, fixture.TargetCode, "stale-branch", early))
+                await AssertErrorAsync(staleBranch, HttpStatusCode.Conflict, "InvalidStateTransition");
+            using var repinnedForm = await GetDataAsync(guest, SurveyRoute + fixture.TargetCode);
+            var repinned = repinnedForm.RootElement.GetProperty("data");
+            Assert.Equal(new[] { "Revised comment", "Score", "Revised follow-up" }, repinned.GetProperty("fields").EnumerateArray()
+                .Select(field => field.GetProperty("label").GetString()));
+            Assert.True(repinned.TryGetProperty("branchSnapshot", out _));
+            Assert.NotEqual(branchSchemaId, newSchemaId);
+            var newIdentity = early with
+            {
+                VersionRef = repinned.GetProperty("versionRef").GetString()!,
+                SchemaDigest = repinned.GetProperty("schemaDigest").GetString()!,
+            };
+
+            using (var acceptedReplacement = await SubmitAsync(guest, fixture.TargetCode, "replacement-branch", newIdentity))
+                await ReadMinimalReceiptAsync(acceptedReplacement);
 
             var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == fixture.SettingsId);
             var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == fixture.TargetId);
             target.Configure(target.VersionNo, settings, null, null, enabled: true, resultsStopped: false, receptionStopped: true);
             await db.SaveChangesAsync();
-            using (var stoppedTarget = await SubmitAsync(guest, fixture.TargetCode, "target-stopped-branch", early))
+            using (var stoppedTarget = await SubmitAsync(guest, fixture.TargetCode, "target-stopped-branch", newIdentity))
                 await AssertErrorAsync(stoppedTarget, HttpStatusCode.Conflict, "InvalidStateTransition");
             target.Configure(target.VersionNo, settings, null, null, enabled: true, resultsStopped: false, receptionStopped: false);
             await db.SaveChangesAsync();
             settings.SetReception(settings.VersionNo, settings.StartsAtUtc, settings.EndsAtUtc, settings.TimeZoneId, true);
             await db.SaveChangesAsync();
-            using (var stopped = await SubmitAsync(guest, fixture.TargetCode, "closed-branch", early))
+            using (var stopped = await SubmitAsync(guest, fixture.TargetCode, "closed-branch", newIdentity))
                 await AssertErrorAsync(stopped, HttpStatusCode.Conflict, "InvalidStateTransition");
             var savedSubmissions = await db.Set<FormSubmission>().AsNoTracking()
                 .Where(row => row.SurveyTargetId == fixture.TargetId).ToArrayAsync();
-            Assert.Equal(3, savedSubmissions.Length);
+            Assert.Equal(4, savedSubmissions.Length);
             Assert.Equal(1, savedSubmissions.Count(row => row.PublishedSurveySchemaId == original.Id));
             Assert.Equal(2, savedSubmissions.Count(row => row.PublishedSurveySchemaId == branchSchemaId));
+            Assert.Equal(1, savedSubmissions.Count(row => row.PublishedSurveySchemaId == newSchemaId));
+            Assert.Equal(3, await db.Set<PublishedSurveySchema>().CountAsync(row => row.SurveyTargetId == fixture.TargetId));
 
             async Task<JsonElement> PostBranchCommandAsync<T>(string route, T request)
             {

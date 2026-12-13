@@ -508,3 +508,69 @@ it('requires explicit confirmation of the inspected Event graph and clears it wh
   expect(root.textContent).toContain('Reviewed branching was published.');
   expect(button('Publish reviewed branching')).toBeUndefined();
 });
+
+it('reviews and publishes an explicit replacement component pair on a branched Event target', () => {
+  const target = 'survey-targets/target';
+  const route = target + '/branch-review-composition';
+  const binding = {
+    targetVersionNo: 11, publicationId: 'schema', commonVersionId: 'old-common',
+    supplementalVersionId: 'old-supplemental', isPublicBranch: true,
+  };
+  const candidateVersions = { commonVersionId: 'next-common', supplementalVersionId: 'next-supplemental' };
+  const graph = { id: 'new-graph', commonVersionId: candidateVersions.commonVersionId, snapshotId: frozen.id,
+    snapshotDigest: frozen.digest, createdAtUtc: frozen.createdAtUtc };
+  const supplement: SurveyField = { fieldKey: 'additional', label: 'New supplemental question', type: 'text', required: true };
+  const read = vi.fn((request: string) => {
+    if (request === path) return of({ items: [frozen], canFreeze: false });
+    if (request === route) return of(binding);
+    if (request === 'forms/form-a/versions') return of({ items: [{ id: 'next-common', versionNo: 2, state: 'published' }] });
+    if (request === target + '/question-set-versions') {
+      return of({ items: [{ id: 'next-supplemental', versionNo: 2, state: 'published' }] });
+    }
+    if (request === 'forms/form-a/versions/next-common/branch-graphs') return of({ items: [graph] });
+    if (request === path + '/frozen') return of({ snapshot: frozen, fields });
+    return of({ id: candidateVersions.supplementalVersionId, fields: [supplement] });
+  });
+  const preview = {
+    binding, candidateVersions, snapshotId: frozen.id, snapshotDigest: frozen.digest, graphVersionId: graph.id,
+    candidateSchemaDigest: 'reviewed-replacement-digest', reachedFields: [],
+    branchSnapshot: { version: 1, questions: [
+      { fieldKey: 'route', transitions: [] }, { fieldKey: 'detail', transitions: [] },
+      { fieldKey: 'additional', transitions: [] },
+    ] },
+  };
+  const command = vi.fn().mockReturnValueOnce(of(preview)).mockReturnValueOnce(of({
+    id: 'replacement-schema', targetVersionNo: 12, branchGraphVersionId: graph.id, schemaDigest: preview.candidateSchemaDigest,
+  }));
+  const { root, fixture, click, button, openHistory } = setup(read, command, null, 'target');
+  openHistory();
+  click('Load versions · Choose a common question version');
+  click('Load versions · Choose a supplemental question version');
+  const select = (index: number, value: string) => {
+    const input = root.querySelectorAll('select')[index];
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  };
+  select(0, candidateVersions.commonVersionId);
+  select(1, candidateVersions.supplementalVersionId);
+  click('Load bound graph versions');
+  expect(read).toHaveBeenLastCalledWith('forms/form-a/versions/next-common/branch-graphs', {});
+  click('Preview graph version');
+  expect(read).toHaveBeenLastCalledWith(target + '/question-set-versions/next-supplemental');
+  click('Preview this composition');
+  expect(command).toHaveBeenLastCalledWith('POST', route, {
+    binding, candidateVersions, graphVersionId: graph.id, snapshotDigest: frozen.digest,
+  });
+  expect(root.textContent).toContain(supplement.label);
+  expect(button('Publish reviewed branching')?.disabled).toBe(true);
+  const confirmation = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  confirmation.checked = true;
+  confirmation.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
+  click('Publish reviewed branching');
+  expect(command).toHaveBeenLastCalledWith('POST', target + '/branch-publication', {
+    binding, candidateVersions, branchGraphVersionId: graph.id, snapshotDigest: frozen.digest,
+    candidateSchemaDigest: preview.candidateSchemaDigest, confirmPublicPublication: true,
+  });
+});
