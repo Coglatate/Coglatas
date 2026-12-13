@@ -1,6 +1,6 @@
 export const aqDraftEditorLabels = {
   en: {
-    navigation: 'Editor views', questions: 'Questions', preview: 'Preview', branching: 'Branching', settings: 'Settings', publication: 'Publication',
+    navigation: 'Editor views', questions: 'Questions', preview: 'Preview', branching: 'Branching', settings: 'Settings', publication: 'Publication', responses: 'Responses', analytics: 'Analytics',
     inspector: 'Properties', questionProperties: 'Properties for question', sectionProperties: 'Properties for section',
     insertAfter: 'Insert question after', backToCard: 'Back to card', noSelection: 'Add a question or section to see its properties.',
     sectionQuestionCount: (count: number) => count === 1 ? '1 question' : count + ' questions',
@@ -38,7 +38,7 @@ export const aqDraftEditorLabels = {
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
-    navigation: '編集画面の切り替え', questions: '設問', preview: 'プレビュー', branching: '分岐', settings: '設定', publication: '公開管理',
+    navigation: '編集画面の切り替え', questions: '設問', preview: 'プレビュー', branching: '分岐', settings: '設定', publication: '公開管理', responses: '回答', analytics: '集計',
     inspector: 'プロパティ', questionProperties: '設問のプロパティ', sectionProperties: 'セクションのプロパティ',
     insertAfter: 'この設問の次に追加', backToCard: 'カードに戻る', noSelection: '設問またはセクションを追加すると設定できます。',
     sectionQuestionCount: (count: number) => '設問 ' + count + ' 件',

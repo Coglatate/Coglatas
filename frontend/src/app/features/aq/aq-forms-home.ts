@@ -24,6 +24,7 @@ interface FormSummary {
   readonly state: Publication;
   readonly versionNo?: number;
   readonly createdByCurrentActor?: boolean;
+  readonly canReadHistory?: boolean;
   readonly createdAtUtc?: string;
 }
 
@@ -55,7 +56,7 @@ const copy = {
     denied: 'You don’t have permission to open forms in this workspace.',
     error: 'The forms catalogue could not be loaded.', retry: 'Try again',
     empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
-    more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage personal templates', duplicate: 'Duplicate', revision: 'Form revision',
+    more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage personal templates', duplicate: 'Duplicate', responses: 'Responses', revision: 'Form revision',
     sort: 'Sort forms', defaultSort: 'Catalogue order', az: 'Title ascending', za: 'Title descending',
     shown: (count: string) => `${count} loaded`,
   },
@@ -73,7 +74,7 @@ const copy = {
     denied: 'このワークスペースのフォームを開く権限がありません。',
     error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
     empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
-    more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: '個人テンプレートを管理', duplicate: '複製', revision: 'フォームのリビジョン',
+    more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: '個人テンプレートを管理', duplicate: '複製', responses: '回答', revision: 'フォームのリビジョン',
     sort: 'フォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順',
     shown: (count: string) => `${count} 件を表示`,
   },

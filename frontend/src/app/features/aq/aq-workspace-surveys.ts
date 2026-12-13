@@ -15,6 +15,7 @@ import { maximumAqDescriptionLength } from './aq-description';
 import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { AqWorkspaceResults } from './aq-workspace-results';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -105,7 +106,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqAppearanceSettings, AqFormHistory],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory],
   styleUrl: './aq-page.css',
   styles: [`
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
@@ -170,11 +171,20 @@ const copy = {
         <ng-template #formPublication>
           <app-aq-workspace-publication [formId]="form.id" />
         </ng-template>
+        <ng-template #formResponses>
+          <app-aq-workspace-results [formId]="form.id" mode="responses" />
+        </ng-template>
+        <ng-template #formAnalytics>
+          <app-aq-workspace-results [formId]="form.id" mode="analytics" />
+        </ng-template>
         <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
           [description]="form.description ?? null" [formVersionNo]="form.versionNo" [settings]="formSettings"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
           [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
           [publication]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formPublication : undefined"
+          [responses]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formResponses : undefined"
+          [analytics]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formAnalytics : undefined"
+          [routeView]="editorView()" (viewChanged)="setEditorView($event)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
       } @else {
         @if (view === 'catalogue' && page()) {
@@ -348,6 +358,25 @@ export class AqWorkspaceSurveys {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly view: 'catalogue' | 'create' | 'edit' = this.route.snapshot?.data['surveyWorkspaceView'] ?? 'catalogue';
+  private readonly queryParams = toSignal(this.route.queryParamMap, { initialValue: null });
+  protected readonly editorView = computed(() => {
+    const view = this.queryParams()?.get('view');
+    switch (view) {
+      case 'preview': case 'branching': case 'settings': case 'publication': case 'responses': case 'analytics':
+        return view;
+      default:
+        return 'questions';
+    }
+  });
+
+  protected setEditorView(view: string): void {
+    if (this.view !== 'edit' || this.editorView() === view) return;
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { view: view === 'questions' ? null : view },
+      replaceUrl: true,
+    });
+  }
+
   private readonly routeParams = toSignal(this.route.paramMap, { initialValue: null });
   private readonly routeWorkspace = computed(() => this.routeParams()?.get('workspaceId') ?? null);
   private readonly routeForm = computed(() => this.routeParams()?.get('formId') ?? null);

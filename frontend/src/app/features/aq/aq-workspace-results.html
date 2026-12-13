@@ -1,0 +1,98 @@
+<section class="aq-panel results" [attr.aria-label]="text()[mode()]">
+  <h3>{{ text()[mode()] }}</h3>
+  <div class="filters">
+    <label>{{ text().version }}
+      <select [value]="selected()" (change)="chooseVersion($any($event.target).value)">
+        <option value="" [selected]="!selected()">{{ mode() === 'responses' ? text().all : text().select }}</option>
+        @for (version of versions(); track version.id) {
+          <option [value]="version.id" [selected]="version.id === selected()">{{ text().number(version.versionNo) }}</option>
+        }
+      </select>
+    </label>
+    @if (versionsBusy()) { <span role="status">{{ text().loading }}</span> }
+    @if (versionError()) {
+      <span role="alert">{{ text().error }}</span>
+      <button type="button" (click)="loadVersions(versionCursor())">{{ text().retry }}</button>
+    } @else if (versionCursor(); as cursor) {
+      <button type="button" [disabled]="versionsBusy()" (click)="loadVersions(cursor)">{{ text().more }}</button>
+    }
+  </div>
+  @if (mode() === 'responses') {
+    <form class="filters" (submit)="apply($event, search.value, start.value, end.value, order.value)">
+      <label>{{ text().search }}<input #search type="search" maxlength="100" /></label>
+      <label>{{ text().from }}<input #start type="date" /></label>
+      <label>{{ text().through }}<input #end type="date" /></label>
+      <label>{{ text().order }}
+        <select #order><option value="newest">{{ text().newest }}</option><option value="oldest">{{ text().oldest }}</option></select>
+      </label>
+      <button type="submit">{{ text().apply }}</button>
+      <button type="reset" (click)="clear()">{{ text().clear }}</button>
+    </form>
+    @if (dateError()) { <p role="alert">{{ text().dateError }}</p> }
+  }
+  @if (busy()) { <p role="status">{{ text().loading }}</p> }
+  @if (error(); as failure) {
+    <p role="alert">{{ text()[failure] }}</p>
+    <button type="button" (click)="loadPage(pageIndex())">{{ text().retry }}</button>
+  }
+  @if (catalogue(); as page) {
+    <p role="status">{{ text().totals(i18n.formatNumber(page.matchingTotal), i18n.formatNumber(page.total)) }}</p>
+    @if (page.items.length) {
+      <ul class="entries">
+        @for (entry of page.items; track entry.id) {
+          <li>
+            <div><time [attr.datetime]="entry.submittedAt">{{ i18n.formatDateTime(entry.submittedAt, dateOptions) }}</time>
+              <span>{{ text().number(entry.versionNo) }} · {{ text().submitted }}</span></div>
+            <button type="button" [attr.aria-pressed]="entry.id === detailId()" (click)="openDetail(entry)">{{ text().open }}</button>
+          </li>
+        }
+      </ul>
+    } @else { <p>{{ text().empty }}</p> }
+    @if (pageIndex() || page.nextCursor) {
+      <nav class="actions" [attr.aria-label]="text().responses">
+        <button type="button" [disabled]="!pageIndex()" (click)="loadPage(pageIndex() - 1)">{{ text().previous }}</button>
+        <button type="button" [disabled]="!page.nextCursor" (click)="nextPage(page.nextCursor!)">{{ text().next }}</button>
+      </nav>
+    }
+    @if (detailId()) {
+      <section class="detail" [attr.aria-label]="text().detail">
+        <h4>{{ text().detail }}</h4>
+        @if (detailBusy()) { <p role="status">{{ text().loading }}</p> }
+        @if (detailError()) { <p role="alert">{{ text().error }}</p> }
+        @if (detail(); as response) {
+          <p><code>{{ response.id }}</code></p>
+          <p><time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time>
+            · {{ text().number(response.versionNo) }} · {{ text().submitted }}</p>
+          @if (visibleAnswers().length) {
+            <dl>
+              @for (answer of visibleAnswers(); track answer.id) {
+                <dt>{{ answer.label || text().missing }}</dt><dd>{{ display(answer) }}</dd>
+              }
+            </dl>
+          } @else { <p>{{ text().noAnswers }}</p> }
+        }
+        <div class="actions">
+          <button type="button" [disabled]="detailIndex() <= 0" (click)="openDetail(page.items[detailIndex() - 1])">{{ text().previous }}</button>
+          <button type="button" [disabled]="detailIndex() < 0 || detailIndex() >= page.items.length - 1" (click)="openDetail(page.items[detailIndex() + 1])">{{ text().next }}</button>
+          <button type="button" (click)="closeDetail()">{{ text().close }}</button>
+        </div>
+      </section>
+    }
+  }
+  @if (summary(); as totals) {
+    <p role="status">{{ text().count(i18n.formatNumber(totals.responses)) }}</p>
+    @if (totals.responses > 0) {
+      <div class="charts">
+        @for (question of totals.questions; track question.fieldKey) {
+          <app-aq-question-summary-card [question]="question" />
+        }
+      </div>
+    } @else { <p>{{ text().noData }}</p> }
+    @if (totals.canExportAggregate) {
+      <section [attr.aria-label]="text().export">
+        <h4>{{ text().export }}</h4>
+        <app-aq-workspace-survey-export [formId]="formId()" [versionId]="selected()" />
+      </section>
+    }
+  }
+</section>

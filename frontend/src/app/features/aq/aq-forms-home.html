@@ -150,6 +150,12 @@
                     <span>{{ text.revision }} {{ revision }}</span>
                   }
                   @if (form.state === 'published') {
+                    @if (form.canReadHistory) {
+                      <a class="duplicate-link"
+                         [attr.aria-label]="text.responses + ' · ' + form.title"
+                         [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                         [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
+                    }
                     <a class="duplicate-link"
                        [attr.aria-label]="text.duplicate + ' · ' + form.title"
                        [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"

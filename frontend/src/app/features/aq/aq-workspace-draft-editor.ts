@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, output, signal, viewChild, viewChildren } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
@@ -37,7 +37,7 @@ type CanvasRow =
   | { kind: 'question'; key: string; index: number; field: SurveyField };
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
-type DraftView = 'questions' | 'preview' | 'branching' | 'settings' | 'publication';
+type DraftView = 'questions' | 'preview' | 'branching' | 'settings' | 'publication' | 'responses' | 'analytics';
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
 const QUESTION_HISTORY_LIMIT = 50;
@@ -58,6 +58,10 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly formVersionNo = input<number>();
   readonly settings = input<TemplateRef<unknown>>();
   readonly publication = input<TemplateRef<unknown>>();
+  readonly responses = input<TemplateRef<unknown>>();
+  readonly analytics = input<TemplateRef<unknown>>();
+  readonly routeView = input<DraftView>('questions');
+  readonly viewChanged = output<DraftView>();
   readonly canPublishFirstVersion = input(false);
   readonly canPublishNextVersion = input(false);
   readonly closed = output();
@@ -134,13 +138,14 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly archiveRevision = signal<number | null>(null);
   protected readonly canArchive = computed(() =>
     this.archiveEnabled() && (this.revision() ?? 0) > 0 && this.status() === 'ready' && !this.changed());
-  protected readonly view = signal<DraftView>('questions');
+  protected readonly view = linkedSignal(() => this.routeView());
   protected readonly publicationOpened = signal(false);
   protected readonly publicationGeneration = signal(0);
   protected readonly activeView = computed(() => {
     const view = this.view();
     if (view === 'preview' && !this.fields().length || view === 'branching' && !this.revision() ||
-        view === 'publication' && !this.publication()) return 'questions';
+        (view === 'publication' && !this.publication()) || (view === 'responses' && !this.responses()) ||
+        (view === 'analytics' && !this.analytics())) return 'questions';
     return view;
   });
   protected readonly activeSectionQuestionCount = computed(() => {
@@ -220,7 +225,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected load(): void {
     this.cancelAutosave();
     this.selection.set(null);
-    this.view.set('questions');
+    this.view.set(this.routeView());
     this.publicationReason.set('');
     this.conflictDraft.set(null);
     this.reviewFailed.set(false);
@@ -500,9 +505,14 @@ export class AqWorkspaceDraftEditor implements OnInit {
       JSON.stringify(draft.sections ?? []) !== JSON.stringify(this.savedContent.sections);
   }
 
+  protected selectView(view: DraftView): void {
+    this.view.set(view);
+    this.viewChanged.emit(view);
+  }
+
   protected openPublication(): void {
     this.publicationOpened.set(true);
-    this.view.set('publication');
+    this.selectView('publication');
   }
 
   protected cancelPublish(): void {

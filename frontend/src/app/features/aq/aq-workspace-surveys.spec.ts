@@ -31,6 +31,7 @@ describe('AQ workspace survey forms', () => {
         { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
+          queryParamMap: of(convertToParamMap({})),
           paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
@@ -139,7 +140,9 @@ describe('AQ workspace survey forms', () => {
     button('Publish saved questions')!.click();
     fixture.detectChanges();
 
-    expect(navigate).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({
+      queryParams: { view: 'publication' }, replaceUrl: true,
+    }));
     expect(button('Publication')?.getAttribute('aria-pressed')).toBe('true');
     expect(read).toHaveBeenCalledWith('forms/survey/workspace-publication');
     expect(root.querySelector('app-aq-workspace-publication')?.textContent).toContain('Public Survey');
