@@ -120,7 +120,7 @@ class RuntimeCompatibilityTests(unittest.TestCase):
         del value['containerImages']['app']
         with self.assertRaises(base.compare.ComparatorError):
             base.compare.environment_compatibility_key(value)
-        for dockerfile in (self.dockerfile + '\nRUN touch /runtime-change\n', self.dockerfile.replace('COPY --from=build /app/publish .', 'COPY elsewhere .')):
+        for dockerfile in (self.dockerfile + '\nRUN touch /runtime-change\n', self.dockerfile.replace('COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .', 'COPY elsewhere .')):
             with self.assertRaises(collector.PerformanceContractError):
                 collector.production_runtime_identity(self.image, dockerfile, self.packages)
 
@@ -144,7 +144,35 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     'install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys' in line
                     for line in stage[:copies[0]]))
                 self.assertFalse(any('chown -R' in line for line in stage))
+                self.assertTrue(all('--chown=0:app --chmod=u=rwX,g=rX,o=' in stage[index] for index in copies))
+                permission_check = 'RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys'
+                self.assertGreater(stage.index(permission_check), stage.index('USER $APP_UID'))
+                with self.assertRaises(collector.PerformanceContractError):
+                    collector.production_runtime_identity(self.image, dockerfile.replace(permission_check, ''), self.packages)
 
+
+    def test_theme_readability_check_is_exact_ordered_and_bound_to_runtime_identity(self):
+        theme_check = "RUN set -eu;      for theme in base grids treegrid layouts popups gantt; do        asset=\"/app/wwwroot/assets/vendor/syncfusion/$theme/material3.css\";        test -f \"$asset\" && test -s \"$asset\" && test -r \"$asset\" || { echo \"Missing or unreadable theme asset: $theme\" >&2; exit 1; };      done"
+        for relative_path in ('Dockerfile', 'infra/docker/runtime-prebuilt.Dockerfile'):
+            with self.subTest(recipe=relative_path):
+                recipe = (ROOT / relative_path).read_text(encoding='utf-8').replace('\\\n', ' ')
+                self.assertEqual(1, recipe.count(theme_check))
+                current = collector.production_runtime_identity(self.image, recipe, self.packages)
+                directory_fix = "RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +"
+                self.assertEqual(1, recipe.count(directory_fix))
+                self.assertLess(recipe.index(directory_fix), recipe.index('USER $APP_UID'))
+                without = recipe.replace(theme_check, '').replace(directory_fix, '')
+                self.assertNotEqual(current, collector.production_runtime_identity(self.image, without, self.packages))
+                for changed in (recipe.replace(theme_check, ''),
+                                recipe.replace(directory_fix, ''),
+                                recipe.replace(directory_fix, directory_fix.replace('0750', '0777')),
+                                recipe.replace(directory_fix, '').replace('USER $APP_UID', 'USER $APP_UID\n' + directory_fix),
+                                recipe.replace(theme_check, theme_check + '\nRUN touch /unexpected'),
+                                recipe.replace(theme_check, theme_check + '\n' + theme_check),
+                                recipe.replace(theme_check, theme_check.replace('test -r', 'test -w')),
+                                recipe.replace(theme_check, '').replace('USER $APP_UID', theme_check + '\nUSER $APP_UID')):
+                    with self.assertRaises(collector.PerformanceContractError):
+                        collector.production_runtime_identity(self.image, changed, self.packages)
 
     def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):
         # APT may otherwise return success after a transient pocket fetch failure,
@@ -161,6 +189,12 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                 self.assertIn('apt-get -o Acquire::Retries=3 --error-on=any update', runtime)
                 self.assertIn('apt-get -o Acquire::Retries=3 install -y --no-install-recommends --only-upgrade', runtime)
                 self.assertIn('apt libapt-pkg7.0', runtime)
+                self.assertIn('libc6 libc-bin libc-gconv-modules-extra', runtime)
+                for package in ('libc6', 'libc-bin', 'libc-gconv-modules-extra'):
+                    self.assertIn(
+                        f'''dpkg --compare-versions "$(dpkg-query -W -f='${{Version}}' {package})" ge 2.43-2ubuntu2.8''',
+                        runtime,
+                    )
                 self.assertIn('dpkg --compare-versions', runtime)
                 self.assertIn('apt-get -o Acquire::Retries=3 install -y --no-install-recommends', runtime)
                 self.assertNotIn('Acquire::Retries=0', runtime)

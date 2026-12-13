@@ -3,17 +3,42 @@ using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 
 public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackCsvRepository
 {
+    public async Task<T> ReadCurrentAuthorizationAsync<T>(Func<CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
+        var previousTracking = dbContext.ChangeTracker.QueryTrackingBehavior;
+        try
+        {
+            dbContext.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+            return await read(cancellationToken);
+        }
+        finally
+        {
+            dbContext.ChangeTracker.QueryTrackingBehavior = previousTracking;
+        }
+    }
+
     public Task<SurveyFeedbackExportRequest?> FindRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken) =>
         dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking().SingleOrDefaultAsync(
             item => item.TenantId == tenantId && item.RequesterId == requesterId && item.Id == requestId,
             cancellationToken);
+
+    public Task<bool> IsLegacyRequestAsync(
+        Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken) =>
+        dbContext.ActiveTenantId == tenantId
+            ? dbContext.Set<SurveyFeedbackExportRequest>().AnyAsync(
+                item => item.TenantId == tenantId && item.RequesterId == requesterId && item.Id == requestId &&
+                    EF.Property<int?>(item, FeedbackExportExecutionColumns.StateColumn) == null,
+                cancellationToken)
+            : Task.FromResult(false);
 
     public Task<SurveyFeedbackExportGrant?> FindGrantAsync(
         Guid tenantId, Guid requesterId, Guid exportRequestId, Guid grantId, CancellationToken cancellationToken) =>
