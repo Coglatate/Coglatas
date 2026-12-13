@@ -183,6 +183,18 @@ describe('Workspace branching designer', () => {
     expect(save).toHaveBeenCalledExactlyOnceWith([{ fieldKey: 'a', transitions: [], fallback }]);
   });
 
+  it('reorders saved exact comparisons without converting their operands to numbers', () => {
+    const exact = { kind: 'comparison', fieldKey: 'a', comparison: 'greaterThan', operand: { decimal: '9007199254740993.000000001' } };
+    const first = { condition: exact, destination: { kind: 'section', key: 'feedback' } as const };
+    const second = { condition: { kind: 'comparison', fieldKey: 'a', comparison: 'isAbsent' }, destination: { kind: 'complete' } as const };
+    const rule = { fieldKey: 'a', transitions: [first, second] };
+    const { root, click, save } = setup([rule], [{ ...a, type: 'number' }, b, c]);
+    expect(root.textContent).toContain(exact.operand.decimal);
+    root.querySelector('details')!.open = true;
+    click('Move condition down');
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...rule, transitions: [second, first] }]);
+  });
+
   it('keeps ordering disabled when a stored decimal cannot be round-tripped exactly', () => {
     const numericRule: AqDraftBranchRule = {
       fieldKey: 'a', transitions: [{

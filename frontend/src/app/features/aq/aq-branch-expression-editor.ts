@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { aqNumericComparisons, readBranchDecimal, type AqBranchDecimal } from './aq-branch-decimal';
 
 export type BranchGroupKind = 'all' | 'any';
 export type BranchComparisonKind =
@@ -10,7 +11,7 @@ export interface BranchComparison {
   kind: 'comparison';
   fieldKey: string;
   comparison: BranchComparisonKind;
-  operand?: boolean | string | number;
+  operand?: boolean | string | number | AqBranchDecimal;
 }
 
 export interface BranchGroup {
@@ -37,10 +38,12 @@ export function readRoundTripExpression(value: unknown): BranchExpression | null
   if (comparison === 'isAbsent' || comparison === 'isPresent') {
     return Object.keys(value).length === 3 ? { kind: 'comparison', fieldKey, comparison } : null;
   }
-  if (!('operand' in value) || Object.keys(value).length !== 4 ||
-      (comparison !== 'equal' && comparison !== 'notEqual' && comparison !== 'containsOption')) return null;
-  // Angular's JSON HTTP read can round a stored server decimal before this editor sees it.
-  if (typeof value.operand !== 'string' && typeof value.operand !== 'boolean') return null;
+  if (!('operand' in value) || Object.keys(value).length !== 4) return null;
+  const decimal = readBranchDecimal(value.operand);
+  const numeric = aqNumericComparisons.find(operator => operator === comparison);
+  if (decimal && numeric) return { kind: 'comparison', fieldKey, comparison: numeric, operand: decimal };
+  if ((comparison !== 'equal' && comparison !== 'notEqual' && comparison !== 'containsOption') ||
+      (typeof value.operand !== 'string' && typeof value.operand !== 'boolean')) return null;
   return { kind: 'comparison', fieldKey, comparison, operand: value.operand };
 }
 

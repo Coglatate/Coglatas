@@ -8,11 +8,12 @@ import {
   AqBranchExpressionEditor, type BranchExpression, type BranchGroup, readRoundTripExpression, updateBranchExpression,
 } from './aq-branch-expression-editor';
 import { BranchLayoutIssue, inspectBranchLayout } from './aq-branch-layout';
+import {
+  aqNumericComparisons as numericComparisons, branchDecimal, readBranchDecimal, type AqBranchDecimal, type AqNumericComparison,
+} from './aq-branch-decimal';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
-const numericComparisons = ['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast'] as const;
-type NumericComparison = typeof numericComparisons[number];
 const stringComparisons = ['equal', 'notEqual'] as const;
 const defaultTextComparisonLimit = 1_000;
 type StringComparison = typeof stringComparisons[number];
@@ -22,12 +23,13 @@ type RuleConditionMode = 'compare' | PresenceComparison;
 
 type PresencePredicate = { comparison: PresenceComparison };
 type ScalarPredicate = { comparison: StringComparison | 'containsOption'; operand: boolean | string };
-type ReplacementPredicate = PresencePredicate | ScalarPredicate;
-type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number };
+type ReplacementPredicate = PresencePredicate | { comparison: AqNumericComparison | 'containsOption'; operand: AqBranchDecimal | boolean | string };
 
 function samePredicate(left: ReplacementPredicate, right: ReplacementPredicate): boolean {
-  return left.comparison === right.comparison &&
-    ('operand' in left ? 'operand' in right && left.operand === right.operand : !('operand' in right));
+  if (left.comparison !== right.comparison) return false;
+  if (!('operand' in left) || !('operand' in right)) return !('operand' in left) && !('operand' in right);
+  return typeof left.operand === 'object' && typeof right.operand === 'object'
+    ? left.operand.decimal === right.operand.decimal : left.operand === right.operand;
 }
 
 function canCompareValue(field: SurveyField): boolean {
@@ -49,26 +51,6 @@ function stringOperand(field: SurveyField | undefined, value: string): string | 
   }
   const date = new Date(value + 'T00:00:00Z');
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined;
-}
-
-function numericOperand(raw: string): number | undefined {
-  const match = /^(-?)([0-9]*)(?:\.([0-9]+))?$/.exec(raw);
-  if (!match) return undefined;
-  const [, sign, integer, fraction = ''] = match;
-  if (!integer && !fraction) return undefined;
-  const significantInteger = integer.replace(/^0+/, '');
-  const significantFraction = fraction.replace(/0+$/, '');
-  const value = Number(raw);
-  if (Math.abs(value) > Number.MAX_SAFE_INTEGER || significantFraction.length > 28) return undefined;
-  if (!significantInteger && !significantFraction) return 0;
-  const canonical = sign + (significantInteger || '0') + (significantFraction ? '.' + significantFraction : '');
-  // JSON writes the shortest decimal representation of a double, sometimes with an exponent.
-  const encoded = value.toString();
-  const exponent = /^(-?)([1-9])(?:\.([0-9]+))?e-([0-9]+)$/.exec(encoded);
-  if (!exponent) return encoded === canonical ? value : undefined;
-  const [, encodedSign, first, rest = '', places] = exponent;
-  const expanded = encodedSign + '0.' + '0'.repeat(Number(places) - 1) + first + rest;
-  return expanded === canonical ? value : undefined;
 }
 
 type BranchDestination = { kind: 'complete' } | { kind: 'question' | 'section'; key: string };
@@ -146,7 +128,7 @@ const copy = {
     source: 'Rules after', question: 'Branch question', when: 'When the answer is',
     condition: 'Branch condition', compare: 'Compare a value', isPresent: 'Answered', isAbsent: 'Unanswered',
     includes: 'When the answer includes', selectOption: 'Select an option', destination: 'Go to', finish: 'Finish',
-    comparison: 'Compare the answer', threshold: 'Comparison value', invalidThreshold: 'Enter a decimal value using a period, within ±9,007,199,254,740,991 and without rounding.',
+    comparison: 'Compare the answer', threshold: 'Comparison value', invalidThreshold: 'Enter a decimal value using a period, with up to 28 decimal places and without rounding.',
     comparisonText: 'Exact comparison text', invalidText: 'Enter nonblank text within the question’s length limits.',
     date: 'Comparison date', invalidDate: 'Enter a date within the question’s allowed range.',
     numeric: { equal: 'Equals', notEqual: 'Does not equal', lessThan: 'Less than', atMost: 'At most', greaterThan: 'Greater than', atLeast: 'At least' },
@@ -184,7 +166,7 @@ const copy = {
     source: '分岐元', question: '分岐元の設問', when: '回答が次の場合',
     condition: '分岐条件', compare: '値を比較する', isPresent: '回答あり', isAbsent: '未回答',
     includes: '回答に次の選択肢を含む場合', selectOption: '選択肢を選択', destination: '移動先', finish: '終了',
-    comparison: '回答の比較方法', threshold: '比較する値', invalidThreshold: '小数点にはピリオドを使い、±9,007,199,254,740,991 の範囲で丸めずに扱える数値を入力してください。',
+    comparison: '回答の比較方法', threshold: '比較する値', invalidThreshold: '小数点にはピリオドを使い、小数部が28桁以内の、丸めずに扱える数値を入力してください。',
     comparisonText: '完全一致の比較テキスト', invalidText: '設問で指定された文字数の範囲内で、空白以外の文字を入力してください。',
     date: '比較する日付', invalidDate: '設問で指定された範囲内の日付を入力してください。',
     numeric: { equal: '等しい', notEqual: '等しくない', lessThan: '未満', atMost: '以下', greaterThan: 'より大きい', atLeast: '以上' },
@@ -304,9 +286,9 @@ export class AqWorkspaceBranchPreview {
   protected readonly booleanAnswer = linkedSignal({ source: this.context, computation: () => true });
   protected readonly choiceOption = linkedSignal({ source: this.ruleSource, computation: () => '' });
   protected readonly comparisons = numericComparisons;
-  protected readonly numericComparison = linkedSignal({ source: this.ruleSource, computation: (): NumericComparison => 'equal' });
+  protected readonly numericComparison = linkedSignal({ source: this.ruleSource, computation: (): AqNumericComparison => 'equal' });
   protected readonly threshold = linkedSignal({ source: this.ruleSource, computation: () => '' });
-  private readonly thresholdOperand = computed(() => numericOperand(this.threshold()));
+  private readonly thresholdOperand = computed(() => branchDecimal(this.threshold()));
   protected readonly invalidThreshold = computed(() => !!this.threshold() && this.thresholdOperand() === undefined);
   protected readonly stringOptions = stringComparisons;
   protected readonly stringComparison = linkedSignal({ source: this.ruleSource, computation: (): StringComparison => 'equal' });
@@ -318,7 +300,7 @@ export class AqWorkspaceBranchPreview {
   protected readonly textComparisonLimit = computed(() => this.selectedSource()?.constraints?.maxLength ?? this.textLimit);
   private readonly textOperand = computed(() => stringOperand(this.selectedSource(), this.comparisonText()));
   protected readonly invalidText = computed(() => !!this.comparisonText() && this.textOperand() === undefined);
-  protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
+  protected readonly selectedPredicate = computed<ReplacementPredicate | undefined>(() => {
     const field = this.selectedSource();
     const mode = this.conditionMode();
     if (!field || !this.conditionModes().includes(mode)) return undefined;
@@ -448,10 +430,22 @@ export class AqWorkspaceBranchPreview {
     });
   }
 
-  protected setReplacementOperand(operand: boolean | string): void {
+  protected setReplacementOperand(operand: boolean | string | AqBranchDecimal): void {
     this.replacement.update(edit => edit && 'operand' in edit.predicate
       ? { ...edit, predicate: { ...edit.predicate, operand }, submitted: false } : edit);
   }
+
+  protected setReplacementNumericComparison(value: string): void {
+    const comparison = numericComparisons.find(option => option === value);
+    if (!comparison) return;
+    this.replacement.update(edit => edit && 'operand' in edit.predicate && typeof edit.predicate.operand === 'object'
+      ? { ...edit, predicate: { comparison, operand: edit.predicate.operand }, submitted: false } : edit);
+  }
+
+  protected readonly replacementDecimal = computed(() => {
+    const predicate = this.replacement()?.predicate;
+    return predicate && 'operand' in predicate && typeof predicate.operand === 'object' ? predicate.operand.decimal : '';
+  });
 
   protected setReplacementPresence(value: string): void {
     const comparison = this.presenceReplacementModes().find(mode => mode === value);
@@ -478,7 +472,10 @@ export class AqWorkspaceBranchPreview {
     const { field } = edit.original;
     const destination = this.destinationOptions(field).find(option => option.id === edit.destinationId)?.destination;
     if (!destination || !this.validReplacementPredicate(field, edit.predicate)) return;
-    const transition = { condition: { kind: 'comparison', fieldKey: field.fieldKey, ...edit.predicate }, destination };
+    const editing = edit.predicate;
+    const predicate = 'operand' in editing && typeof editing.operand === 'object'
+      ? { ...editing, operand: branchDecimal(editing.operand.decimal) } : editing;
+    const transition = { condition: { kind: 'comparison', fieldKey: field.fieldKey, ...predicate }, destination };
     this.replacement.set({ ...edit, submitted: true });
     if (this.designer()) {
       const rule = this.rulesBySource().get(field.fieldKey);
@@ -514,6 +511,11 @@ export class AqWorkspaceBranchPreview {
         !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
         !('operand' in condition) || Object.keys(condition).length !== 4) return undefined;
     const { comparison, operand } = condition;
+    if (field.type === 'number' || field.type === 'scale') {
+      const decimal = readBranchDecimal(operand);
+      const numeric = numericComparisons.find(option => option === comparison);
+      return numeric && decimal ? { comparison: numeric, operand: decimal } : undefined;
+    }
     if ((comparison !== 'equal' && comparison !== 'notEqual' && comparison !== 'containsOption') ||
         (typeof operand !== 'boolean' && typeof operand !== 'string')) return undefined;
     const predicate: ScalarPredicate = { comparison, operand };
@@ -522,6 +524,9 @@ export class AqWorkspaceBranchPreview {
 
   private validReplacementPredicate(field: SurveyField, predicate: ReplacementPredicate): boolean {
     if (!('operand' in predicate)) return predicate.comparison === 'isPresent' || !field.required;
+    if (field.type === 'number' || field.type === 'scale') {
+      return typeof predicate.operand === 'object' && !!branchDecimal(predicate.operand.decimal);
+    }
     if (field.type === 'boolean') return predicate.comparison === 'equal' && typeof predicate.operand === 'boolean';
     if (field.type === 'text' || field.type === 'date') {
       return predicate.comparison !== 'containsOption' && typeof predicate.operand === 'string' &&
@@ -639,7 +644,7 @@ export class AqWorkspaceBranchPreview {
   private operandLabel(key: string, operand: unknown): string {
     if (typeof operand === 'boolean') return this.labels()[operand ? 'yes' : 'no'];
     if (typeof operand === 'number') return String(operand);
-    if (typeof operand !== 'string') return '';
+    if (typeof operand !== 'string') return readBranchDecimal(operand)?.decimal ?? '';
     const option = this.fieldByKey().get(key)?.options?.find(item => item.optionKey === operand);
     return option?.labelTranslations?.[this.i18n.locale()] ?? option?.label ?? operand;
   }

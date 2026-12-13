@@ -285,6 +285,20 @@
             <option value="false" [selected]="'operand' in edit.predicate && edit.predicate.operand === false">{{ labels().no }}</option>
           </select>
         </label>
+      } @else if (edit.original.field.type === 'number' || edit.original.field.type === 'scale') {
+        <label>{{ labels().comparison }}
+          <select #editNumericComparison (change)="setReplacementNumericComparison(editNumericComparison.value)">
+            @for (option of comparisons; track option) {
+              <option [value]="option" [selected]="option === edit.predicate.comparison">{{ labels().numeric[option] }}</option>
+            }
+          </select>
+        </label>
+        <label>{{ labels().threshold }}
+          <input type="text" inputmode="decimal" maxlength="64" [value]="replacementDecimal()"
+            [attr.aria-invalid]="!validReplacement() || null" #editDecimal
+            (input)="setReplacementOperand({ decimal: editDecimal.value })">
+        </label>
+        @if (replacementDecimal() && !validReplacement()) { <p>{{ labels().invalidThreshold }}</p> }
       } @else if (edit.original.field.type === 'text' || edit.original.field.type === 'date') {
         <label>{{ labels().comparison }}
           <select #editComparison (change)="setReplacementStringComparison(editComparison.value)">
