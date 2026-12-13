@@ -565,6 +565,10 @@ jobs:
       contents: read
       packages: read
 
+    outputs:
+      native_subject: ${{ steps.native.outputs.subject }}
+      native_sha: ${{ steps.native.outputs.release_sha }}
+
     steps:
       - name: Checkout exact published candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -651,6 +655,25 @@ jobs:
             --format json --output "/repo/$scan_out/trivy-vulnerabilities.json" \
             --input /repo/artifacts/release-scan/image.tar
 
+      - name: Enforce the exact-subject native vulnerability decision
+        id: native
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.publish-release-image.outputs.release_sha }}
+          SUBJECT: ${{ needs.publish-release-image.outputs.subject }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/release_assurance_advisory.py \
+            --expected-repository-sha "$RELEASE_SHA" \
+            --expected-subject "$SUBJECT" \
+            --expected-platform linux/amd64 \
+            --expected-run-identity "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" \
+            --sbom-directory artifacts/release-inputs \
+            --scan-directory artifacts/release-scan \
+            --policy security/sbom-vulnerability-policy.json \
+            --check-native
+          printf 'subject=%s\nrelease_sha=%s\n' "$SUBJECT" "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+
       - name: Record Advisory consistency and explicit acceptance gaps
         if: always()
         shell: bash
@@ -699,12 +722,39 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  release-vulnerability-gate:
+    # The native decision uses the same archive and scanner bytes before the
+    # separate Advisory steps run. An unrelated Advisory failure has no vote.
+    if: ${{ !cancelled() && needs.publish-release-image.result == 'success' }}
+    needs: [publish-release-image, release-assurance-advisory]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require a native pass bound to this publication
+        shell: bash
+        env:
+          SUBJECT: ${{ needs.publish-release-image.outputs.subject }}
+          RELEASE_SHA: ${{ needs.publish-release-image.outputs.release_sha }}
+          NATIVE_SUBJECT: ${{ needs.release-assurance-advisory.outputs.native_subject }}
+          NATIVE_SHA: ${{ needs.release-assurance-advisory.outputs.native_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SUBJECT" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$NATIVE_SUBJECT" == "$SUBJECT" && "$NATIVE_SHA" == "$RELEASE_SHA" ]]
+
   promote-release-tag:
     name: sec11-promote-only-after-verification
     needs:
       - publish-release-image
       - verify-release-subject
-      - release-assurance-advisory
+      - release-vulnerability-gate
+    if: >-
+      !cancelled() &&
+      needs.publish-release-image.result == 'success' &&
+      needs.verify-release-subject.result == 'success' &&
+      needs.release-vulnerability-gate.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
