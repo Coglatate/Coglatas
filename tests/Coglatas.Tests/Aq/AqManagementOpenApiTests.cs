@@ -133,6 +133,10 @@ public sealed class AqManagementOpenApiTests
         Assert.Equal("canCreateEvent", eventAccessProperty.Name);
         Assert.Equal("boolean", eventAccessProperty.Value.GetProperty("type").GetString());
         var workspaceCatalogue = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms").GetProperty("get");
+        var sort = Assert.Single(workspaceCatalogue.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "sort");
+        Assert.Equal("query", sort.GetProperty("in").GetString());
+        Assert.False(sort.TryGetProperty("required", out var requiredSort) && requiredSort.GetBoolean());
         var createdByMe = Assert.Single(workspaceCatalogue.GetProperty("parameters").EnumerateArray(),
             parameter => parameter.GetProperty("name").GetString() == "createdByMe");
         Assert.Equal("query", createdByMe.GetProperty("in").GetString());

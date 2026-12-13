@@ -23,6 +23,29 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         where T : Entity, ITenantEntity =>
         PageRowsAsync(Rows<T>().Where(predicate), after, take, cancellationToken);
 
+    public async Task<IReadOnlyList<FormDefinition>> PageWorkspaceFormsByTitleAsync(
+        Expression<Func<FormDefinition, bool>> predicate, Guid? after, int take, bool descending,
+        CancellationToken cancellationToken)
+    {
+        var rows = Rows<FormDefinition>().Where(predicate)
+            .Select(form => new { Form = form, SortTitle = form.Title.ToUpper() });
+        if (after is { } id)
+        {
+            var anchor = rows.Where(row => row.Form.Id == id);
+            rows = rows.SelectMany(_ => anchor, (row, position) => new { Row = row, Position = position })
+                .Where(pair => (descending
+                        ? string.Compare(pair.Row.SortTitle, pair.Position.SortTitle) < 0
+                        : string.Compare(pair.Row.SortTitle, pair.Position.SortTitle) > 0)
+                    || (pair.Row.SortTitle == pair.Position.SortTitle && pair.Row.Form.Id.CompareTo(pair.Position.Form.Id) > 0))
+                .Select(pair => pair.Row);
+        }
+
+        var ordered = descending
+            ? rows.OrderByDescending(row => row.SortTitle)
+            : rows.OrderBy(row => row.SortTitle);
+        return await ordered.ThenBy(row => row.Form.Id).Take(take).Select(row => row.Form).ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
         string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken)
     {

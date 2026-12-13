@@ -169,8 +169,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceForms(Guid workspaceId, CancellationToken ct, string? cursor = null,
-        int pageSize = 25, string? search = null, string? state = null, bool createdByMe = false) =>
-        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct, search, state, createdByMe));
+        int pageSize = 25, string? search = null, string? state = null, bool createdByMe = false, string? sort = null) =>
+        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct, search, state, createdByMe, sort));
 
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms/{formId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqFormSummary>>(StatusCodes.Status200OK, "application/json")]
