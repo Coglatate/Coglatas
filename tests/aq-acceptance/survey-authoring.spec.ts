@@ -1141,17 +1141,26 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(audience.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
 
     checkpoint('event-first-use-revocation');
+    const permitted = observe(page, 'GET', feedbackPath + '/feedback-summary');
+    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    expect((await permitted).status()).toBe(200);
+    await expect(page.locator('.aq-response-total')).toBeVisible();
+    await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+
+    checkpoint('event-first-use-revoke-command');
     const grantRow = admin.getByRole('listitem').filter({ hasText: 'feedback.read.managed' })
       .filter({ hasText: workspaceName });
     await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
     const revocation = observe(admin, 'POST', `/api/tenant/capability-grants/${readGrantId}/revoke`);
-    const authorityRefresh = observe(page, 'POST', '/hubs/app/negotiate');
+    // The page cancels its parallel feedback read once either protected request is denied.
+    const protectedPaths = new Set([feedbackPath + '/feedback', feedbackPath + '/feedback-summary']);
+    const denied = page.waitForResponse(response =>
+      response.request().method() === 'GET' &&
+      protectedPaths.has(new URL(response.url()).pathname) &&
+      response.status() === 404, { timeout: 25_000 });
     await admin.getByRole('button', { name: '取り消しを確定' }).click();
     expect((await revocation).status()).toBe(200);
-    expect((await authorityRefresh).status()).toBe(200);
-    await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
-    const denied = observe(page, 'GET', feedbackPath + '/feedback-summary');
-    await page.goto(feedbackUrl, { waitUntil: 'domcontentloaded' });
+    checkpoint('event-first-use-revoke-denial');
     expect((await denied).status()).toBe(404);
     await expect(page.getByText('フィードバックを表示できません。', { exact: true })).toBeVisible();
     await expect(page.locator('.aq-response-total')).toHaveCount(0);

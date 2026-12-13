@@ -97,6 +97,7 @@ const eventFirstUseCheckpoints = Object.freeze([
   'event-first-use-results', 'event-csv-receipt', 'event-csv-status',
   'event-csv-grant', 'event-csv-content', 'event-csv-browser-save',
   'event-first-use-close', 'event-first-use-revocation',
+  'event-first-use-revoke-command', 'event-first-use-revoke-denial',
 ]);
 
 function isKnownCheckpoint(suite, title, checkpoint) {
