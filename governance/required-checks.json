@@ -151,10 +151,11 @@
       "allowed_conclusions": ["success"],
       "timeout_minutes": 5,
       "staleness_policy": "exact-head-and-timeout",
-      "prerequisites": ["changes", "functional-runtime", "functional-run"],
+      "prerequisites": ["changes", "functional-runtime", "functional-run", "aq-basic-browser"],
       "conditional_prerequisites": {
         "functional-runtime": "needs.changes.outputs.functional == 'true'",
-        "functional-run": "needs.changes.outputs.functional == 'true'"
+        "functional-run": "needs.changes.outputs.functional == 'true'",
+        "aq-basic-browser": "needs.changes.outputs.aq_browser == 'true'"
       },
       "rename": {"state": "stable", "previous_context": null, "previous_workflow": null, "previous_job": null, "migration_issue": null}
     },
