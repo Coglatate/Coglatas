@@ -1645,7 +1645,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await page.getByRole('link', { name: 'イベントのフィードバック', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'イベントのフィードバック', exact: true })).toBeVisible();
     const inboxRead = observe(page, 'GET', core + '/feedback/inbox');
-    await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
+    await page.getByRole('combobox', { name: '発表', exact: true }).selectOption(presentation.id);
     const inboxResponse = await inboxRead;
     expect(inboxResponse.status()).toBe(200);
     expect(new URL(inboxResponse.url()).searchParams.get('presentationId')).toBe(presentation.id);
