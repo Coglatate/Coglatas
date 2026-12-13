@@ -1,8 +1,10 @@
 using System.Data;
+using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Domain.Entities;
+using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
 using Coglatas.Web.Testing;
@@ -122,6 +124,73 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                     CancellationToken.None);
                 Assert.Equal(expected, result.ErrorCode);
                 Assert.Null(result.Receipt);
+            }
+        });
+
+    [PostgreSqlFact]
+    public Task WorkspaceSurveyAdmissionDoesNotUseOrCountTheEventQueue() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, _, _) =>
+        {
+            var definition = FormDefinition.Create(host.Tenant.Id, host.Actor.Id, host.Workspace.Id, null, null,
+                FormPurpose.Survey, "Synthetic Workspace Survey");
+            var fields = new[] { new SurveyField("feedback", "Feedback", SurveyFieldType.Text, true, []) };
+            var version = FormVersion.Publish(definition, 1, fields, DateTimeOffset.UtcNow.AddMinutes(-1));
+            var publication = WorkspaceSurveyPublication.Publish(host.Workspace, definition, version);
+            var publicCode = Guid.NewGuid().ToString("N");
+            await using (var scope = host.Services.CreateAsyncScope())
+            await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var codec = scope.ServiceProvider.GetRequiredService<IAqPublicProjectionCodec>();
+                writer.AddRange(definition, version, publication, SurveyPublicCode.ForWorkspaceSurvey(
+                    publication, AqPublicSurveyService.Hash(publicCode), codec.ProtectEntry(publicCode)));
+                await writer.SaveChangesAsync();
+            }
+
+            using var queue = new AqSyntheticSubmissionQueue();
+            var route = new SyntheticRouteObservation();
+            var accepted = await SubmitWorkspaceAsync(true, "synthetic-workspace-queue-a", "workspace-first");
+            Assert.Null(accepted.ErrorCode);
+            Assert.Equal(new AqPublicReceipt("workspace-first"), accepted.Receipt);
+
+            var replay = await SubmitWorkspaceAsync(true, "synthetic-workspace-queue-a", "workspace-replay");
+            Assert.Null(replay.ErrorCode);
+            Assert.Equal(accepted.Receipt, replay.Receipt);
+
+            var direct = await SubmitWorkspaceAsync(false, "synthetic-workspace-queue-b", "workspace-second");
+            Assert.Null(direct.ErrorCode);
+            Assert.Equal(new AqPublicReceipt("workspace-second"), direct.Receipt);
+            Assert.Equal(0, route.Direct);
+            Assert.Equal(0, route.Queue);
+
+            await using var reader = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(2, await reader.Set<FormSubmission>()
+                .CountAsync(row => row.WorkspaceSurveyPublicationId == publication.Id));
+            Assert.Equal(2, await reader.Set<SubmissionIdempotency>()
+                .CountAsync(row => row.WorkspaceSurveyPublicationId == publication.Id));
+
+            async Task<AqPublicCommandResult> SubmitWorkspaceAsync(bool enableQueue, string key, string requestId)
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                var context = services.GetRequiredService<AppDbContext>();
+                var clock = services.GetRequiredService<IClock>();
+                var queueObservation = new SyntheticQueueScopeObservation(queue, context);
+                var store = new EfAqPublicSurveyStore(context, services.GetRequiredService<ICurrentTenantAccessor>(),
+                    services.GetRequiredService<IAqPublicProjectionCodec>(), clock,
+                    services.GetRequiredService<ISurveyFeedbackInvalidation>(),
+                    enableQueue ? queueObservation : null, route);
+                var service = new AqPublicSurveyService(store, services.GetRequiredService<ICurrentUser>(), clock,
+                    workspaceSurveys: store);
+                var form = await service.ReadFormAsync(publicCode, CancellationToken.None);
+                Assert.NotNull(form);
+                Assert.Equal(version.Id.ToString("D"), form.VersionRef);
+                Assert.Equal("open", form.ReceptionState);
+                var input = new AqPublicSubmissionInput(form.VersionRef, form.SchemaDigest,
+                    [new AqPublicAnswerInput("feedback", JsonSerializer.SerializeToElement("Synthetic response"))],
+                    null, false);
+                var result = await service.SubmitAsync(publicCode, key, input, requestId, CancellationToken.None);
+                Assert.Equal(0, queueObservation.Acquisitions);
+                return result;
             }
         });
 

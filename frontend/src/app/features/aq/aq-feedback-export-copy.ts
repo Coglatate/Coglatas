@@ -29,6 +29,7 @@ const ja = {
     saved: '出力を保存しました。',
     cancelled: '出力を取り消しました。',
     grantExpired: '保存の許可が期限切れです。もう一度保存を選択してください。',
+    saveInterrupted: '表示の更新により保存処理が中断されました。出力状態を確認し、もう一度保存を選択してください。',
   },
 };
 
@@ -63,6 +64,7 @@ const en: typeof ja = {
     saved: 'Export saved.',
     cancelled: 'Export cancelled.',
     grantExpired: 'The download grant expired. Select a format to try again.',
+    saveInterrupted: 'Refreshing the view interrupted the save. Check the export status and select a format to try again.',
   },
 };
 
