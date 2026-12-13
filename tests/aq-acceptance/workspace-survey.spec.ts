@@ -349,7 +349,9 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   await page.goto(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit?view=design`);
   const design = page.getByRole('region', { name: 'デザイン', exact: true });
   const picker = design.locator('app-aq-design-image-picker');
+  const filesListed = responseFor(page, 'GET', '/api/files');
   await picker.locator('summary').click();
+  expect((await filesListed).status()).toBe(200);
   const png = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 200;
@@ -361,8 +363,10 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
     context.fillRect(40, 20, 120, 60);
     return canvas.toDataURL('image/png').split(',')[1];
   });
+  const input = picker.locator('input[type=file]');
+  await expect(input).toBeEnabled();
   const uploaded = responseFor(page, 'POST', '/api/files');
-  await picker.locator('input[type=file]').setInputFiles({
+  await input.setInputFiles({
     name: 'synthetic-header.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
   });
   const uploadedFile = await uploaded;
@@ -403,7 +407,12 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   const published = await read<{ headerImageRef: string }>(await publishing, 200);
   expect(published.headerImageRef).toMatch(/^[a-f\d-]{36}$/iu);
   await panel.getByRole('button', { name: '回答リンクを発行' }).click();
+  const issuing = responseFor(page, 'POST', publicationPath + '/public-code/rotate');
   await panel.getByRole('button', { name: 'リンクの発行を確定' }).click();
+  expect((await issuing).status()).toBe(200);
+  const sharing = panel.getByRole('button', { name: '回答リンクとQRコードを表示' });
+  await expect(sharing).toBeVisible();
+  if (await sharing.getAttribute('aria-expanded') === 'false') await sharing.click();
   const link = panel.getByRole('textbox', { name: '回答URL' });
   await expect(link).toHaveValue(/\/app\/aq\/surveys\/[0-9a-f]{64}$/u);
   const url = new URL(await link.inputValue());
@@ -411,7 +420,11 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
   checkpoint('render-header');
   const guest = await browser.newPage({ locale: 'ja-JP' });
   try {
+    const formResponse = responseFor(guest, 'GET', '/api/v1/public/surveys/' + url.pathname.split('/').at(-1));
     await guest.goto(url.href);
+    expect(await read(await formResponse, 200)).toMatchObject({
+      headerImage: { id: published.headerImageRef, alternativeText: alt, placement: 'end' },
+    });
     const image = guest.getByRole('img', { name: alt, exact: true });
     await expect(image).toHaveJSProperty('naturalWidth', 150);
     await expect(image).toHaveAttribute('data-placement', 'end');
