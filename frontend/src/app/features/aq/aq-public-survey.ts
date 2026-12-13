@@ -334,7 +334,12 @@ export class AqPublicSurvey {
     if (this.branching() && (!path || this.pathPosition() < 0)) return;
     const applicableFields = path ? path.map(index => survey.fields[index]) : survey.fields;
     const fields = nextPage === undefined ? applicableFields : this.responsePage()?.fields ?? [];
-    const invalid = fields.filter(field => !validSurveyAnswer(field, values.get(field.fieldKey)));
+    const controls = this.responseForm()?.nativeElement.querySelectorAll<HTMLElement>('[data-response-field]') ?? [];
+    const invalidControlKeys = new Set(Array.from(controls)
+      .filter(question => question.querySelector('input:invalid, textarea:invalid'))
+      .map(question => question.dataset['responseField']));
+    const invalid = fields.filter(field =>
+      invalidControlKeys.has(field.fieldKey) || !validSurveyAnswer(field, values.get(field.fieldKey)));
     this.invalidFields.set(new Set(invalid.map(field => field.fieldKey)));
     const name = survey.nameMode === 'anonymous' ? '' : this.displayName().trim();
     if (survey.nameMode === 'requiredName' && !name) {
