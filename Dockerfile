@@ -124,7 +124,8 @@ RUN set -eu; \
 COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
 # BuildKit symbolic COPY chmod can omit directory search bits on owner-only artifacts.
 # Restore group traversal for immutable static and native payloads.
-RUN find /app/wwwroot /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +
+RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
+RUN find /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
 # SkiaSharp decodes and normalizes reviewed Survey headers through these native assets.
