@@ -9,7 +9,8 @@ No new production seed or endpoint is introduced.
 
 The fixed manifest runs ten cases in Chromium and WebKit mobile
 viewport projects (20 executions): four authoring/QR/template cases, one
-signed-in case covering Workspace, Project and Event setup, Survey
+signed-in case covering Tenant invitation acceptance, Workspace, Project
+and Event setup, Survey
 publication, QR distribution, a response from an independent browser
 session, results, CSV, reception closure and authorization revocation, one
 Tenant grant administration case, three guest/receipt cases and one

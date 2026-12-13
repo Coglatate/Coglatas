@@ -743,6 +743,9 @@ async function issueWorkspaceCapability(page: Page, userId: string, workspaceId:
 }
 
 test('publishes an Event Survey, exports its results and closes reception through the first-use UI', async ({ page, browser }) => {
+  // This journey includes invitation acceptance and two live browser sessions.
+  // WebKit exceeded the default 45-second case budget during the local full-flow run.
+  test.setTimeout(75_000);
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -756,6 +759,49 @@ test('publishes an Event Survey, exports its results and closes reception throug
   expect(signedIn.status()).toBe(200);
   const { userId } = await signedIn.json() as { userId: string };
   expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
+
+  const respondentEmail = `aq-first-use-${randomUUID()}@example.test`;
+  await page.goto('/app/admin/invites');
+  await page.getByTestId('invite-admin-open-create').click();
+  const invitationDialog = page.getByRole('dialog', { name: 'Create invite' });
+  await invitationDialog.getByRole('combobox', { name: 'Workspace' }).selectOption({ label: 'Default Workspace' });
+  await invitationDialog.getByRole('combobox', { name: 'Role' }).selectOption({ label: 'Member' });
+  await invitationDialog.getByTestId('invite-admin-email').fill(respondentEmail);
+  const invitation = observe(page, 'POST', '/api/admin/invites');
+  await invitationDialog.getByRole('button', { name: 'Create invite', exact: true }).click();
+  expect((await invitation).status()).toBe(200);
+  const inviteLink = page.getByTestId('invite-admin-url');
+  await expect(inviteLink).not.toBeEmpty();
+  const inviteUrl = new URL((await inviteLink.textContent())!.trim(), page.url());
+  expect(inviteUrl.origin).toBe(new URL(page.url()).origin);
+
+  const guest = await browser.newContext({ locale: 'ja-JP' });
+  const audience = await guest.newPage();
+  await audience.goto(inviteUrl.href);
+  await expect(audience.getByTestId('invite-email')).toHaveValue(respondentEmail);
+  await audience.getByTestId('invite-display-name').fill('Synthetic AQ respondent');
+  const respondentPassword = 'AqFirstUse!' + randomUUID();
+  await audience.getByTestId('invite-password').fill(respondentPassword);
+  await audience.getByTestId('invite-confirm-password').fill(respondentPassword);
+  const registration = observe(audience, 'POST', '/api/invites/accept');
+  await audience.getByTestId('invite-submit').click();
+  const registered = await registration;
+  expect(registered.status()).toBe(200);
+  const respondent = await registered.json() as { email: string; userId: string };
+  expect(respondent.email).toBe(respondentEmail);
+  expect(respondent.userId).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(respondent.userId).not.toBe(userId);
+  await expect(audience.getByTestId('workspace-dashboard')).toBeVisible();
+  const tenantRead = observe(audience, 'GET', '/api/tenants/current');
+  await audience.reload();
+  const tenantResponse = await tenantRead;
+  expect(tenantResponse.status()).toBe(200);
+  const joinedTenant = await tenantResponse.json() as { currentUserRole: string | number };
+  expect(joinedTenant).toMatchObject({ tenantSlug: fixture('SYNTHETIC_TENANT_SLUG'), isAvailable: true });
+  expect([3, 'Member']).toContain(joinedTenant.currentUserRole);
+
+  await page.goto('/app/workspaces');
+
 
   const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
   await page.getByTestId('create-workspace-action').click();
@@ -938,9 +984,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
   await expect(qr).toHaveJSProperty('complete', true);
   await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
 
-  const guest = await browser.newContext({ locale: 'ja-JP' });
   try {
-    const audience = await guest.newPage();
     await audience.goto(url.href);
     await audience.getByRole('radio', { name: 'Engineering', exact: true }).check();
     const submission = observe(audience, 'POST', `/api/v1/public/surveys/${code}/submissions`);
