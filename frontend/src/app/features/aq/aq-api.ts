@@ -111,9 +111,10 @@ export function aqSegment(value: string): string {
 export const AQ_PRESENTATION_FEEDBACK_TEMPLATE = 'presentation-feedback-v1';
 
 export function surveyFormCreateBody(scopeType: 'workspace' | 'project', scopeId: string, title: string,
-  standardTemplateVersion?: string) {
+  standardTemplateVersion?: string, description?: string) {
   return { owner: { scopeType, scopeId }, purpose: 'survey', title,
-    ...(standardTemplateVersion ? { standardTemplateVersion } : {}) };
+    ...(standardTemplateVersion ? { standardTemplateVersion } : {}),
+    ...(description ? { description } : {}) };
 }
 
 @Injectable({ providedIn: 'root' })
