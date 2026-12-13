@@ -142,15 +142,25 @@ test('authors and publishes a generic survey and Event common survey through the
   });
   await page.getByRole('button', { name: `下書きを編集 · ${workspaceTitle}`, exact: true }).click();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
-  const workspaceRow = page.locator('app-aq-workspace-draft-editor app-aq-common-question-row');
+  const workspaceEditor = page.locator('app-aq-workspace-draft-editor');
+  const workspaceRow = workspaceEditor.locator('app-aq-common-question-row');
+  const readWorkspaceSave = async (stage: string) => {
+    checkpoint(stage);
+    try {
+      return await readSavedWorkspaceDraft(page, workspaceForm.id);
+    } catch (error) {
+      if (!(await workspaceEditor.isVisible())) checkpoint('workspace-editor-reset');
+      throw error;
+    }
+  };
   await editWithKeyboard(workspaceRow, 'Workspace common review');
-  await readSavedWorkspaceDraft(page, workspaceForm.id);
+  await readWorkspaceSave('workspace-first-save');
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true }).fill('First after reorder');
-  const beforeMove = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  const beforeMove = await readWorkspaceSave('workspace-second-save');
   await page.getByRole('button', { name: '設問 2 上へ移動', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: '設問 1 下へ移動', exact: true })).toBeFocused();
-  const workspaceDraft = await readSavedWorkspaceDraft(page, workspaceForm.id);
+  const workspaceDraft = await readWorkspaceSave('workspace-reorder-save');
   const reorderedFields = [beforeMove.questions[1].field, beforeMove.questions[0].field];
   expect(workspaceDraft.questions.map(question => question.field)).toEqual(reorderedFields);
 

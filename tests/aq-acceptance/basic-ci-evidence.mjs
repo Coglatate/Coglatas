@@ -73,7 +73,8 @@ export function verifyPlaywrightReport(suite, report) {
 // source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
 const crossTenantCheckpoints = Object.freeze([
-  'authenticate', 'workspace-draft', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
+  'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
+  'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
 ]);
 

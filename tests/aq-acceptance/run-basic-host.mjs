@@ -89,7 +89,7 @@ try {
     const stat = lstatSync(browserPath);
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
     browser = JSON.parse(read(browserPath));
-    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT))$/;
+    const allowed = /^(ADMISSION|FIXTURE_(LOGIN|SCOPE|TENANT|WORKSPACE|PROJECT|GRANTS|EVENTS|PUBLIC|FEEDBACK|POSITIVE_CONTROL|AUTHORIZATION_SETTLE)|BROWSER_(AUTHORING|PUBLIC|PROTECTED|CROSS-TENANT))$/;
     if (allowed.test(browser.phase)) receipt.browserPhase = browser.phase;
     if (browser.qualification === 'INCOMPLETE') {
       const failure = validatedBrowserFailureSummary(browser.browserFailure, profile);
