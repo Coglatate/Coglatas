@@ -67,3 +67,12 @@ Main advanced to `19e0b2b53cdb94748020262de73fe655af4c2705` with #2893 and #2958
 | `survey-authoring.spec.ts` | Kept the inspector and direct Workspace editor, verified persisted revisions after an editor reset, moved Main's participant assign and remove checks to Presentation Details, and retained first-use realtime revocation and CSV checkpoints. |
 
 The remaining cleanly merged paths carry Main's security fixture gating, bounded evidence, compose configuration, and documentation. The migrations and EF model snapshot are byte-identical to the integration parent.
+
+## December 14, 2026 Main advance
+
+Main advanced from 19e0b2b53cdb94748020262de73fe655af4c2705 to
+a777bcedcfb8e5cf69a4c5c7c2dd17301f8a3b94 through PR #2969. The only path
+changed is `.github/workflows/qodana-packet-verification.yml`, which updates
+the configured .NET SDK from 11.0.100 to 11.0.101. The Forms candidate adopts
+the canonical pin. The branch and prospective tree remain conflict-free and
+the migration inventory is unchanged by this Main advance.
