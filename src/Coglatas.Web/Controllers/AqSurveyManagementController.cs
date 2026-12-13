@@ -146,6 +146,12 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct));
 
+    [HttpGet("projects/aq-event-creation-access")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqProjectEventCreationAccess>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ProjectEventCreationAccess(
+        [FromQuery] Guid projectId, [FromQuery] Guid workspaceId, CancellationToken ct) =>
+        Respond(await service.GetProjectEventCreationAccessAsync(workspaceId, projectId, ct));
+
     [HttpGet("forms/workspace-access")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyAccess>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceSurveyAccess([FromQuery] Guid workspaceId, CancellationToken ct) =>
