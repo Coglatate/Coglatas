@@ -15,6 +15,7 @@
         @if (scope.projectId) {
           <a [routerLink]="['/aq/manage', id, 'participants']">{{ managementCopy().participants }}</a>
         }
+        <a [routerLink]="['/aq/manage', id, 'exports']">{{ managementCopy().exports }}</a>
       }
     }
   </nav>

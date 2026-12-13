@@ -1,12 +1,13 @@
 import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Location } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
-import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { AnswerValue, AqApi, AqFeedbackWorkspaceRef, AQ_FEEDBACK_WORKSPACES_PAGE_SIZE, Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AQ_FEEDBACK_MODERATION_COPY, type AqFeedbackModerationStatus } from './aq-feedback-moderation-copy';
@@ -17,16 +18,13 @@ import { AQ_FEEDBACK_DETAIL_COPY, type AqFeedbackDetailStatus } from './aq-feedb
 type Relation = 'own' | 'assigned' | 'granted' | 'managed';
 type ActionMessage = { detailStatus: AqFeedbackDetailStatus } | { exportStatus: AqFeedbackExportStatus } | { followUpTaskCreated: true }
   | { moderationStatus: AqFeedbackModerationStatus };
-interface ActionCapabilities {
+interface ActionCapabilities extends NonNullable<AqFeedbackWorkspaceRef['capabilities']> {
   report: boolean;
   invite: boolean;
   privateNote: boolean;
   share: boolean;
-  exportAggregate: boolean;
-  exportDetail: boolean;
 }
-interface Workspace {
-  presentation: { id: string; eventId: string; title: string };
+interface Workspace extends AqFeedbackWorkspaceRef {
   relations: Relation[];
   capabilities?: ActionCapabilities;
 }
@@ -409,17 +407,38 @@ export class AqFeedbackDetail {
   });
   private generation = 0;
   private id = '';
+  private actionsCursor?: string;
+  private readonly focusExport = signal(false);
+  private readonly exportHeading = viewChild<ElementRef<HTMLHeadingElement>>('exportHeading');
 
   constructor() {
-    inject(ActivatedRoute).paramMap.pipe(
+    const route = inject(ActivatedRoute);
+    const router = inject(Router);
+    const location = inject(Location);
+    route.paramMap.pipe(
       map(params => params.get('presentationId') ?? ''),
       distinctUntilChanged(),
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.focusExport.set(route.snapshot.fragment === 'aq-feedback-export');
+      const state = (router.currentNavigation()?.extras.state ?? location.getState()) as {
+        presentationFeedback?: { presentationId?: unknown; cursor?: unknown };
+      } | null;
+      const selection = state?.presentationFeedback;
+      this.actionsCursor = this.focusExport() && selection?.presentationId === id &&
+        typeof selection.cursor === 'string' ? selection.cursor : undefined;
       this.selectedQuestion.set('');
       this.clearExport();
       this.load();
+    });
+    effect(() => {
+      const heading = this.exportHeading()?.nativeElement;
+      if (!this.focusExport() || !this.mayExport() || !heading) return;
+      this.focusExport.set(false);
+      afterNextRender({ write: () => {
+        if (this.exportHeading()?.nativeElement === heading) heading.focus();
+      } }, { injector: this.injector });
     });
     bindFeedbackRefresh(
       () => this.load(undefined, { restoreReport: this.reportUnderReview() }),
@@ -857,7 +876,9 @@ export class AqFeedbackDetail {
   }
 
   private loadActions(generation: number): void {
-    this.api.read<Page<Workspace>>('me/presentation-feedback', { pageSize: '100' }).pipe(
+    this.api.read<Page<Workspace>>('me/presentation-feedback', {
+      pageSize: AQ_FEEDBACK_WORKSPACES_PAGE_SIZE, ...(this.actionsCursor ? { cursor: this.actionsCursor } : {}),
+    }).pipe(
       catchError(() => {
         if (this.generation === generation && !this.failed()) this.clearExport();
         return EMPTY;
