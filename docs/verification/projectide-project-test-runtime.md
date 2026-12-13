@@ -37,6 +37,19 @@ resolution, after a write lock is acquired, and before returning a write
 receipt. Lookup first selects metadata by the active Tenant and exact
 Project, Branch, and Job. The shared operation policy checks that metadata's
 actual Source identity and digest before the response is available.
+The Application coordinator also verifies the returned storage response against
+the exact requested Job key and Source scope before authorizing a read. Create
+and transition responses must preserve the original immutable binding; a
+transition must return a terminal outcome with the original creation time.
+Either valid terminal winner remains admissible in a concurrent transition.
+The coordinator also checks the existing persisted lifecycle shape: Pending
+has no terminal timestamp or result; Cancelled has a terminal timestamp and
+no result; Completed has a terminal timestamp and a summary. A present
+retained body must match the immutable binding and summary. Historical
+summary-only completion remains readable without inventing a missing body.
+This is a provider-contract consistency check, not a replacement for the
+PostgreSQL store's own transaction, current authority or retention checks.
+
 Stored result metadata retains the original result and plan digests,
 and distinguishes execution, coverage, verdict, freshness and evidence kind.
 Conditional Core outcomes remain conditional in the runtime. Start and
