@@ -323,6 +323,121 @@ test('authors and publishes a generic survey and Event common survey through the
   ]);
 });
 
+test('publishes reviewed Event branching and submits both pinned respondent paths', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const eventId = fixture('EVENT_ID');
+  const eventPath = core + '/events/' + eventId;
+  const title = 'Synthetic reviewed branches ' + randomUUID();
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+  await openEventReception(page, eventId);
+
+  async function write<T>(method: string, path: string, data: unknown, expected: number): Promise<T> {
+    const response = await csrfAwareRequest(page.request, method, path, { data });
+    expect(response.status(), method + ' ' + path).toBe(expected);
+    return (await response.json() as { data: T }).data;
+  }
+
+  const form = await write<{ id: string; versionNo: number }>('POST', formPath, {
+    owner: { scopeType: 'project', scopeId: fixture('EVENT_PROJECT_ID') }, purpose: 'survey', title,
+  }, 201);
+  const route = formPath + '/' + form.id;
+  const fields = [{
+    fieldKey: 'route', label: 'Continue to the follow-up?', type: 'boolean', required: true,
+    constraints: { section: { sectionKey: 'branch-start', label: 'Start' } },
+  }];
+  const common = await write<{ id: string; versionNo: number }>('POST', route + '/versions',
+    { expectedVersionNo: form.versionNo, action: 'publish', fields }, 201);
+  const draft = await write<{ revision: number }>('PUT', route + '/question-draft', {
+    expectedVersionNo: 0, fields, branch: { rules: [{
+      fieldKey: 'route', transitions: [{
+        condition: { kind: 'comparison', fieldKey: 'route', comparison: 'equal', operand: false },
+        destination: { kind: 'complete' },
+      }],
+    }] },
+  }, 200);
+  const snapshot = await write<{ id: string; digest: string }>('POST', route + '/branch-review-snapshots',
+    { expectedDraftRevision: draft.revision }, 200);
+  const graph = await write<{ id: string }>('POST', route + '/versions/' + common.id + '/branch-graphs', {
+    expectedFormVersionNo: common.versionNo + 1, expectedDraftRevision: draft.revision,
+    snapshotId: snapshot.id, snapshotDigest: snapshot.digest,
+  }, 200);
+
+  const now = Date.now();
+  const presentation = await write<{ presentation: { id: string } }>('POST', eventPath + '/presentations', {
+    schedule: { title, startAt: new Date(now).toISOString(), endAt: new Date(now + 60_000).toISOString() },
+  }, 201);
+  const campaign = await write<{ id: string; versionNo: number }>('POST', eventPath + '/survey-campaigns',
+    { formDefinitionId: form.id }, 201);
+  const campaignPath = core + '/survey-campaigns/' + campaign.id;
+  const target = await write<{ id: string; versionNo: number; surveyEntryRef: string }>('POST', campaignPath + '/targets', {
+    presentationId: presentation.presentation.id, commonVersionId: common.id, settings: { enabled: true, resultsStopped: false },
+  }, 201);
+  const targetPath = core + '/survey-targets/' + target.id;
+  const followUp = 'Required presentation follow-up';
+  await write('POST', targetPath + '/question-set-versions', {
+    expectedVersionNo: target.versionNo, action: 'publish', fields: [{
+      fieldKey: 'follow-up', label: followUp, type: 'text', required: true,
+      constraints: { section: { sectionKey: 'branch-follow-up', label: 'Follow-up' } },
+    }],
+  }, 201);
+  await write('PATCH', campaignPath, { expectedVersionNo: campaign.versionNo, enabled: true, published: true }, 200);
+
+  await page.reload();
+  await page.getByTestId('aq-campaign').selectOption(campaign.id);
+  await page.getByTestId('aq-target').selectOption(target.id);
+  await page.getByTestId('aq-edit-target-questions').click();
+  const review = page.getByTestId('aq-target-branch-review');
+  await review.locator('summary').click();
+  await review.getByRole('button', { name: '関連付け済みの分岐グラフを読み込む', exact: true }).click();
+  await review.getByRole('button', { name: /分岐グラフをプレビュー/ }).click();
+  await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
+  await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
+  await expect(review.getByText('追加設問へ進む', { exact: false })).toBeVisible();
+  const publish = review.getByRole('button', { name: 'レビュー済みの分岐を公開する', exact: true });
+  await expect(publish).toBeDisabled();
+  await review.getByRole('checkbox', { name: 'レビューしたルールをこの発表の回答者に公開します。' }).check();
+  const publishing = observe(page, 'POST', targetPath + '/branch-publication');
+  await publish.click();
+  const published = await readData<{ branchGraphVersionId: string; schemaDigest: string }>(await publishing, 201);
+  expect(published.branchGraphVersionId).toBe(graph.id);
+
+  for (const abandonFollowUp of [true, false]) {
+    const guest = await browser.newContext({ baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
+    try {
+      const audience = await guest.newPage();
+      const publicPath = '/api/v1/public/surveys/' + target.surveyEntryRef;
+      const loading = observe(audience, 'GET', publicPath);
+      await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
+      const loaded = await readData<{ schemaDigest: string; branchSnapshot: { version: number } }>(await loading, 200);
+      expect(loaded.schemaDigest).toBe(published.schemaDigest);
+      expect(loaded.branchSnapshot.version).toBe(1);
+      const first = audience.getByRole('group', { name: /Continue to the follow-up/ });
+      await first.getByRole('radio').first().check();
+      await audience.getByRole('button', { name: '次のページ', exact: true }).click();
+      const answer = audience.getByRole('textbox', { name: followUp, exact: true });
+      await answer.fill('Synthetic presentation response');
+      if (abandonFollowUp) {
+        await audience.getByRole('button', { name: '前のページ', exact: true }).click();
+        await first.getByRole('radio').last().check();
+        await expect(answer).toHaveCount(0);
+      }
+      const receipt = observe(audience, 'POST', publicPath + '/submissions');
+      await audience.getByRole('button', { name: '送信', exact: true }).click();
+      const accepted = await receipt;
+      expect(accepted.status()).toBe(201);
+      expect(accepted.request().postDataJSON()).toMatchObject({
+        schemaDigest: published.schemaDigest,
+        answers: abandonFollowUp ? [{ fieldKey: 'route', value: false }] : [
+          { fieldKey: 'route', value: true }, { fieldKey: 'follow-up', value: 'Synthetic presentation response' },
+        ],
+      });
+      await expect(audience.getByRole('status').filter({ hasText: '視聴者向けフォームの回答を受け付けました' })).toBeVisible();
+    } finally {
+      await guest.close();
+    }
+  }
+});
+
 test('renders pinned public sections and distributes the authorized target QR', async ({ page, browser, browserName, request }) => {
   test.setTimeout(120_000);
   const eventId = fixture('EVENT_ID');
