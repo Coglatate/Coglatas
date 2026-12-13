@@ -67,6 +67,7 @@ CATALOG = {
     "SecurityArchitectureRlsSourceReferenceTests": {
         "FreshMigratedCatalogueIndependentlyBindsEveryNativeSourceAndUnavailableDirectOperation": 1,
         "ActualNativeGuardFunctionAndConstraintMutationsInvalidateRetainedSourceIdentity": 1,
+        "CombinedPublicationAndExportCataloguePreservesEachMigrationBoundary": 1,
     },
     "SecurityArchitectureRlsSurveyFixtureTests": {
         "SeedBuildsSeparateValidSurveyAndOrdinaryFormGraphs": 1,

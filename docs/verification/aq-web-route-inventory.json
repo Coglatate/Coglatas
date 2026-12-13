@@ -57,7 +57,10 @@
       "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
       "stateOwners": [
         "AqManagementIndex",
-        "AqApi"
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade"
       ],
       "access": "signed-in"
     },
@@ -68,7 +71,10 @@
       "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
       "stateOwners": [
         "AqManagement",
-        "AqApi"
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade"
       ],
       "access": "signed-in"
     },
@@ -82,6 +88,19 @@
         "AqApi"
       ],
       "access": "public"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-forms",
+      "kind": "screen",
+      "component": "AqWorkspaceSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "stateOwners": [
+        "AqWorkspaceSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "WorkspaceSelectionFacade"
+      ],
+      "access": "workspace"
     }
   ],
   "stateOwners": [
@@ -124,6 +143,11 @@
       "name": "AqApi",
       "sourcePath": "frontend/src/app/features/aq/aq-api.ts",
       "kind": "http-service"
+    },
+    {
+      "name": "AqWorkspaceSurveys",
+      "sourcePath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "kind": "component-local"
     }
   ]
 }
