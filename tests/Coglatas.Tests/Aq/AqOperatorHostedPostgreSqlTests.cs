@@ -200,6 +200,61 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var mismatch = await host.Client.GetAsync(workspaceRoute + $"?search=workspace&state=draft&cursor={next}"))
                     Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
 
+                var recipient = await db.Users.SingleAsync(user => user.Id == host.Recipient.Id);
+                await using (var credentialScope = host.Services.CreateAsyncScope())
+                    recipient.PasswordHash = credentialScope.ServiceProvider.GetRequiredService<IPasswordHasher>()
+                        .HashPassword(AdmissionHost.Password);
+                var recipientMembership = await db.WorkspaceMembers.SingleAsync(row =>
+                    row.WorkspaceId == host.Workspace.Id && row.UserId == host.Recipient.Id);
+                recipientMembership.Role = WorkspaceRole.Admin;
+                db.Set<CapabilityGrant>().Add(new CapabilityGrant
+                {
+                    TenantId = host.Tenant.Id,
+                    SubjectUserId = host.Recipient.Id,
+                    GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = "survey.questions.edit",
+                    ScopeType = CapabilityScopeType.Workspace,
+                    ScopeId = host.Workspace.Id,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+                });
+                await db.SaveChangesAsync();
+
+                using var otherAuthor = AqPostgreSqlScenario.CreateGuestClient(host);
+                otherAuthor.DefaultRequestHeaders.Add("X-Tenant-Slug", host.Tenant.Slug);
+                using (var login = await AdmissionHost.PostAsync(otherAuthor, "/api/auth/login",
+                           new LoginRequest(host.Recipient.Email, AdmissionHost.Password)))
+                    Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+                var otherDraft = await WriteAsync(otherAuthor, HttpMethod.Post, "/api/v1/core/forms",
+                    new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Workspace draft by second actor", null),
+                    HttpStatusCode.Created);
+                var otherId = otherDraft.GetProperty("id").GetGuid();
+
+                var allRows = (await GetAsync(host.Client, workspaceRoute)).GetProperty("items").EnumerateArray().ToArray();
+                Assert.Equal(3, allRows.Length);
+                var otherRow = Assert.Single(allRows, row => row.GetProperty("id").GetGuid() == otherId);
+                Assert.False(otherRow.GetProperty("createdByCurrentActor").GetBoolean());
+                Assert.False(otherRow.TryGetProperty("createdByUserId", out _));
+                var createdAt = otherRow.GetProperty("createdAtUtc").GetDateTimeOffset();
+                Assert.Equal(TimeSpan.Zero, createdAt.Offset);
+                Assert.Equal((await db.Set<FormDefinition>().SingleAsync(row => row.Id == otherId)).CreatedAt, createdAt);
+
+                var myFirstPage = await GetAsync(host.Client, workspaceRoute + "?createdByMe=true&search=workspace&pageSize=1");
+                var myCursor = Uri.EscapeDataString(myFirstPage.GetProperty("nextCursor").GetString()!);
+                var mySecondPage = await GetAsync(host.Client, workspaceRoute + $"?createdByMe=true&search=workspace&pageSize=1&cursor={myCursor}");
+                var myRows = myFirstPage.GetProperty("items").EnumerateArray().Concat(mySecondPage.GetProperty("items").EnumerateArray()).ToArray();
+                Assert.Equal(2, myRows.Length);
+                Assert.All(myRows, row =>
+                {
+                    Assert.True(row.GetProperty("createdByCurrentActor").GetBoolean());
+                    Assert.NotEqual(otherId, row.GetProperty("id").GetGuid());
+                });
+                using (var wrongActor = await otherAuthor.GetAsync(workspaceRoute + $"?createdByMe=true&search=workspace&cursor={myCursor}"))
+                    Assert.Equal(HttpStatusCode.BadRequest, wrongActor.StatusCode);
+                using (var wrongFilter = await host.Client.GetAsync(workspaceRoute + $"?search=workspace&cursor={myCursor}"))
+                    Assert.Equal(HttpStatusCode.BadRequest, wrongFilter.StatusCode);
+                var otherMine = await GetAsync(otherAuthor, workspaceRoute + "?createdByMe=true");
+                Assert.Equal(otherId, Assert.Single(otherMine.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+
                 var managementGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
                     grant.SubjectUserId == host.Actor.Id && grant.ScopeId == host.Workspace.Id &&
                     grant.CapabilityKey == "survey.manage");

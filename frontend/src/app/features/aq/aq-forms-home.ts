@@ -23,11 +23,14 @@ interface FormSummary {
   readonly description?: string;
   readonly state: Publication;
   readonly versionNo?: number;
+  readonly createdByCurrentActor?: boolean;
+  readonly createdAtUtc?: string;
 }
 
 interface Filters {
   readonly search: string;
   readonly state: Publication | '';
+  readonly createdByMe: boolean;
 }
 
 interface CatalogueState {
@@ -36,13 +39,14 @@ interface CatalogueState {
   readonly page?: Page<FormSummary>;
 }
 
-const emptyFilters: Filters = { search: '', state: '' };
+const emptyFilters: Filters = { search: '', state: '', createdByMe: false };
 const copy = {
   en: {
     heading: 'Forms', summary: 'Create surveys and manage the forms in your workspace.',
     workspace: 'Workspace', select: 'Select a workspace', choose: 'Choose a workspace to see its forms.',
     workspaces: 'Open Workspaces', events: 'Presentation events', feedback: 'Presentation feedback',
     permissions: 'Operator access', catalogue: 'Workspace forms', openCatalogue: 'Manage forms', create: 'New survey',
+    creator: 'Creator', allCreators: 'Anyone', createdByMe: 'Created by me', createdOn: 'Created',
     search: 'Search by title or description', state: 'Publication status', all: 'All statuses',
     draft: 'Draft', published: 'Questions published', apply: 'Apply filters', clear: 'Clear filters',
     layout: 'Catalogue layout', cards: 'Cards', list: 'List', loading: 'Loading forms…',
@@ -60,6 +64,7 @@ const copy = {
     workspace: 'ワークスペース', select: 'ワークスペースを選択', choose: 'フォームを表示するワークスペースを選択してください。',
     workspaces: 'ワークスペースを開く', events: '発表イベント', feedback: '発表へのフィードバック',
     permissions: '運営者の権限設定', catalogue: 'ワークスペースのフォーム', openCatalogue: 'フォームを管理', create: '新しいアンケート',
+    creator: '作成者', allCreators: 'すべての作成者', createdByMe: '自分が作成', createdOn: '作成日',
     search: '名前または説明で検索', state: '公開状態', all: 'すべての状態',
     draft: '下書き', published: '設問を公開済み', apply: '絞り込む', clear: '絞り込みを解除',
     layout: '一覧の表示形式', cards: 'カード', list: 'リスト', loading: 'フォームを読み込み中…',
@@ -118,6 +123,7 @@ export class AqFormsHome {
   });
   protected readonly search = signal('');
   protected readonly publication = signal<Publication | ''>('');
+  protected readonly createdByMe = signal(false);
   protected readonly layout = signal<Layout>(this.readLayout());
   protected readonly sort = signal<Sort>('catalogue');
   protected readonly sortedItems = computed(() => {
@@ -129,6 +135,11 @@ export class AqFormsHome {
     return [...items].sort((a, b) => direction * collator.compare(a.title, b.title));
   });
   protected readonly filters = signal<Filters>(emptyFilters);
+  protected readonly hasFilters = computed(() => {
+    const { search, state, createdByMe } = this.filters();
+    return !!(search || state || createdByMe);
+  });
+  private readonly dateFormatter = computed(() => new Intl.DateTimeFormat(this.i18n.localeTag(), { dateStyle: 'medium' }));
   protected readonly canOpenCatalogue = computed(() => !!this.view()?.page);
   private activeRequest?: Subscription;
   private failedCursor?: string;
@@ -138,6 +149,7 @@ export class AqFormsHome {
       const scope = this.scope();
       this.search.set('');
       this.publication.set('');
+      this.createdByMe.set(false);
       this.filters.set(emptyFilters);
       this.state.set(null);
       if (scope) untracked(() => this.load());
@@ -147,6 +159,11 @@ export class AqFormsHome {
 
   protected countLabel(count: number): string {
     return this.labels().shown(new Intl.NumberFormat(this.i18n.localeTag()).format(count));
+  }
+
+  protected formatCreatedDate(value: string): string | null {
+    const time = Date.parse(value);
+    return Number.isNaN(time) ? null : this.dateFormatter().format(time);
   }
 
   protected setSort(value: string): void {
@@ -180,13 +197,14 @@ export class AqFormsHome {
 
   protected applyFilters(event: Event): void {
     event.preventDefault();
-    this.filters.set({ search: this.search().trim(), state: this.publication() });
+    this.filters.set({ search: this.search().trim(), state: this.publication(), createdByMe: this.createdByMe() });
     this.load();
   }
 
   protected clearFilters(): void {
     this.search.set('');
     this.publication.set('');
+    this.createdByMe.set(false);
     this.filters.set(emptyFilters);
     this.load();
   }
@@ -207,10 +225,11 @@ export class AqFormsHome {
     this.activeRequest?.unsubscribe();
     this.failedCursor = undefined;
     const previous = this.view()?.page;
-    const { search, state } = this.filters();
+    const { search, state, createdByMe } = this.filters();
     const query: Record<string, string> = {};
     if (search) query['search'] = search;
     if (state) query['state'] = state;
+    if (createdByMe) query['createdByMe'] = 'true';
     if (cursor) query['cursor'] = cursor;
     this.state.set({ scope, status: 'loading', page: cursor ? previous : undefined });
     this.activeRequest = this.api.read<Page<FormSummary>>(

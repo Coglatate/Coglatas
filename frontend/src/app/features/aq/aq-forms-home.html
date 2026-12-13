@@ -85,8 +85,14 @@
             <option value="published">{{ text.published }}</option>
           </select>
         </label>
+        <label>{{ text.creator }}
+          <select #creatorChoice [value]="createdByMe() ? 'me' : ''" (change)="createdByMe.set(creatorChoice.value === 'me')">
+            <option value="">{{ text.allCreators }}</option>
+            <option value="me">{{ text.createdByMe }}</option>
+          </select>
+        </label>
         <button class="coglatas-button coglatas-button--secondary" type="submit">{{ text.apply }}</button>
-        @if (filters().search || filters().state) {
+        @if (hasFilters()) {
           <button class="coglatas-button coglatas-button--secondary" type="button" (click)="clearFilters()">{{ text.clear }}</button>
         }
       </form>
@@ -131,9 +137,13 @@
                     </h3>
                   </div>
                   @if (form.description) { <p>{{ form.description }}</p> }
+                  @if (form.createdAtUtc && formatCreatedDate(form.createdAtUtc); as createdDate) {
+                    <p>{{ text.createdOn }} <time [attr.datetime]="form.createdAtUtc">{{ createdDate }}</time></p>
+                  }
                 </div>
                 <footer class="forms-item-meta">
                   <span class="forms-state">{{ text[form.state] }}</span>
+                  @if (form.createdByCurrentActor) { <span>{{ text.createdByMe }}</span> }
                   @if (form.state === 'published' && form.versionNo; as revision) {
                     <span>{{ text.revision }} {{ revision }}</span>
                   }
@@ -149,8 +159,8 @@
           </ul>
         } @else {
           <div class="forms-empty">
-            <p>{{ filters().search || filters().state ? text.noMatches : text.empty }}</p>
-            @if (!filters().search && !filters().state) {
+            <p>{{ hasFilters() ? text.noMatches : text.empty }}</p>
+            @if (!hasFilters()) {
               <a class="coglatas-button coglatas-button--primary"
                  [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">{{ text.create }}</a>
             }

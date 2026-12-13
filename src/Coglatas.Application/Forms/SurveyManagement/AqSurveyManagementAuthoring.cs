@@ -34,7 +34,8 @@ public sealed partial class AqSurveyManagementService
         && await HasAsync(actor, workspaceId, EditQuestions, token);
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
-        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null)
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null,
+        bool createdByMe = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
@@ -46,19 +47,17 @@ public sealed partial class AqSurveyManagementService
             return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and a valid survey state.");
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
-        var cursorContext = query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
+        var cursorContext = createdByMe
+            ? $"workspace-surveys-created-by-me:{actor:D}:{state}:{query}"
+            : query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
         return await PageAsync<FormDefinition, AqFormSummary>(
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
+                && (!createdByMe || form.CreatedByUserId == actor)
                 && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
                 && (query.Length == 0 || form.Title.ToLower().Contains(query)
                     || (form.Description != null && form.Description.ToLower().Contains(query))),
             workspaceId, cursor, pageSize,
-            form => ToFormSummary(form) with
-            {
-                CanPublishFirstVersion = canManage && form.VersionNo == 1,
-                CanReadHistory = canManage,
-                CanEditPublishedMetadata = canManage && form.VersionNo > 1
-            },
+            form => ToWorkspaceFormSummary(form, actor, canManage),
             token, cursorContext);
     }
 
@@ -76,12 +75,7 @@ public sealed partial class AqSurveyManagementService
             return NotFound<AqFormSummary>();
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
-        return Success(ToFormSummary(form) with
-        {
-            CanPublishFirstVersion = canManage && form.VersionNo == 1,
-            CanReadHistory = canManage,
-            CanEditPublishedMetadata = canManage && form.VersionNo > 1
-        });
+        return Success(ToWorkspaceFormSummary(form, actor, canManage));
     }
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
@@ -753,6 +747,16 @@ public sealed partial class AqSurveyManagementService
         result = parsed;
         return true;
     }
+
+    private static AqFormSummary ToWorkspaceFormSummary(FormDefinition form, Guid actor, bool canManage) =>
+        ToFormSummary(form) with
+        {
+            CanPublishFirstVersion = canManage && form.VersionNo == 1,
+            CanReadHistory = canManage,
+            CanEditPublishedMetadata = canManage && form.VersionNo > 1,
+            CreatedByCurrentActor = form.CreatedByUserId == actor,
+            CreatedAtUtc = form.CreatedAt.ToUniversalTime()
+        };
 
     private static AqFormSummary ToFormSummary(FormDefinition item) =>
         new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
