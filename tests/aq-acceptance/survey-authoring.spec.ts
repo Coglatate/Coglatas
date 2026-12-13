@@ -760,7 +760,7 @@ test('selects a published Workspace template and opens an independent draft', as
   const personalTitle = `Personal template ${suffix}`;
   const revisionTitle = `Revised personal template ${suffix}`;
   await page.goto('/app/aq/forms');
-  await page.getByRole('link', { name: '個人テンプレートを管理', exact: true }).click();
+  await page.getByRole('link', { name: 'テンプレートを管理', exact: true }).click();
   const choosePersonalSource = async () => {
     await page.getByRole('searchbox', { name: '元のアンケートを探す', exact: true }).fill(sourceTitle);
     const sourceResults = page.waitForResponse(response => {
