@@ -491,14 +491,14 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   }];
   const common = await write<{ id: string; versionNo: number }>('POST', route + '/versions',
     { expectedVersionNo: form.versionNo, action: 'publish', fields }, 201);
-  const draft = await write<{ revision: number }>('PUT', route + '/question-draft', {
-    expectedVersionNo: 0, fields, branch: { rules: [{
-      fieldKey: 'route', transitions: [{
-        condition: { kind: 'comparison', fieldKey: 'route', comparison: 'equal', operand: false },
-        destination: { kind: 'complete' },
-      }],
-    }] },
-  }, 200);
+  const rules = [{
+    fieldKey: 'route', transitions: [{
+      condition: { kind: 'comparison', fieldKey: 'route', comparison: 'equal', operand: false },
+      destination: { kind: 'complete' },
+    }],
+  }];
+  const draft = await write<{ revision: number }>('PUT', route + '/question-draft',
+    { expectedVersionNo: 0, fields, branch: { rules } }, 200);
   const snapshot = await write<{ id: string; digest: string }>('POST', route + '/branch-review-snapshots',
     { expectedDraftRevision: draft.revision }, 200);
   const graph = await write<{ id: string }>('POST', route + '/versions/' + common.id + '/branch-graphs', {
@@ -622,14 +622,119 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     }
   }
 
-  const revoke = observe(page, 'DELETE', targetPath + '/header');
-  await header.getByRole('button', { name: 'ヘッダー画像の公開を取り消す', exact: true }).click();
-  await readData(await revoke, 200);
-  const revokedGuest = await browser.newContext({ ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
+  const get = async <T>(path: string): Promise<T> => {
+    const response = await page.request.get(path);
+    expect(response.status(), 'GET ' + path).toBe(200);
+    return (await response.json() as { data: T }).data;
+  };
+  const draftPath = route + '/question-draft';
+  const revisedTitle = 'Continue to the revised follow-up?';
+  const revisedFields = [{ ...fields[0], label: revisedTitle }];
+  const oldDraft = await get<{ revision: number }>(draftPath);
+  const preparedCommon = await write<{ revision: number }>('PUT', draftPath,
+    { expectedVersionNo: oldDraft.revision, fields: revisedFields, branch: { rules: null } }, 200);
+  const nextCommon = await write<{ id: string; versionNo: number }>('POST', route + '/versions', {
+    expectedVersionNo: common.versionNo + 1, action: 'publish', expectedDraftRevision: preparedCommon.revision,
+    changeReason: 'Clarify the branching question',
+    compatibility: [{ previousFieldKey: 'route', fieldKey: 'route' }],
+  }, 201);
+  const afterCommon = await get<{ revision: number }>(draftPath);
+  const savedRules = await write<{ revision: number }>('PUT', draftPath,
+    { expectedVersionNo: afterCommon.revision, fields: revisedFields, branch: { rules } }, 200);
+  const nextSnapshot = await write<{ id: string; digest: string }>('POST', route + '/branch-review-snapshots',
+    { expectedDraftRevision: savedRules.revision }, 200);
+  const nextGraph = await write<{ id: string }>('POST', route + '/versions/' + nextCommon.id + '/branch-graphs', {
+    expectedFormVersionNo: nextCommon.versionNo + 1, expectedDraftRevision: savedRules.revision,
+    snapshotId: nextSnapshot.id, snapshotDigest: nextSnapshot.digest,
+  }, 200);
+
+  const revisedFollowUp = 'Revised presentation follow-up';
+  const targetDraftPath = targetPath + '/question-draft';
+  const targetDraft = await get<{ revision: number }>(targetDraftPath);
+  const preparedTarget = await write<{ revision: number }>('PUT', targetDraftPath, {
+    expectedVersionNo: targetDraft.revision,
+    fields: [{ fieldKey: 'follow-up', label: revisedFollowUp, type: 'text', required: true,
+      constraints: { section: { sectionKey: 'branch-follow-up', label: 'Follow-up' } } }],
+  }, 200);
+  const previousBinding = await get<{ targetVersionNo: number; isPublicBranch: boolean }>(targetPath + '/branch-review-composition');
+  expect(previousBinding.isPublicBranch).toBe(true);
+  const nextSupplemental = await write<{ id: string; state: string }>('POST', targetPath + '/question-set-versions', {
+    expectedVersionNo: previousBinding.targetVersionNo, action: 'publish', expectedDraftRevision: preparedTarget.revision,
+    changeReason: 'Clarify the supplemental question',
+    compatibility: [{ previousFieldKey: 'follow-up', fieldKey: 'follow-up' }],
+  }, 201);
+  expect(nextSupplemental.state).toBe('prepared');
+
+  const replacementGuest = await browser.newContext({
+    ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP',
+  });
   try {
-    expect((await revokedGuest.request.get(headerPath)).status()).toBe(404);
+    const priorForm = await replacementGuest.request.get(publicPath);
+    expect(priorForm.status()).toBe(200);
+    expect((await priorForm.json()).data.schemaDigest).toBe(published.schemaDigest);
+    expect((await replacementGuest.request.get(headerPath)).status()).toBe(200);
+
+    if (!await review.locator('details').evaluate(element => (element as HTMLDetailsElement).open)) {
+      await review.locator('summary').click();
+    }
+    await review.getByRole('button', { name: '設問の版を読み込む · 共通設問の版を選択', exact: true }).click();
+    const commonVersion = review.getByRole('combobox', { name: '共通設問の版を選択', exact: true });
+    await expect(commonVersion).toBeEnabled();
+    const loadSupplemental = observe(page, 'GET', targetPath + '/question-set-versions');
+    await review.getByRole('button', { name: '設問の版を読み込む · 追加設問の版を選択', exact: true }).click();
+    const supplementalVersions = await readData<{ items: { id: string }[] }>(await loadSupplemental, 200);
+    expect(supplementalVersions.items).toContainEqual(expect.objectContaining({ id: nextSupplemental.id }));
+    const supplementalVersion = review.getByRole('combobox', { name: '追加設問の版を選択', exact: true });
+    await supplementalVersion.selectOption(nextSupplemental.id);
+    await commonVersion.selectOption(nextCommon.id);
+    await review.getByRole('button', { name: '関連付け済みの分岐グラフを読み込む', exact: true }).click();
+    await review.getByRole('button', { name: /分岐グラフをプレビュー/ }).click();
+    await review.getByRole('button', { name: 'この構成をプレビュー', exact: true }).click();
+    await expect(review.getByRole('heading', { name: 'レビュー済みの分岐ルール' })).toBeVisible();
+    await expect(review.getByRole('textbox', { name: revisedFollowUp, exact: true })).toBeVisible();
+    await expect(publish).toBeDisabled();
+    await review.getByRole('checkbox', { name: 'レビューしたルールをこの発表の回答者に公開します。' }).check();
+    const repinning = observe(page, 'POST', targetPath + '/branch-publication');
+    await publish.click();
+    const repinResponse = await repinning;
+    const repinned = await readData<{ branchGraphVersionId: string; schemaDigest: string; targetVersionNo: number }>(repinResponse, 201);
+    expect(repinResponse.request().postDataJSON()).toMatchObject({ candidateVersions: {
+      commonVersionId: nextCommon.id, supplementalVersionId: nextSupplemental.id,
+    } });
+    expect(repinned.branchGraphVersionId).toBe(nextGraph.id);
+    expect(repinned.schemaDigest).not.toBe(published.schemaDigest);
+    expect((await replacementGuest.request.get(headerPath)).status()).toBe(404);
+
+    const audience = await replacementGuest.newPage();
+    const loading = observe(audience, 'GET', publicPath);
+    await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
+    const replacementForm = await readData<{ schemaDigest: string; headerImage?: unknown }>(await loading, 200);
+    expect(replacementForm.schemaDigest).toBe(repinned.schemaDigest);
+    expect(replacementForm.headerImage).toBeUndefined();
+    await audience.getByRole('group', { name: /Continue to the revised follow-up/ }).getByRole('radio').first().check();
+    await audience.getByRole('button', { name: '次のページ', exact: true }).click();
+    await audience.getByRole('textbox', { name: revisedFollowUp, exact: true }).fill('Synthetic replacement response');
+    const receipt = observe(audience, 'POST', publicPath + '/submissions');
+    await audience.getByRole('button', { name: '送信', exact: true }).click();
+    const acceptedReplacement = await receipt;
+    expect(acceptedReplacement.status()).toBe(201);
+    expect(acceptedReplacement.request().postDataJSON()).toMatchObject({
+      schemaDigest: repinned.schemaDigest,
+      answers: [{ fieldKey: 'route', value: true }, { fieldKey: 'follow-up', value: 'Synthetic replacement response' }],
+    });
+
+    const newReview = await get<{ reviewDigest: string }>(targetPath + '/header-review?expectedVersionNo=' + repinned.targetVersionNo);
+    const reviewedHeader = await write<{ headerImageRef: string; targetVersionNo: number }>('PUT', targetPath + '/header',
+      { expectedVersionNo: repinned.targetVersionNo, headerReviewDigest: newReview.reviewDigest }, 200);
+    expect(reviewedHeader.headerImageRef).not.toBe(selectedHeader.headerImageRef);
+    const newHeaderPath = publicPath + '/header/' + reviewedHeader.headerImageRef;
+    expect((await replacementGuest.request.get(newHeaderPath)).status()).toBe(200);
+    const revoke = await csrfAwareRequest(page.request, 'DELETE',
+      targetPath + '/header?expectedVersionNo=' + reviewedHeader.targetVersionNo);
+    expect(revoke.status()).toBe(200);
+    expect((await replacementGuest.request.get(newHeaderPath)).status()).toBe(404);
   } finally {
-    await revokedGuest.close();
+    await replacementGuest.close();
   }
 });
 
