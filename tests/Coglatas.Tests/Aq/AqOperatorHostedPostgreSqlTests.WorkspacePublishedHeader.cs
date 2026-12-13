@@ -73,7 +73,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var staleReview = await GetAsync(host.Client, reviewRoute);
                 await WriteAsync(host.Client, HttpMethod.Put, draftRoute, save with
                 {
-                    ExpectedVersionNo = draftRevision,
+                    ExpectedVersionNo = staleReview.GetProperty("draftRevision").GetInt64(),
                     Header = new AqDraftHeaderChange(selection with { AlternativeText = "Reviewed crest" }, source.Digest)
                 });
                 using (var stale = await SendAsync(host.Client, HttpMethod.Put, publicationRoute,
