@@ -560,10 +560,12 @@ export class AqManagement {
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly outcome = signal<ManagementOutcome>('');
-  protected readonly title = signal('');
-  protected readonly venue = signal('');
-  protected readonly start = signal('');
-  protected readonly end = signal('');
+  protected readonly newPresentationTitle = signal('');
+  protected readonly presentationVenue = signal('');
+  protected readonly receptionStart = signal('');
+  protected readonly presentationStart = signal('');
+  protected readonly receptionEnd = signal('');
+  protected readonly presentationEnd = signal('');
   protected readonly presentationEdit = signal<PresentationEdit | null>(null);
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
@@ -848,6 +850,9 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.receptionStart.set('');
+      this.receptionEnd.set('');
+      this.clearPresentationCreation();
       this.presentationFeedback.set(null);
       this.cancelPresentationEdit();
       this.presentationSearchText.set('');
@@ -1024,6 +1029,7 @@ export class AqManagement {
   }
 
   private clearEventAccess(): void {
+    this.clearPresentationCreation();
     this.eventScopeNeedsRefresh = false;
     this.resetRollout(true);
     this.receptionWindowError.set(null);
@@ -1085,8 +1091,8 @@ export class AqManagement {
   protected initializeReception(event: Event): void {
     event.preventDefault();
     const zone = this.timeZone().trim();
-    const startAt = this.start().trim();
-    const endAt = this.end().trim();
+    const startAt = this.receptionStart().trim();
+    const endAt = this.receptionEnd().trim();
     const start = receptionInstant(startAt, zone);
     const end = receptionInstant(endAt, zone);
     if (!this.validateReceptionWindow('event', start, end)) return;
@@ -1094,8 +1100,8 @@ export class AqManagement {
       expectedVersionNo: 1, startAt, endAt,
       timeZone: zone, publicFields: ['title', 'time', 'venue', 'timeZone'],
     }), 'アンケートの受付を設定しました。', () => {
-      this.start.set('');
-      this.end.set('');
+      this.receptionStart.set('');
+      this.receptionEnd.set('');
     });
   }
 
@@ -1271,14 +1277,20 @@ export class AqManagement {
     return 'presentations/' + aqSegment(presentationId) + '/feedback-settings';
   }
 
+  private clearPresentationCreation(): void {
+    this.newPresentationTitle.set('');
+    this.presentationVenue.set('');
+    this.presentationStart.set('');
+    this.presentationEnd.set('');
+  }
+
   protected createPresentation(event: Event): void {
     event.preventDefault();
-    const title = this.title().trim();
-    const venue = this.venue().trim();
-    const start = new Date(this.start());
-    const end = new Date(this.end());
-    if (!title || !Number.isFinite(start.getTime()) || !(start < end)) {
-      this.failed.set(true);
+    const title = this.newPresentationTitle().trim();
+    const venue = this.presentationVenue().trim();
+    const start = new Date(this.presentationStart());
+    const end = new Date(this.presentationEnd());
+    if (!title || title.length > 200 || venue.length > 300 || !(start < end)) {
       this.presentationFeedback.set('presentationInvalid');
       return;
     }
@@ -1286,10 +1298,7 @@ export class AqManagement {
       schedule: { title, startAt: start.toISOString(), endAt: end.toISOString(), ...(venue ? { venue } : {}) },
     }), '', () => {
       this.presentationFeedback.set('presentationCreated');
-      this.title.set('');
-      this.venue.set('');
-      this.start.set('');
-      this.end.set('');
+      this.clearPresentationCreation();
     }, true, () => this.presentationFeedback.set('presentationFailed'));
   }
 
