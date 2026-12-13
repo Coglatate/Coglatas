@@ -1,13 +1,12 @@
-import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -27,8 +26,6 @@ import { AqDesignImagePicker } from './aq-design-image-picker';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
-import { AqWorkspaceAccessPanel } from './aq-workspace-access-panel';
-import { AqEventCreatePanel } from './aq-event-create-panel';
 import { aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
@@ -2496,75 +2493,6 @@ export class AqManagement {
         if (isCurrent && !isCurrent()) return;
         this.failed.set(true);
         onError?.(error);
-      },
-    });
-  }
-}
-
-
-@Component({
-  imports: [RouterLink, DatePipe, AqWorkspaceAccessPanel, AqEventCreatePanel],
-  styleUrl: './aq-page.css',
-  template: `
-    <section class="aq-page" lang="ja">
-      <a routerLink="/aq/feedback">発表一覧へ</a>
-      <h1>Forms / AQ</h1>
-      <app-aq-workspace-access-panel [workspaceId]="workspaceSelection().workspaceId" />
-      <h2>運営する発表イベント</h2>
-      @if (busy()) { <p role="status">読み込み中…</p> }
-      @if (failed()) {
-        <p role="alert">イベント一覧を読み込めませんでした。</p>
-        <button type="button" (click)="load(1)">再読み込み</button>
-      }
-      <ul class="aq-list">
-        @for (event of items(); track event.id) {
-          <li>
-            <a [routerLink]="['/aq/manage', event.id]">{{ event.title }}</a>
-            <p><time [attr.datetime]="event.startsAt">{{ event.startsAt | date:'medium' }}</time></p>
-          </li>
-        } @empty {
-          @if (!busy() && !failed()) { <li>このページに対象のイベントはありません。</li> }
-        }
-      </ul>
-      @if (page() > 1) {
-        <button type="button" [disabled]="busy()" (click)="load(page() - 1)">前のページ</button>
-      }
-      @if (next()) {
-        <button type="button" [disabled]="busy()" (click)="load(page() + 1)">次のページ</button>
-      }
-      <app-aq-event-create-panel />
-    </section>
-  `,
-})
-export class AqManagementIndex {
-  protected readonly workspaceSelection = inject(WorkspaceSelectionFacade).selection;
-  private readonly api = inject(AqApi);
-  private readonly destroyRef = inject(DestroyRef);
-  protected readonly items = signal<ManageableEventCandidate[]>([]);
-  protected readonly busy = signal(false);
-  protected readonly failed = signal(false);
-  protected readonly page = signal(1);
-  protected readonly next = signal(false);
-
-  constructor() {
-    this.load(1);
-  }
-
-  protected load(page: number): void {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.failed.set(false);
-    this.api.events(page).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: result => {
-        this.items.set(result.items.filter(item => item.relatedScope.projectId));
-        this.next.set(page * 25 < result.totalCount);
-        this.page.set(page);
-        this.busy.set(false);
-      },
-      error: () => {
-        this.items.set([]);
-        this.failed.set(true);
-        this.busy.set(false);
       },
     });
   }
