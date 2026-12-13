@@ -133,6 +133,20 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                LOCK TABLE form_submissions, submission_idempotency, survey_public_codes IN ACCESS EXCLUSIVE MODE;
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM form_submissions WHERE "WorkspaceSurveyPublicationId" IS NOT NULL)
+                        OR EXISTS (SELECT 1 FROM submission_idempotency WHERE "WorkspaceSurveyPublicationId" IS NOT NULL)
+                        OR EXISTS (SELECT 1 FROM survey_public_codes WHERE "WorkspaceSurveyPublicationId" IS NOT NULL) THEN
+                        RAISE EXCEPTION 'Cannot remove Workspace Survey public entry history while bindings exist'
+                            USING ERRCODE = '23514';
+                    END IF;
+                END;
+                $$;
+                """);
+
             migrationBuilder.DropForeignKey(
                 name: "FK_form_submissions_workspace_survey_publications_WorkspaceSur~",
                 table: "form_submissions");

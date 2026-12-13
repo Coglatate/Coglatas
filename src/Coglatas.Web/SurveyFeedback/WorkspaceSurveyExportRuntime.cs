@@ -1,10 +1,8 @@
 using Coglatas.Application.Common;
-using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Files;
 using Coglatas.Infrastructure.Persistence.SurveyFeedback;
-using Microsoft.Extensions.Options;
 
 namespace Coglatas.Web.SurveyFeedback;
 
@@ -57,24 +55,8 @@ public sealed class WorkspaceSurveyExportRuntime(FeedbackCsvService exports, IFe
 
     internal static void Add(IServiceCollection services, string storageRoot)
     {
-        var storageOptions = Options.Create(new FileStorageOptions
-        {
-            RootPath = storageRoot
-        });
-        services.AddScoped<LocalFeedbackExportClaimStorage>(_ => new LocalFeedbackExportClaimStorage(storageOptions));
-        services.AddScoped(provider => new FeedbackExportArtifactStorage(
-            provider.GetRequiredService<LocalFeedbackExportClaimStorage>(), provider.GetRequiredService<IClock>()));
+        FeedbackExportRequestHosting.Add(services, storageRoot);
         services.AddScoped<IFeedbackExportEnrollment, EfFeedbackExportEnrollment>();
-        services.AddScoped<IFeedbackExportWorkSource>(provider => provider.GetRequiredService<FeedbackCsvService>());
-        services.AddScoped<IFeedbackExportExecutionStore, EfFeedbackExportExecutionStore>();
-        services.AddScoped<IFeedbackExportReservationStore, EfFeedbackExportReservationStore>();
-        services.AddScoped<IFeedbackExportStoredGrantBoundary, EfFeedbackExportStoredGrantBoundary>();
-        services.AddScoped<IFeedbackExportStoredDeliveryBoundary, EfFeedbackExportStoredDeliveryBoundary>();
-        services.AddScoped<FeedbackExportStoredGrantIssuer>();
-        services.AddScoped<FeedbackExportStoredDelivery>();
-        services.AddScoped<FeedbackExportArtifactRenderer>();
-        services.AddScoped<FeedbackExportWorkExecutor>();
-        services.AddScoped<FeedbackExportSessionWorkRunner>();
         services.AddScoped<WorkspaceSurveyExportRuntime>();
     }
 }

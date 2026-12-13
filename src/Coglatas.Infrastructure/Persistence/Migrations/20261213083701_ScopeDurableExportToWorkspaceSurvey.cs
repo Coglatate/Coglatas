@@ -72,6 +72,18 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                LOCK TABLE survey_feedback_export_requests IN ACCESS EXCLUSIVE MODE;
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM survey_feedback_export_requests WHERE "WorkspaceSurveyPublicationId" IS NOT NULL) THEN
+                        RAISE EXCEPTION 'Cannot remove the Workspace Survey export scope while export requests exist'
+                            USING ERRCODE = '23514';
+                    END IF;
+                END;
+                $$;
+                """);
+
             migrationBuilder.DropForeignKey(
                 name: "FK_survey_feedback_export_requests_form_versions_FormVersionId~",
                 table: "survey_feedback_export_requests");

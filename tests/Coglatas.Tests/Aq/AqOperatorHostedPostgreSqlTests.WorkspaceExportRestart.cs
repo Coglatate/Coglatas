@@ -5,6 +5,7 @@ using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
+using Npgsql;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -51,6 +52,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                         saved = await firstDownload.Content.ReadAsByteArrayAsync();
                         Assert.NotEmpty(saved);
                     }
+
+                    var downgrade = await Assert.ThrowsAsync<PostgresException>(() =>
+                        PostgreSqlMigrationTestDatabase.MigrateAsync(database, "20261213081514_BindWorkspaceSurveyPublicEntry"));
+                    Assert.Equal(PostgresErrorCodes.CheckViolation, downgrade.SqlState);
+                    Assert.Contains("while export requests exist", downgrade.MessageText);
 
                     await using var second = await AdmissionHost.CreateAsync(database, environmentName: "Test",
                         enableDurableFeedbackExports: true, sharedDurableFixtureRoot: root.FullName);

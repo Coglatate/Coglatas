@@ -1,7 +1,6 @@
 using Coglatas.Application.Common;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
-using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Npgsql;
 
 namespace Coglatas.Web.SurveyFeedback;
@@ -70,7 +69,6 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
         }
 
         WorkspaceSurveyExportRuntime.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
-        services.AddScoped<IFeedbackExportStoredMutationBoundary, EfFeedbackExportStoredMutationBoundary>();
         services.AddScoped<FeedbackExportTestRuntime>();
     }
 }

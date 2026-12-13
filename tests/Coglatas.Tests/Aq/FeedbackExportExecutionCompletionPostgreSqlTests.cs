@@ -75,6 +75,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             var rollback = await Assert.ThrowsAsync<PostgresException>(() =>
                 PostgreSqlMigrationTestDatabase.MigrateAsync(database, ReservationMigration));
             Assert.Equal(PostgresErrorCodes.CheckViolation, rollback.SqlState);
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             Assert.Equal(ready.Artifacts.ToArray(),
                 Assert.IsType<SurveyFeedbackExportExecution>(await store.ReadAsync(key, CancellationToken.None)).Artifacts.ToArray());
         });
