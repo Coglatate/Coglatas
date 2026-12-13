@@ -75,6 +75,8 @@ public sealed partial class AqSurveyManagementService
             if (parent is null || !await forms.CanCreateForm(actor, workspaceId, groupId, projectId, token)
                 || !await HasAsync(actor, parent.Value, EditQuestions, token))
                 return NotFound<AqFormCreated>();
+            if (request.Description is { Length: > 4000 })
+                return Invalid<AqFormCreated>("The survey description must be at most 4000 characters.");
             var description = request.Description;
             IReadOnlyList<SurveyField>? draftFields = null;
             SurveyTemplateVersion? templateVersion = null;
@@ -680,7 +682,7 @@ public sealed partial class AqSurveyManagementService
     }
 
     private static AqFormSummary ToFormSummary(FormDefinition item) =>
-        new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo);
+        new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
 
     private static AqVersionDetail ToVersionDetail(
         Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason)
