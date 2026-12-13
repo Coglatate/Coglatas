@@ -34,23 +34,31 @@ public sealed partial class AqSurveyManagementService
         && await HasAsync(actor, workspaceId, EditQuestions, token);
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
-        Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
 
+        var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (query.Length > 100 || state is not (null or "draft" or "published"))
+            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and a valid survey state.");
+
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
+        var cursorContext = query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
         return await PageAsync<FormDefinition, AqFormSummary>(
-            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
+            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
+                && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
+                && (query.Length == 0 || form.Title.ToLower().Contains(query)
+                    || (form.Description != null && form.Description.ToLower().Contains(query))),
             workspaceId, cursor, pageSize,
             form => ToFormSummary(form) with
             {
                 CanPublishFirstVersion = canManage && form.VersionNo == 1,
                 CanReadHistory = canManage
             },
-            token, "workspace-surveys");
+            token, cursorContext);
     }
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(

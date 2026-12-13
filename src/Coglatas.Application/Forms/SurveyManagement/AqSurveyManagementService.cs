@@ -4,6 +4,7 @@ using System.Text.Json;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Events;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.Tenancy;
@@ -20,6 +21,7 @@ public sealed partial class AqSurveyManagementService(
     ICurrentUser currentUser,
     ICurrentTenant currentTenant,
     AqManagedEventAuthorization eventAuthorization,
+    IEventService events,
     IFormAuthorizationService forms,
     IUserRepository users,
     ICapabilityGrantEvaluator capabilities,
@@ -341,6 +343,23 @@ public sealed partial class AqSurveyManagementService(
             await AuditAsync(scope.Actor, "aq.presentation.results.update", presentationId, token);
             await PublishFeedbackAccessChangesAsync(affected, readers, token);
             return Success(ToResults(settings, parent));
+        }, cancellationToken);
+
+    public Task<Result<AqEventPublication>> PublishDraftEventAsync(Guid eventId, CancellationToken cancellationToken) =>
+        WriteEventAsync<AqEventPublication>(eventId, Manage, async (scope, token) =>
+        {
+            if (scope.Event.Status != EventStatus.Draft)
+                return Conflict<AqEventPublication>("Only a current draft Event can be published.");
+            if (scope.Project.Status is ProjectStatus.Suspended or ProjectStatus.Archived or ProjectStatus.Deleted
+                or ProjectStatus.Completed)
+                return Conflict<AqEventPublication>("The Project is unavailable for Event publication.");
+
+            // Reuse Event authority, lifecycle updates, auditing and notifications
+            // within the owned AQ transaction.
+            var updated = await events.UpdateAsync(eventId, new UpdateEventRequest(Status: EventStatus.Published), token);
+            if (!updated.IsSuccess)
+                return NotFound<AqEventPublication>();
+            return Success(new AqEventPublication(eventId, scope.Project.Id, "published"));
         }, cancellationToken);
 
     private async Task<IReadOnlyList<SurveyProgramEntry>?> ReadProgramEntriesAsync(Guid eventId, CancellationToken token)

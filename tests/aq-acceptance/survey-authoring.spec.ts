@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -718,7 +718,56 @@ test('creates independent Workspace drafts from the standard template version', 
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
 });
 
-test('sets up a Survey and assigns it to an Event presentation through the first-use UI', async ({ page }) => {
+async function verifyTenantInvitation(page: Page, browser: Browser, ownerId: string): Promise<void> {
+  const respondentEmail = `aq-first-use-${randomUUID()}@example.test`;
+  await page.goto('/app/admin/invites');
+  await page.getByTestId('invite-admin-open-create').click();
+  const invitationDialog = page.getByRole('dialog', { name: 'Create invite' });
+  await invitationDialog.getByRole('combobox', { name: 'Workspace' }).selectOption({ label: 'Default Workspace' });
+  await invitationDialog.getByRole('combobox', { name: 'Role' }).selectOption({ label: 'Member' });
+  await invitationDialog.getByTestId('invite-admin-email').fill(respondentEmail);
+  const invitation = observe(page, 'POST', '/api/admin/invites');
+  await invitationDialog.getByRole('button', { name: 'Create invite', exact: true }).click();
+  expect((await invitation).status()).toBe(200);
+  const inviteLink = page.getByTestId('invite-admin-url');
+  await expect(inviteLink).not.toBeEmpty();
+  const inviteUrl = new URL((await inviteLink.textContent())!.trim(), page.url());
+  expect(inviteUrl.origin).toBe(new URL(page.url()).origin);
+
+  const guest = await browser.newContext({ locale: 'ja-JP' });
+  try {
+    const audience = await guest.newPage();
+    await audience.goto(inviteUrl.href);
+    await expect(audience.getByTestId('invite-email')).toHaveValue(respondentEmail);
+    await audience.getByTestId('invite-display-name').fill('Synthetic AQ respondent');
+    const respondentPassword = 'AqFirstUse!' + randomUUID();
+    await audience.getByTestId('invite-password').fill(respondentPassword);
+    await audience.getByTestId('invite-confirm-password').fill(respondentPassword);
+    const registration = observe(audience, 'POST', '/api/invites/accept');
+    await audience.getByTestId('invite-submit').click();
+    const registered = await registration;
+    expect(registered.status()).toBe(200);
+    const respondent = await registered.json() as { email: string; userId: string };
+    expect(respondent.email).toBe(respondentEmail);
+    expect(respondent.userId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(respondent.userId).not.toBe(ownerId);
+    await expect(audience.getByTestId('workspace-dashboard')).toBeVisible();
+    const tenantRead = observe(audience, 'GET', '/api/tenants/current');
+    await audience.reload();
+    const tenantResponse = await tenantRead;
+    expect(tenantResponse.status()).toBe(200);
+    const joinedTenant = await tenantResponse.json() as { currentUserRole: string | number };
+    expect(joinedTenant).toMatchObject({ tenantSlug: fixture('SYNTHETIC_TENANT_SLUG'), isAvailable: true });
+    expect([3, 'Member']).toContain(joinedTenant.currentUserRole);
+  } finally {
+    await guest.close();
+  }
+}
+
+test('joins a Tenant and assigns a Survey to an Event presentation through the first-use UI', async ({ page, browser }) => {
+  // WebKit reached the 45-second default before the Workspace grants completed
+  // when invitation acceptance ran in a separate browser session.
+  test.setTimeout(75_000);
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -726,7 +775,15 @@ test('sets up a Survey and assigns it to an Event presentation through the first
   await page.goto('/app/login');
   await page.getByTestId('login-email').fill(email);
   await page.getByTestId('login-password').fill(password);
+  const ownerLogin = observe(page, 'POST', '/api/auth/login');
   await page.getByTestId('login-submit').click();
+  const ownerResponse = await ownerLogin;
+  expect(ownerResponse.status()).toBe(200);
+  const { userId } = await ownerResponse.json() as { userId: string };
+  expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
+  await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
+  await verifyTenantInvitation(page, browser, userId);
+  await page.goto('/app/workspaces');
 
   const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
   await page.getByTestId('create-workspace-action').click();
