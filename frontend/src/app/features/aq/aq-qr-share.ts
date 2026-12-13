@@ -240,6 +240,17 @@ export class AqQrShare {
     }
   }
 
+  protected downloadQr(): void {
+    const share = this.share();
+    if (!share || this.suspended()) return;
+    this.clearMessages();
+    try {
+      this.download(aqPngBlob(share.pngBase64), this.eventId() ? 'program-qr.png' : 'survey-qr.png');
+    } catch {
+      this.error.set('qrDownloadFailed');
+    }
+  }
+
   protected showProjection(dialog: HTMLDialogElement, surface: HTMLElement): void {
     if (!this.share() || this.suspended() || dialog.open) return;
     try {
@@ -303,17 +314,24 @@ export class AqQrShare {
     try {
       const pdf = await this.artifacts.createPoster(share.title, this.qrSrc(), this.logo(), share.surveyUrl);
       if (generation !== this.generation || logoGeneration !== this.logoGeneration) return;
-      const url = URL.createObjectURL(pdf);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'presentation-qr-poster-a4.pdf';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.download(pdf, this.workspaceSurveyId() ? 'survey-qr-poster-a4.pdf' : 'presentation-qr-poster-a4.pdf');
       this.notice.set('posterDownloaded');
     } catch {
       if (generation === this.generation) this.error.set('posterFailed');
     } finally {
       if (generation === this.generation) this.printing.set(false);
+    }
+  }
+
+  private download(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
 

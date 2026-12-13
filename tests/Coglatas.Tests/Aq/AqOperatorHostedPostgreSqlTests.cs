@@ -142,6 +142,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var unpublished = await GetAsync(host.Client, workspacePublicationRoute);
                 Assert.Equal(0, unpublished.GetProperty("versionNo").GetInt64());
                 Assert.False(unpublished.GetProperty("receptionOpen").GetBoolean());
+                Assert.False(unpublished.GetProperty("hasActivePublicCode").GetBoolean());
                 using (var missingRevision = await SendAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
                     new AqWorkspaceSurveyPublishRequest(versionId, null)))
                     Assert.Equal(HttpStatusCode.BadRequest, missingRevision.StatusCode);
@@ -149,6 +150,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new AqWorkspaceSurveyPublishRequest(versionId, 0));
                 Assert.Equal(versionId, workspacePublication.GetProperty("formVersionId").GetGuid());
                 Assert.True(workspacePublication.GetProperty("receptionOpen").GetBoolean());
+                Assert.False(workspacePublication.GetProperty("hasActivePublicCode").GetBoolean());
                 using (var staleWorkspacePublication = await SendAsync(host.Client, HttpMethod.Put, workspacePublicationRoute,
                     new AqWorkspaceSurveyPublishRequest(versionId, 0)))
                     Assert.Equal(HttpStatusCode.Conflict, staleWorkspacePublication.StatusCode);
@@ -156,6 +158,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var issued = await WriteAsync(host.Client, HttpMethod.Post, codeRoute,
                     new AqChangeCodeRequest(workspacePublication.GetProperty("versionNo").GetInt64(), null));
                 var code = issued.GetProperty("entryRef").GetString();
+                var issuedPublication = await GetAsync(host.Client, workspacePublicationRoute);
+                Assert.True(issuedPublication.GetProperty("hasActivePublicCode").GetBoolean());
                 var share = await GetAsync(host.Client, workspacePublicationRoute + "/qr-share");
                 Assert.Equal($"/app/aq/surveys/{code}", new Uri(share.GetProperty("surveyUrl").GetString()!).AbsolutePath);
                 Assert.StartsWith("iVBORw0KGgo", share.GetProperty("pngBase64").GetString());
@@ -180,6 +184,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new AqWorkspaceSurveyReceptionRequest(false, issued.GetProperty("versionNo").GetInt64()));
                 Assert.Equal(versionId, closed.GetProperty("formVersionId").GetGuid());
                 Assert.False(closed.GetProperty("receptionOpen").GetBoolean());
+                Assert.True(closed.GetProperty("hasActivePublicCode").GetBoolean());
                 Assert.Equal("manualStop", (await GetAsync(guest, publicRoute)).GetProperty("receptionReason").GetString());
                 using (var replay = await SendAsync(guest, HttpMethod.Post, submissionRoute, answer, submissionKey))
                 {

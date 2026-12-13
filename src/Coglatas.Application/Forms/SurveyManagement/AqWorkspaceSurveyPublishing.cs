@@ -5,7 +5,8 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
-public sealed record AqWorkspaceSurveyPublication(Guid? FormVersionId, long VersionNo, bool ReceptionOpen);
+public sealed record AqWorkspaceSurveyPublication(
+    Guid? FormVersionId, long VersionNo, bool ReceptionOpen, bool HasActivePublicCode);
 public sealed record AqWorkspaceSurveyPublishRequest(Guid FormVersionId, long? ExpectedVersionNo);
 public sealed record AqWorkspaceSurveyReceptionRequest(bool? ReceptionOpen, long ExpectedVersionNo);
 
@@ -18,7 +19,9 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqWorkspaceSurveyPublication>(owner.ErrorDetail!);
 
         var publication = await FindWorkspacePublicationAsync(formId, token);
-        return Success(publication is null ? new AqWorkspaceSurveyPublication(null, 0, false) : ToWorkspacePublication(publication));
+        return Success(publication is null
+            ? new AqWorkspaceSurveyPublication(null, 0, false, false)
+            : await ToWorkspacePublicationAsync(publication, token));
     }
 
     public Task<Result<AqWorkspaceSurveyPublication>> PublishWorkspaceSurveyAsync(
@@ -54,7 +57,7 @@ public sealed partial class AqSurveyManagementService
 
             await AuditAsync(currentUser.UserId!.Value, "aq.workspace-survey.publish", formId, token,
                 new Dictionary<string, object?> { ["formVersionId"] = version.Id, ["versionNo"] = publication.VersionNo });
-            return Success(ToWorkspacePublication(publication));
+            return Success(await ToWorkspacePublicationAsync(publication, token));
         }, cancellationToken);
 
     public Task<Result<AqWorkspaceSurveyPublication>> SetWorkspaceSurveyReceptionAsync(
@@ -78,7 +81,7 @@ public sealed partial class AqSurveyManagementService
             publication.SetReception(request.ExpectedVersionNo, receptionOpen);
             await AuditAsync(currentUser.UserId!.Value, "aq.workspace-survey.reception", formId, token,
                 new Dictionary<string, object?> { ["receptionOpen"] = receptionOpen, ["versionNo"] = publication.VersionNo });
-            return Success(ToWorkspacePublication(publication));
+            return Success(await ToWorkspacePublicationAsync(publication, token));
         }, cancellationToken);
 
     public Task<Result<AqChangedCode>> RotateWorkspaceSurveyCodeAsync(
@@ -159,6 +162,8 @@ public sealed partial class AqSurveyManagementService
         return workspace is null ? NotFound<(Workspace, FormDefinition)>() : Success((workspace, form));
     }
 
-    private static AqWorkspaceSurveyPublication ToWorkspacePublication(WorkspaceSurveyPublication publication) =>
-        new(publication.FormVersionId, publication.VersionNo, publication.IsReceptionOpen);
+    private async Task<AqWorkspaceSurveyPublication> ToWorkspacePublicationAsync(
+        WorkspaceSurveyPublication publication, CancellationToken token) =>
+        new(publication.FormVersionId, publication.VersionNo, publication.IsReceptionOpen,
+            await FindWorkspaceCodeAsync(publication.Id, token) is not null);
 }

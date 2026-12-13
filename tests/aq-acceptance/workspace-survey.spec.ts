@@ -105,12 +105,17 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   checkpoint('distribute');
   await expect(page.getByRole('button', { name: '公開管理', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const panel = page.getByRole('region', { name: '公開アンケート', exact: true });
-  await panel.getByRole('combobox', { name: '確認済みの設問の版' }).selectOption(version.id);
-  await panel.getByRole('button', { name: '選択した版を公開' }).click();
+  await panel.getByRole('combobox', { name: '保存済みの設問の版' }).selectOption(version.id);
+  await panel.getByRole('button', { name: '選択した版を確認' }).click();
+  await expect(panel.getByText('Choose an activity')).toBeVisible();
+  await expect(panel.getByText('Robotics')).toBeVisible();
   const publishing = responseFor(page, 'PUT', formPath + '/workspace-publication');
   await panel.getByRole('button', { name: '公開を確定' }).click();
-  expect(await read(await publishing, 200)).toMatchObject({ formVersionId: version.id, receptionOpen: true });
-  await panel.getByRole('button', { name: '回答リンクを発行・更新' }).click();
+  expect(await read(await publishing, 200)).toMatchObject({
+    formVersionId: version.id, receptionOpen: true, hasActivePublicCode: false,
+  });
+  await expect(panel.getByRole('button', { name: '回答リンクとQRコードを表示' })).toHaveCount(0);
+  await panel.getByRole('button', { name: '回答リンクを発行' }).click();
   await panel.getByRole('button', { name: 'リンクの発行を確定' }).click();
   const link = panel.getByRole('textbox', { name: '回答URL' });
   await expect(link).toHaveValue(/\/app\/aq\/surveys\/[0-9a-f]{64}$/u);
@@ -119,6 +124,12 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const qr = panel.getByRole('img', { name: 'アンケート回答ページのQRコード' });
   await expect(qr).toHaveJSProperty('complete', true);
   await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
+  const downloadingQr = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'QR画像 PNGを保存' }).click();
+  const png = await downloadingQr;
+  expect(png.suggestedFilename()).toBe('survey-qr.png');
+  const pngBytes = await readFile(await png.path());
+  expect('data:image/png;base64,' + pngBytes.toString('base64')).toBe(await qr.getAttribute('src'));
 
   checkpoint('submit-public');
   const guest = await browser.newPage({ locale: 'ja-JP' });

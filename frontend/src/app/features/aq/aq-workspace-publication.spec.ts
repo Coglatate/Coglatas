@@ -11,8 +11,12 @@ describe('Workspace Survey public lifecycle', () => {
 
   it('uses the reviewed version and current publication revision through sharing and closure', async () => {
     const read = vi.fn((path: string) => {
-      if (path === root) return of({ versionNo: 0, receptionOpen: false });
+      if (path === root) return of({ versionNo: 0, receptionOpen: false, hasActivePublicCode: false });
       if (path === 'forms/form/versions') return of(versions);
+      if (path === 'forms/form/versions/version') return of({ ...versions.items[0], fields: [{
+        fieldKey: 'session', label: 'Preferred session', required: true,
+        options: [{ optionKey: 'workshop', label: 'Workshop' }],
+      }] });
       if (path === root + '/qr-share') return of({
         title: 'Synthetic Survey', surveyUrl: 'https://example.test/app/aq/surveys/' + 'a'.repeat(64),
         pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=',
@@ -20,9 +24,9 @@ describe('Workspace Survey public lifecycle', () => {
       return throwError(() => new Error(path));
     });
     const command = vi.fn()
-      .mockReturnValueOnce(of({ formVersionId: 'version', versionNo: 1, receptionOpen: true }))
+      .mockReturnValueOnce(of({ formVersionId: 'version', versionNo: 1, receptionOpen: true, hasActivePublicCode: false }))
       .mockReturnValueOnce(of({ versionNo: 2, state: 'active' }))
-      .mockReturnValueOnce(of({ formVersionId: 'version', versionNo: 3, receptionOpen: false }));
+      .mockReturnValueOnce(of({ formVersionId: 'version', versionNo: 3, receptionOpen: false, hasActivePublicCode: true }));
     TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read, command } }] });
     const fixture = TestBed.createComponent(AqWorkspacePublication);
     fixture.componentRef.setInput('formId', 'form');
@@ -36,16 +40,23 @@ describe('Workspace Survey public lifecycle', () => {
     select.value = 'version';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    click('選択した版を公開');
+    click('選択した版を確認');
+    expect(dom.textContent).toContain('Preferred session');
+    expect(dom.textContent).toContain('Workshop');
+    expect(command).not.toHaveBeenCalled();
     click('公開を確定');
     expect(command).toHaveBeenNthCalledWith(1, 'PUT', root, { formVersionId: 'version', expectedVersionNo: 0 });
-    click('回答リンクを発行・更新');
+    expect(dom.textContent).not.toContain('回答リンクとQRコードを表示');
+    click('回答リンクを発行');
     click('リンクの発行を確定');
     expect(command).toHaveBeenNthCalledWith(2, 'POST', root + '/public-code/rotate', { expectedVersionNo: 1 });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(read).toHaveBeenCalledWith(root + '/qr-share');
     expect(dom.querySelector('input[type=url]')).not.toBeNull();
+    click('回答リンクを更新');
+    expect(dom.textContent).toContain('配布済みのURLとQRコードは無効になります');
+    click('キャンセル');
     click('回答受付を終了');
     click('受付状態の変更を確定');
     expect(command).toHaveBeenNthCalledWith(3, 'PATCH', root + '/reception', {
@@ -56,7 +67,7 @@ describe('Workspace Survey public lifecycle', () => {
 
   it('renders visible historical response labels and downgrades missing labels without exposing keys', () => {
     const read = vi.fn((path: string) => {
-      if (path === root) return of({ formVersionId: 'version', versionNo: 1, receptionOpen: true });
+      if (path === root) return of({ formVersionId: 'version', versionNo: 1, receptionOpen: true, hasActivePublicCode: true });
       if (path === 'forms/form/versions') return of(versions);
       if (path === root + '/summary') return of({ responses: 1, questions: [], canExportAggregate: false });
       if (path === root + '/responses') return of({ items: [{
