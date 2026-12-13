@@ -5,18 +5,27 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
 describe('AQ workspace survey forms', () => {
-  const auth = { currentUser: () => ({ userId: 'person' }), currentTenant: () => ({ tenantId: 'tenant' }) };
+  const currentUser = signal({ userId: 'person', displayName: 'Operator' });
+  const authorizationRevision = signal(0);
+  const auth = { currentUser, currentTenant: () => ({ tenantId: 'tenant', isAvailable: true, isPlatformScope: false }) };
+
+  beforeEach(() => {
+    currentUser.set({ userId: 'person', displayName: 'Operator' });
+    authorizationRevision.set(0);
+  });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
     selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' })) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
+        { provide: RealtimeFacade, useValue: { authorizationRevision } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
         { provide: AqApi, useValue: { read, command } },
@@ -92,6 +101,47 @@ describe('AQ workspace survey forms', () => {
         ...(template ? { standardTemplateVersion: template } : {}) });
     expect(select.value).toBe('');
     expect(fixture.nativeElement.querySelector('li').textContent).toContain('A workspace survey');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves typed input during a same-actor session metadata refresh', () => {
+    const read = vi.fn().mockReturnValue(of({ items: [] }));
+    const fixture = render(read);
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input')!;
+    input.value = 'Unsaved survey title';
+    input.dispatchEvent(new Event('input'));
+
+    currentUser.set({ userId: 'person', displayName: 'Renamed Operator' });
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('input')).toBe(input);
+    expect(input.value).toBe('Unsaved survey title');
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards an old Workspace list response after same-route actor replacement', () => {
+    const stale = new Subject();
+    const read = vi.fn().mockReturnValueOnce(stale).mockReturnValue(of({ items: [] }));
+    const fixture = render(read);
+    currentUser.set({ userId: 'different-person', displayName: 'Replacement Operator' });
+    stale.next({ items: [{ id: 'hidden', title: 'Prior actor survey' }] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Prior actor survey');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears protected catalogue results and rechecks access on authorization invalidation', () => {
+    const current = new Subject();
+    const read = vi.fn().mockReturnValueOnce(of({ items: [{ id: 'survey', title: 'Protected survey' }] }))
+      .mockReturnValue(current);
+    const fixture = render(read);
+    expect(fixture.nativeElement.textContent).toContain('Protected survey');
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Protected survey');
+    current.error(new HttpErrorResponse({ status: 403 }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });
 
