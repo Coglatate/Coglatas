@@ -123,6 +123,16 @@ describe('AQ workspace survey forms', () => {
     return event.defaultPrevented;
   }
 
+  it('moves keyboard focus into Settings editing and restores it after cancellation', () => {
+    const { fixture, form, root } = openEditorMetadata(vi.fn());
+    expect(document.activeElement).toBe(form.querySelector('input'));
+    const cancel = Array.from(form.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Cancel')!;
+    cancel.focus();
+    cancel.click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(root.querySelector('[aria-label="Edit draft details · Original"]'));
+  });
+
   it('protects title and description edits independently and clears protection when restored', () => {
     const { change, dirty } = openEditorMetadata(vi.fn());
     expect(dirty()).toBe(false);
@@ -168,12 +178,29 @@ describe('AQ workspace survey forms', () => {
     expect(dirty()).toBe(false);
     expect(warnsBeforeUnload()).toBe(false);
     expect(root.querySelector('app-aq-workspace-draft-editor')).toBe(editor);
+    expect(document.activeElement).toBe(root.querySelector('[aria-label="Edit draft details · Saved title"]'));
     expect(read.mock.calls.filter(([path]) => path === 'workspaces/workspace/survey-forms/survey')).toHaveLength(1);
     root.querySelector<HTMLButtonElement>('[aria-label="Edit draft details · Saved title"]')!.click();
     fixture.detectChanges();
     expect(root.querySelector<HTMLTextAreaElement>('.aq-form-settings textarea')?.value).toBe('');
     change('textarea', 'Updated instructions');
     expect(dirty()).toBe(true);
+  });
+
+  it('keeps newer keyboard focus when a metadata save receipt arrives after a view change', () => {
+    const pending = new Subject();
+    const { draft, fixture, form, root, submit, view } = openEditorMetadata(vi.fn().mockReturnValue(pending));
+    form.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus();
+    submit();
+    const questions = view('Questions');
+    questions.focus();
+    questions.click();
+    fixture.detectChanges();
+
+    pending.next({ ...draft, title: 'Saved while away' });
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(questions);
+    expect(root.querySelector<HTMLElement>('section[aria-label="Settings"]')?.hidden).toBe(true);
   });
 
   it.each([409, 503])('keeps metadata edits after a failed save (%i) unless the author confirms reload', status => {
