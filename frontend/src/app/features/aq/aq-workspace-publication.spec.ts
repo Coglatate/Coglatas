@@ -71,10 +71,11 @@ describe('Workspace Survey public lifecycle', () => {
     click('回答リンクを発行');
     click('リンクの発行を確定');
     expect(command).toHaveBeenNthCalledWith(2, 'POST', root + '/public-code/rotate', { expectedVersionNo: 1 });
-    await fixture.whenStable();
-    fixture.detectChanges();
     expect(read).toHaveBeenCalledWith(root + '/qr-share');
-    expect(dom.querySelector('input[type=url]')).not.toBeNull();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(dom.querySelector('input[type=url]')).not.toBeNull();
+    });
     click('回答リンクを更新');
     expect(dom.textContent).toContain('配布済みのURLとQRコードは無効になります');
     click('キャンセル');
