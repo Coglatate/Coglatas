@@ -79,6 +79,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.False(listed.GetProperty("canPublishFirstVersion").GetBoolean());
 
                 var formRoute = $"/api/v1/core/forms/{draft.GetProperty("id").GetGuid():D}";
+                var metadataRoute = formRoute + "/metadata";
+                var metadata = new AqUpdateWorkspaceSurveyMetadataRequest("Workspace draft", null,
+                    "Workspace draft updated", "Updated description");
+                var updatedMetadata = await WriteAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata);
+                Assert.Equal("Workspace draft updated", updatedMetadata.GetProperty("title").GetString());
+                Assert.Equal("Updated description", updatedMetadata.GetProperty("description").GetString());
+                Assert.Equal(1, updatedMetadata.GetProperty("versionNo").GetInt64());
+                using (var staleMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute, metadata))
+                    Assert.Equal(HttpStatusCode.Conflict, staleMetadata.StatusCode);
+
                 var questionsRoute = formRoute + "/question-draft";
                 var versionsRoute = formRoute + "/versions";
                 var firstQuestion = new AqFormField("question", "Original question", "text", false, null, null);
@@ -119,9 +129,27 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 
                 var publication = await WriteAsync(host.Client, HttpMethod.Post, versionsRoute, publish, HttpStatusCode.Created);
                 var versionId = publication.GetProperty("id").GetGuid();
+                using (var publishedMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
+                    metadata with { ExpectedTitle = "Workspace draft updated", ExpectedDescription = "Updated description",
+                        Title = "Attempted publication edit" }))
+                    Assert.Equal(HttpStatusCode.Conflict, publishedMetadata.StatusCode);
                 var publishedCatalogue = await GetAsync(host.Client, workspaceRoute);
                 Assert.False(Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray())
                     .GetProperty("canPublishFirstVersion").GetBoolean());
+                var publishedForm = Assert.Single(publishedCatalogue.GetProperty("items").EnumerateArray());
+                Assert.True(publishedForm.GetProperty("canEditPublishedMetadata").GetBoolean());
+                var publishedEdit = new AqUpdateWorkspaceSurveyMetadataRequest(
+                    "Workspace draft updated", "Updated description", "Renamed Workspace survey", null,
+                    ExpectedVersionNo: publishedForm.GetProperty("versionNo").GetInt64());
+                using (var staleVersion = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
+                    publishedEdit with { ExpectedVersionNo = 1 }))
+                    Assert.Equal(HttpStatusCode.Conflict, staleVersion.StatusCode);
+                var editedMetadata = await WriteAsync(host.Client, HttpMethod.Patch, metadataRoute, publishedEdit);
+                Assert.Equal(publishedEdit.Title, editedMetadata.GetProperty("title").GetString());
+                Assert.Equal(publishedEdit.ExpectedVersionNo!.Value, editedMetadata.GetProperty("versionNo").GetInt64());
+                using (var stalePublishedMetadata = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute, publishedEdit))
+                    Assert.Equal(HttpStatusCode.Conflict, stalePublishedMetadata.StatusCode);
+
                 var active = await GetAsync(host.Client, questionsRoute);
                 await WriteAsync(host.Client, HttpMethod.Put, questionsRoute,
                     new AqReplaceQuestionDraftRequest(active.GetProperty("revision").GetInt64(), null, Archive: true));
@@ -171,6 +199,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Single(secondPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
                 using (var mismatch = await host.Client.GetAsync(workspaceRoute + $"?search=workspace&state=draft&cursor={next}"))
                     Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
+                var managementGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
+                    grant.SubjectUserId == host.Actor.Id && grant.ScopeId == host.Workspace.Id &&
+                    grant.CapabilityKey == "survey.manage");
+                managementGrant.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+                var currentForm = await GetAsync(host.Client, workspaceRoute + "/" + draft.GetProperty("id").GetGuid().ToString("D"));
+                Assert.False(currentForm.GetProperty("canEditPublishedMetadata").GetBoolean());
+                using (var deniedPublishedEdit = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
+                    publishedEdit with { ExpectedTitle = publishedEdit.Title, ExpectedDescription = null, Title = "Denied rename" }))
+                    Assert.Equal(HttpStatusCode.NotFound, deniedPublishedEdit.StatusCode);
 
                 Assert.False(await db.ActivityEvents.AnyAsync());
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");

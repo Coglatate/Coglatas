@@ -75,13 +75,16 @@ public sealed record AqFormOwnerRequest(string ScopeType, Guid ScopeId);
 public sealed record AqFormCopySource(Guid FormId, Guid VersionId);
 public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpose, string Title, string? Description,
     AqFormCopySource? CopyFrom = null, string? StandardTemplateVersion = null, AqTemplateUseRequest? Template = null);
+public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
+    string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadHistory = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEditPublishedMetadata = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

@@ -48,3 +48,17 @@ Incomplete runs now carry a bounded diagnostic consisting of fixed test titles,
 engine identifiers, failure dispositions and optional test-source line numbers.
 Raw Playwright reports, messages, stacks, payloads and fixture values remain
 private. The success receipt and all required cases remain unchanged.
+
+## Published Workspace survey details
+
+Workspace authors with current question-edit and survey-management grants can
+update an already published Workspace survey's title and optional description.
+The existing metadata command requires the reviewed form version and current
+metadata for a published edit. A stale version or baseline returns a conflict.
+A draft request may continue to omit the version. Revoked management authority
+removes the editing action from the catalogue and masks the command with 404.
+
+These changes update descriptive fields on the form definition and produce the
+existing metadata audit event. Readers that display the live form definition
+can see the new details. The command does not advance the question version or
+modify published fields, composed schemas, or submissions.
