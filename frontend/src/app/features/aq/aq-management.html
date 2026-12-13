@@ -11,6 +11,11 @@
     @else { <p role="status" [attr.lang]="i18n.localeTag()">{{ qrExportCopy()[message.qrExport] }}</p> }
   }
   <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">更新</button>
+  @if (eventScope(); as scope) {
+    @if (!busy() && !failed() && scope.canManage === true) {
+      <app-aq-event-details-editor [event]="scope" (saved)="load()" />
+    }
+  }
   @if (canReviewEventPublication()) {
     <section class="aq-panel" [attr.lang]="i18n.localeTag()">
       @if (eventPublicationUncertain()) {
