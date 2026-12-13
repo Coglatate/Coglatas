@@ -7,13 +7,14 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AqQrShare } from './aq-qr-share';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
 interface Publication { formVersionId?: string | null; versionNo: number; receptionOpen: boolean }
 interface QuestionVersion { id: string; versionNo: number }
 interface RotatedCode { versionNo: number; state: string }
 interface ResponseAnswer { id: string; label?: string; fieldKey: string; value?: AnswerValue; choiceLabels?: (string | null)[] }
 interface SurveyResponse { id: string; submittedAt: string; answers: ResponseAnswer[] }
-interface SurveySummary { responses: number; questions: QuestionSummary[] }
+interface SurveySummary { responses: number; questions: QuestionSummary[]; canExportAggregate: boolean }
 
 const copy = {
   en: {
@@ -44,7 +45,7 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-publication',
-  imports: [AqQrShare, AqQuestionSummaryCard, DatePipe],
+  imports: [AqQrShare, AqQuestionSummaryCard, AqWorkspaceSurveyExport, DatePipe],
   template: `
     <section class="aq-panel" [attr.aria-label]="labels().heading">
       <h3>{{ labels().heading }}</h3>
@@ -91,6 +92,9 @@ const copy = {
         @if (resultsFailed()) { <p role="alert">{{ labels().resultsFailed }}</p> }
         @if (summary(); as aggregate) {
           <p role="status">{{ labels().responseCount(aggregate.responses) }}</p>
+          @if (aggregate.canExportAggregate) {
+            <app-aq-workspace-survey-export [formId]="formId()" [versionId]="selected()" />
+          }
           @for (question of aggregate.questions; track question.fieldKey) {
             <app-aq-question-summary-card [question]="question" />
           }

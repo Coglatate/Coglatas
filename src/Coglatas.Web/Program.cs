@@ -11,6 +11,7 @@ using Coglatas.Web.Extensions;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
 using Coglatas.Web.Realtime;
+using Coglatas.Web.SurveyFeedback;
 using Coglatas.Web.Notifications;
 using Coglatas.Application.Notifications;
 using Coglatas.Web.Testing;
@@ -42,6 +43,10 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
     .AddWebServices(builder.Configuration);
+if (builder.Configuration["AQ:DurableExportBrowserFixtureRoot"] is { Length: > 0 } durableExportFixtureRoot)
+{
+    FeedbackExportTestRuntime.Add(builder.Services, builder.Environment, builder.Configuration, durableExportFixtureRoot);
+}
 if (browserSmokeResponseGateEnabled)
 {
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();

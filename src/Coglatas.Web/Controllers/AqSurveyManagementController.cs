@@ -2,6 +2,7 @@ using Coglatas.Application.Common;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.SurveyFeedback;
 using Coglatas.Web.Models;
+using Coglatas.Web.SurveyFeedback;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -18,7 +19,8 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status403Forbidden, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
-public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults) : ControllerBase
+public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
+    FeedbackExportTestRuntime? durableExports = null) : ControllerBase
 {
     [HttpPost("events/{eventId:guid}/publish")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventPublication>>(StatusCodes.Status200OK, "application/json")]
@@ -341,9 +343,9 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Respond(await workspaceResults.ReadResponsesAsync(formId, versionId, cursor, pageSize, ct));
 
     [HttpGet("forms/{formId:guid}/workspace-publication/summary")]
-    [ProducesResponseType<ApiSuccessEnvelope<FeedbackSummary>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId, CancellationToken ct) =>
-        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, ct));
+        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, durableExports is not null, ct));
 
     [HttpGet("events/{eventId:guid}/survey-campaigns")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCampaignSummary>>>(StatusCodes.Status200OK, "application/json")]

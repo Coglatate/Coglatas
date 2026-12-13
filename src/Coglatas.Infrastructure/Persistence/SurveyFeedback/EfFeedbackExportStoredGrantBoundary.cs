@@ -37,7 +37,7 @@ public sealed class EfFeedbackExportStoredGrantBoundary(AppDbContext dbContext, 
         var coordinator = new EfCreateIdempotencyCoordinator(dbContext);
         IdempotentCreateResult<SurveyFeedbackExportStoredGrant> outcome;
         var commitStarted = false;
-        PresentationFeedbackScope? stagedScope = null;
+        FeedbackExportScope? stagedScope = null;
         try
         {
             outcome = await coordinator.ExecuteGuardedAsync(intent, async cancellation =>
@@ -103,7 +103,7 @@ public sealed class EfFeedbackExportStoredGrantBoundary(AppDbContext dbContext, 
     }
 
     private async Task<bool> IsCurrentAsync(FeedbackExportExecutionKey key, SurveyFeedbackExportStoredGrant grant,
-        CancellationToken token, PresentationFeedbackScope? expectedScope = null)
+        CancellationToken token, FeedbackExportScope? expectedScope = null)
     {
         var current = await ReadAuthorizedReadyAsync(key, token);
         return current is { } authorized && (expectedScope is null || authorized.Scope == expectedScope) &&
@@ -111,7 +111,7 @@ public sealed class EfFeedbackExportStoredGrantBoundary(AppDbContext dbContext, 
                 EfFeedbackExportStoredGrantQueries.ToGrant(grant), authorized.Execution, CurrentTime());
     }
 
-    private async Task<(SurveyFeedbackExportExecution Execution, PresentationFeedbackScope Scope)?> ReadAuthorizedReadyAsync(
+    private async Task<(SurveyFeedbackExportExecution Execution, FeedbackExportScope Scope)?> ReadAuthorizedReadyAsync(
         FeedbackExportExecutionKey key, CancellationToken token)
     {
         if (!HasCurrentScope(key))
@@ -134,8 +134,9 @@ public sealed class EfFeedbackExportStoredGrantBoundary(AppDbContext dbContext, 
         var authorized = await source.ReadAsync(key, token);
         if (!authorized.IsSuccess || authorized.Value is not { Request: var request, Scope: var scope } ||
             request.Id != key.ExportRequestId || request.TenantId != key.TenantId || request.RequesterId != key.RequesterId ||
-            scope.Id != request.PresentationId || scope.TenantId != key.TenantId || scope.ResultsStopped ||
+            !scope.Matches(request) ||
             ready.PresentationId != request.PresentationId || ready.Mode != request.Mode || ready.ExpiresAtUtc != request.ExpiresAtUtc ||
+            ready.WorkspaceSurveyPublicationId != request.WorkspaceSurveyPublicationId || ready.FormVersionId != request.FormVersionId ||
             !string.Equals(ready.SourceDigest, request.SourceDigest, StringComparison.Ordinal))
             return null;
 

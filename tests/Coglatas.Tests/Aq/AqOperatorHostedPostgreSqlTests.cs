@@ -28,7 +28,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
-                await using var host = await AdmissionHost.CreateAsync(database, configurationOverrides:
+                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test",
+                    enableDurableFeedbackExports: true, configurationOverrides:
                     new Dictionary<string, string?>
                     {
                         ["AQ:EnableQuestionDraftArchival"] = "true",
@@ -209,6 +210,36 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(1, aggregate.GetProperty("responses").GetInt64());
                 Assert.Equal(1, Assert.Single(aggregate.GetProperty("questions").EnumerateArray()).GetProperty("denominator").GetInt64());
 
+                Grant("feedback.export.aggregate");
+                await db.SaveChangesAsync();
+                var exportCreate = workspacePublicationRoute + $"/exports?versionId={versionId:D}";
+                var selection = new { mode = "aggregate", columns = new[] { "questionLabel", "responseCount" } };
+                const string exportKey = "workspace-survey-aggregate-export";
+                using var requestedExport = await SendAsync(host.Client, HttpMethod.Post, exportCreate, selection, exportKey);
+                using var replayedExport = await SendAsync(host.Client, HttpMethod.Post, exportCreate, selection, exportKey);
+                Assert.Equal(HttpStatusCode.Accepted, requestedExport.StatusCode);
+                Assert.Equal(HttpStatusCode.Accepted, replayedExport.StatusCode);
+                var requestReceipt = await requestedExport.Content.ReadAsStringAsync();
+                Assert.Equal(requestReceipt, await replayedExport.Content.ReadAsStringAsync());
+                using var exportReceipt = JsonDocument.Parse(requestReceipt);
+                var exportId = exportReceipt.RootElement.GetProperty("data").GetProperty("exportRequestId").GetGuid();
+                var exportRoute = workspacePublicationRoute + $"/exports/{exportId:D}";
+                Assert.Equal("queued", (await GetAsync(host.Client, exportRoute)).GetProperty("state").GetString());
+                var ready = await WriteAsync(host.Client, HttpMethod.Post, exportRoute + "/retry", new { });
+                Assert.Equal("ready", ready.GetProperty("state").GetString());
+                Assert.Equal(1, ready.GetProperty("attemptCount").GetInt32());
+                var grant = await WriteAsync(host.Client, HttpMethod.Post, exportRoute + "/download-grants", new { },
+                    HttpStatusCode.Created, "workspace-survey-download-grant");
+                var exportContent = exportRoute + $"/download-grants/{grant.GetProperty("grantId").GetGuid():D}/content";
+                using var csv = await host.Client.GetAsync(exportContent);
+                Assert.Equal(HttpStatusCode.OK, csv.StatusCode);
+                Assert.Equal("text/csv", csv.Content.Headers.ContentType!.MediaType);
+                Assert.Equal("workspace-survey.csv", csv.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+                var csvContent = await csv.Content.ReadAsStringAsync();
+                Assert.Contains("Second question", csvContent);
+                Assert.DoesNotContain("Synthetic response", csvContent);
+                Assert.Single(await db.Set<SurveyFeedbackExportRequest>().ToArrayAsync());
+
                 await WriteAsync(host.Client, HttpMethod.Post, codeRoute,
                     new AqChangeCodeRequest(closed.GetProperty("versionNo").GetInt64(), null));
                 using (var revokedLink = await guest.GetAsync(publicRoute))
@@ -276,6 +307,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
                 using (var revokedResults = await host.Client.GetAsync(responseSummary))
                     Assert.Equal(HttpStatusCode.NotFound, revokedResults.StatusCode);
+                using (var revokedExport = await host.Client.GetAsync(exportContent))
+                    Assert.Equal(HttpStatusCode.NotFound, revokedExport.StatusCode);
                 using var outside = await host.Client.GetAsync($"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms");
                 Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
             });

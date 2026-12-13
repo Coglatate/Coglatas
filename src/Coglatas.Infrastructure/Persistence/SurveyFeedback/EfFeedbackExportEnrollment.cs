@@ -11,12 +11,11 @@ namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 public sealed class EfFeedbackExportEnrollment(AppDbContext dbContext, IClock clock, IAuditLogger audit)
     : IFeedbackExportEnrollment
 {
-    public async Task StageAsync(SurveyFeedbackExportRequest request, PresentationFeedbackScope scope, CancellationToken token)
+    public async Task StageAsync(SurveyFeedbackExportRequest request, FeedbackExportScope scope, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!dbContext.Database.IsNpgsql() || dbContext.Database.CurrentTransaction is null ||
-            dbContext.ActiveTenantId != request.TenantId || scope.TenantId != request.TenantId ||
-            scope.Id != request.PresentationId || scope.ResultsStopped)
+            dbContext.ActiveTenantId != request.TenantId || !scope.Matches(request))
             throw new InvalidOperationException("The durable export requires its authorized create transaction.");
 
         var execution = SurveyFeedbackExportExecution.Queue(request, clock.UtcNow);

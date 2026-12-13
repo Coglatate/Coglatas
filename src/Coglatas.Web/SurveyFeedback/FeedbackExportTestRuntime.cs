@@ -15,7 +15,7 @@ namespace Coglatas.Web.SurveyFeedback;
 /// </summary>
 public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedbackExportEnrollment enrollment,
     IFeedbackExportExecutionStore executions, FeedbackExportStoredGrantIssuer grants,
-    FeedbackExportStoredDelivery delivery, IFeedbackExportStoredMutationBoundary mutations)
+    FeedbackExportStoredDelivery delivery, IFeedbackExportStoredMutationBoundary mutations, FeedbackExportSessionWorkRunner work)
 {
     public Task<Result<FeedbackCsvRequestReceipt>> CreateAsync(Guid id, FeedbackCsvRequest request,
         string? key, string receiptId, CancellationToken token) =>
@@ -36,6 +36,33 @@ public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedb
 
     public Task<Result<FeedbackExportCancellationReceipt>> CancelAsync(Guid id, CancellationToken token) =>
         exports.CancelStoredAsync(id, mutations, token);
+
+    public Task<Result<FeedbackCsvRequestReceipt>> CreateWorkspaceAsync(Guid formId, Guid versionId, FeedbackCsvRequest request,
+        string key, string receiptId, CancellationToken token) =>
+        exports.RequestStoredWorkspaceAsync(formId, versionId, request, key, receiptId, enrollment, token);
+
+    public Task<Result<FeedbackCsvStatus>> WorkspaceStatusAsync(Guid formId, Guid id, CancellationToken token) =>
+        exports.WorkspaceStoredStatusAsync(formId, id, executions, token);
+
+    public async Task<Result<FeedbackCsvStatus>> RunWorkspaceAsync(Guid formId, Guid id, CancellationToken token)
+    {
+        var result = await work.RunWorkspaceAsync(formId, id, TimeSpan.FromMinutes(2), 3, token);
+        return result.IsSuccess ? await WorkspaceStatusAsync(formId, id, token) : Result<FeedbackCsvStatus>.Failure(result.ErrorDetail!);
+    }
+
+    public Task<Result<FeedbackCsvGrantResponse>> GrantWorkspaceAsync(Guid formId, Guid id, string key, string receiptId,
+        CancellationToken token) =>
+        WorkspaceRouteAsync(formId, id, execution => grants.IssueAsync(execution, key, receiptId, token), token);
+
+    public Task<Result<FeedbackCsvFile>> DownloadWorkspaceAsync(Guid formId, Guid id, Guid grantId, CancellationToken token) =>
+        WorkspaceRouteAsync(formId, id, key => delivery.DownloadAsync(key, grantId, SurveyFeedbackExportArtifactFormat.Csv, token), token);
+
+    private async Task<Result<T>> WorkspaceRouteAsync<T>(Guid formId, Guid id,
+        Func<FeedbackExportExecutionKey, Task<Result<T>>> action, CancellationToken token)
+    {
+        var key = await exports.FindWorkspaceStoredKeyAsync(formId, id, token);
+        return key.IsSuccess ? await action(key.Value!) : Result<T>.Failure(key.ErrorDetail!);
+    }
 
     private async Task<Result<T>> RouteAsync<T>(Guid id, Func<FeedbackExportExecutionKey, Task<Result<T>>> stored,
         Func<Task<Result<T>>> legacy, CancellationToken token)

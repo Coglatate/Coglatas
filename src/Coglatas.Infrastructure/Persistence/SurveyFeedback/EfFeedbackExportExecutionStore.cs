@@ -155,7 +155,8 @@ public sealed class EfFeedbackExportExecutionStore(AppDbContext dbContext, ICloc
 
         var affected = await Scoped(key).Where(row =>
                 EF.Property<long?>(row, VersionColumn) == expectedVersion &&
-                row.PresentationId == next.PresentationId && row.Mode == next.Mode &&
+                row.PresentationId == next.PresentationId && row.WorkspaceSurveyPublicationId == next.WorkspaceSurveyPublicationId &&
+                row.FormVersionId == next.FormVersionId && row.Mode == next.Mode &&
                 row.SourceDigest == next.SourceDigest && row.ExpiresAtUtc == next.ExpiresAtUtc)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(row => EF.Property<int?>(row, StateColumn), (int?)next.State)
