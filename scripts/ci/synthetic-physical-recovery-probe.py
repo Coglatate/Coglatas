@@ -51,23 +51,29 @@ def run(args: list[str], *, data: bytes | None = None, expected: int = 0,
 
 
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
-# Use the distribution's namespace launcher on Ubuntu 24.04. Do not relax the
-# host's user namespace policy or fall back to a direct application launch.
-# A private /proc and PID namespace also hide other processes' root mounts.
-APPLICATION_ISOLATION = [
-    "/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--as-pid-1",
-    "--die-with-parent", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-    "--tmpfs", "/run", "--cap-drop", "ALL", "--", "/usr/bin/setpriv",
-    "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--",
-]
+# Match the digest-pinned runtime in the repository Dockerfile.
+APPLICATION_IMAGE = "mcr.microsoft.com/dotnet/aspnet:11.0.0@sha256:bc0d6653979efba491ab3d6f589d691f96c309c3c3ef81325efa6978e7b7f242"
 
 
-def application_pid(supervisor: int) -> int:
-    # With --as-pid-1 the only direct child is the exec'd application.
-    children = Path(f"/proc/{supervisor}/task/{supervisor}/children").read_text().split()
-    if len(children) != 1 or not children[0].isdecimal():
+def application_command(web: Path, state: Path, socket_dir: Path, cid_file: Path,
+                        port: int, variables: list[str]) -> list[str]:
+    if os.getuid() == 0 or os.getgid() == 0:
         raise ProbeFailure("APPLICATION_START_FAILED")
-    return int(children[0])
+    # The Docker client runs only on the host. Pass fixture variable names,
+    # never their values or the runner environment, on the command line.
+    command = DOCKER + [
+        "run", "--rm", "--cidfile", str(cid_file), "--read-only",
+        "--user", f"{os.getuid()}:{os.getgid()}", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges", "--tmpfs", "/tmp:rw,nosuid,nodev",
+        "--publish", f"127.0.0.1:{port}:8080", "--workdir", str(web),
+    ]
+    for path, mode in ((web, ",readonly"), (socket_dir, ",readonly"), (state, "")):
+        if not path.is_absolute() or path.resolve() != path or "," in str(path):
+            raise ProbeFailure("APPLICATION_START_FAILED")
+        command.extend(["--mount", f"type=bind,source={path},target={path}{mode}"])
+    for key in variables:
+        command.extend(["--env", key])
+    return command + [APPLICATION_IMAGE, "dotnet", str(web / "bin/Release/net11.0/Coglatas.Web.dll")]
 
 
 def docker(*args: str, data: bytes | None = None) -> bytes:
@@ -175,6 +181,7 @@ class SyntheticApplication:
             self.port = reservation.getsockname()[1]
         self.origin = f"http://127.0.0.1:{self.port}"
         self.process = None
+        self.cid_file = None
         self.log = None
         self.expected_file = None
 
@@ -198,9 +205,8 @@ class SyntheticApplication:
 
     def start(self, socket_dir: Path, *, seed: bool, state: Path, phase: str) -> None:
         state.mkdir(mode=0o700, exist_ok=True)
-        environment = os.environ.copy()
-        environment.update({
-            "ASPNETCORE_ENVIRONMENT": "Test", "ASPNETCORE_URLS": self.origin,
+        fixture = {
+            "ASPNETCORE_ENVIRONMENT": "Test", "ASPNETCORE_URLS": "http://0.0.0.0:8080",
             "ConnectionStrings__DefaultConnection": f"Host={socket_dir};Database=recovery;Username=postgres",
             "DataProtection__KeysPath": str(state / "keys"),
             "FileStorage__RootPath": str(state / "files"),
@@ -213,18 +219,14 @@ class SyntheticApplication:
             "UiShell__SeedOnStartup": "false", "DemoDataset__Enabled": "false",
             "COGLATAS_DEMO_DATASET_ENABLED": "false", "BrowserSmokeSeed__Enabled": "false",
             "Logging__LogLevel__Default": "Warning", "Logging__LogLevel__Microsoft": "Warning",
-        })
-        # Prevent a retained environment from accidentally enabling another seed.
-        environment.pop("COGLATAS_BOOTSTRAP_ADMIN_EMAIL", None)
-        environment.pop("BootstrapAdmin__Email", None)
-        dll = self.root / "src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll"
+        }
+        environment = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
+        environment.update(fixture)
         self.log = (self.evidence / (phase + "-application.log")).open("wb")
-        # The pull-request-built application is untrusted. Run it in a private user and mount
-        # namespace in which the runner's root-capable Docker socket is masked and all
-        # capabilities and privilege escalation are removed. The wrapper fails closed: if
-        # the namespace cannot be created, the application does not start.
-        self.process = subprocess.Popen(APPLICATION_ISOLATION + ["dotnet", str(dll)], env=environment,
-                                        cwd=self.root / "src/Coglatas.Web", stdout=self.log, stderr=self.log)
+        self.cid_file = self.evidence / (phase + "-application.cid")
+        command = application_command(self.root / "src/Coglatas.Web", state, socket_dir,
+                                      self.cid_file, self.port, sorted(fixture))
+        self.process = subprocess.Popen(command, env=environment, stdout=self.log, stderr=self.log)
         # A bounded 90-second startup window is stricter than security runtime's
         # existing 90 x 2-second budget and Functional's 240-second setup budget.
         # This polls readiness and never retries an acceptance operation.
@@ -234,7 +236,10 @@ class SyntheticApplication:
             try:
                 status, _ = self.request("/health/ready")
                 if status == 200:
-                    mappings = Path(f"/proc/{application_pid(self.process.pid)}/maps").read_text()
+                    container = self.cid_file.read_text().strip()
+                    if not re.fullmatch(r"[a-f0-9]{64}", container):
+                        raise ProbeFailure("APPLICATION_START_FAILED")
+                    mappings = docker("exec", container, "cat", "/proc/1/maps").decode()
                     self.loaded_assemblies = {}
                     for name in ("Coglatas.Web.dll", "Coglatas.Infrastructure.dll", "Coglatas.Application.dll", "Coglatas.Domain.dll"):
                         path = self.root / "src/Coglatas.Web/bin/Release/net11.0" / name
@@ -249,12 +254,20 @@ class SyntheticApplication:
 
     def stop(self) -> None:
         if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
+            if self.cid_file and self.cid_file.exists():
+                container = self.cid_file.read_text().strip()
+                if not re.fullmatch(r"[a-f0-9]{64}", container):
+                    raise ProbeFailure("APPLICATION_START_FAILED")
+                docker("stop", "--time", "10", container)
+            else:
+                self.process.terminate()
             try:
                 self.process.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait(timeout=10)
+                if self.cid_file:
+                    raise ProbeFailure("APPLICATION_START_FAILED")
         if self.log:
             self.log.close()
 

@@ -162,25 +162,31 @@ class RecoveryProbePathBoundaryTests(unittest.TestCase):
 
 class RecoveryApplicationIsolationTests(unittest.TestCase):
     def test_application_launch_masks_docker_socket_and_drops_privileges(self) -> None:
-        wrapper = PROBE.APPLICATION_ISOLATION
-        self.assertEqual(wrapper[:4], ["/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--as-pid-1"])
-        for option, value in [("--tmpfs", "/run"), ("--proc", "/proc"), ("--cap-drop", "ALL")]:
-            self.assertEqual(wrapper[wrapper.index(option) + 1], value)
-        self.assertIn("--die-with-parent", wrapper)
-        self.assertIn("/usr/bin/setpriv", wrapper)
-        self.assertIn("--no-new-privs", wrapper)
-        self.assertIn("--inh-caps=-all", wrapper)
-        self.assertIn("--ambient-caps=-all", wrapper)
-        source = PROBE_FILE.read_text(encoding="utf-8")
-        self.assertIn('subprocess.Popen(APPLICATION_ISOLATION + ["dotnet", str(dll)]', source)
+        with patch.object(os, "getuid", return_value=1001), patch.object(os, "getgid", return_value=1002):
+            command = PROBE.application_command(Path("/work/web"), Path("/state"), Path("/postgres"),
+                                                Path("/private/cid"), 8011, ["FIXTURE"])
+        self.assertEqual(command[:3], PROBE.DOCKER + ["run"])
+        options = command[3:]
+        for option, value in [("--user", "1001:1002"), ("--cap-drop", "ALL"),
+                              ("--security-opt", "no-new-privileges"), ("--env", "FIXTURE"),
+                              ("--publish", "127.0.0.1:8011:8080")]:
+            self.assertEqual(options[options.index(option) + 1], value)
+        self.assertIn("--read-only", options)
+        self.assertIn("--rm", options)
+        self.assertEqual([options[i + 1] for i, item in enumerate(options) if item == "--mount"], [
+            "type=bind,source=/work/web,target=/work/web,readonly",
+            "type=bind,source=/postgres,target=/postgres,readonly",
+            "type=bind,source=/state,target=/state"])
+        self.assertNotIn("docker.sock", " ".join(options))
+        self.assertIn(PROBE.APPLICATION_IMAGE, (ROOT / "Dockerfile").read_text())
+        self.assertIn("subprocess.Popen(command, env=environment", PROBE_FILE.read_text())
 
-
-    def test_assembly_evidence_requires_exactly_one_application_child(self):
-        with patch.object(Path, "read_text", return_value="27 "):
-            self.assertEqual(PROBE.application_pid(12), 27)
-        for reply in ("", "27 28", "unavailable"):
-            with patch.object(Path, "read_text", return_value=reply), self.assertRaises(PROBE.ProbeFailure):
-                PROBE.application_pid(12)
+    def test_no_privileged_or_ambiguous_mount_fallback(self):
+        for uid, web in ((0, "/work/web"), (1001, "/work,other"), (1001, "web")):
+            with patch.object(os, "getuid", return_value=uid), patch.object(os, "getgid", return_value=1002):
+                with self.assertRaises(PROBE.ProbeFailure):
+                    PROBE.application_command(Path(web), Path("/state"), Path("/postgres"),
+                                              Path("/private/cid"), 8011, [])
 
 
 if __name__ == "__main__":
