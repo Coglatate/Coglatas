@@ -163,8 +163,9 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 
     [HttpGet("forms/workspace-access")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyAccess>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> WorkspaceSurveyAccess([FromQuery] Guid workspaceId, CancellationToken ct) =>
-        Respond(await service.GetWorkspaceSurveyAccessAsync(workspaceId, ct));
+    public async Task<IActionResult> WorkspaceSurveyAccess([FromQuery] Guid workspaceId, CancellationToken ct,
+        [FromQuery] bool templateManagement = false) =>
+        Respond(await service.GetWorkspaceSurveyAccessAsync(workspaceId, ct, templateManagement));
 
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]

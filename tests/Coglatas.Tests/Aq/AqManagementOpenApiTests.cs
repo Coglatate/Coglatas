@@ -124,9 +124,10 @@ public sealed class AqManagementOpenApiTests
         Assert.True(EnvelopeData(root, forms.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
         var workspaceAccess = paths.GetProperty("/api/v1/core/forms/workspace-access")
             .GetProperty("get").GetProperty("responses");
-        var accessProperty = Assert.Single(EnvelopeData(root, workspaceAccess, "200").EnumerateObject());
-        Assert.Equal("canOpenCatalogue", accessProperty.Name);
-        Assert.Equal("boolean", accessProperty.Value.GetProperty("type").GetString());
+        var accessProperties = EnvelopeData(root, workspaceAccess, "200").EnumerateObject().ToArray();
+        Assert.Equal(["canManageTenantTemplates", "canManageWorkspaceTemplates", "canOpenCatalogue"],
+            accessProperties.Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.All(accessProperties, property => Assert.Equal("boolean", property.Value.GetProperty("type").GetString()));
         var eventCreationAccess = paths.GetProperty("/api/v1/core/projects/aq-event-creation-access")
             .GetProperty("get").GetProperty("responses");
         var eventAccessProperty = Assert.Single(EnvelopeData(root, eventCreationAccess, "200").EnumerateObject());

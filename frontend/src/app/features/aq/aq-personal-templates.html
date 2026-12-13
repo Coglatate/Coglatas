@@ -2,18 +2,32 @@
   @let copy = text();
   @let workspace = workspaceId();
   @let phase = visiblePhase();
+  @let scope = libraryScope();
   <a class="back" routerLink="/aq/forms"><svg lucideArrowLeft aria-hidden="true"></svg>{{ copy.back }}</a>
   <header class="page-header">
-    <h1 id="personal-templates-title" #pageHeading tabindex="-1">{{ copy.heading }}</h1>
+    <h1 id="personal-templates-title" #pageHeading tabindex="-1">{{ scope === 'personal' ? copy.heading : copy.scopeHeading[scope] }}</h1>
     @if (phase === 'ready') {
       <div class="actions">
         <a class="coglatas-button coglatas-button--secondary"
            [routerLink]="['/workspaces', workspace, 'survey-forms', 'new']" fragment="templates">{{ copy.library }}</a>
-        <button class="coglatas-button coglatas-button--primary" type="button" [disabled]="saving() || morePending()"
-                (click)="prepare(null, newTemplate)" #newTemplate><svg lucidePlus aria-hidden="true"></svg>{{ copy.new }}</button>
+        @if (canManage()) {
+          <button class="coglatas-button coglatas-button--primary" type="button" [disabled]="saving() || morePending()"
+                  (click)="prepare(null, newTemplate)" #newTemplate><svg lucidePlus aria-hidden="true"></svg>
+            {{ scope === 'personal' ? copy.new : copy.newScoped }}
+          </button>
+        }
       </div>
     }
   </header>
+
+  @if (workspace && phase !== 'denied') {
+    <div class="actions" role="group" [attr.aria-label]="copy.scope">
+      @for (kind of libraryScopes; track kind) {
+        <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving()"
+                [attr.aria-pressed]="scope === kind" (click)="chooseScope(kind)">{{ copy.scopes[kind] }}</button>
+      }
+    </div>
+  }
 
   @if (phase !== 'denied' && notice(); as result) {
     <p class="notice" [attr.role]="result === 'published' || result === 'retired' ? 'status' : 'alert'">{{ copy[result] }}</p>
@@ -26,6 +40,7 @@
       <button class="coglatas-button coglatas-button--secondary" type="button" (click)="load()">{{ copy.retry }}</button>
     }
     @case ('ready') {
+      @if (!canManage()) { <p>{{ copy.readOnly }}</p> }
       @if (retirement(); as template) {
         <section class="panel review" aria-labelledby="retire-template-title">
           <h2 id="retire-template-title" #reviewHeading tabindex="-1">{{ copy.retire }} · {{ template.title }}</h2>
@@ -115,10 +130,12 @@
                   <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
                           [attr.aria-label]="copy.history + ' · ' + template.title" [attr.aria-expanded]="historyId() === template.id"
                           (click)="toggleHistory(template)">{{ copy.history }}</button>
-                  <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
+                  @if (canManage()) {
+                    <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
                           [attr.aria-label]="copy.update + ' · ' + template.title" (click)="prepare(template, updateTemplate)" #updateTemplate>{{ copy.update }}</button>
                   <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
                           [attr.aria-label]="copy.retire + ' · ' + template.title" (click)="reviewRetirement(template, retireTemplate)" #retireTemplate>{{ copy.retire }}</button>
+                  }
                 </div>
                 @if (historyId() === template.id) {
                   <app-aq-personal-template-history [templateId]="template.id" [currentVersionId]="template.versionId" [labels]="copy" />
@@ -127,7 +144,7 @@
             }
           </ul>
         } @else {
-          <p class="panel">{{ copy.empty }}</p>
+          <p class="panel">{{ scope === 'personal' ? copy.empty : copy.sharedEmpty }}</p>
         }
         @if (morePending()) { <p role="status">{{ copy.loading }}</p> }
         @if (moreFailed()) { <p role="alert">{{ copy.loadError }}</p> }

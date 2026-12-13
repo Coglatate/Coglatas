@@ -59,7 +59,7 @@ const copy = {
     denied: 'You don’t have permission to open forms in this workspace.',
     error: 'The forms catalogue could not be loaded.', retry: 'Try again',
     empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
-    more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage personal templates', duplicate: 'Duplicate', responses: 'Responses', revision: 'Form revision',
+    more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage templates', duplicate: 'Duplicate', responses: 'Responses', revision: 'Form revision',
     publication: 'Publication', reception: {
       awaitingLink: 'Response link pending', open: 'Accepting responses', manualStop: 'Reception closed',
       notStarted: 'Reception scheduled', windowExpired: 'Reception ended',
@@ -81,7 +81,7 @@ const copy = {
     denied: 'このワークスペースのフォームを開く権限がありません。',
     error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
     empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
-    more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: '個人テンプレートを管理', duplicate: '複製', responses: '回答', revision: 'フォームのリビジョン',
+    more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: 'テンプレートを管理', duplicate: '複製', responses: '回答', revision: 'フォームのリビジョン',
     publication: '公開管理', reception: {
       awaitingLink: '回答リンク未発行', open: '回答受付中', manualStop: '回答受付終了',
       notStarted: '回答受付予定', windowExpired: '回答受付期間終了',

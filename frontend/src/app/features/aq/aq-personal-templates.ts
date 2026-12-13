@@ -13,6 +13,12 @@ import { AqApi, Page, aqSegment } from './aq-api';
 import { AqPersonalTemplateHistory } from './aq-personal-template-history';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
+type TemplateScope = 'personal' | 'workspace' | 'tenant';
+interface TemplateAccess {
+  canOpenCatalogue: boolean;
+  canManageWorkspaceTemplates?: boolean;
+  canManageTenantTemplates?: boolean;
+}
 interface PersonalTemplate { id: string; title: string; scope: string; revision: number; versionId?: string }
 interface SourceForm { id: string; title: string; state: string }
 interface Draft { template: PersonalTemplate | null }
@@ -22,6 +28,10 @@ type Phase = 'loading' | 'denied' | 'error' | 'ready';
 const copy = {
   en: {
     back: 'Forms', heading: 'Personal templates', library: 'Browse templates', new: 'New personal template',
+    scope: 'Template scope', scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
+    scopeHeading: { workspace: 'Workspace templates', tenant: 'Tenant templates' },
+    newScoped: 'New template', sharedEmpty: 'This template library is empty.',
+    readOnly: 'You can view templates and version history here.',
     history: 'Version history', current: 'Current', historyFailed: 'Version history could not be loaded.',
     historyUnavailable: 'This template is unavailable.',
     source: 'Published survey', sourceSearch: 'Find a source survey', choose: 'Choose a survey', search: 'Search',
@@ -41,6 +51,10 @@ const copy = {
   },
   ja: {
     back: 'フォーム', heading: '個人テンプレート', library: 'テンプレートを見る', new: '個人テンプレートを作成',
+    scope: 'テンプレートの範囲', scopes: { personal: '個人', workspace: 'ワークスペース', tenant: 'テナント' },
+    scopeHeading: { workspace: 'ワークスペースのテンプレート', tenant: 'テナントのテンプレート' },
+    newScoped: 'テンプレートを作成', sharedEmpty: 'この範囲にはテンプレートがありません。',
+    readOnly: 'テンプレートと公開履歴を確認できます。',
     history: '公開履歴', current: '現在の版', historyFailed: '公開履歴を読み込めませんでした。',
     historyUnavailable: 'このテンプレートは利用できません。',
     source: '公開済みアンケート', sourceSearch: '元のアンケートを探す', choose: 'アンケートを選択', search: '検索',
@@ -87,9 +101,20 @@ export class AqPersonalTemplates {
         !tenant?.isAvailable || tenant.isPlatformScope) return null;
     const key = JSON.stringify([workspaceId, actorId, tenant.tenantId,
       this.selection.transitionRevision(), this.realtime.authorizationRevision()]);
-    return { actorId, workspaceId, key };
+    return { actorId, workspaceId, tenantId: tenant.tenantId, key };
   }, { equal: (a, b) => a?.key === b?.key });
 
+  protected readonly libraryScope = signal<TemplateScope>('personal');
+  protected readonly libraryScopes: readonly TemplateScope[] = ['personal', 'workspace', 'tenant'];
+  private readonly access = signal<TemplateAccess | null>(null);
+  protected readonly canManage = computed(() => {
+    const access = this.access();
+    switch (this.libraryScope()) {
+      case 'workspace': return access?.canManageWorkspaceTemplates === true;
+      case 'tenant': return access?.canManageTenantTemplates === true;
+      default: return access?.canOpenCatalogue === true;
+    }
+  });
   private readonly phase = signal<Phase>('loading');
   private readonly confirmedScope = signal<ReturnType<typeof this.scope>>(null);
   protected readonly visiblePhase = computed(() => {
@@ -123,6 +148,7 @@ export class AqPersonalTemplates {
       this.readGeneration++;
       this.sourceGeneration++;
       this.confirmedScope.set(null);
+      this.access.set(null);
       this.returnFocus = undefined;
       this.page.set(null);
       this.historyId.set(null);
@@ -137,10 +163,25 @@ export class AqPersonalTemplates {
     });
   }
 
+  protected chooseScope(kind: TemplateScope): void {
+    if (!this.scope() || this.saving() || kind === this.libraryScope()) return;
+    this.libraryScope.set(kind);
+    this.historyId.set(null);
+    this.cancel();
+    this.notice.set(null);
+    this.morePending.set(false);
+    this.load();
+  }
+
+  private scopeId(scope: NonNullable<ReturnType<typeof this.scope>>, kind: TemplateScope): string {
+    return kind === 'workspace' ? scope.workspaceId : kind === 'tenant' ? scope.tenantId : scope.actorId;
+  }
+
   protected load(cursor?: string): void {
     const scope = this.scope();
     if (!scope || this.saving() || this.morePending()) return;
     const read = ++this.readGeneration;
+    const kind = this.libraryScope();
     this.moreFailed.set(false);
     this.confirmedScope.set(scope);
     if (cursor) this.morePending.set(true);
@@ -148,13 +189,14 @@ export class AqPersonalTemplates {
       this.phase.set('loading');
       this.page.set(null);
     }
-    const access = cursor ? of({ canOpenCatalogue: true }) :
-      this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId });
+    const access = cursor ? of(this.access()) :
+      this.api.read<TemplateAccess>('forms/workspace-access', { workspaceId: scope.workspaceId, templateManagement: 'true' });
     access.pipe(
       switchMap(access => {
         if (scope !== this.scope() || read !== this.readGeneration || access?.canOpenCatalogue !== true) return of(null);
+        this.access.set(access);
         return this.api.read<Page<PersonalTemplate>>('survey-templates', {
-          scopeType: 'personal', scopeId: scope.actorId, ...(cursor ? { cursor } : {}),
+          scopeType: kind, scopeId: this.scopeId(scope, kind), ...(cursor ? { cursor } : {}),
         });
       }),
       takeUntilDestroyed(this.destroyRef),
@@ -166,9 +208,9 @@ export class AqPersonalTemplates {
           this.phase.set('denied');
           return;
         }
-        const personal = { ...page, items: page.items.filter(template =>
-          template.scope === 'personal' && Number.isSafeInteger(template.revision) && template.revision > 0) };
-        this.page.set(append(personal, cursor ? this.page() : null));
+        const scoped = { ...page, items: page.items.filter(template =>
+          template.scope === kind && Number.isSafeInteger(template.revision) && template.revision > 0) };
+        this.page.set(append(scoped, cursor ? this.page() : null));
         this.phase.set('ready');
       },
       error: error => {
@@ -188,7 +230,7 @@ export class AqPersonalTemplates {
   }
 
   protected prepare(template: PersonalTemplate | null, trigger: HTMLElement): void {
-    if (!this.canReview(template)) return;
+    if (!this.canManage() || !this.canReview(template)) return;
     this.resetSource();
     this.historyId.set(null);
     this.retirement.set(null);
@@ -200,7 +242,7 @@ export class AqPersonalTemplates {
   }
 
   protected reviewRetirement(template: PersonalTemplate, trigger: HTMLElement): void {
-    if (!this.canReview(template)) return;
+    if (!this.canManage() || !this.canReview(template)) return;
     this.draft.set(null);
     this.historyId.set(null);
     this.resetSource();
@@ -271,19 +313,19 @@ export class AqPersonalTemplates {
     const source = this.reviewed();
     const title = this.title().trim();
     if (!scope || !draft || !source || source.form.id !== this.sourceForm()?.id ||
-        !title || title.length > 200 || !this.canReview(draft.template)) return;
+        !title || title.length > 200 || !this.canManage() || !this.canReview(draft.template)) return;
     const template = draft.template;
     this.mutate(template ? 'survey-templates/' + aqSegment(template.id) + '/versions' : 'survey-templates', {
       expectedRevision: template?.revision ?? 0,
       source: { formId: source.form.id, versionId: source.version.id },
       title,
-      ...(template ? {} : { owner: { scopeType: 'personal', scopeId: scope.actorId } }),
+      ...(template ? {} : { owner: { scopeType: this.libraryScope(), scopeId: this.scopeId(scope, this.libraryScope()) } }),
     }, 'published', template?.id);
   }
 
   protected retire(): void {
     const template = this.retirement();
-    if (!template || !this.canReview(template)) return;
+    if (!template || !this.canManage() || !this.canReview(template)) return;
     this.mutate('survey-templates/' + aqSegment(template.id) + '/retire',
       { expectedRevision: template.revision }, 'retired', template.id);
   }
@@ -291,6 +333,7 @@ export class AqPersonalTemplates {
   private mutate(path: string, payload: object, success: 'published' | 'retired', expectedId?: string): void {
     const scope = this.scope();
     if (!scope) return;
+    const kind = this.libraryScope();
     this.saving.set(true);
     this.notice.set(null);
     const finish = (message: Message) => {
@@ -305,7 +348,7 @@ export class AqPersonalTemplates {
       }, { injector: this.injector });
     };
     this.api.command<PersonalTemplate>('POST', path, payload).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: result => finish(result?.scope === 'personal' && result.id && (!expectedId || result.id === expectedId)
+      next: result => finish(result?.scope === kind && result.id && (!expectedId || result.id === expectedId)
         ? success : 'uncertain'),
       error: error => {
         const { httpStatus } = normalizeApiError(error);

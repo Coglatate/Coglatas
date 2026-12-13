@@ -85,7 +85,9 @@ public sealed record AqCreateFormRequest(AqFormOwnerRequest? Owner, string Purpo
 public sealed record AqUpdateWorkspaceSurveyMetadataRequest(
     string ExpectedTitle, string? ExpectedDescription, string Title, string? Description, long? ExpectedVersionNo = null);
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
-public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue);
+public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageWorkspaceTemplates = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageTenantTemplates = false);
 public sealed record AqWorkspaceCataloguePublication(Guid FormId, bool HasActivePublicCode, WorkspaceSurveyReceptionState Reception);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
