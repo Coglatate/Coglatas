@@ -325,6 +325,41 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it.each([
+    { label: 'empty completion', response: EMPTY },
+    { label: 'empty blob', response: of(new Blob([], { type: 'text/csv' })) },
+  ])('allows an explicit download retry after $label', async ({ response }) => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === label);
+      download.mockReturnValueOnce(response);
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(root.querySelector('[role="alert"]')).not.toBeNull();
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(linkClick).not.toHaveBeenCalled();
+
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(download).toHaveBeenCalledTimes(2);
+      expect(command.mock.calls.filter(([, path]) => path.endsWith('/feedback-export'))).toHaveLength(1);
+      expect(linkClick).toHaveBeenCalledTimes(1);
+    } finally {
+      linkClick.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
   it.each([0, 408, 429, 503])('retries an unconfirmed export creation with its original key and columns after HTTP %s', async status => {
     summaryMode = 'empty';
     exportCapabilities = { exportAggregate: true, exportDetail: true };
