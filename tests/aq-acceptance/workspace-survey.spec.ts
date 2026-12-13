@@ -55,15 +55,13 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   checkpoint('open-forms');
   await page.getByTestId('mobile-nav-toggle').click();
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
-  await page.getByTestId('aq-open-events').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
-  await page.getByTestId('aq-open-catalogue').click();
 
   checkpoint('create-survey');
   const draftTitle = 'Synthetic Workshop ' + randomUUID();
   const title = draftTitle + ' revised';
   const instructions = 'Select one activity.';
-  await page.getByRole('link', { name: '新しいアンケート', exact: true }).click();
+  await page.getByTestId('aq-create-form').click();
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(draftTitle);
   const creatingForm = responseFor(page, 'POST', forms);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
