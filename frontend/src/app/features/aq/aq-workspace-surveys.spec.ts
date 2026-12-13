@@ -76,8 +76,11 @@ describe('AQ workspace survey forms', () => {
   });
 
   it('loads a direct editor URL by its exact scoped ID without paging over the catalogue', () => {
-    const read = vi.fn().mockImplementation((request: string) => request.endsWith('question-draft')
-      ? of({ revision: 0, questions: [] }) : of({ id: 'selected', title: 'Selected form', versionNo: 1 }));
+    const read = vi.fn().mockImplementation((request: string) => {
+      if (request.endsWith('/question-draft')) return of({ revision: 0, questions: [] });
+      if (request.endsWith('/versions')) return of({ items: [] });
+      return of({ id: 'selected', title: 'Selected form', versionNo: 1 });
+    });
     const fixture = render(read, undefined, undefined, 'edit', 'selected');
     expect(read.mock.calls[0]).toEqual(['workspaces/workspace/survey-forms/selected']);
     expect(fixture.nativeElement.querySelector('app-aq-workspace-draft-editor')).not.toBeNull();
