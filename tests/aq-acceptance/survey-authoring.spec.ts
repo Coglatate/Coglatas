@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
@@ -718,7 +719,30 @@ test('creates independent Workspace drafts from the standard template version', 
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
 });
 
-test('publishes an Event Survey and receives an independent response through the first-use UI', async ({ page, browser }) => {
+async function openTenantGrantAdministration(page: Page) {
+  await page.goto('/app/account');
+  await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+}
+
+async function issueWorkspaceCapability(page: Page, userId: string, workspaceId: string, capabilityKey: string) {
+  await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
+  await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capabilityKey);
+  await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspaceId);
+  await page.getByRole('button', { name: '付与内容を確認' }).click();
+  const issuance = observe(page, 'POST', '/api/tenant/capability-grants');
+  const reconnecting = observe(page, 'POST', '/hubs/app/negotiate');
+  await page.getByRole('button', { name: '権限を付与', exact: true }).click();
+  const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
+    await issuance, 200);
+  expect(grant).toMatchObject({ subjectUserId: userId, scopeId: workspaceId, capabilityKey });
+  expect((await reconnecting).status()).toBe(200);
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  return grant.id;
+}
+
+test('publishes an Event Survey, exports its results and closes reception through the first-use UI', async ({ page, browser }) => {
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -726,7 +750,12 @@ test('publishes an Event Survey and receives an independent response through the
   await page.goto('/app/login');
   await page.getByTestId('login-email').fill(email);
   await page.getByTestId('login-password').fill(password);
+  const login = observe(page, 'POST', '/api/auth/login');
   await page.getByTestId('login-submit').click();
+  const signedIn = await login;
+  expect(signedIn.status()).toBe(200);
+  const { userId } = await signedIn.json() as { userId: string };
+  expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
 
   const workspaceName = `AQ first-use Workspace ${randomUUID()}`;
   await page.getByTestId('create-workspace-action').click();
@@ -917,6 +946,58 @@ test('publishes an Event Survey and receives an independent response through the
     const submission = observe(audience, 'POST', `/api/v1/public/surveys/${code}/submissions`);
     await audience.getByRole('button', { name: '送信', exact: true }).click();
     expect(await readData<{ accepted: boolean }>(await submission, 201)).toMatchObject({ accepted: true });
+
+    await openTenantGrantAdministration(page);
+    const readGrantId = await issueWorkspaceCapability(page, userId, workspace.id, 'feedback.read.managed');
+    await issueWorkspaceCapability(page, userId, workspace.id, 'feedback.export.aggregate');
+
+    const feedbackUrl = `/app/aq/feedback/${presentation.id}`;
+    const feedbackPath = `${core}/presentations/${presentation.id}`;
+    const summaryRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
+    await page.goto(feedbackUrl);
+    expect(await readData<{ responses: number }>(await summaryRead, 200)).toMatchObject({ responses: 1 });
+    await expect(page.locator('.aq-response-total')).toHaveText('回答数 1');
+    const responseRow = page.getByRole('listitem').filter({ has: page.locator('time') });
+    await expect(responseRow).toContainText('Choose a workshop');
+    await expect(responseRow).toContainText('Engineering');
+
+    const exportRequest = observe(page, 'POST', feedbackPath + '/feedback-export');
+    await page.getByRole('button', { name: '集計を準備', exact: true }).click();
+    expect((await exportRequest).status()).toBe(202);
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'CSVを確認・保存', exact: true }).click();
+    const csv = await downloading;
+    expect(csv.suggestedFilename()).toBe('presentation-feedback.csv');
+    expect(await csv.failure()).toBeNull();
+    expect(await readFile(await csv.path(), 'utf8')).toContain('Choose a workshop');
+    await csv.delete();
+
+    await page.goto(managementUrl);
+    const closing = observe(page, 'PATCH', eventPath + '/feedback-settings');
+    await page.getByRole('checkbox', { name: '回答受付を停止', exact: true }).check();
+    const closed = await closing;
+    expect(closed.status()).toBe(200);
+    expect(closed.request().postDataJSON()).toMatchObject({ receptionStopped: true });
+    await audience.reload();
+    await expect(audience.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
+    await expect(audience.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
+
+    await openTenantGrantAdministration(page);
+    const grantRow = page.getByRole('listitem').filter({ hasText: 'feedback.read.managed' })
+      .filter({ hasText: workspaceName });
+    await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
+    const revocation = observe(page, 'POST', `/api/tenant/capability-grants/${readGrantId}/revoke`);
+    const authorityReconnect = observe(page, 'POST', '/hubs/app/negotiate');
+    await page.getByRole('button', { name: '取り消しを確定' }).click();
+    expect((await revocation).status()).toBe(200);
+    expect((await authorityReconnect).status()).toBe(200);
+    await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+    const denied = observe(page, 'GET', feedbackPath + '/feedback-summary');
+    await page.goto(feedbackUrl);
+    expect((await denied).status()).toBe(404);
+    await expect(page.getByText('フィードバックを表示できません。', { exact: true })).toBeVisible();
+    await expect(page.locator('.aq-response-total')).toHaveCount(0);
+
   } finally {
     await guest.close();
   }

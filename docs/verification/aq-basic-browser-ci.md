@@ -10,9 +10,10 @@ No new production seed or endpoint is introduced.
 The fixed manifest runs ten cases in Chromium and WebKit mobile
 viewport projects (20 executions): four authoring/QR/template cases, one
 signed-in case covering Workspace, Project and Event setup, Survey
-publication, QR distribution and a response from an independent browser
-session, one Tenant grant administration case, three guest/receipt cases
-and one protected feedback reconnect case. The cross-Tenant authoring case uses a distinct multi-Tenant
+publication, QR distribution, a response from an independent browser
+session, results, CSV, reception closure and authorization revocation, one
+Tenant grant administration case, three guest/receipt cases and one
+protected feedback reconnect case. The cross-Tenant authoring case uses a distinct multi-Tenant
 fixture;
 it is not deleted or weakened, and this single-Tenant lane does not claim it.
 Durable Export and public conditional branching remain outside this lane.

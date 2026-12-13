@@ -7,7 +7,7 @@ export const suites = Object.freeze({
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
-    'publishes an Event Survey and receives an independent response through the first-use UI',
+    'publishes an Event Survey, exports its results and closes reception through the first-use UI',
     'issues and revokes Workspace survey access through Tenant grant administration',
   ]),
   public: Object.freeze([
