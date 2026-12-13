@@ -24,6 +24,20 @@
     <label [hidden]="mode() !== 'responses'">{{ text().order }}
       <select #order><option value="newest">{{ text().newest }}</option><option value="oldest">{{ text().oldest }}</option></select>
       </label>
+    @if (mode() === 'responses' && questions().length) {
+      <label>{{ text().question }}
+        <select [value]="questionKey()" (change)="questionKey.set($any($event.target).value)">
+          <option value="">{{ text().allQuestions }}</option>
+          @for (question of questions(); track question.fieldKey) {
+            <option [value]="question.fieldKey">{{ question.label }}</option>
+          }
+        </select>
+      </label>
+    }
+    @if (questionsFailed()) {
+      <span role="alert">{{ text().error }}</span>
+      <button type="button" (click)="loadQuestions()">{{ text().retry }}</button>
+    }
     <button type="submit" [disabled]="mode() === 'analytics' && !selected()">{{ text().apply }}</button>
     <button type="reset" (click)="clear()">{{ text().clear }}</button>
   </form>
