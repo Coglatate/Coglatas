@@ -15,7 +15,8 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
     private const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
-    internal const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
+    private const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
+    internal const string WorkspaceSurveyVersion = "aq-workspace-surveys-v15";
     private const string TestPublicationBindingVersion = "aq-test-publication-binding-v13";
     private const string ExportArtifactReservationVersion = "aq-export-artifact-reservations-v12";
     private const string ReceptionStopIntentVersion = "aq-reception-stop-intents-v10";
@@ -62,6 +63,11 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string StoredExportGrantMigration = "20261210100000_AddInactiveSurveyFeedbackExportStoredGrants";
     private static readonly AqTable StoredExportGrantTable =
         new("survey_feedback_export_stored_grants", StoredExportGrantMigration, ["survey_feedback_export_requests"], []);
+    private const string WorkspaceSurveyMigration = "20261213080327_AddWorkspaceSurveyPublication";
+    private const string WorkspaceEntryMigration = "20261213081514_BindWorkspaceSurveyPublicEntry";
+    private const string WorkspaceExportMigration = "20261213083701_ScopeDurableExportToWorkspaceSurvey";
+    private static readonly AqTable WorkspaceSurveyTable =
+        new("workspace_survey_publications", WorkspaceSurveyMigration, ["form_versions"], []);
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -365,6 +371,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Append(new Relation(StoredExportGrantTable.Name, "r", "uuid"));
         }
 
+        if (migrations.Contains(WorkspaceSurveyMigration))
+        {
+            Assert.Equal(StoredExportGrantVersion, version);
+            version = WorkspaceSurveyVersion;
+            expected = expected.Append(new Relation(WorkspaceSurveyTable.Name, "r", "uuid"));
+        }
+
         // Federation is independent of the AQ catalogue progression. Keep the
         // AQ version and its source/policy expectations intact across both
         // fresh migration order and upgrades of an existing AQ database.
@@ -405,10 +418,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
         var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion or
-            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion;
+            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion or WorkspaceSurveyVersion;
+        var hasWorkspaceEntry = string.CompareOrdinal(catalogue.LatestMigration, WorkspaceEntryMigration) >= 0;
+        var hasWorkspaceExport = string.CompareOrdinal(catalogue.LatestMigration, WorkspaceExportMigration) >= 0;
         AqTable[] tables = catalogue.Version switch
         {
-            StoredExportGrantVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+            StoredExportGrantVersion or WorkspaceSurveyVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
                 .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
                 ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, ExportArtifactReservationTable,
                 TestPublicationBindingTable, StoredExportGrantTable],
@@ -439,6 +454,8 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             FeedbackVersion => [.. FoundationTables, .. FeedbackTables],
             _ => FoundationTables
         };
+        if (catalogue.Version == WorkspaceSurveyVersion)
+            tables = [.. tables, WorkspaceSurveyTable];
         var sources = new List<AqSource>();
         foreach (var table in tables)
         {
@@ -457,9 +474,15 @@ internal static class SecurityArchitectureRlsRelationCatalogue
                     WHERE ca.attname = 'TenantId' AND pa.attname = 'TenantId')
                 ORDER BY 1
                 """, reader => reader.GetString(0), ("table", table.Name));
-            var expected = hasFeedback && table.Name == "form_field_definitions"
-                ? table with { TenantParents = [table.Name, .. table.TenantParents] }
-                : table;
+            var expected = table.Name switch
+            {
+                "form_field_definitions" when hasFeedback => table with { TenantParents = [table.Name, .. table.TenantParents] },
+                "form_submissions" or "submission_idempotency" or "survey_public_codes" when hasWorkspaceEntry =>
+                    table with { TenantParents = [.. table.TenantParents, WorkspaceSurveyTable.Name] },
+                "survey_feedback_export_requests" when hasWorkspaceExport =>
+                    table with { TenantParents = ["form_versions", .. table.TenantParents, WorkspaceSurveyTable.Name] },
+                _ => table
+            };
             Assert.Equal(expected.TenantParents, tenantParents);
             var native = await SecurityArchitectureRlsSchemaIdentity.CaptureAsync(database, table.Name);
             if (table.SourceBlockedOperations.Length != 0)
