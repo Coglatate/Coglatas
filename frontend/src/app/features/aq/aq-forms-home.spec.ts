@@ -61,7 +61,7 @@ describe('AQ Forms home', () => {
   });
 
   it('filters on the server and carries the applied filters into subsequent pages', () => {
-    const result = { id: 'survey-b', title: 'Published study', state: 'published' };
+    const result = { id: 'survey-b', title: 'Published study', state: 'published', createdByCurrentActor: true, createdAtUtc: '2026-11-04T10:00:00Z' };
     const next = { id: 'survey-c', title: 'Another study', state: 'published' };
     const api = vi.fn()
       .mockReturnValueOnce(of({ items: [form] }))
@@ -74,18 +74,23 @@ describe('AQ Forms home', () => {
     const state = root.querySelectorAll<HTMLSelectElement>('select')[1];
     state.value = 'published';
     state.dispatchEvent(new Event('change'));
+    const creator = root.querySelectorAll<HTMLSelectElement>('select')[2];
+    creator.value = 'me';
+    creator.dispatchEvent(new Event('change'));
     root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     fixture.detectChanges();
-    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { search: 'study', state: 'published' });
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { search: 'study', state: 'published', createdByMe: 'true' });
     expect(root.textContent).not.toContain('One study');
     const loadMore = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('Load more forms'));
     loadMore!.click();
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith(
-      'workspaces/workspace-a/survey-forms', { search: 'study', state: 'published', cursor: 'next-page' },
+      'workspaces/workspace-a/survey-forms', { search: 'study', state: 'published', createdByMe: 'true', cursor: 'next-page' },
     );
     expect(root.textContent).toContain('Published study');
     expect(root.textContent).toContain('Another study');
+    expect(root.querySelector('.forms-item time')?.getAttribute('datetime')).toBe(result.createdAtUtc);
+    expect(root.querySelector('.forms-item-meta')?.textContent).toContain('Created by me');
   });
 
   it('restores the saved layout and sorts the loaded results without changing server filters', () => {

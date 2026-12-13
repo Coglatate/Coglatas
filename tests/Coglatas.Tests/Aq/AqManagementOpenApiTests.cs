@@ -101,11 +101,22 @@ public sealed class AqManagementOpenApiTests
         var eventAccessProperty = Assert.Single(EnvelopeData(root, eventCreationAccess, "200").EnumerateObject());
         Assert.Equal("canCreateEvent", eventAccessProperty.Name);
         Assert.Equal("boolean", eventAccessProperty.Value.GetProperty("type").GetString());
-        var workspaceForms = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms")
-            .GetProperty("get").GetProperty("responses");
+        var workspaceCatalogue = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms").GetProperty("get");
+        var createdByMe = Assert.Single(workspaceCatalogue.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.GetProperty("name").GetString() == "createdByMe");
+        Assert.Equal("query", createdByMe.GetProperty("in").GetString());
+        var creatorFilterType = createdByMe.GetProperty("schema").GetProperty("type");
+        if (creatorFilterType.ValueKind == JsonValueKind.Array)
+            Assert.Contains(creatorFilterType.EnumerateArray(), item => item.GetString() == "boolean");
+        else
+            Assert.Equal("boolean", creatorFilterType.GetString());
+        var workspaceForms = workspaceCatalogue.GetProperty("responses");
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canReadHistory", out _));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("createdByCurrentActor", out _));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("createdAtUtc", out _));
+        Assert.False(workspaceForm.GetProperty("properties").TryGetProperty("createdByUserId", out _));
         var workspaceFormDetail = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}")
             .GetProperty("get").GetProperty("responses");
         var detailProperties = EnvelopeData(root, workspaceFormDetail, "200");

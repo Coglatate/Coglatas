@@ -84,7 +84,9 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPublishFirstVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanReadHistory = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEditPublishedMetadata = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanEditPublishedMetadata = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CreatedByCurrentActor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAtUtc = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);
