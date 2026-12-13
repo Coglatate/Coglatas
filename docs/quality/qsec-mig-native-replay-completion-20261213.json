@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "status": "HOSTED_LINT_RECONCILED_HISTORICAL_PRODUCT_REPLAY_COMPLETE_CURRENT_REPLAY_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-13",
+  "sourceSha": "a016b4b75cbf3fb2721011ad8b4a0c7360faa632",
+  "treeSha": "ba305ee67ab8c1e8536662782894463f23713e58",
+  "baseSha": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+  "lint": {
+    "source": "hosted job log RULE-DEBT rows; native archives not independently downloaded in this review",
+    "candidate": {
+      "runId": 48995995616,
+      "jobId": 150701205797,
+      "artifactId": 16625363759,
+      "archiveSha256Reported": "efea42927214e2427be0b550f08775f5058ddaf7f7dff9fc90253a8a38d8efdd",
+      "eslintFindings": 95012,
+      "stylelintFindings": 3036,
+      "overCeilingRules": 133
+    },
+    "main": {
+      "runId": 48995995597,
+      "jobId": 150701205991,
+      "artifactId": 16625234920,
+      "archiveSha256Reported": "296fb6456056d6a4a8212dba71a870c446f2955ae8375ae81f27f2913173596f",
+      "eslintFindings": 95114,
+      "stylelintFindings": 3485,
+      "overCeilingRules": 170
+    },
+    "ruleUnion": 200,
+    "candidateRows": 185,
+    "missingCandidateRowsHaveZeroCeiling": true,
+    "sharedRuleIncreases": [],
+    "sharedCeilingMismatches": [],
+    "candidateOnlyRules": [],
+    "arithmeticMismatches": 0,
+    "previousCandidate": {
+      "eslintFindings": 95016,
+      "stylelintFindings": 3036,
+      "overCeilingRules": 135
+    },
+    "observedCorrections": {
+      "@typescript-eslint/prefer-regexp-exec": {
+        "main": 18,
+        "candidate": 15,
+        "ceiling": 15
+      },
+      "no-redeclare": {
+        "main": 1,
+        "candidateRow": "ABSENT",
+        "ceiling": 0
+      }
+    },
+    "absoluteLint": "FAIL"
+  },
+  "qualification": {
+    "runId": 48995995597,
+    "jobsPassed": 7,
+    "jobsFailed": 1,
+    "angularTestsPassed": 2650,
+    "sdkControl": "SUCCESS",
+    "sdkInventoryArtifactId": 16626226207,
+    "actualPrivateProductReview": "NOT_EVALUATED",
+    "actionsStaticAnalysisRunId": 48995995617,
+    "legacyNameGuardRunId": 48995995601
+  },
+  "historicalReplay": {
+    "runId": 48992703963,
+    "sourceSha": "dda85681250a27b506db82675c32d2444fb292a7",
+    "baseSha": "13fbd61d8d4d6710558bbcabad7f38b7901c316d",
+    "windows": {
+      "jobId": 150690687028,
+      "status": "SUCCESS",
+      "testsPassed": 161,
+      "artifactId": 16625145695,
+      "reportedArchiveSha256": "af69b2306e932770b6994534593e9e3bc5b17a92bcb5f5c5b85e6d5d3b3a3428"
+    },
+    "linux": {
+      "jobId": 150692981066,
+      "status": "SUCCESS",
+      "backendTestsPassed": 5072,
+      "angularTestsPassed": 2650,
+      "dotnetArtifactId": 16626382575,
+      "reportedDotnetArchiveSha256": "1df254c168fc37068274835ab68d652c3f6a0cad7f197a9a63d09b9b44c7001a",
+      "productEvidenceArtifactId": 16627145463,
+      "reportedProductArchiveSha256": "a02ed025bffd8c9ef8ef02d9e006f43c171ed36164c6b0a3d66120ec9d103eb2"
+    },
+    "nativeArchivesIndependentlyVerified": false,
+    "coverageRatios": "NOT_EVALUATED",
+    "currentHeadQualification": false
+  },
+  "nextReplay": {
+    "comparisonBase": "a84edc9174300b1880b90af8765a36bac9dd89fb",
+    "reason": "Current Main reconciliation; preserve complete product cohort, source identity checks and path-triggered trusted branch replay; change fixed comparison SHA only."
+  },
+  "pythonProductCoverageTarget": false,
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO"
+}
