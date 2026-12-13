@@ -247,7 +247,7 @@ interface CommonRolloutReview {
   targets: { targetId: string; presentationTitle: string; targetVersionNo: number;
     currentCommonVersionId: string; currentCommonVersionNo: number }[];
 }
-interface FormSummary { id: string; title: string; versionNo: number }
+interface FormSummary { id: string; title: string; versionNo: number; description?: string }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 type CustomDraftTheme = AqSurveyTheme & { mode: 'light' | 'dark' };
@@ -514,12 +514,18 @@ export class AqManagement {
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly formTitle = signal('');
+  protected readonly formDescription = signal('');
+  protected readonly formDescriptionLimit = maximumAqDescriptionLength;
+  protected get formDescriptionLabel() {
+    return this.i18n.locale() === 'ja' ? '説明（任意）' : 'Description (optional)';
+  }
   protected readonly presentationFeedbackTemplate = AQ_PRESENTATION_FEEDBACK_TEMPLATE;
   protected readonly standardTemplateVersion = signal('');
   protected readonly copyFormTitle = signal<string | null>(null);
   protected readonly loadedCommonVersionId = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
   protected readonly formId = signal('');
+  protected readonly selectedFormDescription = computed(() => this.forms.items().find(form => form.id === this.formId())?.description);
   protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');
   protected readonly targetPresentation = signal('');
   protected readonly commonVersion = signal('');
@@ -970,6 +976,9 @@ export class AqManagement {
     this.data.set(null);
     this.busy.set(false);
     this.projectId.set('');
+    this.formTitle.set('');
+    this.formDescription.set('');
+    this.standardTemplateVersion.set('');
     this.preview.set(null);
     this.programCode.set('');
     this.clearPresentationSearch();
@@ -1588,13 +1597,16 @@ export class AqManagement {
     const title = this.formTitle().trim();
     const scopeId = this.projectId();
     const template = this.standardTemplateVersion();
-    if (!title || !scopeId) return;
-    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', surveyFormCreateBody('project', scopeId, title, template)), '共通フォームを追加しました。', created => {
+    const description = this.formDescription().trim();
+    if (!title || !scopeId || description.length > this.formDescriptionLimit) return;
+    const request = surveyFormCreateBody('project', scopeId, title, template, description);
+    this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', request), '共通フォームを追加しました。', created => {
       this.formTitle.set('');
+      this.formDescription.set('');
       this.standardTemplateVersion.set('');
       if (template) {
         this.forms.replace({
-          items: [...this.forms.items().filter(form => form.id !== created.id), { id: created.id, title, versionNo: created.versionNo }],
+          items: [...this.forms.items().filter(form => form.id !== created.id), { id: created.id, title, versionNo: created.versionNo, description: request.description }],
           nextCursor: this.forms.nextCursor(),
         });
       }

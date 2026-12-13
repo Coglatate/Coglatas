@@ -195,12 +195,15 @@ describe('AqManagement workspace navigation', () => {
     const title = form.querySelector('input')!;
     title.value = ' Independent survey ';
     title.dispatchEvent(new Event('input'));
+    const description = form.querySelector('textarea')!;
+    description.value = 'Synthetic common form instructions';
+    description.dispatchEvent(new Event('input'));
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     harness.detectChanges();
 
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
       owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Independent survey',
-      standardTemplateVersion: 'presentation-feedback-v1',
+      standardTemplateVersion: 'presentation-feedback-v1', description: 'Synthetic common form instructions',
     });
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('instantiated');
     expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
