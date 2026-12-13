@@ -1504,9 +1504,9 @@ describe('Workspace saved branch preview context', () => {
       return control;
     };
     const button = root.querySelector('button')!;
-    const expectCondition = (fieldKey: string, comparison: string, operand: number) => {
+    const expectCondition = (fieldKey: string, comparison: string, decimal: string) => {
       expect(save).toHaveBeenLastCalledWith([{ fieldKey, transitions: [{
-        condition: { kind: 'comparison', fieldKey, comparison, operand },
+        condition: { kind: 'comparison', fieldKey, comparison, operand: { decimal } },
         destination: { kind: 'complete' },
       }] }]);
     };
@@ -1517,17 +1517,20 @@ describe('Workspace saved branch preview context', () => {
     expect(comparisons).toEqual(['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast']);
     expect(root.querySelectorAll('select')[1].options[5].textContent).toBe('以上');
     choose(1, 'atLeast');
-    for (const invalid of ['Infinity', '1,5', '9007199254740992', '0.10000000000000001', '0.' + '0'.repeat(28) + '1']) {
+    for (const invalid of ['Infinity', '1,5', '79228162514264337593543950336', '0.' + '0'.repeat(28) + '1']) {
       expect(enter(invalid).getAttribute('aria-invalid')).toBe('true');
       expect(button.disabled).toBe(true);
     }
     expect(save).not.toHaveBeenCalled();
     enter('-12.125');
     button.click();
-    expectCondition('number', 'atLeast', -12.125);
+    expectCondition('number', 'atLeast', '-12.125');
+    enter('9007199254740993.000000000001');
+    button.click();
+    expectCondition('number', 'atLeast', '9007199254740993.000000000001');
     enter('0.' + '0'.repeat(27) + '1');
     button.click();
-    expectCondition('number', 'atLeast', 1e-28);
+    expectCondition('number', 'atLeast', '0.' + '0'.repeat(27) + '1');
 
     choose(0, 'rating');
     expect(root.querySelectorAll('select')[1].value).toBe('equal');
@@ -1536,12 +1539,12 @@ describe('Workspace saved branch preview context', () => {
       choose(1, comparison);
       enter('3');
       button.click();
-      expectCondition('rating', comparison, 3);
+      expectCondition('rating', comparison, '3');
     }
     choose(1, 'greaterThan');
     enter('2.5');
     button.click();
-    expectCondition('rating', 'greaterThan', 2.5);
+    expectCondition('rating', 'greaterThan', '2.5');
     fixture.componentRef.setInput('revision', 5);
     fixture.detectChanges();
     expect(root.querySelector('select')!.value).toBe('');

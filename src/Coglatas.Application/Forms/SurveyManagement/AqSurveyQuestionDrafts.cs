@@ -111,7 +111,8 @@ public sealed partial class AqSurveyManagementService
                 }
             }
             if (request.Branch is { } branch)
-                draft.ReplaceQuestionsAndBranchRules(fields, sections, branch.Rules);
+                draft.ReplaceQuestionsAndBranchRules(fields, sections, branch.Rules is { } rules
+                    ? AqDraftBranchDecimals.ToDomain(rules) : null);
             else if (customTheme is not null)
                 draft.ReplaceQuestionsAndCustomTheme(fields, sections, customTheme);
             else if (request.Appearance is not null)
@@ -293,7 +294,7 @@ public sealed partial class AqSurveyManagementService
                     question.VersionNo);
             }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null,
             draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null,
-            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(rules) : null,
+            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(AqDraftBranchDecimals.ToWire(rules)) : null,
             draft.ReadCustomTheme() is { } theme ? new AqCustomDraftTheme(theme.Background.ToString(), theme.Text.ToString(),
                 theme.ActionBackground.ToString(), theme.ActionText.ToString(), Wire(theme.Mode), Wire(theme.Font),
                 Wire(theme.Radius), Wire(theme.Spacing)) : null);

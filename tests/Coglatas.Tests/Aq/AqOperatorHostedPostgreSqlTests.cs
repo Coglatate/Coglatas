@@ -878,6 +878,34 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 draft.FormDefinitionId == formId && draft.ArchivedAtUtc != null);
             Assert.Equal(beforeArchive.QuestionsJson, archived.QuestionsJson);
             Assert.Equal("first", Assert.Single(archived.ReadBranchRules()!.Value.EnumerateArray()).GetProperty("fieldKey").GetString());
+
+            // Legacy numeric JSON retains its exact value on draft load and after a browser round trip.
+            var numericFields = new[] { fields[0] with { Type = "number" }, fields[1] };
+            using var numericRule = JsonDocument.Parse("""
+                [{"fieldKey":"first","transitions":[
+                  {"condition":{"kind":"comparison","fieldKey":"first","comparison":"atLeast","operand":9007199254740993.000000001},
+                   "destination":{"kind":"complete"}}
+                ]}]
+                """);
+            await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(0, numericFields, Branch: new(numericRule.RootElement)));
+            var numericRead = await GetAsync(host.Client, draftRoute);
+            var browserRules = numericRead.GetProperty("branch").GetProperty("rules");
+            Assert.Equal("9007199254740993.000000001", browserRules[0].GetProperty("transitions")[0]
+                .GetProperty("condition").GetProperty("operand").GetProperty("decimal").GetString());
+            var numericRevision = numericRead.GetProperty("revision").GetInt64();
+            var resaved = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
+                new AqReplaceQuestionDraftRequest(numericRevision, numericFields, Branch: new(browserRules)));
+            Assert.Equal(numericRevision, resaved.GetProperty("revision").GetInt64());
+
+            var atThreshold = await WriteAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
+                new AqBranchPreviewRequest(numericRevision, default, [Answer("first", 9007199254740993.000000001m)]));
+            Assert.Equal(["first"], atThreshold.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+            var belowThreshold = await WriteAsync(host.Client, HttpMethod.Post, draftRoute + "/branch-preview",
+                new AqBranchPreviewRequest(numericRevision, default, [Answer("first", 9007199254740993m)]));
+            Assert.Equal(["first", "details"],
+                belowThreshold.GetProperty("reachedFields").EnumerateArray().Select(field => field.GetString()));
+
             Assert.Empty(await db.Set<FormSubmission>().ToListAsync());
             Assert.Empty(await db.Set<PublishedSurveySchema>().Where(schema => schema.BranchSnapshotJson != null).ToListAsync());
         }, enableDraftArchival: true);
