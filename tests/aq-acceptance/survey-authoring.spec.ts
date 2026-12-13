@@ -486,6 +486,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
   const title = `Synthetic Workspace types ${randomUUID()}`;
   const initialTitle = title + ' draft';
   const firstUse = testInfo.project.name === 'chromium-mobile-viewport';
+  let createdWorkspaceId: string | undefined;
   if (firstUse) {
     // The isolated basic profile provisions this owner through application startup.
     // The other browser retains coverage for the separately provisioned operator.
@@ -496,6 +497,15 @@ test('authors and publishes all seven Workspace survey question types', async ({
     await page.getByTestId('login-email').fill(email);
     await page.getByTestId('login-password').fill(password);
     await page.getByTestId('login-submit').click();
+    await page.getByTestId('create-workspace-action').click();
+    const workspaceName = `AQ first use ${randomUUID()}`;
+    await page.getByTestId('workspace-create-name').fill(workspaceName);
+    const creation = observe(page, 'POST', '/api/workspaces');
+    await page.getByRole('dialog').locator('button[type=submit]').click();
+    const created = await readData<{ id: string; name: string }>(await creation, 201);
+    expect(created.name).toBe(workspaceName);
+    createdWorkspaceId = created.id;
+    await expect(page.getByTestId('workspace-card').filter({ hasText: workspaceName })).toBeVisible();
   } else {
     await loginViaApi(page.request, credentials('SYNTHETIC'));
     await page.goto('/app/workspaces');
@@ -504,7 +514,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
 
   const workspace = page.getByTestId('aq-forms-workspace');
-  const [workspaceId] = await workspace.selectOption(firstUse ? { label: 'Default Workspace' } : fixture('WORKSPACE_ID'));
+  const [workspaceId] = await workspace.selectOption(createdWorkspaceId ?? fixture('WORKSPACE_ID'));
   expect(workspaceId).toMatch(/^[0-9a-f-]{36}$/i);
   const catalogue = page.getByTestId('aq-open-catalogue');
   if (firstUse) {
