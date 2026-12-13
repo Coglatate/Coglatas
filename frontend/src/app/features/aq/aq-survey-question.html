@@ -1,7 +1,14 @@
 @let question = field();
 <fieldset class="aq-question" [disabled]="disabled()" [attr.tabindex]="invalid() ? -1 : null"
-  [attr.aria-invalid]="invalid() ? true : null" [attr.aria-describedby]="invalid() ? errorId() : null">
+  [attr.aria-invalid]="invalid() ? true : null" [attr.aria-describedby]="describedBy()">
   <legend><span class="aq-question-number" aria-hidden="true">{{ index() + 1 }}.</span> {{ label() }} @if (question.required) { <span class="aq-required">{{ copy.required }}</span> }</legend>
+  @if (hints().length) {
+    <ul class="aq-question-hints" [id]="hintId()">
+      @for (hint of hints(); track hint[0]) {
+        <li>{{ hint[0] }} · {{ hint[1] }}</li>
+      }
+    </ul>
+  }
   @switch (question.type) {
     @case ('text') {
       <textarea [required]="question.required" [attr.aria-label]="label()"
