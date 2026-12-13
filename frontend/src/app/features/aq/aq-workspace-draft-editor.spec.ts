@@ -43,6 +43,43 @@ describe('Workspace survey draft editor', () => {
     vi.useRealTimers();
   });
 
+  it('jumps between the grouped outline and the current draft without persisting navigation', () => {
+    vi.useFakeTimers();
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const rating = { ...field, fieldKey: 'rating', label: 'Rate your experience', constraints: { section } };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, rating), sections: [section] }));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const navigation = root.querySelector('nav[aria-label="Form outline"]')!;
+    const buttons = [...navigation.querySelectorAll('button')];
+
+    expect(buttons.map(button => button.textContent?.trim())).toEqual([field.label, section.label, rating.label]);
+    buttons[1].click();
+    expect(document.activeElement).toBe(root.querySelector('.aq-section-card h3'));
+    buttons[2].click();
+    expect(document.activeElement).toBe(root.querySelectorAll('.aq-question-card h3')[1]);
+    [...root.querySelectorAll('button')].find(button =>
+      button.textContent?.trim() === 'Choose a question type to add')!.click();
+    expect(document.activeElement).toBe(root.querySelector('.aq-authoring-tools select'));
+    vi.advanceTimersByTime(700);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('keeps outline navigation aligned with reordered question cards', () => {
+    const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
+    const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));
+    const fixture = render(read, vi.fn());
+    const root = fixture.nativeElement as HTMLElement;
+    const outline = () => [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Form outline"] button')];
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Question 2 Move up"]')!.click();
+    fixture.detectChanges();
+    expect(outline().map(button => button.textContent?.trim())).toEqual([followUp.label, field.label]);
+    outline()[0].click();
+    expect(document.activeElement).toBe(root.querySelector('.aq-question-card h3'));
+  });
+
   it('requires explicit revisioned archival before restoring an immutable version', () => {
     const archived = new Subject<ReturnType<typeof draft>>();
     const read = vi.fn()

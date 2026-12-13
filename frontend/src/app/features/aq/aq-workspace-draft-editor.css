@@ -1,0 +1,40 @@
+.aq-draft-editor {
+  container: aq-draft / inline-size;
+  max-inline-size: 74rem;
+}
+
+.aq-authoring-layout {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.aq-authoring-tools {
+  align-items: end;
+  margin-block-start: .75rem;
+}
+
+.aq-authoring-tools label {
+  flex: 1 1 10rem;
+}
+
+:is(.aq-question-card, .aq-section-card) h3 {
+  margin: 0 0 .5rem;
+  color: var(--coglatas-color-text-heading);
+}
+
+.aq-draft-editor h3:focus {
+  outline: 2px solid var(--coglatas-color-focus);
+  outline-offset: 3px;
+}
+
+@container aq-draft (min-width: 36rem) {
+  .aq-authoring-layout:has(app-aq-workspace-draft-outline) {
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 2.75fr);
+  }
+
+  app-aq-workspace-draft-outline {
+    position: sticky;
+    inset-block-start: .75rem;
+  }
+}

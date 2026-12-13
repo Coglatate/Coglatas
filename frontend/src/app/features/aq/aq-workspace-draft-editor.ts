@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, WritableSignal, computed, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, WritableSignal, afterNextRender, computed, inject, input, output, signal, viewChildren } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LucideGripVertical } from '@lucide/angular';
@@ -15,6 +15,7 @@ import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } 
 import { reordered, restoreReorderFocus } from './aq-reorder';
 import { surveyPages } from './aq-survey-pages';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
+import { AqWorkspaceDraftOutline } from './aq-workspace-draft-outline';
 
 interface DraftQuestion { field: SurveyField; versionNo: number }
 interface QuestionDraft {
@@ -35,7 +36,7 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
 
 const labels = {
   en: {
-    section: 'Section', addSection: 'Add section', removeSection: 'Remove section', unsectioned: 'No section',
+    section: 'Section', chooseNewQuestion: 'Choose a question type to add', addSection: 'Add section', removeSection: 'Remove section', unsectioned: 'No section',
     sectionEmpty: 'Move its questions before removing this section.',
     sectionIncomplete: 'Name each section and assign at least one question before publishing.',
     moveUp: 'Move up', moveDown: 'Move down', undo: 'Undo question edit', redo: 'Redo question edit',
@@ -64,7 +65,7 @@ const labels = {
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
-    section: 'セクション', addSection: 'セクションを追加', removeSection: 'セクションを削除', unsectioned: 'セクションなし',
+    section: 'セクション', chooseNewQuestion: '追加する設問の種類を選ぶ', addSection: 'セクションを追加', removeSection: 'セクションを削除', unsectioned: 'セクションなし',
     sectionEmpty: 'セクションを削除する前に、設問を移動してください。',
     sectionIncomplete: '公開前に各セクションに名前を付け、設問を割り当ててください。',
     moveUp: '上へ移動', moveDown: '下へ移動', undo: '設問の編集を元に戻す', redo: '設問の編集をやり直す',
@@ -96,10 +97,10 @@ const labels = {
 
 @Component({
   selector: 'app-aq-workspace-draft-editor',
-  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
-  styleUrl: './aq-page.css',
+  imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
+  styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css'],
   template: `
-    <section class="aq-page" [attr.lang]="i18n.localeTag()">
+    <section class="aq-page aq-draft-editor" [attr.lang]="i18n.localeTag()">
       <button type="button" [disabled]="busy()" (click)="closed.emit()">{{ changed() ? copy().discard : copy().close }}</button>
       @if (status() !== 'unavailable') { <h2>{{ title() }}</h2> }
       @if (status() === 'loading') { <p role="status">{{ copy().loading }}</p> }
@@ -200,141 +201,151 @@ const labels = {
           <button type="button" [disabled]="busy() || status() === 'conflict'" (click)="loadVersions(cursor)">{{ copy().more }}</button>
         }
       } @else if (readyToEdit()) {
-        <form (submit)="save($event)">
-          <fieldset [disabled]="editingBlocked()">
-            <div class="aq-actions">
-              <button type="button" [disabled]="!undoStack().length" (click)="undo()">{{ copy().undo }}</button>
-              <button type="button" [disabled]="!redoStack().length" (click)="redo()">{{ copy().redo }}</button>
-            </div>
-            <div class="aq-actions">
-              <button type="button" [disabled]="sections().length >= 200" (click)="addSection()">{{ copy().addSection }}</button>
-            </div>
-            @for (section of sections(); track section.sectionKey; let sectionIndex = $index) {
-              <section class="aq-management-section">
-                <label>{{ copy().section }} {{ sectionIndex + 1 }}
-                  <input maxlength="1000" [value]="section.label" (input)="renameSection(section, $any($event.target).value)">
+        <div class="aq-authoring-layout">
+          @if (fields().length || sections().length) {
+            <app-aq-workspace-draft-outline
+              [fields]="fields()" [sections]="sections()"
+              (questionSelected)="focusQuestion($event)" (sectionSelected)="focusSection($event)" />
+          }
+          <form (submit)="save($event)">
+            <fieldset [disabled]="editingBlocked()">
+              <div class="aq-actions">
+                <button type="button" [disabled]="!undoStack().length" (click)="undo()">{{ copy().undo }}</button>
+                <button type="button" [disabled]="!redoStack().length" (click)="redo()">{{ copy().redo }}</button>
+              </div>
+              <div class="aq-actions aq-authoring-tools">
+                <label>{{ copy().questionType }}
+                  <select #questionTypePicker [value]="questionType()" (change)="questionType.set($any($event.target).value)">
+                    @for (type of questionTypes; track type) { <option [value]="type">{{ copy().types[type] }}</option> }
+                  </select>
                 </label>
-                <div class="aq-actions">
-                  <button #sectionUp type="button" [disabled]="$first"
-                    [attr.aria-label]="copy().section + ' ' + (sectionIndex + 1) + ' ' + copy().moveUp"
-                    (click)="moveSection(sectionIndex, -1, sectionUp, sectionDown)">{{ copy().moveUp }}</button>
-                  <button #sectionDown type="button" [disabled]="$last"
-                    [attr.aria-label]="copy().section + ' ' + (sectionIndex + 1) + ' ' + copy().moveDown"
-                    (click)="moveSection(sectionIndex, 1, sectionDown, sectionUp)">{{ copy().moveDown }}</button>
-                  <button type="button" [disabled]="sectionUsed(section.sectionKey)"
-                    [attr.aria-label]="copy().removeSection + ' ' + (sectionIndex + 1)"
-                    (click)="removeSection(section.sectionKey)">{{ copy().removeSection }}</button>
-                </div>
-                @if (sectionUsed(section.sectionKey)) { <p class="aq-meta">{{ copy().sectionEmpty }}</p> }
-                <details>
-                  <summary>{{ copy().translations }}</summary>
-                  @for (language of translationLanguages; track language) {
-                    <label>{{ copy().section }} {{ sectionIndex + 1 }} ({{ copy().languages[language] }})
-                      <input maxlength="1000" [attr.lang]="language" [value]="section.labelTranslations?.[language] ?? ''"
-                        (input)="translateSection(section, language, $any($event.target).value)">
-                    </label>
-                  }
-                </details>
-              </section>
-            }
-            @if (incompleteSections()) { <p role="status">{{ copy().sectionIncomplete }}</p> }
-            <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
-              (cdkDropListDropped)="dropQuestion($event)">
-              @for (field of fields(); track field.fieldKey; let index = $index) {
-                <section class="aq-management-section" cdkDrag [cdkDragData]="field.fieldKey">
-                  <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
-                    <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
-                  </span>
+                <button type="button" [disabled]="questionLimitReached()" (click)="addQuestion()">
+                  {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
+                </button>
+                <button type="button" [disabled]="sections().length >= 200" (click)="addSection()">{{ copy().addSection }}</button>
+                <button type="submit" [disabled]="busy() || !changed() || invalid()">{{ copy().save }}</button>
+              </div>
+              @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
+              @for (section of sections(); track section.sectionKey; let sectionIndex = $index) {
+                <section class="aq-management-section aq-section-card">
+                  <h3 #sectionHeading tabindex="-1">{{ copy().section }} {{ sectionIndex + 1 }}</h3>
+                  <label>{{ copy().section }} {{ sectionIndex + 1 }}
+                    <input #sectionLabel maxlength="1000" [value]="section.label" (input)="renameSection(section, $any($event.target).value)">
+                  </label>
                   <div class="aq-actions">
-                    <button #up type="button" [disabled]="!canMoveQuestion(index, index - 1)"
-                      [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveUp"
-                      (click)="moveQuestion(field.fieldKey, -1, up, down)">{{ copy().moveUp }}</button>
-                    <button #down type="button" [disabled]="!canMoveQuestion(index, index + 1)"
-                      [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveDown"
-                      (click)="moveQuestion(field.fieldKey, 1, down, up)">{{ copy().moveDown }}</button>
-                    <button type="button" [disabled]="questionLimitReached()"
-                      [attr.aria-label]="copy().duplicateQuestion + ' ' + (index + 1)"
-                      (click)="duplicateQuestion(field.fieldKey)">{{ copy().duplicateQuestion }}</button>
+                    <button #sectionUp type="button" [disabled]="$first"
+                      [attr.aria-label]="copy().section + ' ' + (sectionIndex + 1) + ' ' + copy().moveUp"
+                      (click)="moveSection(sectionIndex, -1, sectionUp, sectionDown)">{{ copy().moveUp }}</button>
+                    <button #sectionDown type="button" [disabled]="$last"
+                      [attr.aria-label]="copy().section + ' ' + (sectionIndex + 1) + ' ' + copy().moveDown"
+                      (click)="moveSection(sectionIndex, 1, sectionDown, sectionUp)">{{ copy().moveDown }}</button>
+                    <button type="button" [disabled]="sectionUsed(section.sectionKey)"
+                      [attr.aria-label]="copy().removeSection + ' ' + (sectionIndex + 1)"
+                      (click)="removeSection(section.sectionKey)">{{ copy().removeSection }}</button>
                   </div>
-                  <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
-                    [field]="field" [busy]="editingBlocked()" [settingsLanguage]="i18n.locale()"
-                    (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
-                  <p class="aq-meta">{{ copy().types[field.type] }}</p>
-                  @if (sections().length) {
-                    <label>{{ copy().question }} {{ index + 1 }} · {{ copy().section }}
-                      <select (change)="assignSection(field, $any($event.target).value)">
-                        <option value="" [selected]="!field.constraints?.section">{{ copy().unsectioned }}</option>
-                        @for (section of sections(); track section.sectionKey; let sectionIndex = $index) {
-                          <option [value]="section.sectionKey" [selected]="field.constraints?.section?.sectionKey === section.sectionKey">
-                            {{ section.label || copy().section + ' ' + (sectionIndex + 1) }}
-                          </option>
-                        }
-                      </select>
-                    </label>
-                  }
-                  @if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
-                    <div cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="editingBlocked()"
-                      (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
-                      @for (option of field.options; track option.optionKey; let optionIndex = $index) {
-                        <div cdkDrag [cdkDragData]="option.optionKey">
-                          <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
-                            <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
-                          </span>
-                          <label>{{ copy().option }} {{ optionIndex + 1 }}
-                            <input type="text" maxlength="1000" [value]="option.label"
-                              (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
-                          </label>
-                          <button type="button" [disabled]="!canRemoveOption(field)"
-                            [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
-                            (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy().removeOption }}</button>
-                          <button #optionUp type="button" [disabled]="$first"
-                            [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveUp"
-                            (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy().moveUp }}</button>
-                          <button #optionDown type="button" [disabled]="$last"
-                            [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveDown"
-                            (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy().moveDown }}</button>
-                        </div>
-                      }
-                    </div>
-                    <button type="button" [disabled]="(field.options?.length ?? 0) >= 100"
-                      (click)="addOption(field.fieldKey)">{{ copy().addOption }}</button>
-                  }
+                  @if (sectionUsed(section.sectionKey)) { <p class="aq-meta">{{ copy().sectionEmpty }}</p> }
                   <details>
                     <summary>{{ copy().translations }}</summary>
                     @for (language of translationLanguages; track language) {
-                      <label>{{ copy().question }} {{ index + 1 }} ({{ copy().languages[language] }})
-                        <input type="text" [attr.lang]="language" maxlength="1000"
-                          [attr.data-question-translation]="language" [value]="field.constraints?.labelTranslations?.[language] ?? ''"
-                          (input)="translateQuestion(field.fieldKey, language, $any($event.target).value)">
+                      <label>{{ copy().section }} {{ sectionIndex + 1 }} ({{ copy().languages[language] }})
+                        <input maxlength="1000" [attr.lang]="language" [value]="section.labelTranslations?.[language] ?? ''"
+                          (input)="translateSection(section, language, $any($event.target).value)">
                       </label>
-                    }
-                    @for (option of field.options; track option.optionKey; let optionIndex = $index) {
-                      @for (language of translationLanguages; track language) {
-                        <label>{{ copy().option }} {{ optionIndex + 1 }} ({{ copy().languages[language] }})
-                          <input type="text" [attr.lang]="language" maxlength="1000"
-                            [attr.data-option-translation]="language" [value]="option.labelTranslations?.[language] ?? ''"
-                            (input)="translateOption(field.fieldKey, option.optionKey, language, $any($event.target).value)">
-                        </label>
-                      }
                     }
                   </details>
                 </section>
-              } @empty { <p>{{ copy().empty }}</p> }
-            </div>
-            <div class="aq-actions">
-              <label>{{ copy().questionType }}
-                <select [value]="questionType()" (change)="questionType.set($any($event.target).value)">
-                  @for (type of questionTypes; track type) { <option [value]="type">{{ copy().types[type] }}</option> }
-                </select>
-              </label>
-              <button type="button" [disabled]="questionLimitReached()" (click)="addQuestion()">
-                {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
-              </button>
-              <button type="submit" [disabled]="busy() || !changed() || invalid()">{{ copy().save }}</button>
-            </div>
-            @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
-          </fieldset>
-        </form>
+              }
+              @if (incompleteSections()) { <p role="status">{{ copy().sectionIncomplete }}</p> }
+              <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
+                (cdkDropListDropped)="dropQuestion($event)">
+                @for (field of fields(); track field.fieldKey; let index = $index) {
+                  <section class="aq-management-section aq-question-card" cdkDrag [cdkDragData]="field.fieldKey">
+                    <h3 #questionHeading tabindex="-1">{{ copy().question }} {{ index + 1 }}</h3>
+                    <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+                      <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+                    </span>
+                    <div class="aq-actions">
+                      <button #up type="button" [disabled]="!canMoveQuestion(index, index - 1)"
+                        [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveUp"
+                        (click)="moveQuestion(field.fieldKey, -1, up, down)">{{ copy().moveUp }}</button>
+                      <button #down type="button" [disabled]="!canMoveQuestion(index, index + 1)"
+                        [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().moveDown"
+                        (click)="moveQuestion(field.fieldKey, 1, down, up)">{{ copy().moveDown }}</button>
+                      <button type="button" [disabled]="questionLimitReached()"
+                        [attr.aria-label]="copy().duplicateQuestion + ' ' + (index + 1)"
+                        (click)="duplicateQuestion(field.fieldKey)">{{ copy().duplicateQuestion }}</button>
+                    </div>
+                    <app-aq-common-question-row [label]="copy().question + ' ' + (index + 1)"
+                      [field]="field" [busy]="editingBlocked()" [settingsLanguage]="i18n.locale()"
+                      (labelChanged)="rename(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)" />
+                    <p class="aq-meta">{{ copy().types[field.type] }}</p>
+                    @if (sections().length) {
+                      <label>{{ copy().question }} {{ index + 1 }} · {{ copy().section }}
+                        <select (change)="assignSection(field, $any($event.target).value)">
+                          <option value="" [selected]="!field.constraints?.section">{{ copy().unsectioned }}</option>
+                          @for (section of sections(); track section.sectionKey; let sectionIndex = $index) {
+                            <option [value]="section.sectionKey" [selected]="field.constraints?.section?.sectionKey === section.sectionKey">
+                              {{ section.label || copy().section + ' ' + (sectionIndex + 1) }}
+                            </option>
+                          }
+                        </select>
+                      </label>
+                    }
+                    @if (field.type === 'singleChoice' || field.type === 'multipleChoice') {
+                      <div cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="editingBlocked()"
+                        (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
+                        @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                          <div cdkDrag [cdkDragData]="option.optionKey">
+                            <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
+                              <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
+                            </span>
+                            <label>{{ copy().option }} {{ optionIndex + 1 }}
+                              <input type="text" maxlength="1000" [value]="option.label"
+                                (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
+                            </label>
+                            <button type="button" [disabled]="!canRemoveOption(field)"
+                              [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
+                              (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy().removeOption }}</button>
+                            <button #optionUp type="button" [disabled]="$first"
+                              [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveUp"
+                              (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy().moveUp }}</button>
+                            <button #optionDown type="button" [disabled]="$last"
+                              [attr.aria-label]="copy().question + ' ' + (index + 1) + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveDown"
+                              (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy().moveDown }}</button>
+                          </div>
+                        }
+                      </div>
+                      <button type="button" [disabled]="(field.options?.length ?? 0) >= 100"
+                        (click)="addOption(field.fieldKey)">{{ copy().addOption }}</button>
+                    }
+                    <details>
+                      <summary>{{ copy().translations }}</summary>
+                      @for (language of translationLanguages; track language) {
+                        <label>{{ copy().question }} {{ index + 1 }} ({{ copy().languages[language] }})
+                          <input type="text" [attr.lang]="language" maxlength="1000"
+                            [attr.data-question-translation]="language" [value]="field.constraints?.labelTranslations?.[language] ?? ''"
+                            (input)="translateQuestion(field.fieldKey, language, $any($event.target).value)">
+                        </label>
+                      }
+                      @for (option of field.options; track option.optionKey; let optionIndex = $index) {
+                        @for (language of translationLanguages; track language) {
+                          <label>{{ copy().option }} {{ optionIndex + 1 }} ({{ copy().languages[language] }})
+                            <input type="text" [attr.lang]="language" maxlength="1000"
+                              [attr.data-option-translation]="language" [value]="option.labelTranslations?.[language] ?? ''"
+                              (input)="translateOption(field.fieldKey, option.optionKey, language, $any($event.target).value)">
+                          </label>
+                        }
+                      }
+                    </details>
+                  </section>
+                } @empty { <p>{{ copy().empty }}</p> }
+              </div>
+              @if (fields().length && !questionLimitReached()) {
+                <button type="button" (click)="questionTypePicker.focus()">{{ copy().chooseNewQuestion }}</button>
+              }
+            </fieldset>
+          </form>
+        </div>
         @if (fields().length) {
           <app-aq-design-preview [formId]="formId()" [title]="title()" [fields]="fields()" [interactive]="true" />
         }
@@ -391,6 +402,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly fields = computed(() => this.draftContent().fields);
+  private readonly questionHeadings = viewChildren<ElementRef<HTMLHeadingElement>>('questionHeading');
+  private readonly sectionHeadings = viewChildren<ElementRef<HTMLHeadingElement>>('sectionHeading');
+  private readonly sectionLabels = viewChildren<ElementRef<HTMLInputElement>>('sectionLabel');
   protected readonly publicationPages = computed(() => surveyPages(this.fields()));
   protected readonly sections = computed(() => this.draftContent().sections);
   protected readonly undoStack = signal<DraftContent[]>([]);
@@ -579,7 +593,19 @@ export class AqWorkspaceDraftEditor implements OnInit {
     if (type === 'singleChoice' || type === 'multipleChoice') {
       field.options = [{ optionKey: createLocalOpaqueId('option'), label: '' }];
     }
-    this.update(fields => this.orderBySection([...fields, field], this.sections()));
+    if (this.update(fields => this.orderBySection([...fields, field], this.sections()))) {
+      afterNextRender(() => this.focusQuestion(field.fieldKey), { injector: this.injector });
+    }
+  }
+
+  protected focusQuestion(fieldKey: string): void {
+    const index = this.fields().findIndex(field => field.fieldKey === fieldKey);
+    this.questionHeadings()[index]?.nativeElement.focus();
+  }
+
+  protected focusSection(sectionKey: string): void {
+    const index = this.sections().findIndex(section => section.sectionKey === sectionKey);
+    this.sectionHeadings()[index]?.nativeElement.focus();
   }
 
   protected duplicateQuestion(fieldKey: string): void {
@@ -752,9 +778,13 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected addSection(): void {
     if (this.sections().length >= 200) return;
-    this.updateContent({ fields: this.fields(), sections: [
-      ...this.sections(), { sectionKey: createLocalOpaqueId('section'), label: '' },
-    ] });
+    const section = { sectionKey: createLocalOpaqueId('section'), label: '' };
+    if (this.updateContent({ fields: this.fields(), sections: [...this.sections(), section] })) {
+      afterNextRender(() => {
+        const index = this.sections().findIndex(item => item.sectionKey === section.sectionKey);
+        this.sectionLabels()[index]?.nativeElement.focus();
+      }, { injector: this.injector });
+    }
   }
 
   protected sectionUsed(sectionKey: string): boolean {
