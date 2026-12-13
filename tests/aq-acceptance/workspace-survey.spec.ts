@@ -27,21 +27,27 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   expect(session.status()).toBe(200);
   const { userId } = await session.json() as { userId: string };
   await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
+  const connection = page.getByTestId('realtime-connection-state');
+  await expect(connection).toHaveText('Realtime updates connected.');
 
   const workspaceName = 'Synthetic Workspace Survey ' + randomUUID();
   await page.getByTestId('create-workspace-action').click();
   await page.getByTestId('workspace-create-name').fill(workspaceName);
   const workspaceCreate = responseFor(page, 'POST', '/api/workspaces');
+  // Creating a Workspace also grants membership to its creator. Wait for that
+  // authorization change on this document before reviewing a capability grant.
+  const workspaceAuthority = responseFor(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('dialog').locator('button[type=submit]').click();
   const workspace = await read<{ id: string; name: string }>(await workspaceCreate, 201);
   expect(workspace.name).toBe(workspaceName);
+  expect((await workspaceAuthority).status()).toBe(200);
+  await expect(connection).toHaveText('Realtime updates connected.');
   await page.getByTestId('workspace-switcher').selectOption(workspace.id);
 
   await page.goto('/app/account', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: '権限の付与', exact: true }).click();
   await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
   for (const capability of ['survey.questions.edit', 'survey.manage', 'feedback.read.managed', 'feedback.export.aggregate']) {
-    const connection = page.getByTestId('realtime-connection-state');
     await expect(connection).toHaveText('Realtime updates connected.');
     await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
     await page.getByRole('combobox', { name: '権限', exact: true }).selectOption(capability);
