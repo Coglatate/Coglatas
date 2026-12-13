@@ -49,3 +49,18 @@ export const PreviewError: Story = {
     providers: [{ provide: AqApi, useValue: { command: () => throwError(() => new HttpErrorResponse({ status: 503 })) } }],
   })],
 };
+
+export const MultipleConditions: Story = {
+  args: {
+    rules: [{
+      ...rules[0],
+      transitions: [
+        ...rules[0].transitions,
+        {
+          condition: { kind: 'comparison', fieldKey: 'attended', comparison: 'equal', operand: false },
+          destination: { kind: 'question', key: 'reason' },
+        },
+      ],
+    }],
+  },
+};

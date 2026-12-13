@@ -17,7 +17,7 @@ const firstRule: AqDraftBranchRule = {
   fieldKey: 'a', transitions: [{ condition: condition('a'), destination: { kind: 'section', key: 'feedback' } }],
 };
 
-function setup(rules: readonly AqDraftBranchRule[]) {
+function setup(rules: readonly AqDraftBranchRule[], draftFields = fields) {
   TestBed.configureTestingModule({ providers: [
     { provide: AqApi, useValue: {} },
     { provide: I18nService, useValue: { locale: signal('en') } },
@@ -26,7 +26,7 @@ function setup(rules: readonly AqDraftBranchRule[]) {
   fixture.componentRef.setInput('designer', true);
   fixture.componentRef.setInput('formId', 'form');
   fixture.componentRef.setInput('revision', 4);
-  fixture.componentRef.setInput('fields', fields);
+  fixture.componentRef.setInput('fields', draftFields);
   fixture.componentRef.setInput('rules', rules);
   const save = vi.fn();
   fixture.componentInstance.save.subscribe(save);
@@ -96,6 +96,57 @@ describe('Workspace branching designer', () => {
     click('Save default destination');
     expect(save).not.toHaveBeenCalled();
     expect(root.querySelector('.aq-branch-issues')?.textContent).toContain('Unreachable question · Second question');
+  });
+
+  it('reorders existing conditions without changing their predicates and destinations', () => {
+    const secondTransition = { condition: condition('a', false), destination: { kind: 'complete' } as const };
+    const rule = { ...firstRule, transitions: [...firstRule.transitions, secondTransition] };
+    const { root, click, save } = setup([rule]);
+    const actions = root.querySelector('details')!;
+    actions.open = true;
+    const up = [...actions.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Move condition up');
+    expect(up?.disabled).toBe(true);
+    click('Move condition down');
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ ...rule, transitions: [secondTransition, ...firstRule.transitions] }]);
+  });
+
+  it('removes one condition only after confirmation and keeps the saved fallback', () => {
+    const fallback = { kind: 'question', key: 'b' } as const;
+    const { root, click, save } = setup([{ ...firstRule, fallback }]);
+    root.querySelector('details')!.open = true;
+    click('Remove condition');
+    expect(root.textContent).toContain('Respondents who match this condition will follow the default path. Question · Second question');
+    expect(save).not.toHaveBeenCalled();
+    click('Confirm condition removal');
+    expect(save).toHaveBeenCalledExactlyOnceWith([{ fieldKey: 'a', transitions: [], fallback }]);
+  });
+
+  it('keeps ordering disabled when a stored decimal cannot be round-tripped exactly', () => {
+    const numericRule: AqDraftBranchRule = {
+      fieldKey: 'a', transitions: [{
+        condition: { ...condition('a'), operand: 0.12345678901234568 },
+        destination: { kind: 'section', key: 'feedback' },
+      }, {
+        condition: { kind: 'comparison', fieldKey: 'a', comparison: 'isAbsent' },
+        destination: { kind: 'complete' },
+      }],
+    };
+    const { root, save } = setup([numericRule], [{ ...a, type: 'number' }, b, c]);
+    const controls = [...root.querySelectorAll('details')];
+    const downs = controls.map(details => [...details.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Move condition down'));
+    expect(downs.every(button => button?.disabled)).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('clears pending condition removal when the saved revision changes', () => {
+    const { fixture, root, click, save } = setup([{ ...firstRule, fallback: { kind: 'question', key: 'b' } }]);
+    root.querySelector('details')!.open = true;
+    click('Remove condition');
+    expect(root.textContent).toContain('Confirm condition removal');
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Confirm condition removal');
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('requires confirmation before removing routing from a source', () => {
