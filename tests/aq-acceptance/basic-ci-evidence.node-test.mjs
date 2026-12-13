@@ -136,3 +136,43 @@ test('publishes a fixed cross-Tenant timeout checkpoint without exposing report 
   summary.failures[0].checkpoint = 'PRIVATE_VALUE';
   assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
 });
+
+test('reports only a bounded HTTP code for a failed cross-Tenant workspace draft command', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const outcome = { type: 'aq-workspace-draft-http-status', description: '403', extra: 'PRIVATE_BODY' };
+  item.tests[0].results[0] = { status: 'failed', retry: 0, annotations: [
+    { type: 'aq-journey-checkpoint', description: 'workspace-draft' }, outcome,
+  ] };
+  const summary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(summary.failures, [{ title: item.title, project: projects[0], status: 'failed',
+    checkpoint: 'workspace-draft', httpStatus: 403 }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  outcome.description = '403 PRIVATE_BODY';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].httpStatus, undefined);
+  summary.failures[0].checkpoint = 'workspace-sections';
+  assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});
+
+test('reports an Event CSV checkpoint only for the first-use case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('publishes an Event Survey'));
+  const failure = { status: 'timedOut', retry: 0, annotations: [
+    { type: 'aq-journey-checkpoint', description: 'event-csv-content', extra: 'PRIVATE_DOWNLOAD' },
+  ] };
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = failure;
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'event-csv-content',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+
+  const other = r.suites[0].specs[0];
+  other.tests[0].status = 'unexpected';
+  other.tests[0].results[0] = failure;
+  assert.equal(browserFailureSummary('authoring', r).failures[0].checkpoint, undefined);
+  summary.failures[0].title = other.title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});
