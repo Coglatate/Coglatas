@@ -155,7 +155,7 @@ public sealed partial class AqSurveyManagementService
             ? await store.FindCommonVersionAsync(target.FormDefinitionId, selection.CommonVersionId, token)
             : previousCommon;
         var supplemental = selection is not null && selection.SupplementalVersionId != previousSupplemental.Id
-            ? await store.FindPublishedAdditionalVersionAsync(target.Id, selection.SupplementalVersionId, token)
+            ? await store.FindPublishedAdditionalVersionAsync(target.Id, selection.SupplementalVersionId, token, includePrepared: true)
             : previousSupplemental;
         if (common is null || supplemental is null)
             return NotFound<BranchReviewVersions>();

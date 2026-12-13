@@ -43,10 +43,11 @@ public interface IAqSurveyManagementStore
         string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken);
 
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
-    Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken);
+    Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId,
+        CancellationToken cancellationToken, bool includePrepared = false);
     Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken);
     Task<IReadOnlyList<TargetQuestionSetVersion>> PagePublishedAdditionalVersionsAsync(
-        Guid targetId, Guid? after, int take, CancellationToken cancellationToken);
+        Guid targetId, Guid? after, int take, CancellationToken cancellationToken, bool includePrepared = false);
     Task<int?> ReadLatestAdditionalVersionNumberAsync(Guid targetId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AqBranchReviewSnapshotSummary>> PageBranchReviewSnapshotsAsync(
         Guid formId, Guid? after, int take, CancellationToken cancellationToken);

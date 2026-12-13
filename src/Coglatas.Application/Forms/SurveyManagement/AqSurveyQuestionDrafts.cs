@@ -208,7 +208,9 @@ public sealed partial class AqSurveyManagementService
                 var owner = await RequireTargetAsync(ownerId, EditQuestions, token);
                 if (!owner.IsSuccess)
                     return Failure<AqQuestionDraft>(owner.ErrorDetail!);
-                var publication = await store.FindPublishedAdditionalVersionAsync(ownerId, versionId, token);
+                var current = await CurrentPublicationAsync(owner.Value.Target, token);
+                var publication = await store.FindPublishedAdditionalVersionAsync(ownerId, versionId, token,
+                    includePrepared: current?.PublicBranchGraphVersionId is not null);
                 if (publication is null)
                     return NotFound<AqQuestionDraft>();
                 if (request.ExpectedVersionNo != 0 || await FindDraftAsync(ownerId, true, token) is not null)

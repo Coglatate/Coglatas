@@ -627,12 +627,13 @@ public sealed partial class AqSurveyManagementService
         Guid targetId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
         var scoped = await RequireTargetAsync(targetId, EditQuestions, cancellationToken);
-        return scoped.IsSuccess
-            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
-                (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token),
-                targetId, cursor, pageSize,
-                item => new(item.Id, "published", item.Number), cancellationToken)
-            : Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
+        if (!scoped.IsSuccess)
+            return Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
+        var current = await CurrentPublicationAsync(scoped.Value.Target, cancellationToken);
+        return await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
+            (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token,
+                includePrepared: current?.PublicBranchGraphVersionId is not null),
+            targetId, cursor, pageSize, item => new(item.Id, "published", item.Number), cancellationToken);
     }
 
     public async Task<Result<AqVersionDetail>> GetTargetVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken)
@@ -641,7 +642,9 @@ public sealed partial class AqSurveyManagementService
         if (!scoped.IsSuccess)
             return Failure<AqVersionDetail>(scoped.ErrorDetail!);
 
-        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken);
+        var current = await CurrentPublicationAsync(scoped.Value.Target, cancellationToken);
+        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken,
+            includePrepared: current?.PublicBranchGraphVersionId is not null);
         return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
     }
 

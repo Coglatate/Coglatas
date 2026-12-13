@@ -173,6 +173,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             });
             Assert.Equal("prepared", newSupplemental.GetProperty("state").GetString());
             var newSupplementalId = newSupplemental.GetProperty("id").GetGuid();
+            using var versionCatalogue = await GetDataAsync(host.Client, targetRoute + "/question-set-versions");
+            Assert.Contains(versionCatalogue.RootElement.GetProperty("data").GetProperty("items").EnumerateArray(),
+                item => item.GetProperty("id").GetGuid() == newSupplementalId);
+            using (var versionDetail = await GetDataAsync(host.Client, targetRoute + $"/question-set-versions/{newSupplementalId:D}"))
+                Assert.Equal(newSupplementalId, versionDetail.RootElement.GetProperty("data").GetProperty("id").GetGuid());
             using (var waitingForReview = await GetDataAsync(guest, SurveyRoute + fixture.TargetCode))
                 Assert.Equal(early.VersionRef, waitingForReview.RootElement.GetProperty("data").GetProperty("versionRef").GetString());
 
