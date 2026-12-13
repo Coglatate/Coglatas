@@ -985,12 +985,22 @@ export class AqFeedbackDetail {
             throwIfEmpty(() => new Error('The export did not return any file content.')),
           );
           this.perform(content, { exportStatus: 'saved' }, blob => {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'presentation-feedback.' + format;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            let url: string | undefined;
+            try {
+              url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'presentation-feedback.' + format;
+              link.click();
+            } catch {
+              // The HTTP response alone does not mean browser handoff succeeded.
+              this.actionResult.set(null);
+              this.actionFailed.set(true);
+              if (url !== undefined) URL.revokeObjectURL(url);
+              return;
+            }
+            const downloadUrl = url;
+            setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
           }, this.handleExportError);
         }, this.handleExportError);
     }, this.handleExportError);
