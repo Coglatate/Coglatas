@@ -64,6 +64,7 @@ public sealed record AqEventSettings(
     bool ResultsStopped, string NameMode, bool AccountBindingAllowed, bool ProgramPublished,
     IReadOnlyList<string> PublicFields, IReadOnlyList<AqProgramTargetSelection> ProgramTargets,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackInvitationPolicySettings? InvitationPolicy);
+public sealed record AqEventPublication(Guid Id, Guid ProjectId, string Status);
 public sealed record AqManagedEventSettings(AqEventSettings Settings, long VersionNo);
 public sealed record AqProgramReadiness(long ExpectedVersionNo, bool Ready, IReadOnlyList<AqProgramReadinessIssue> Issues);
 public sealed record AqProgramReadinessIssue(string Code, bool Blocking, Guid? PresentationId = null, string? PresentationTitle = null);

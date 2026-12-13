@@ -184,13 +184,30 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                         Assert.False(first.GetProperty("required").GetBoolean());
                     });
 
+                await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
+                    new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Second draft", "Published Workspace instructions"), HttpStatusCode.Created);
+                var filtered = await GetAsync(host.Client, workspaceRoute + "?search=PUBLISHED&state=published");
+                Assert.Equal(draft.GetProperty("id").GetGuid(),
+                    Assert.Single(filtered.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+                var draftMatches = await GetAsync(host.Client, workspaceRoute + "?search=workspace&state=draft");
+                Assert.Equal("Second draft",
+                    Assert.Single(draftMatches.GetProperty("items").EnumerateArray()).GetProperty("title").GetString());
+                var firstPage = await GetAsync(host.Client, workspaceRoute + "?search=published&pageSize=1");
+                var next = Uri.EscapeDataString(firstPage.GetProperty("nextCursor").GetString()!);
+                var secondPage = await GetAsync(host.Client, workspaceRoute + $"?search=published&pageSize=1&cursor={next}");
+                Assert.NotEqual(Assert.Single(firstPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid(),
+                    Assert.Single(secondPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+                using (var mismatch = await host.Client.GetAsync(workspaceRoute + $"?search=published&state=draft&cursor={next}"))
+                    Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
                 var managementGrant = await db.Set<CapabilityGrant>().SingleAsync(grant =>
                     grant.SubjectUserId == host.Actor.Id && grant.ScopeId == host.Workspace.Id &&
                     grant.CapabilityKey == "survey.manage");
                 managementGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
                 var afterRevocation = await GetAsync(host.Client, workspaceRoute);
-                var currentForm = Assert.Single(afterRevocation.GetProperty("items").EnumerateArray());
+                var currentForm = Assert.Single(afterRevocation.GetProperty("items").EnumerateArray(), item =>
+                    item.GetProperty("id").GetGuid() == draft.GetProperty("id").GetGuid());
                 Assert.False(currentForm.GetProperty("canEditPublishedMetadata").GetBoolean());
                 using (var deniedPublishedEdit = await SendAsync(host.Client, HttpMethod.Patch, metadataRoute,
                     publishedEdit with { ExpectedTitle = publishedEdit.Title, ExpectedDescription = null, Title = "Denied rename" }))
