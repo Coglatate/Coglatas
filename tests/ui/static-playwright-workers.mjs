@@ -16,6 +16,8 @@ export function staticPlaywrightWorkerArgs(env = {}, passthrough = []) {
     env?.PLAYWRIGHT_SKIP_BUILD !== '1' ||
     env?.COGLATAS_PLAYWRIGHT_REUSE_HOST_BUILD !== 'true' ||
     env?.COGLATAS_STATIC_PLAYWRIGHT_WORKERS !== '2' ||
+    // Discovery and execution must share the single-worker evidence contract.
+    env?.COGLATAS_FRONTEND_EXECUTION_EVIDENCE === '1' ||
     env?.PLAYWRIGHT_BASE_URL ||
     env?.COGLATAS_COMPAT_CRITICAL === '1' ||
     env?.COGLATAS_REAL_BACKEND_SMOKE === '1' ||
