@@ -29,7 +29,7 @@ public sealed class AqCsrfResponseContractTests
         builder.Services.AddControllers().ConfigureApplicationPartManager(manager =>
         {
             manager.ApplicationParts.Clear();
-            manager.ApplicationParts.Add(new ProgramCodeControllerPart());
+            manager.ApplicationParts.Add(new SurveyControllerPart());
         });
 
         await using var host = builder.Build();
@@ -51,6 +51,8 @@ public sealed class AqCsrfResponseContractTests
         await AssertSurveyRejectionAsync(client, HttpMethod.Post, malformedResource);
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{route}/malformed-resource-id/reception-notice-subscription");
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{route}/malformed-resource-id/survey-appearance");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/{Guid.NewGuid():D}/publish");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/malformed-resource-id/publish");
 
         using var unrelated = await client.PostAsync("/api/v1/core/forms/unmarked-probe", content: null);
         Assert.Equal(HttpStatusCode.Forbidden, unrelated.StatusCode);
@@ -84,9 +86,9 @@ public sealed class AqCsrfResponseContractTests
         Assert.False(error.GetProperty("redactionApplied").GetBoolean());
     }
 
-    private sealed class ProgramCodeControllerPart : ApplicationPart, IApplicationPartTypeProvider
+    private sealed class SurveyControllerPart : ApplicationPart, IApplicationPartTypeProvider
     {
-        public override string Name => "AQ program code controller";
-        public IEnumerable<TypeInfo> Types => [typeof(AqSurveyEntryCodesController).GetTypeInfo()];
+        public override string Name => "AQ survey controllers";
+        public IEnumerable<TypeInfo> Types => [typeof(AqSurveyEntryCodesController).GetTypeInfo(), typeof(AqSurveyManagementController).GetTypeInfo()];
     }
 }
