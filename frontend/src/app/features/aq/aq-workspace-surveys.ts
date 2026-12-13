@@ -373,6 +373,7 @@ export class AqWorkspaceSurveys {
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly editor = viewChild(AqWorkspaceDraftEditor);
+  private readonly publicationEditor = viewChild(AqWorkspacePublication);
   private readonly metadataTitleControl = viewChild<ElementRef<HTMLInputElement>>('draftTitle');
   private readonly metadataEditControl = viewChild<ElementRef<HTMLButtonElement>>('metadataEditButton');
   private readonly templateControl = viewChild<ElementRef<HTMLSelectElement>>('templateControl');
@@ -532,11 +533,12 @@ export class AqWorkspaceSurveys {
   }
 
   hasUnsavedChanges(): boolean {
-    return this.metadataDirty() || this.metadataSaving() || !!this.draftRecovery() || (this.editor()?.hasUnsavedChanges() ?? false);
+    return this.metadataDirty() || this.metadataSaving() || !!this.draftRecovery() ||
+      (this.editor()?.hasUnsavedChanges() ?? false) || (this.publicationEditor()?.hasUnsavedChanges() ?? false);
   }
 
   protected warnBeforeMetadataUnload(event: BeforeUnloadEvent): void {
-    if (!this.metadataDirty() && !this.metadataSaving() && !this.draftRecovery()) return;
+    if (!this.metadataDirty() && !this.metadataSaving() && !this.draftRecovery() && !this.publicationEditor()?.hasUnsavedChanges()) return;
     event.preventDefault();
     event.returnValue = true;
   }

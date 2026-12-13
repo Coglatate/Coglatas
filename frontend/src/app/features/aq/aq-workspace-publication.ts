@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, Observable, throwIfEmpty } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -47,7 +47,7 @@ const copy = {
     window: 'Reception window', start: 'Opens at (UTC)', end: 'Closes at (UTC)',
     windowHint: 'Leave either date blank for no limit. Manually closing reception overrides these dates.',
     invalidWindow: 'Enter a valid closing time later than the opening time.',
-    saveWindow: 'Save reception window', refreshWindow: 'Check current reception',
+    saveWindow: 'Save reception window', discardWindow: 'Discard window edits', refreshWindow: 'Check current reception',
     loading: 'Loading public Survey…', retry: 'Reload publication',
     failed: 'The publication could not be confirmed. Reload its current state before trying again.',
   },
@@ -75,7 +75,7 @@ const copy = {
     window: '回答受付期間', start: '受付開始日時（UTC）', end: '受付終了日時（UTC）',
     windowHint: '日時を空欄にすると制限しません。手動で受付を終了すると、期間内でも回答を受け付けません。',
     invalidWindow: '開始日時より後の有効な終了日時を入力してください。',
-    saveWindow: '回答受付期間を保存', refreshWindow: '受付状態を確認',
+    saveWindow: '回答受付期間を保存', discardWindow: '受付期間の編集を取り消す', refreshWindow: '受付状態を確認',
     loading: '公開状態を読み込み中…', retry: '公開状態を再読み込み',
     failed: '公開状態を確認できませんでした。最新の状態を取得してから操作してください。',
   },
@@ -91,7 +91,7 @@ const copy = {
       @if (busy()) { <p role="status">{{ labels().loading }}</p> }
       @if (failed()) {
         <p role="alert">{{ labels().failed }}</p>
-        <button type="button" [disabled]="busy()" (click)="load()">{{ labels().retry }}</button>
+        <button type="button" [disabled]="busy() || windowDirty()" (click)="load()">{{ labels().retry }}</button>
       }
       @if (publication(); as current) {
         <p class="aq-reception-state" role="status">
@@ -167,23 +167,28 @@ const copy = {
         @if (showShare() && current.hasActivePublicCode && !failed()) {
           <app-aq-qr-share [workspaceSurveyId]="formId()" [programRevision]="current.versionNo" [suspended]="busy()" />
         }
-        @if (current.formVersionId && !failed()) {
+        @if (current.formVersionId) {
           <details class="aq-panel aq-reception-window">
             <summary>{{ labels().window }}</summary>
-            <form (submit)="saveWindow($event, current, start.value, end.value)">
+            <form (submit)="saveWindow($event, current)">
               <p>{{ labels().windowHint }}</p>
               <div class="aq-publication-actions">
                 <label>{{ labels().start }}
-                  <input #start type="datetime-local" step="1" [value]="utcInput(current.receptionOpensAtUtc)" />
+                  <input type="datetime-local" step="1" [value]="startDraft()"
+                    (input)="startDraft.set($any($event.target).value)" [disabled]="busy() || failed()" />
                 </label>
                 <label>{{ labels().end }}
-                  <input #end type="datetime-local" step="1" [value]="utcInput(current.receptionClosesAtUtc)" />
+                  <input type="datetime-local" step="1" [value]="endDraft()"
+                    (input)="endDraft.set($any($event.target).value)" [disabled]="busy() || failed()" />
                 </label>
               </div>
               @if (windowInvalid()) { <p role="alert">{{ labels().invalidWindow }}</p> }
               <div class="aq-publication-actions">
-                <button type="submit" [disabled]="busy()">{{ labels().saveWindow }}</button>
-                <button type="button" [disabled]="busy()" (click)="load()">{{ labels().refreshWindow }}</button>
+                <button type="submit" [disabled]="busy() || failed() || !windowDirty()">{{ labels().saveWindow }}</button>
+                @if (windowDirty()) {
+                  <button type="button" [disabled]="busy()" (click)="discardWindow()">{{ labels().discardWindow }}</button>
+                }
+                <button type="button" [disabled]="busy() || windowDirty()" (click)="load()">{{ labels().refreshWindow }}</button>
               </div>
             </form>
           </details>
@@ -217,6 +222,16 @@ export class AqWorkspacePublication {
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
   protected readonly windowInvalid = signal(false);
+  private readonly startSaved = computed(() => this.utcInput(this.publication()?.receptionOpensAtUtc));
+  private readonly endSaved = computed(() => this.utcInput(this.publication()?.receptionClosesAtUtc));
+  protected readonly startDraft = linkedSignal(() => this.startSaved());
+  protected readonly endDraft = linkedSignal(() => this.endSaved());
+  protected readonly windowDirty = computed(() => this.startDraft() !== this.startSaved() || this.endDraft() !== this.endSaved());
+  private readonly windowSaving = signal(false);
+
+  hasUnsavedChanges(): boolean {
+    return this.windowDirty() || this.windowSaving();
+  }
 
   ngOnInit(): void { this.load(); }
 
@@ -236,15 +251,23 @@ export class AqWorkspacePublication {
     });
   }
 
-  protected utcInput(value?: string | null): string {
+  private utcInput(value?: string | null): string {
     if (!value) return '';
     const date = new Date(value);
     return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19) : '';
   }
 
-  protected saveWindow(event: Event, current: Publication, start: string, end: string): void {
+  protected discardWindow(): void {
+    this.startDraft.set(this.startSaved());
+    this.endDraft.set(this.endSaved());
+    this.windowInvalid.set(false);
+  }
+
+  protected saveWindow(event: Event, current: Publication): void {
     event.preventDefault();
     if (this.busy() || this.failed() || this.publication() !== current || !current.formVersionId) return;
+    const start = this.startDraft();
+    const end = this.endDraft();
     const opensAt = start ? new Date(start + 'Z') : null;
     const closesAt = end ? new Date(end + 'Z') : null;
     const invalid = (opensAt !== null && !Number.isFinite(opensAt.getTime())) ||
@@ -253,6 +276,7 @@ export class AqWorkspacePublication {
     this.windowInvalid.set(invalid);
     if (invalid) return;
     this.review.set(null);
+    this.windowSaving.set(true);
     this.run(this.api.command<Publication>('PATCH', this.path() + '/reception', {
       expectedVersionNo: current.versionNo,
       window: { opensAtUtc: opensAt?.toISOString() ?? null, closesAtUtc: closesAt?.toISOString() ?? null },
@@ -321,9 +345,14 @@ export class AqWorkspacePublication {
     this.busy.set(true);
     this.failed.set(false);
     operation.pipe(throwIfEmpty(), takeUntilDestroyed(this.destroy)).subscribe({
-      next: value => { this.busy.set(false); accept(value); },
+      next: value => {
+        this.busy.set(false);
+        this.windowSaving.set(false);
+        accept(value);
+      },
       error: error => {
         this.busy.set(false);
+        this.windowSaving.set(false);
         this.failed.set(true);
         const { httpStatus } = normalizeApiError(error);
         if (httpStatus && [401, 403, 404].includes(httpStatus)) this.publication.set(null);

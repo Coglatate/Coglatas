@@ -12,6 +12,7 @@ const copy = {
     revision: (number: number) => `Publication revision ${number}`,
     'version-activated': 'Question version activated',
     'reception-opened': 'Reception opened', 'reception-closed': 'Reception closed', 'reception-changed': 'Reception changed',
+    'reception-window-changed': 'Reception window updated',
     'link-replaced': 'Response link replaced', 'link-issued': 'Response link issued',
     'link-issued-or-replaced': 'Response link issued or replaced',
   },
@@ -23,6 +24,7 @@ const copy = {
     revision: (number: number) => `公開設定の更新番号：${number}`,
     'version-activated': '設問の版を公開',
     'reception-opened': '回答受付を開始', 'reception-closed': '回答受付を終了', 'reception-changed': '回答受付の状態を変更',
+    'reception-window-changed': '回答受付期間を変更',
     'link-replaced': '回答リンクを更新', 'link-issued': '回答リンクを発行',
     'link-issued-or-replaced': '回答リンクを発行または更新',
   },
@@ -32,7 +34,7 @@ interface PublicationChange {
   id: string;
   recordedAtUtc: string;
   kind: 'version-activated' | 'reception-opened' | 'reception-closed' | 'reception-changed'
-    | 'link-replaced' | 'link-issued' | 'link-issued-or-replaced';
+    | 'reception-window-changed' | 'link-replaced' | 'link-issued' | 'link-issued-or-replaced';
   publicationRevision?: number | null;
   questionVersionId?: string | null;
   questionVersionNo?: number | null;

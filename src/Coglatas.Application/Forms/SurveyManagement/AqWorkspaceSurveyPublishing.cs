@@ -92,7 +92,8 @@ public sealed partial class AqSurveyManagementService
             else
                 publication.SetReception(request.ExpectedVersionNo, request.ReceptionOpen!.Value);
 
-            await AuditAsync(currentUser.UserId!.Value, WorkspaceReceptionAction, formId, token,
+            var action = request.Window is null ? WorkspaceReceptionAction : WorkspaceReceptionWindowAction;
+            await AuditAsync(currentUser.UserId!.Value, action, formId, token,
                 new Dictionary<string, object?>
                 {
                     ["receptionOpen"] = publication.IsReceptionOpen,
