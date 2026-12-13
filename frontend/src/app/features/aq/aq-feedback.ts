@@ -596,6 +596,7 @@ export class AqFeedbackDetail {
   });
   private exportPoll?: Subscription;
   private pendingDurableGrantKey?: string;
+  private saveInFlight = false;
   protected readonly exportId = computed(() => {
     const prepared = this.preparedExport();
     return prepared && this.canExport(prepared.mode) ? prepared.id : '';
@@ -1012,6 +1013,7 @@ export class AqFeedbackDetail {
   }
 
   private clearExport(): void {
+    this.saveInFlight = false;
     this.exportPoll?.unsubscribe();
     this.exportPoll = undefined;
     this.durableStatus.set(null);
@@ -1036,17 +1038,21 @@ export class AqFeedbackDetail {
     onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
     const generation = this.generation;
+    this.saveInFlight = 'exportStatus' in message &&
+      (message.exportStatus === 'checked' || message.exportStatus === 'saveReady' || message.exportStatus === 'saved');
     this.actionBusy.set(true);
     this.actionFailed.set(false);
     operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: data => {
         if (generation !== this.generation) return;
+        this.saveInFlight = false;
         this.actionBusy.set(false);
         this.actionResult.set(message);
         done(data);
       },
       error: error => {
         if (generation !== this.generation) return;
+        this.saveInFlight = false;
         this.actionBusy.set(false);
         this.actionFailed.set(true);
         onError?.(error);
@@ -1120,6 +1126,13 @@ export class AqFeedbackDetail {
   }
 
   private clear(keepSummary = false): void {
+    // A refresh advances the action generation. Late status, grant and
+    // content responses remain discarded; do not silently lose an in-flight
+    // save while retaining an otherwise authorized prepared export.
+    if (this.saveInFlight && this.preparedExport()) {
+      this.actionResult.set({ exportStatus: 'saveInterrupted' });
+    }
+    this.saveInFlight = false;
     this.capabilities.set(undefined);
     this.recipients.set([]);
     this.privateNotes.set([]);
