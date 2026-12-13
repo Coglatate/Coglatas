@@ -1511,6 +1511,17 @@ The current actor needs Form editor authority and Files download authority for
 the selected version's direct Workspace attachment. Archived Forms and Forms
 owned by a Group or Project are outside this route.
 
+An editor can persist a draft header using the existing revision-checked
+`PUT /api/v1/core/forms/{formId}/question-draft` request. Supply
+`header.selection` with the FileObject and version IDs, placement, decorative
+state, meaningful alternative text where required, and an optional normalized
+crop. Supply the preview's SHA-256 as `header.expectedContentSha256`. The
+server reauthorizes the image and verifies the digest against the selected
+bytes before saving. A null selection removes the draft header. Omitting
+`header` preserves the existing selection. The draft response supplies the
+saved selection and content digest for authorized editor preview. Public
+Survey rendering continues to use the separately published appearance.
+
 The private, non-cacheable attachment accepts PNG or JPEG metadata and
 checks the signature, stored length and existing content hash against at
 most 2 MiB of bytes. Clients must decode, bound the dimensions and normalize

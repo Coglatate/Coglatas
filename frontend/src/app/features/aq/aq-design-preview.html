@@ -122,6 +122,7 @@
     <div class="preview-surface" [attr.data-preset]="appearance() ? appearance()?.publicThemePreset : preset()" [class.preview-tablet]="viewport() === 'tablet'"
       [class.preview-phone]="viewport() === 'phone'" [class.design-surface]="editingDesign() || publishedStylePreview()"
       [aqSurveyTheme]="effectiveTheme()">
+      <ng-content select="[aqDraftHeader]" />
       <h4>{{ title() || copy.title }}</h4>
       @if (visibleDescription().trim()) {
         <app-aq-description [source]="visibleDescription()" [interactiveLinks]="false" />

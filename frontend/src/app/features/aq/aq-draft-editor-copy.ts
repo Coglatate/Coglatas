@@ -2,6 +2,8 @@ export const aqDraftEditorLabels = {
   en: {
     navigation: 'Editor views', questions: 'Questions', design: 'Design', preview: 'Preview', branching: 'Branching', settings: 'Settings', publication: 'Publication', responses: 'Responses', analytics: 'Analytics',
     inspector: 'Properties', questionProperties: 'Properties for question', sectionProperties: 'Properties for section',
+    draftHeader: 'Draft header image', draftHeaderHint: 'The header is saved with the draft and displayed in the editor preview.',
+    removeHeader: 'Remove draft header',
     insertAfter: 'Insert question after', backToCard: 'Back to card', noSelection: 'Add a question or section to see its properties.',
     sectionQuestionCount: (count: number) => count === 1 ? '1 question' : count + ' questions',
     section: 'Section', chooseNewQuestion: 'Choose a question type to add', addSection: 'Add section', removeSection: 'Remove section', unsectioned: 'No section',
@@ -40,6 +42,8 @@ export const aqDraftEditorLabels = {
   ja: {
     navigation: '編集画面の切り替え', questions: '設問', design: 'デザイン', preview: 'プレビュー', branching: '分岐', settings: '設定', publication: '公開管理', responses: '回答', analytics: '集計',
     inspector: 'プロパティ', questionProperties: '設問のプロパティ', sectionProperties: 'セクションのプロパティ',
+    draftHeader: '下書きのヘッダー画像', draftHeaderHint: 'ヘッダーは下書きに保存され、編集画面のプレビューに表示されます。',
+    removeHeader: '下書きのヘッダーを削除',
     insertAfter: 'この設問の次に追加', backToCard: 'カードに戻る', noSelection: '設問またはセクションを追加すると設定できます。',
     sectionQuestionCount: (count: number) => '設問 ' + count + ' 件',
     section: 'セクション', chooseNewQuestion: '追加する設問の種類を選ぶ', addSection: 'セクションを追加', removeSection: 'セクションを削除', unsectioned: 'セクションなし',

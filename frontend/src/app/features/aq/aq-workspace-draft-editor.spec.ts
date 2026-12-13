@@ -1,11 +1,14 @@
 import { CdkDrag, CdkDropList } from '@angular/cdk/drag-drop';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, SurveyField } from './aq-api';
+import { AqDesignImagePicker } from './aq-design-image-picker';
+import type { AqDraftHeader } from './aq-draft-header';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 import { aqBuiltInThemes } from './aq-survey-theme';
 import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
@@ -17,6 +20,7 @@ describe('Workspace survey draft editor', () => {
   function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(), provideHttpClientTesting(),
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale, localeTag: locale } },
       ],
@@ -42,6 +46,43 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('saves and removes the version-pinned header through the revision-aware draft writer', () => {
+    const inheritedTheme = { ...aqBuiltInThemes.standard, mode: 'light' as const };
+    const header: AqDraftHeader = {
+      contentSha256: 'a'.repeat(64),
+      selection: { fileObjectId: 'file', versionId: 'v1', isDecorative: false,
+        alternativeText: 'Workspace crest', crop: null, placement: 'end' },
+    };
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ ...draft(4, field), header }))
+      .mockReturnValueOnce(of(draft(5, field)));
+    const fixture = render(vi.fn().mockReturnValue(of({ ...draft(3, field), inheritedTheme })), command);
+    fixture.componentRef.setInput('workspaceId', 'workspace');
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (label: string) => [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+    click('Design');
+    fixture.detectChanges();
+    fixture.debugElement.query(By.directive(AqDesignImagePicker)).componentInstance.headerSelected.emit(header);
+    fixture.detectChanges();
+    const images = TestBed.inject(HttpTestingController);
+    images.expectOne('/api/v1/core/forms/survey/design-image-candidates/file/versions/v1')
+      .flush(new Blob(), { status: 404, statusText: 'Not Found' });
+    click('Save draft');
+    fixture.detectChanges();
+    expect(command).toHaveBeenNthCalledWith(1, 'PUT', path, {
+      expectedVersionNo: 3, fields: [field], header: { selection: header.selection, expectedContentSha256: header.contentSha256 },
+    });
+    expect(root.textContent).toContain('The header image is unavailable.');
+
+    click('Remove draft header');
+    fixture.detectChanges();
+    click('Save draft');
+    expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, {
+      expectedVersionNo: 4, fields: [field], header: { selection: null, expectedContentSha256: undefined },
+    });
+    images.verify();
   });
 
   it('jumps between the grouped outline and the current draft without persisting navigation', () => {
