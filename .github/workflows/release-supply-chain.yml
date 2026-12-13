@@ -78,6 +78,7 @@ jobs:
 
   publish-release-image:
     needs: admit-release
+    if: needs.admit-release.outputs.release_sha == github.sha
     name: sec11-publish-digest-bound-image
     runs-on: ubuntu-24.04
     environment: syncfusion-licensed-build
@@ -99,7 +100,7 @@ jobs:
       - name: Checkout admitted release revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.admit-release.outputs.release_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Install pinned Syft
@@ -295,7 +296,7 @@ jobs:
       - name: Checkout released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.publish-release-image.outputs.release_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -407,7 +408,7 @@ jobs:
       - name: Checkout released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.publish-release-image.outputs.release_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
 

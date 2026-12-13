@@ -513,7 +513,9 @@ class ReleaseSupplyChainTests(unittest.TestCase):
         self.assertNotIn("environment", admission)
         self.assertNotIn("secrets.", json.dumps(admission))
         self.assertEqual("admit-release", jobs["publish-release-image"]["needs"])
-        self.assertEqual("${{ needs.admit-release.outputs.release_sha }}",
+        self.assertEqual("needs.admit-release.outputs.release_sha == github.sha",
+                         jobs["publish-release-image"]["if"])
+        self.assertEqual("${{ github.sha }}",
                          jobs["publish-release-image"]["steps"][0]["with"]["ref"])
         steps = admission["steps"]
         index, step = next((i, item) for i, item in enumerate(steps)
