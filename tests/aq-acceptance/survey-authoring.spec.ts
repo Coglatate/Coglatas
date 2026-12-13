@@ -376,7 +376,14 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await editing.getByRole('button', { name: '変更を保存' }).click();
   expect((await savedPresentation).status()).toBe(200);
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
+  const reloadedEvent = observe(page, 'GET', '/api/events/' + event.id);
+  const reloadedAgenda = observe(page, 'GET', presentations);
   await page.reload();
+  const [eventResponse, agendaResponse] = await Promise.all([reloadedEvent, reloadedAgenda]);
+  expect(eventResponse.status()).toBe(200);
+  expect(new URL(agendaResponse.url()).searchParams.get('order')).toBe('schedule');
+  const persisted = await readData<{ items: { presentation: { title: string; venue: string } }[] }>(agendaResponse, 200);
+  expect(persisted.items.map(item => item.presentation.title)).toEqual(['Later session', 'Earlier session']);
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
   await expect(agenda.getByText('Updated Hall', { exact: true })).toBeVisible();
 });
