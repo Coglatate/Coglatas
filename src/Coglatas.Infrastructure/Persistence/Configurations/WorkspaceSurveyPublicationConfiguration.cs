@@ -11,6 +11,8 @@ public sealed class WorkspaceSurveyPublicationConfiguration : IEntityTypeConfigu
         builder.ToTable("workspace_survey_publications");
         builder.ConfigureEntity();
         builder.Property(publication => publication.VersionNo).IsConcurrencyToken();
+        builder.HasAlternateKey(publication => new { publication.Id, publication.TenantId });
+        builder.HasAlternateKey(publication => new { publication.Id, publication.TenantId, publication.FormDefinitionId });
         builder.HasIndex(publication => new { publication.TenantId, publication.FormDefinitionId }).IsUnique();
         builder.HasOne<FormVersion>().WithMany()
             .HasForeignKey(publication => new { publication.FormVersionId, publication.TenantId, publication.FormDefinitionId })

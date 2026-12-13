@@ -1,4 +1,5 @@
 using Coglatas.Application.Common;
+using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -79,6 +80,62 @@ public sealed partial class AqSurveyManagementService
                 new Dictionary<string, object?> { ["receptionOpen"] = receptionOpen, ["versionNo"] = publication.VersionNo });
             return Success(ToWorkspacePublication(publication));
         }, cancellationToken);
+
+    public Task<Result<AqChangedCode>> RotateWorkspaceSurveyCodeAsync(
+        Guid formId, AqChangeCodeRequest request, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+            if (!owner.IsSuccess)
+                return Failure<AqChangedCode>(owner.ErrorDetail!);
+
+            var publication = await FindWorkspacePublicationAsync(formId, token);
+            if (publication is null)
+                return NotFound<AqChangedCode>();
+            var stale = CheckVersion<AqChangedCode>(publication.VersionNo, request.ExpectedVersionNo);
+            if (stale is not null)
+                return stale;
+
+            var current = await FindWorkspaceCodeAsync(publication.Id, token);
+            await RevokeBeforeReplacementAsync(current, token);
+            publication.AdvancePublicEntryVersion(request.ExpectedVersionNo);
+            var code = NewOpaqueToken();
+            store.Add(SurveyPublicCode.ForWorkspaceSurvey(publication, AqPublicSurveyService.Hash(code), codec.ProtectEntry(code)));
+            await AuditAsync(currentUser.UserId!.Value, "aq.workspace-survey.code.rotate", formId, token);
+            return Success(new AqChangedCode(publication.VersionNo, "active", code));
+        }, cancellationToken);
+
+    public Task<Result<T>> GenerateWorkspaceSurveyQrAsync<T>(Guid formId,
+        Func<AqPresentationQrEntry, Result<AqQrArtifact<T>>> generate, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var owner = await RequireWorkspacePublicationAuthorityAsync(formId, token);
+            if (!owner.IsSuccess)
+                return Failure<T>(owner.ErrorDetail!);
+
+            var publication = await FindWorkspacePublicationAsync(formId, token);
+            if (publication is null)
+                return NotFound<T>();
+            var binding = await FindWorkspaceCodeAsync(publication.Id, token);
+            if (binding?.ProtectedReprintValue is not { } protectedCode ||
+                codec.UnprotectEntry(protectedCode) is not { Length: 64 } code ||
+                code.Any(character => character is not (>= '0' and <= '9' or >= 'a' and <= 'f')) ||
+                !string.Equals(AqPublicSurveyService.Hash(code), binding.CodeDigest, StringComparison.Ordinal))
+            {
+                return NotFound<T>();
+            }
+
+            var result = generate(new AqPresentationQrEntry(owner.Value.Form.Title, code, binding.Id));
+            if (!result.IsSuccess)
+                return Failure<T>(result.ErrorDetail!);
+            var artifact = result.Value!;
+            await AuditAsync(currentUser.UserId!.Value, QrGenerationAction, formId, token,
+                new Dictionary<string, object?> { ["format"] = artifact.Format.ToString().ToLowerInvariant(), ["codeGenerationRef"] = binding.Id });
+            return Success(artifact.Value);
+        }, cancellationToken);
+
+    private Task<SurveyPublicCode?> FindWorkspaceCodeAsync(Guid publicationId, CancellationToken token) =>
+        store.FindAsync<SurveyPublicCode>(item => item.WorkspaceSurveyPublicationId == publicationId && item.RevokedAtUtc == null, token);
 
     private Task<WorkspaceSurveyPublication?> FindWorkspacePublicationAsync(Guid formId, CancellationToken token) =>
         store.FindAsync<WorkspaceSurveyPublication>(item => item.FormDefinitionId == formId, token);

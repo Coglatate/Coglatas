@@ -60,6 +60,9 @@ public sealed class WorkspaceSurveyPublication : AuditableEntity, ITenantEntity
         IsReceptionOpen = open;
     }
 
+    public void AdvancePublicEntryVersion(long expectedVersionNo) =>
+        VersionNo = SurveyVersion.Next(VersionNo, expectedVersionNo);
+
     private static void EnsurePublishedVersion(FormDefinition definition, FormVersion version)
     {
         if (definition.IsDeleted || definition.Status == FormStatus.Archived || definition.Purpose != FormPurpose.Survey ||
