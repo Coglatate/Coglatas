@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { browserFailureSummary, validatedBrowserFailureSummary, projects, suites, requiredCases, selectSyntheticProject, suitesForProfile, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
+
+function report(suite) {
+  return {
+    errors: [],
+    suites: [{ specs: suites[suite].map(title => ({
+      title,
+      tests: projects.map(projectName => ({
+        projectName, expectedStatus: 'passed', status: 'expected',
+        results: [{ status: 'passed', retry: 0 }],
+      })),
+    })) }],
+    stats: { expected: requiredCases(suite).length, skipped: 0, unexpected: 0, flaky: 0 },
+  };
+}
+
+test('every named basic browser case must execute in both engines', () => {
+  const cases = suitesForProfile('basic').flatMap(suite => verifyPlaywrightReport(suite, report(suite)));
+  assert.equal(verifyBrowserReceipt({
+    schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases,
+  }), 16);
+});
+test('rejects missing, duplicate, skipped, failed and retried cases', () => {
+  for (const change of [
+    r => r.suites[0].specs.pop(),
+    r => r.suites[0].specs[0].tests.pop(),
+    r => r.suites[0].specs[0].tests.push(r.suites[0].specs[0].tests[0]),
+    r => { r.suites[0].specs[0].tests[0].results[0].status = 'skipped'; },
+    r => { r.suites[0].specs[0].tests[0].results[0].status = 'failed'; },
+    r => { r.suites[0].specs[0].tests[0].results[0].retry = 1; },
+    r => { r.suites[0].specs[0].tests[0].expectedStatus = 'failed'; },
+    r => { r.errors.push({ message: 'synthetic runner error' }); },
+    r => { r.stats.flaky = 1; },
+  ]) {
+    const r = report('public');
+    change(r);
+    assert.throws(() => verifyPlaywrightReport('public', r));
+  }
+});
+test('rejects receipt lacking a complete suite even if labeled pass', () => {
+  assert.throws(() => verifyBrowserReceipt({
+    schemaVersion: 1, scope: 'AQ_BASIC_BROWSER_SYNTHETIC',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases: requiredCases('public'),
+  }));
+});
+
+test('uses the actual project title and workspace identity from ProjectResponse', () => {
+  const workspace = '00000000-0000-4000-8000-000000000001';
+  const project = { id: '00000000-0000-4000-8000-000000000002', workspaceId: workspace, title: 'Browser Smoke Project' };
+  const other = { ...project, id: '00000000-0000-4000-8000-000000000003', workspaceId: '00000000-0000-4000-8000-000000000004' };
+  assert.equal(selectSyntheticProject([other, project], workspace), project.id);
+  assert.throws(() => selectSyntheticProject([other], workspace));
+  assert.throws(() => selectSyntheticProject([project, project], workspace));
+  assert.throws(() => selectSyntheticProject([{ ...project, title: undefined, name: project.title }], workspace));
+  assert.throws(() => selectSyntheticProject([{ ...project, id: 'invalid' }], workspace));
+});
+
+test('requires the distinct cross-Tenant case in both engines and rejects basic evidence substitution', () => {
+  const cases = verifyPlaywrightReport('cross-tenant', report('cross-tenant'));
+  const receipt = { schemaVersion: 1, scope: 'AQ_CROSS_TENANT_BROWSER_SYNTHETIC',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases };
+  assert.equal(verifyBrowserReceipt(receipt, 'cross-tenant'), 2);
+  assert.throws(() => verifyBrowserReceipt(receipt, 'basic'));
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: requiredCases('public') }, 'cross-tenant'));
+  assert.throws(() => verifyBrowserReceipt({ ...receipt, cases: cases.slice(0, 1) }, 'cross-tenant'));
+  assert.throws(() => suitesForProfile('unknown'));
+});
+
+
+test('reports only bounded known case, engine, status and test-source line on failure', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'timedOut', retry: 0,
+    errors: [{ message: 'PRIVATE_VALUE', stack: 'Error: PRIVATE_VALUE\n    at /repo/tests/aq-acceptance/survey-authoring.spec.ts:321:9' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary, { suite: 'authoring', reason: 'case-failure', failures: [
+    { title: item.title, project: projects[0], status: 'timedOut', line: 321 },
+  ] });
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  assert.ok(!JSON.stringify(summary).includes('PRIVATE_VALUE'));
+  assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+  assert.equal(validatedBrowserFailureSummary({
+    ...summary, failures: [{ ...summary.failures[0], title: 'PRIVATE_VALUE' }],
+  }, 'basic'), null);
+  assert.equal(validatedBrowserFailureSummary({
+    ...summary, failures: [{ ...summary.failures[0], line: 10001 }],
+  }, 'basic'), null);
+});
+
+test('diagnoses missing reports and runner failures without accepting them', () => {
+  const missing = browserFailureSummary('cross-tenant', null);
+  assert.deepEqual(missing, { suite: 'cross-tenant', reason: 'report-unavailable', failures: [] });
+  const r = report('cross-tenant');
+  r.errors.push({ message: 'PRIVATE_RUNNER_OUTPUT' });
+  r.suites = [];
+  const summary = browserFailureSummary('cross-tenant', r);
+  assert.equal(summary.reason, 'runner-error');
+  assert.equal(summary.failures.length, 2);
+  assert.ok(summary.failures.every(item => item.status === 'missing'));
+  assert.ok(!JSON.stringify(summary).includes('PRIVATE_RUNNER_OUTPUT'));
+  assert.throws(() => verifyPlaywrightReport('cross-tenant', r));
+});
+
+test('publishes a fixed cross-Tenant timeout checkpoint without exposing report contents', () => {
+  const r = report('cross-tenant');
+  const item = r.suites[0].specs[0];
+  item.tests[0].status = 'unexpected';
+  const result = { status: 'timedOut', retry: 0, errors: [{ message: 'PRIVATE_ERROR' }], annotations: [
+    { type: 'other', description: 'PRIVATE_OTHER' },
+    { type: 'aq-journey-checkpoint', description: 'authenticate' },
+    { type: 'aq-journey-checkpoint', description: 'workspace-sections', extra: 'PRIVATE_EXTRA' },
+  ] };
+  item.tests[0].results[0] = result;
+  const summary = browserFailureSummary('cross-tenant', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'workspace-sections',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'cross-tenant'), summary);
+  result.annotations.at(-1).description = 'PRIVATE_VALUE';
+  assert.equal(browserFailureSummary('cross-tenant', r).failures[0].checkpoint, undefined);
+  summary.failures[0].checkpoint = 'PRIVATE_VALUE';
+  assert.equal(validatedBrowserFailureSummary(summary, 'cross-tenant'), null);
+});
