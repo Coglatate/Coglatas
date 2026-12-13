@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(80, operations.Length);
+        Assert.Equal(81, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -106,6 +106,13 @@ public sealed class AqManagementOpenApiTests
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canReadHistory", out _));
+        var metadata = paths.GetProperty("/api/v1/core/forms/{formId}/metadata").GetProperty("patch");
+        var metadataBody = JsonSchema(root, metadata.GetProperty("requestBody"));
+        Assert.True(metadataBody.TryGetProperty("expectedTitle", out _));
+        Assert.True(metadataBody.TryGetProperty("expectedDescription", out _));
+        var metadataResponses = metadata.GetProperty("responses");
+        Assert.True(EnvelopeData(root, metadataResponses, "200").TryGetProperty("title", out _));
+        Assert.True(metadataResponses.TryGetProperty("409", out _));
         const string formHistory = "/api/v1/core/forms/{formId}/history";
         var formHistoryPage = EnvelopeData(root, paths.GetProperty(formHistory).GetProperty("get").GetProperty("responses"), "200");
         var historyEntry = Resolve(root, formHistoryPage.GetProperty("items").GetProperty("items")).GetProperty("properties");
