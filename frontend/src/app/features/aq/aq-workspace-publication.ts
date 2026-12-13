@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, Observable, of, throwIfEmpty } from 'rxjs';
@@ -6,13 +5,15 @@ import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AqQrShare } from './aq-qr-share';
+import { AQ_FEEDBACK_DETAIL_COPY } from './aq-feedback-detail-copy';
+import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
 interface Publication { formVersionId?: string | null; versionNo: number; receptionOpen: boolean }
 interface QuestionVersion { id: string; versionNo: number }
 interface RotatedCode { versionNo: number; state: string }
-interface ResponseAnswer { id: string; label?: string; fieldKey: string; value?: AnswerValue; choiceLabels?: (string | null)[] }
+interface ResponseAnswer { id: string; label?: string; visibility: 'visible' | 'hidden'; value?: AnswerValue; choiceLabels?: (string | null)[] }
 interface SurveyResponse { id: string; submittedAt: string; answers: ResponseAnswer[] }
 interface SurveySummary { responses: number; questions: QuestionSummary[]; canExportAggregate: boolean }
 
@@ -25,6 +26,7 @@ const copy = {
     issue: 'Issue or replace response link', confirmIssue: 'Confirm link issuance', view: 'Show response link and QR code',
     close: 'Close reception', reopen: 'Reopen reception', confirmReception: 'Confirm reception change',
     results: 'Show responses and summary', responseCount: (n: number) => `Responses ${n}`, moreResponses: 'Load more responses',
+    analytics: 'Question analytics', individual: 'Individual responses', exports: 'Export responses',
     emptyResponses: 'No responses for this version.', resultsFailed: 'The responses could not be loaded.',
     loading: 'Loading public Survey…', retry: 'Reload publication',
     failed: 'The publication could not be confirmed. Reload its current state before trying again.',
@@ -37,6 +39,7 @@ const copy = {
     issue: '回答リンクを発行・更新', confirmIssue: 'リンクの発行を確定', view: '回答リンクとQRコードを表示',
     close: '回答受付を終了', reopen: '回答受付を再開', confirmReception: '受付状態の変更を確定',
     results: '回答・集計を表示', responseCount: (n: number) => `回答数 ${n}`, moreResponses: 'さらに回答を表示',
+    analytics: '設問ごとの集計', individual: '個別の回答', exports: '回答のエクスポート',
     emptyResponses: 'この版への回答はありません。', resultsFailed: '回答を読み込めませんでした。',
     loading: '公開状態を読み込み中…', retry: '公開状態を再読み込み',
     failed: '公開状態を確認できませんでした。最新の状態を取得してから操作してください。',
@@ -45,10 +48,10 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-publication',
-  imports: [AqQrShare, AqQuestionSummaryCard, AqWorkspaceSurveyExport, DatePipe],
-  styleUrl: './aq-page.css',
+  imports: [AqQrShare, AqQuestionSummaryCard, AqWorkspaceSurveyExport],
+  styleUrls: ['./aq-page.css', './aq-workspace-publication.css'],
   template: `
-    <section class="aq-page aq-panel" [attr.aria-label]="labels().heading">
+    <section class="aq-page aq-panel aq-workspace-publication" [attr.aria-label]="labels().heading">
       <h3>{{ labels().heading }}</h3>
       @if (busy()) { <p role="status">{{ labels().loading }}</p> }
       @if (failed()) {
@@ -56,7 +59,7 @@ const copy = {
         <button type="button" [disabled]="busy()" (click)="load()">{{ labels().retry }}</button>
       }
       @if (publication(); as current) {
-        <p role="status">{{ !current.formVersionId ? labels().draft : current.receptionOpen ? labels().open : labels().closed }}</p>
+        <p class="aq-reception-state" role="status">{{ !current.formVersionId ? labels().draft : current.receptionOpen ? labels().open : labels().closed }}</p>
         <label>{{ labels().version }}
           <select [value]="selected()" [disabled]="busy() || failed()"
             (change)="chooseVersion($any($event.target).value)">
@@ -66,25 +69,29 @@ const copy = {
             }
           </select>
         </label>
-        @if (nextCursor()) {
-          <button type="button" [disabled]="busy() || failed()" (click)="loadMore()">{{ labels().more }}</button>
-        }
-        <button type="button" [disabled]="busy() || failed() || !selected() || selected() === current.formVersionId"
-          (click)="review.set('publish')">{{ labels().publish }}</button>
-        @if (current.formVersionId) {
-          <button type="button" [disabled]="busy() || failed()" (click)="review.set('entry')">{{ labels().issue }}</button>
-          <button type="button" [disabled]="busy() || failed()" (click)="showShare.set(true)">{{ labels().view }}</button>
-          <button type="button" [disabled]="resultsBusy() || !selected()" (click)="loadResults()">{{ labels().results }}</button>
-          <button type="button" [disabled]="busy() || failed()" (click)="review.set('reception')">
-            {{ current.receptionOpen ? labels().close : labels().reopen }}
-          </button>
-        }
+        <div class="aq-publication-actions">
+          @if (nextCursor()) {
+            <button type="button" [disabled]="busy() || failed()" (click)="loadMore()">{{ labels().more }}</button>
+          }
+          <button type="button" [disabled]="busy() || failed() || !selected() || selected() === current.formVersionId"
+            (click)="review.set('publish')">{{ labels().publish }}</button>
+          @if (current.formVersionId) {
+            <button type="button" [disabled]="busy() || failed()" (click)="review.set('entry')">{{ labels().issue }}</button>
+            <button type="button" [disabled]="busy() || failed()" (click)="showShare.set(true)">{{ labels().view }}</button>
+            <button type="button" [disabled]="resultsBusy() || !selected()" (click)="loadResults()">{{ labels().results }}</button>
+            <button type="button" [disabled]="busy() || failed()" (click)="review.set('reception')">
+              {{ current.receptionOpen ? labels().close : labels().reopen }}
+            </button>
+          }
+        </div>
         @if (review(); as action) {
-          @if (action === 'publish') { <p>{{ labels().review }}</p> }
-          <button type="button" [disabled]="busy()" (click)="confirm(action, current)">
-            {{ action === 'publish' ? labels().confirm : action === 'entry' ? labels().confirmIssue : labels().confirmReception }}
-          </button>
-          <button type="button" [disabled]="busy()" (click)="review.set(null)">{{ labels().cancel }}</button>
+          <div class="aq-publication-review">
+            @if (action === 'publish') { <p>{{ labels().review }}</p> }
+            <button type="button" [disabled]="busy()" (click)="confirm(action, current)">
+              {{ action === 'publish' ? labels().confirm : action === 'entry' ? labels().confirmIssue : labels().confirmReception }}
+            </button>
+            <button type="button" [disabled]="busy()" (click)="review.set(null)">{{ labels().cancel }}</button>
+          </div>
         }
         @if (showShare() && !failed()) {
           <app-aq-qr-share [workspaceSurveyId]="formId()" [programRevision]="current.versionNo" />
@@ -92,28 +99,41 @@ const copy = {
         @if (resultsBusy()) { <p role="status">{{ labels().loading }}</p> }
         @if (resultsFailed()) { <p role="alert">{{ labels().resultsFailed }}</p> }
         @if (summary(); as aggregate) {
-          <p role="status">{{ labels().responseCount(aggregate.responses) }}</p>
+          <section class="aq-workspace-results" aria-labelledby="aq-workspace-analytics">
+            <h4 id="aq-workspace-analytics">{{ labels().analytics }}</h4>
+            <p class="aq-response-total" role="status">{{ labels().responseCount(aggregate.responses) }}</p>
+            <div class="aq-workspace-charts">
+              @for (question of aggregate.questions; track question.fieldKey) {
+                <app-aq-question-summary-card [question]="question" />
+              }
+            </div>
+          </section>
+          <section class="aq-workspace-results" aria-labelledby="aq-workspace-responses">
+            <h4 id="aq-workspace-responses">{{ labels().individual }}</h4>
+            <ul class="aq-list aq-workspace-response-list">
+              @for (response of responses(); track response.id) {
+                <li>
+                  <time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time>
+                  <dl>
+                    @for (answer of response.answers; track answer.id) {
+                      @if (answer.visibility === 'visible') {
+                        <dt>{{ answer.label || questionLabelUnavailable() }}</dt>
+                        <dd>{{ answerText(answer) }}</dd>
+                      }
+                    }
+                  </dl>
+                </li>
+              } @empty { <li>{{ labels().emptyResponses }}</li> }
+            </ul>
+            @if (resultsCursor()) {
+              <button type="button" [disabled]="resultsBusy()" (click)="loadResults(resultsCursor())">{{ labels().moreResponses }}</button>
+            }
+          </section>
           @if (aggregate.canExportAggregate) {
-            <app-aq-workspace-survey-export [formId]="formId()" [versionId]="selected()" />
-          }
-          @for (question of aggregate.questions; track question.fieldKey) {
-            <app-aq-question-summary-card [question]="question" />
-          }
-          <ul class="aq-list">
-            @for (response of responses(); track response.id) {
-              <li>
-                <time [attr.datetime]="response.submittedAt">{{ response.submittedAt | date:'medium' }}</time>
-                <dl>
-                  @for (answer of response.answers; track answer.id) {
-                    <dt>{{ answer.label ?? answer.fieldKey }}</dt>
-                    <dd>{{ answerText(answer) }}</dd>
-                  }
-                </dl>
-              </li>
-            } @empty { <li>{{ labels().emptyResponses }}</li> }
-          </ul>
-          @if (resultsCursor()) {
-            <button type="button" [disabled]="resultsBusy()" (click)="loadResults(resultsCursor())">{{ labels().moreResponses }}</button>
+            <section class="aq-workspace-results" aria-labelledby="aq-workspace-export">
+              <h4 id="aq-workspace-export">{{ labels().exports }}</h4>
+              <app-aq-workspace-survey-export [formId]="formId()" [versionId]="selected()" />
+            </section>
           }
         }
       }
@@ -124,7 +144,10 @@ export class AqWorkspacePublication {
   readonly formId = input.required<string>();
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
-  private readonly i18n = inject(I18nService);
+  protected readonly i18n = inject(I18nService);
+  protected readonly dateOptions = { dateStyle: 'medium', timeStyle: 'short' } as const;
+  protected readonly questionLabelUnavailable = computed(() => AQ_FEEDBACK_DETAIL_COPY[this.i18n.locale()].unavailableQuestionLabel);
+  protected readonly feedbackCopy = computed(() => AQ_FEEDBACK_INBOX_COPY[this.i18n.locale()]);
   private readonly formPath = computed(() => 'forms/' + aqSegment(this.formId()));
   private readonly path = computed(() => this.formPath() + '/workspace-publication');
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
@@ -196,9 +219,13 @@ export class AqWorkspacePublication {
   }
 
   protected answerText(answer: ResponseAnswer): string {
-    const labels = answer.choiceLabels?.filter(label => label !== null);
-    if (labels?.length) return labels.join(', ');
-    return Array.isArray(answer.value) ? answer.value.join(', ') : String(answer.value ?? '');
+    const copy = this.feedbackCopy();
+    if (answer.choiceLabels) {
+      return answer.choiceLabels.map(label => label || copy.unavailableChoiceLabel).join(copy.choiceSeparator);
+    }
+    if (Array.isArray(answer.value)) return copy.unavailableChoiceLabel;
+    if (typeof answer.value === 'boolean') return answer.value ? copy.yes : copy.no;
+    return String(answer.value ?? '');
   }
 
   private resetResults(): void {

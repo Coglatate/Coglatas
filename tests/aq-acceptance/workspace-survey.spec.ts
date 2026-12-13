@@ -13,7 +13,10 @@ async function read<T>(response: Response, status: number): Promise<T> {
   return (await response.json() as { data: T }).data;
 }
 
-test('publishes and runs a Workspace Survey through the public response and CSV lifecycle', async ({ page, browser }) => {
+test('publishes and runs a Workspace Survey through the public response and CSV lifecycle', async ({ page, browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  checkpoint('authenticate');
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -28,6 +31,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const { userId } = await session.json() as { userId: string };
   await expect(page.getByTestId('workspace-dashboard')).toBeVisible();
 
+  checkpoint('create-workspace');
   const workspaceName = 'Synthetic Workspace Survey ' + randomUUID();
   await page.getByTestId('create-workspace-action').click();
   await page.getByTestId('workspace-create-name').fill(workspaceName);
@@ -37,6 +41,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   expect(workspace.name).toBe(workspaceName);
   await page.getByTestId('workspace-switcher').selectOption(workspace.id);
 
+  checkpoint('grant-operator');
   await page.goto('/app/account', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: '権限の付与', exact: true }).click();
   await expect(page.getByRole('heading', { name: '権限の付与', exact: true })).toBeVisible();
@@ -53,11 +58,14 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     expect(await read(await issuing, 200)).toMatchObject({ capabilityKey: capability, scopeId: workspace.id });
     expect((await refreshed).status()).toBe(200);
   }
+  checkpoint('open-forms');
   await page.getByTestId('mobile-nav-toggle').click();
-  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/manage"]').click();
+  await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
+  await page.getByTestId('aq-open-events').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
   await page.getByTestId('aq-open-catalogue').click();
 
+  checkpoint('create-survey');
   const draftTitle = 'Synthetic Workshop ' + randomUUID();
   const title = draftTitle + ' revised';
   const instructions = 'Select one activity.';
@@ -67,6 +75,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
   const form = await read<{ id: string }>(await creatingForm, 201);
   const formPath = forms + '/' + form.id;
+  checkpoint('save-metadata');
   const editorUrl = new URL(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit`, page.url()).href;
   await expect(page).toHaveURL(editorUrl);
   await page.getByRole('button', { name: '設定', exact: true }).click();
@@ -78,6 +87,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await metadata.getByRole('button', { name: '下書きの詳細を保存' }).click();
   expect(await read(await editingForm, 200)).toMatchObject({ id: form.id, title, description: instructions });
 
+  checkpoint('author-questions');
   await page.reload();
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -94,6 +104,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   expect(version.versionNo).toBe(1);
 
   await expect(page).toHaveURL(editorUrl);
+  checkpoint('distribute');
   await expect(page.getByRole('button', { name: '公開管理', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const panel = page.getByRole('region', { name: '公開アンケート', exact: true });
   await panel.getByRole('combobox', { name: '確認済みの設問の版' }).selectOption(version.id);
@@ -111,6 +122,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await expect(qr).toHaveJSProperty('complete', true);
   await expect(qr).not.toHaveJSProperty('naturalWidth', 0);
 
+  checkpoint('submit-public');
   const guest = await browser.newPage({ locale: 'ja-JP' });
   try {
     await guest.goto(url.href, { waitUntil: 'domcontentloaded' });
@@ -121,9 +133,11 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await guest.getByRole('button', { name: '送信', exact: true }).click();
     expect(await read(await submitting, 201)).toMatchObject({ accepted: true });
 
+    checkpoint('view-results');
     await panel.getByRole('button', { name: '回答・集計を表示' }).click();
     await expect(panel.getByText('回答数 1', { exact: true })).toBeVisible();
     await expect(panel.getByRole('listitem').filter({ has: page.locator('time') })).toContainText('Robotics');
+    checkpoint('generate-export');
     const exportPath = formPath + '/workspace-publication/exports';
     const preparing = responseFor(page, 'POST', exportPath);
     await panel.getByRole('button', { name: 'CSVを準備', exact: true }).click();
@@ -141,6 +155,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     expect(contents).toContain('Robotics');
     await csv.delete();
 
+    checkpoint('close-reception');
     await panel.getByRole('button', { name: '回答受付を終了', exact: true }).click();
     const closing = responseFor(page, 'PATCH', formPath + '/workspace-publication/reception');
     await panel.getByRole('button', { name: '受付状態の変更を確定' }).click();

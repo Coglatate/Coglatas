@@ -1,0 +1,58 @@
+.aq-page.aq-workspace-publication {
+  max-inline-size: 76rem;
+}
+
+.aq-workspace-results {
+  margin-block-start: var(--coglatas-space-5);
+  padding-block-start: var(--coglatas-space-3);
+  border-block-start: 1px solid var(--coglatas-color-border-default);
+}
+
+.aq-workspace-results h4,
+.aq-workspace-response-list dl {
+  margin-block-start: var(--coglatas-space-2);
+}
+
+.aq-workspace-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: var(--coglatas-space-4);
+}
+
+.aq-workspace-response-list time {
+  color: var(--coglatas-color-text-secondary);
+}
+
+.aq-workspace-response-list dt {
+  font-weight: 650;
+}
+
+.aq-workspace-response-list dd {
+  margin: 0 0 .75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aq-publication-actions,
+.aq-publication-review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--coglatas-space-2);
+  margin-block-start: var(--coglatas-space-3);
+}
+
+.aq-reception-state {
+  font-weight: 650;
+}
+
+.aq-publication-review {
+  padding: var(--coglatas-space-3);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: .625rem;
+}
+
+.aq-publication-review p {
+  flex: 1 0 100%;
+  margin: 0;
+}

@@ -26,6 +26,19 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-survey-export',
+  styles: [`
+    button {
+      min-block-size: var(--coglatas-touch-target);
+      margin-inline-end: var(--coglatas-space-2);
+      margin-block-end: var(--coglatas-space-2);
+      padding-inline: var(--coglatas-space-3);
+      border: 1px solid var(--coglatas-color-border-strong);
+      border-radius: .5rem;
+      background: var(--coglatas-color-bg-control);
+      color: inherit;
+      font: inherit;
+    }
+  `],
   template: `
     <section [attr.aria-label]="labels().heading">
       @if (failed()) { <p role="alert">{{ labels().error }}</p> }
