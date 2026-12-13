@@ -51,7 +51,26 @@ is a call to the candidate queue, even if rejected or cancelled. Do not
 derive these counts from HTTP success counts or invent an observation.
 The collector and its overhead must be identical in all arms. Retain the
 underlying evidence and verify its provenance and window independently.
-No collector is introduced by this change; real evidence is not yet available.
+The candidate includes a guarded complete-process route capture and an offline
+collector; see [registration and route capture](queue-registration-preflight.md).
+These are implementation and regression controls, not qualified real evidence.
+
+After an authorized arm and a clean stop of its dedicated Test host, retain
+the original NDJSON measurement, independent runtime JSON, and completed
+route sidecar. Use the frozen plan and its reviewed digest to build the
+observation, with the planned flag state for that arm:
+
+```sh
+python collect-queue-observation.py --plan "$plan" --plan-sha256 "$reviewed_plan_sha256" \
+  --measurement "$receipt" --runtime "$runtime_record" --route "$route_sidecar" \
+  --queue-state "$planned_queue_state" > "$observation"
+```
+
+The collector rejects unclosed or inconsistent evidence, missing startup
+registration, incorrect route selection, and activity on or outside the
+timed boundary. It does not replace independent runtime identity, clock,
+resource, isolation or reconciliation evidence. Retain the raw inputs and
+use the observation only after the collector exits successfully.
 
 The checker requires the expected effective flag and registration in each
 arm, one exclusive active route with positive observed count, at least the

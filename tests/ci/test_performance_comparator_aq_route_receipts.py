@@ -26,6 +26,7 @@ def load(name, path):
 
 collector = load("aq_route_collector", LOOPBACK / "collect-queue-observation.py")
 fixtures = load("aq_route_fixtures", LOOPBACK / "verify-comparison.py")
+phase = load("aq_phase_receipt_validator", VALIDATOR)
 
 
 def encode(value):
@@ -45,6 +46,38 @@ class AqRouteReceiptContractTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertIn("Offline closed provider-phase aggregation contract passed.", completed.stdout)
 
+    def test_closed_phase_json_rejects_duplicate_and_nonfinite_fields(self):
+        for raw in (
+            '{"at":"first","at":"second"}',
+            '{"metrics":{"metric":{},"metric":{}}}',
+            '{"metrics":{"metric":{"Count":1,"Count":2}}}',
+            '{"metrics":{"metric":{"Sum":NaN}}}',
+            '{"metrics":{"metric":{"Max":Infinity}}}',
+            '{"metrics":{"metric":{"Max":-Infinity}}}',
+        ):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    phase.decode_window(raw)
+
+    def test_closed_phase_requires_json_objects_and_typed_bounds(self):
+        name = "coglatas.aq.synthetic_submission.direct"
+        valid = {
+            "at": "2026-01-01T00:00:00+00:00", "elapsedMs": 2000,
+            "durationBucketUpperSeconds": list(phase.BUCKETS),
+            "metrics": {name: {"Count": 1, "Sum": 1, "Max": 1,
+                               "DurationBuckets": [0] * (len(phase.BUCKETS) + 1)}},
+        }
+        self.assertEqual({name: 1}, phase.validate(phase.decode_window(encode(valid))))
+        malformed = deepcopy(valid)
+        malformed["durationBucketUpperSeconds"][phase.BUCKETS.index(1)] = True
+        for window in (
+            [], None, malformed, {**valid, "at": None}, {**valid, "metrics": []},
+            {**valid, "metrics": {name: []}},
+            {**valid, "metrics": {name: {**valid["metrics"][name], "DurationBuckets": None}}},
+        ):
+            with self.subTest(window=window):
+                with self.assertRaises(ValueError):
+                    phase.validate(window)
 
 
 class AqRouteCaptureCollectionTests(unittest.TestCase):
