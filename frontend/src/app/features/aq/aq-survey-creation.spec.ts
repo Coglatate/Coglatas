@@ -8,7 +8,7 @@ import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-se
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
+import { WorkspaceSelectionFacade, type WorkspaceSelectionSnapshot } from '../../core/workspace/workspace-selection.facade';
 import { AqApi } from './aq-api';
 import { AqSurveyCreation } from './aq-survey-creation';
 
@@ -20,6 +20,8 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
   const authorizationRevision = signal(0);
   const initialSynchronizationSettled = signal(true);
   const currentUser = signal(DEFAULT_AUTH_SESSION.currentUser);
+  const selection = signal<WorkspaceSelectionSnapshot>({ status: 'selected', workspaceId: 'workspace-a', source: 'route' });
+  const transitionRevision = signal(0);
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -34,7 +36,7 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
       { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
       { provide: ActiveWorkspaceFacade, useValue: { activeWorkspace: signal({ id: 'workspace-a', label: 'Workspace A' }) } },
       { provide: WorkspaceSelectionFacade, useValue: {
-        selection: signal({ status: 'selected', workspaceId: 'workspace-a' }), transitionRevision: signal(0),
+        selection, transitionRevision,
       } },
       { provide: AqApi, useValue: { read, command } },
     ],
@@ -52,7 +54,10 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
       .find(button => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === label)!.click();
     fixture.detectChanges();
   };
-  return { currentUser, authorizationRevision, initialSynchronizationSettled, fixture, root, navigate, submit, click };
+  return {
+    currentUser, authorizationRevision, initialSynchronizationSettled, selection, transitionRevision,
+    fixture, root, navigate, submit, click,
+  };
 }
 
 describe('AQ survey creation', () => {
@@ -74,7 +79,7 @@ describe('AQ survey creation', () => {
     const refresh = new Subject<{ canOpenCatalogue: boolean }>();
     const read = vi.fn().mockReturnValueOnce(access).mockReturnValueOnce(refresh);
     const command = vi.fn().mockReturnValue(of({ id: 'form-a' }));
-    const { authorizationRevision, fixture, root, submit } = render(read, command);
+    const { authorizationRevision, selection, transitionRevision, fixture, root, submit } = render(read, command);
     const input = root.querySelector<HTMLInputElement>('.confirmation input')!;
     input.value = 'Workshop survey';
     input.dispatchEvent(new Event('input'));
@@ -82,11 +87,16 @@ describe('AQ survey creation', () => {
     description.value = 'Choose an activity.';
     description.dispatchEvent(new Event('input'));
     fixture.detectChanges();
+    selection.set({ status: 'loading', workspaceId: null, source: null });
     authorizationRevision.set(1);
     fixture.detectChanges();
     expect(root.querySelector('form')).toBeNull();
     expect(command).not.toHaveBeenCalled();
 
+    selection.set({ status: 'selected', workspaceId: 'workspace-a', source: 'route' });
+    transitionRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('form')).toBeNull();
     refresh.next({ canOpenCatalogue: true });
     fixture.detectChanges();
     expect(root.querySelector<HTMLInputElement>('.confirmation input')?.value).toBe('Workshop survey');
@@ -119,6 +129,21 @@ describe('AQ survey creation', () => {
     currentUser.set({ ...currentUser()!, userId: 'another-actor' });
     fixture.detectChanges();
 
+    expect(root.querySelector<HTMLInputElement>('.confirmation input')?.value).toBe('');
+  });
+
+  it('clears entered details after selecting a different Workspace', () => {
+    const { selection, fixture, root } = render();
+    const input = root.querySelector<HTMLInputElement>('.confirmation input')!;
+    input.value = 'Workshop survey';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    selection.set({ status: 'selected', workspaceId: 'other-workspace', source: 'explicit' });
+    fixture.detectChanges();
+    expect(root.querySelector('form')).toBeNull();
+    selection.set({ status: 'selected', workspaceId: 'workspace-a', source: 'route' });
+    fixture.detectChanges();
     expect(root.querySelector<HTMLInputElement>('.confirmation input')?.value).toBe('');
   });
 

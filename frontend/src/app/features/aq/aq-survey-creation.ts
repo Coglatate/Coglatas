@@ -98,6 +98,15 @@ export class AqSurveyCreation {
     const workspace = this.activeWorkspace.activeWorkspace();
     return workspace?.id === this.workspaceId() ? workspace?.label : null;
   });
+  private readonly draftIdentity = computed(() => {
+    const workspaceId = this.workspaceId();
+    const actorId = this.auth.currentUser()?.userId;
+    const tenant = this.auth.currentTenant();
+    const selection = this.selection.selection();
+    if (!workspaceId || !actorId || !tenant?.isAvailable || tenant.isPlatformScope ||
+        (selection.status !== 'loading' && selection.workspaceId !== workspaceId)) return null;
+    return JSON.stringify([tenant.tenantId, actorId, workspaceId, this.duplicateId()]);
+  });
   private readonly scope = computed(() => {
     const workspaceId = this.workspaceId();
     const duplicateId = this.duplicateId();
@@ -147,15 +156,14 @@ export class AqSurveyCreation {
   });
   private templateAttempt: CreateBody | null = null;
   private creationNeedsConfirmation = false;
+  private previousDraftIdentity: string | null = null;
 
   constructor() {
     effect(() => {
       const scope = this.scope();
-      const previous = untracked(this.confirmedScope);
-      const sameDraft = scope && previous &&
-        scope.workspaceId === previous.workspaceId && scope.actorId === previous.actorId &&
-        scope.tenantId === previous.tenantId && scope.duplicateId === previous.duplicateId &&
-        scope.revision[0] === previous.revision[0];
+      const draftIdentity = this.draftIdentity();
+      const sameDraft = draftIdentity !== null && draftIdentity === this.previousDraftIdentity;
+      this.previousDraftIdentity = draftIdentity;
       this.request++;
       this.libraryRequest++;
       this.confirmedScope.set(null);
