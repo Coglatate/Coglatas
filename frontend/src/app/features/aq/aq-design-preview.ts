@@ -6,7 +6,7 @@ import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { surveyPages, validSurveyAnswer } from './aq-survey-pages';
-import { aqBuiltInThemes, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
+import { aqBuiltInThemes, aqThemeContrastFailures, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
   AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
 
 type Viewport = 'desktop' | 'tablet' | 'phone';
@@ -50,19 +50,6 @@ const text = {
   },
 } as const;
 
-function contrast(first: string, second: string): number {
-  const a = luminance(first);
-  const b = luminance(second);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-
-function luminance(rgb: string): number {
-  return [0.2126, 0.7152, 0.0722].reduce((result, coefficient, channel) => {
-    const start = 1 + channel * 2;
-    const value = Number.parseInt(rgb.slice(start, start + 2), 16) / 255;
-    return result + coefficient * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  }, 0);
-}
 
 @Component({
   selector: 'app-aq-design-preview',
@@ -109,15 +96,7 @@ export class AqDesignPreview {
   protected readonly theme = computed(() => ({
     ...this.palette(), font: this.font(), radius: this.radius(), spacing: this.gap(),
   }));
-  protected readonly contrastFailures = computed(() => {
-    const palette = this.palette();
-    return ([
-      ['text', 'background', 4.5],
-      ['actionText', 'actionBackground', 4.5],
-      ['actionBackground', 'background', 3],
-    ] as const).map(([from, to, minimum]) => ({ from, to, minimum, ratio: contrast(palette[from], palette[to]) }))
-      .filter(issue => issue.ratio < issue.minimum);
-  });
+  protected readonly contrastFailures = computed(() => aqThemeContrastFailures(this.palette()));
 
   protected contrastDetail(ratio: number, minimum: number): string {
     // Round down so a near-threshold failure never displays as a passing ratio.

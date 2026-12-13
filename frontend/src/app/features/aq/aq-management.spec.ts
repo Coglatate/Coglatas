@@ -1668,7 +1668,7 @@ describe('AqManagement workspace navigation', () => {
     expect(unsavedStatus).not.toBe(carryStatus);
     expect(root.querySelector<HTMLElement>('.aq-themed')?.style.getPropertyValue('--coglatas-color-action-primary-fill'))
       .toBe('#6753BD');
-    button('aq-save-question-draft').click();
+    button('aq-save-appearance-draft').click();
     expect(command).toHaveBeenLastCalledWith('PUT', path, {
       expectedVersionNo: 4, fields: [edited], appearance: { publicThemePreset: 'event' },
     });
@@ -1704,6 +1704,12 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     select(harness, 'aq-target-draft-theme', 'custom');
     const actionColor = root.querySelectorAll<HTMLInputElement>('input[type=color]')[2];
+    actionColor.value = '#ffffff';
+    actionColor.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(button('aq-save-appearance-draft').disabled).toBe(true);
+    expect(root.querySelector('.appearance-contrast[role=status]')).not.toBeNull();
+    expect(command).not.toHaveBeenCalled();
     actionColor.value = '#087b65';
     actionColor.dispatchEvent(new Event('input'));
     harness.detectChanges();
