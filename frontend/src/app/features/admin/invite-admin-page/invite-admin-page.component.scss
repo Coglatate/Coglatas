@@ -14,62 +14,40 @@
   gap: 1rem;
 }
 
-.admin-invites__eyebrow {
-  margin: 0;
-  color: var(--coglatas-color-text-secondary);
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
 .admin-invites h1 {
   margin: 0.25rem 0 0;
   font-size: 1.6rem;
 }
 
-.admin-invites__refresh,
-.admin-invites__form button {
+.admin-invites__refresh {
   min-height: 2.5rem;
   border: 1px solid var(--coglatas-color-action-primary);
   border-radius: 0.375rem;
-  background: var(--coglatas-color-action-primary);
-  color: var(--coglatas-color-text-inverse);
+  background: var(--coglatas-color-bg-surface);
+  color: var(--coglatas-color-action-primary);
   font: inherit;
   font-weight: 700;
   padding: 0.45rem 0.85rem;
   cursor: pointer;
 }
 
-.admin-invites__refresh {
-  background: var(--coglatas-color-bg-surface);
-  color: var(--coglatas-color-action-primary);
-}
-
-.admin-invites__refresh:hover,
-.admin-invites__form button:hover:not(:disabled) {
+.admin-invites__refresh:hover {
   background: var(--coglatas-color-action-primary-hover);
   color: var(--coglatas-color-text-inverse);
 }
 
 .admin-invites__refresh:focus-visible,
-.admin-invites__form button:focus-visible,
 .admin-invites__form input:focus-visible,
 .admin-invites__form select:focus-visible,
+.admin-invites textarea:focus-visible,
 .admin-invites__copy:focus-visible {
   outline: var(--coglatas-focus-outline);
   outline-offset: var(--coglatas-focus-offset);
 }
 
-.admin-invites__form button:disabled {
-  border-color: var(--coglatas-color-border-default);
-  background: var(--coglatas-color-bg-surface-subtle);
-  color: var(--coglatas-color-text-muted);
-  cursor: not-allowed;
-}
-
 .admin-invites__form {
   display: grid;
-  grid-template-columns: minmax(12rem, 1.2fr) minmax(14rem, 1.3fr) minmax(9rem, 0.8fr) minmax(12rem, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
   align-items: end;
   padding: 1rem;
@@ -88,7 +66,8 @@
 }
 
 .admin-invites__form input,
-.admin-invites__form select,.admin-invites textarea {
+.admin-invites__form select,
+.admin-invites textarea {
   min-height: 2.5rem;
   min-width: 0;
   border: 1px solid var(--coglatas-color-border-strong);
@@ -174,34 +153,6 @@
 
 .admin-invites__delivery-note {
   grid-column: 1 / -1;
-}
-
-.admin-invites__table {
-  min-width: 0;
-  overflow-x: auto;
-  border: 1px solid var(--coglatas-color-border-default);
-  border-radius: 0.5rem;
-  background: var(--coglatas-color-bg-surface);
-}
-
-.admin-invites__table table {
-  width: 100%;
-  min-width: 42rem;
-  border-collapse: collapse;
-}
-
-.admin-invites__table th,
-.admin-invites__table td {
-  border-bottom: 1px solid var(--coglatas-color-border-default);
-  color: var(--coglatas-color-text-primary);
-  padding: 0.7rem 0.85rem;
-  text-align: left;
-}
-
-.admin-invites__table th {
-  background: var(--coglatas-color-bg-surface-subtle);
-  color: var(--coglatas-color-text-secondary);
-  font-size: 0.8rem;
 }
 
 @media (max-width: 980px) {

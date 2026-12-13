@@ -55,6 +55,16 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         };
     }
 
+    public void UpdateUnpublishedMetadata(string title, string? description)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        if (VersionNo != 1 || IsDeleted || Status != FormStatus.Draft)
+            throw new InvalidOperationException("Only an unpublished draft may update its metadata.");
+
+        Title = title;
+        Description = description;
+    }
+
     public void AdvancePublicationVersion(long expectedVersionNo)
     {
         if (IsDeleted || Status == FormStatus.Archived)
