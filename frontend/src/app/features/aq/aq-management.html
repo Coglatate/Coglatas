@@ -60,7 +60,7 @@
   }
   @if (data(); as event) {
     <nav class="aq-management-nav" [attr.aria-label]="copy.managementSections">
-      <button type="button" (click)="focusSection(receptionHeading)">{{ copy.reception }}</button>
+      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(receptionHeading)">{{ receptionCopy.eventReception }}</button>
       <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(presentationsHeading)">{{ presentationCopy.presentations }}</button>
       <button type="button" (click)="focusSection(questionsHeading)">{{ copy.questions }}</button>
       <button type="button" (click)="focusSection(distributionHeading)">{{ copy.distribution }}</button>
@@ -68,9 +68,40 @@
       <button type="button" (click)="focusSection(invitationsHeading)">{{ copy.invitations }}</button>
     </nav>
     <section class="aq-management-section" aria-labelledby="aq-management-reception">
-      <h2 id="aq-management-reception" #receptionHeading tabindex="-1">{{ copy.reception }}</h2>
+      <h2 id="aq-management-reception" #receptionHeading tabindex="-1" [attr.lang]="i18n.localeTag()">{{ receptionCopy.eventReception }}</h2>
+      <div class="aq-panel aq-event-reception-state" [attr.lang]="i18n.localeTag()">
+        <p role="status">{{ event.settings.receptionStopped ? receptionCopy.receptionPaused : receptionCopy.receptionScheduled }}</p>
+        <p>
+          <time [attr.datetime]="event.settings.startAt">{{ formatReceptionTime(event.settings.startAt, event.settings.timeZone) }}</time>
+          –
+          <time [attr.datetime]="event.settings.endAt">{{ formatReceptionTime(event.settings.endAt, event.settings.timeZone) }}</time>
+        </p>
+        @if (receptionConflict()) {
+          <p role="alert">{{ receptionCopy.reloadForReception }}</p>
+          <button type="button" (click)="load()">{{ receptionCopy.reloadSettings }}</button>
+        } @else {
+          <button type="button" data-testid="aq-review-event-reception" [disabled]="busy()"
+            [attr.aria-controls]="reviewingReception() ? 'aq-event-reception-review' : null"
+            [attr.aria-expanded]="reviewingReception()" (click)="reviewEventReception()">
+            {{ event.settings.receptionStopped ? receptionCopy.resumeReception : receptionCopy.pauseReception }}
+          </button>
+          @if (reviewingReception()) {
+            <div id="aq-event-reception-review">
+              <p data-testid="aq-event-reception-impact">
+                {{ event.settings.receptionStopped ? receptionCopy.resumeImpact : receptionCopy.pauseImpact }}
+              </p>
+              <div class="aq-actions">
+                <button type="button" data-testid="aq-confirm-event-reception" class="aq-primary"
+                  [disabled]="busy()" (click)="receptionHeading.focus(); confirmEventReception()">
+                  {{ event.settings.receptionStopped ? receptionCopy.confirmResume : receptionCopy.confirmPause }}
+                </button>
+                <button type="button" (click)="receptionHeading.focus(); reviewEventReception()">{{ receptionCopy.cancelChange }}</button>
+              </div>
+            </div>
+          }
+        }
+      </div>
       <fieldset [disabled]="busy()">
-        <label><input type="checkbox" [checked]="event.settings.receptionStopped" (change)="setEventSetting('receptionStopped', $any($event.target).checked)"> 回答受付を停止</label>
         <label><input type="checkbox" [checked]="event.settings.resultsStopped" (change)="setEventSetting('resultsStopped', $any($event.target).checked)"> 結果の閲覧を停止</label>
         <label>回答者名
           <select [value]="event.settings.nameMode" (change)="setNameMode($any($event.target).value)">

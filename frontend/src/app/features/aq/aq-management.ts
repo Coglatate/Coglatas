@@ -182,6 +182,19 @@ const RECEPTION_DATE_COPY = {
     effectiveReceptionWindow: AQ_WORKSPACE_COPY.effectiveReceptionWindow,
     invalidReceptionWindow: AQ_WORKSPACE_COPY.invalidReceptionWindow,
     saveReceptionWindow: AQ_WORKSPACE_COPY.saveReceptionWindow,
+    eventReception: '受付',
+    receptionPaused: 'イベント全体の回答受付を停止しています。',
+    receptionScheduled: 'イベント全体の受付は下記の期間に従います。',
+    pauseReception: 'イベントの回答受付を停止',
+    resumeReception: 'イベントの回答受付を再開',
+    pauseImpact: 'このイベントのすべてのアンケートで新規回答の送信を停止します。',
+    resumeImpact: '受付期間や発表ごとの設定を満たすアンケートで、回答を再び受け付けます。',
+    confirmPause: '受付停止を確定',
+    confirmResume: '受付再開を確定',
+    cancelChange: 'キャンセル',
+    reloadForReception: '受付設定が変更されました。最新の設定を読み込んで確認してください。',
+    reloadSettings: '受付設定を再読み込み',
+    receptionChanged: 'イベントの受付状態を更新しました。',
   },
   en: {
     initialHeading: 'Set up response collection',
@@ -196,6 +209,19 @@ const RECEPTION_DATE_COPY = {
     effectiveReceptionWindow: 'Effective response window',
     invalidReceptionWindow: 'Enter dates with valid UTC offsets for the time zone and an end time after the start time.',
     saveReceptionWindow: 'Save response window',
+    eventReception: 'Reception',
+    receptionPaused: 'Response collection is paused for the event.',
+    receptionScheduled: 'Event reception follows the window below.',
+    pauseReception: 'Pause event reception',
+    resumeReception: 'Resume event reception',
+    pauseImpact: 'This pauses new submissions to all surveys for this event.',
+    resumeImpact: 'Surveys resume accepting responses when their schedules and presentation settings allow it.',
+    confirmPause: 'Confirm pause',
+    confirmResume: 'Confirm resumption',
+    cancelChange: 'Cancel',
+    reloadForReception: 'Reception settings changed. Reload the current settings and review the change.',
+    reloadSettings: 'Reload reception settings',
+    receptionChanged: 'Event reception updated.',
   },
 } as const;
 
@@ -765,6 +791,12 @@ export class AqManagement {
   protected readonly formatReceptionTime = formatReceptionTime;
   protected readonly receptionDateCopy = computed(() => RECEPTION_DATE_COPY[this.i18n.locale()]);
   protected readonly receptionWindowError = signal<ReceptionWindowError | null>(null);
+  private readonly reviewedReception = signal<EventManagement | null>(null);
+  protected readonly reviewingReception = computed(() => {
+    const reviewed = this.reviewedReception();
+    return reviewed !== null && reviewed === this.data();
+  });
+  protected readonly receptionConflict = signal(false);
   protected readonly invitesEnabled = signal(false);
   protected readonly decisionDays = signal('7');
   protected readonly durationDays = signal('30');
@@ -846,6 +878,8 @@ export class AqManagement {
     this.reviewingEventPublication.set(false);
     this.eventPublicationUncertain.set(false);
     this.receptionWindowError.set(null);
+    this.reviewedReception.set(null);
+    this.receptionConflict.set(false);
     this.programReadiness.set(null);
     this.resetEventLists();
     forkJoin({
@@ -1115,7 +1149,26 @@ export class AqManagement {
     }), '回答者名の設定を更新しました。');
   }
 
-  protected setEventSetting(name: keyof Pick<EventSettings, 'receptionStopped' | 'resultsStopped' | 'programPublished' | 'accountBindingAllowed'>, checked: boolean): void {
+  protected reviewEventReception(): void {
+    if (this.busy() || this.receptionConflict()) return;
+    this.reviewedReception.set(this.reviewingReception() ? null : this.data());
+  }
+
+  protected confirmEventReception(): void {
+    const reviewed = this.reviewedReception();
+    if (!reviewed || !this.reviewingReception() || this.busy()) return;
+    this.reviewedReception.set(null);
+    this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
+      expectedVersionNo: reviewed.versionNo, receptionStopped: !reviewed.settings.receptionStopped,
+    }), this.receptionDateCopy().receptionChanged, undefined, true,
+    error => {
+      if (normalizeApiError(error).httpStatus !== 409) return;
+      this.failed.set(false);
+      this.receptionConflict.set(true);
+    });
+  }
+
+  protected setEventSetting(name: keyof Pick<EventSettings, 'resultsStopped' | 'programPublished' | 'accountBindingAllowed'>, checked: boolean): void {
     const settings = this.data();
     if (!settings) return;
     this.act(this.api.command('PATCH', this.eventPath() + '/feedback-settings', {
