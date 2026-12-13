@@ -63,7 +63,7 @@
                   </form>
                 } @else {
                   <button #trigger type="button" [disabled]="saving() || error() === 'presentationConflict'" [attr.aria-label]="labels().reschedule + ' · ' + item.title"
-                    (click)="startEdit(entry, trigger)">{{ labels().reschedule }}</button>
+                    [attr.data-presentation-id]="item.id" (click)="startEdit(entry)">{{ labels().reschedule }}</button>
                 }
               </li>
             }

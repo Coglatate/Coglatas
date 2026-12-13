@@ -1,4 +1,4 @@
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild, viewChildren } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, firstValueFrom, forkJoin, map } from 'rxjs';
@@ -49,7 +49,7 @@ export class AqEventSchedule {
   private readonly agendaHeading = viewChild<ElementRef<HTMLHeadingElement>>('agendaHeading');
   private readonly editStart = viewChild<ElementRef<HTMLInputElement>>('editStart');
   private generation = 0;
-  private editTrigger: HTMLElement | null = null;
+  private readonly editButtons = viewChildren<ElementRef<HTMLButtonElement>>('trigger');
   protected readonly eventId = signal('');
   protected readonly scope = signal<AqEventScope | null>(null);
   protected readonly agenda = signal<Page<ScheduledPresentation> | null>(null);
@@ -148,9 +148,8 @@ export class AqEventSchedule {
     });
   }
 
-  protected startEdit(row: ScheduledPresentation, trigger: HTMLElement): void {
+  protected startEdit(row: ScheduledPresentation): void {
     if (row.presentation.eventId !== this.eventId() || this.saving() || this.error() === 'presentationConflict') return;
-    this.editTrigger = trigger;
     this.error.set(null);
     this.status.set(null);
     this.editing.set(row);
@@ -159,11 +158,13 @@ export class AqEventSchedule {
 
   protected cancelEdit(): void {
     if (this.saving()) return;
-    const trigger = this.editTrigger;
-    this.editTrigger = null;
+    const id = this.editing()?.presentation.id;
     this.editing.set(null);
     if (this.error() !== 'presentationConflict') this.error.set(null);
-    afterNextRender(() => trigger?.focus(), { injector: this.injector });
+    afterNextRender(() => {
+      const trigger = this.editButtons().find(button => button.nativeElement.dataset['presentationId'] === id);
+      (trigger?.nativeElement ?? this.agendaHeading()?.nativeElement)?.focus();
+    }, { injector: this.injector });
   }
 
   protected savePresentation(event: SubmitEvent, start: string, end: string, venue: string): void {
@@ -231,7 +232,6 @@ export class AqEventSchedule {
     this.unavailable.set(false);
     this.scope.set(null);
     this.agenda.set(null);
-    this.editTrigger = null;
     this.editing.set(null);
     this.error.set(null);
     if (!preserveStatus) this.status.set(null);
