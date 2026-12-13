@@ -291,7 +291,7 @@ describe('AQ workspace survey forms', () => {
     view('Questions').click();
     fixture.detectChanges();
     [...root.querySelectorAll<HTMLButtonElement>('button')].find(button =>
-      button.textContent?.trim() === 'Add question')!.click();
+      button.textContent?.trim() === 'Add text question')!.click();
     fixture.detectChanges();
     const input = root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')!;
     input.value = field.label;
