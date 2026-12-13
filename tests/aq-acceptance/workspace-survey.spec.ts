@@ -110,7 +110,10 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   const accent = design.getByLabel('送信ボタンの背景色', { exact: true });
   await accent.fill('#143c75');
   await accent.blur();
-  expect(await read(await appearanceSaved, 200)).toMatchObject({ customTheme: { actionBackground: '#143C75' } });
+  expect(await read(await appearanceSaved, 200)).toMatchObject({
+    customTheme: { actionBackground: '#143C75' },
+    questions: [{ field: { label: 'Choose an activity', options: [{ label: 'Robotics' }, { label: 'Drawing' }] } }],
+  });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(editorUrl + '?view=design');
   await expect(design.getByLabel('送信ボタンの背景色', { exact: true })).toHaveValue(/^#143c75$/iu);

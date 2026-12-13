@@ -409,13 +409,19 @@ export class AqWorkspaceSurveys {
   private readonly realtime = inject(RealtimeFacade);
   protected readonly editorStarting = computed(() =>
     this.view === 'edit' && !!this.scope() && !this.realtime.initialSynchronizationSettled());
-  private readonly scope = computed<CatalogueScope | null>(() => {
+  private readonly routeIdentity = computed(() => {
     const workspaceId = this.routeWorkspace();
     const actorId = this.auth.currentUser()?.userId;
     const tenant = this.auth.currentTenant();
-    if (!workspaceId || this.selection().workspaceId !== workspaceId || !actorId ||
-        !tenant?.isAvailable || tenant.isPlatformScope) return null;
-    return { workspaceId, actorId, tenantId: tenant.tenantId, authorizationRevision: this.realtime.authorizationRevision() };
+    if (!workspaceId || !actorId || !tenant?.isAvailable || tenant.isPlatformScope) return null;
+    return { workspaceId, actorId, tenantId: tenant.tenantId };
+  });
+  private readonly pendingIdentity = computed(() =>
+    this.selection().status === 'loading' ? this.routeIdentity() : null);
+  private readonly scope = computed<CatalogueScope | null>(() => {
+    const identity = this.routeIdentity();
+    if (!identity || this.selection().workspaceId !== identity.workspaceId) return null;
+    return { ...identity, authorizationRevision: this.realtime.authorizationRevision() };
   }, { equal: (a, b) => a?.workspaceId === b?.workspaceId && a?.tenantId === b?.tenantId &&
     a?.actorId === b?.actorId && a?.authorizationRevision === b?.authorizationRevision });
   protected readonly appearanceContexts = computed(() => {
@@ -478,7 +484,7 @@ export class AqWorkspaceSurveys {
     effect(() => {
       const scope = this.scope();
       const formId = this.routeForm();
-      this.retainDraftOnRecheck(scope, formId);
+      this.retainDraftOnRecheck(scope, this.pendingIdentity(), formId);
       this.revision++;
       this.page.set(null);
       this.createAllowed.set(false);
@@ -512,22 +518,22 @@ export class AqWorkspaceSurveys {
     });
   }
 
-  private retainDraftOnRecheck(scope: CatalogueScope | null, formId: string | null): void {
+  private retainDraftOnRecheck(
+    scope: CatalogueScope | null, pending: Omit<CatalogueScope, 'authorizationRevision'> | null, formId: string | null,
+  ): void {
     const previous = this.previousEditorScope;
-    if (this.view !== 'edit' || !scope || !formId) {
-      this.previousEditorScope = undefined;
+    const identity = scope ?? pending;
+    if (this.view !== 'edit' || !identity || !formId || previous?.formId !== formId ||
+        previous.actorId !== identity.actorId || previous.tenantId !== identity.tenantId ||
+        previous.workspaceId !== identity.workspaceId) {
+      this.previousEditorScope = this.view === 'edit' && scope && formId
+        ? { ...scope, formId }
+        : undefined;
       this.draftRecovery.set(undefined);
       return;
     }
 
-    this.previousEditorScope = { ...scope, formId };
-    if (previous?.formId !== formId || previous?.actorId !== scope.actorId ||
-        previous.tenantId !== scope.tenantId || previous.workspaceId !== scope.workspaceId) {
-      this.draftRecovery.set(undefined);
-      return;
-    }
-
-    // While authority is checked, retain authored edits in memory and remove the protected view.
+    // Keep edits during the same identity's temporary Workspace loading state, without restoring access.
     const recovery = untracked(() => this.editor()?.captureRecovery());
     if (recovery) this.draftRecovery.set(recovery);
   }
