@@ -7,6 +7,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { COGLATAS_WORKSPACE_PREFERENCE_STORAGE } from '../../core/workspace/workspace-preference.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { AqApi } from './aq-api';
@@ -15,12 +16,14 @@ import { AqFormsHome } from './aq-forms-home';
 const form = { id: 'survey-a', title: 'One study', state: 'draft', description: 'Planning interview questions.' };
 
 describe('AQ Forms home', () => {
-  function render(read = vi.fn().mockReturnValue(of({ items: [form] }))) {
+  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards') {
+    const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: COGLATAS_WORKSPACE_PREFERENCE_STORAGE, useValue: storage },
         { provide: AuthSessionFacade, useValue: {
           currentUser: () => DEFAULT_AUTH_SESSION.currentUser,
           currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
@@ -37,7 +40,7 @@ describe('AQ Forms home', () => {
     });
     const fixture = TestBed.createComponent(AqFormsHome);
     fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision };
+    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, storage };
   }
 
   it('reads the selected Workspace and exposes separate catalogue and event destinations', () => {
@@ -81,6 +84,24 @@ describe('AQ Forms home', () => {
     );
     expect(root.textContent).toContain('Published study');
     expect(root.textContent).toContain('Another study');
+  });
+
+  it('restores the saved layout and sorts the loaded results without changing server filters', () => {
+    const api = vi.fn().mockReturnValue(of({ items: [form, { id: 'second', title: 'Another survey', state: 'published', versionNo: 2 }] }));
+    const { fixture, root, read, storage } = render(api, 'list');
+    expect(root.querySelector('.forms-items--list')).not.toBeNull();
+    const sort = root.querySelector<HTMLSelectElement>('.sort-control select')!;
+    sort.value = 'a-z';
+    sort.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(Array.from(root.querySelectorAll('.forms-item h3')).map(title => title.textContent?.trim()))
+      .toEqual(['Another survey', 'One study']);
+    expect(root.textContent).toContain('Question version 2');
+    expect(read).toHaveBeenCalledTimes(1);
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Cards')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.forms-items--list')).toBeNull();
+    expect(storage.setItem).toHaveBeenCalledWith('coglatas.aq.forms.layout', 'cards');
   });
 
   it('drops stale Workspace data and removes capability links when the new read is denied', () => {

@@ -162,8 +162,7 @@ export const routes: Routes = [
       {
         path: 'workspaces/:workspaceId/survey-forms/new',
         canActivate: [workspaceContextGuard],
-        data: { surveyWorkspaceView: 'create' },
-        loadComponent: () => import('./features/aq/aq-workspace-surveys').then(module => module.AqWorkspaceSurveys),
+        loadComponent: () => import('./features/aq/aq-survey-creation').then(module => module.AqSurveyCreation),
       },
       {
         path: 'workspaces/:workspaceId/survey-forms/:formId/edit',
