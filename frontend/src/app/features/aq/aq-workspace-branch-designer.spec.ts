@@ -1,0 +1,128 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { I18nService } from '../../core/i18n/i18n.service';
+import { AqApi, type SurveyField } from './aq-api';
+import { inspectBranchLayout } from './aq-branch-layout';
+import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
+
+const a: SurveyField = { fieldKey: 'a', label: 'First question', type: 'boolean', required: false };
+const b: SurveyField = { fieldKey: 'b', label: 'Second question', type: 'boolean', required: false };
+const c: SurveyField = {
+  fieldKey: 'c', label: 'Last question', type: 'boolean', required: false,
+  constraints: { section: { sectionKey: 'feedback', label: 'Feedback' } },
+};
+const fields = [a, b, c];
+const condition = (fieldKey: string, operand = true) => ({ kind: 'comparison', fieldKey, comparison: 'equal', operand });
+const firstRule: AqDraftBranchRule = {
+  fieldKey: 'a', transitions: [{ condition: condition('a'), destination: { kind: 'section', key: 'feedback' } }],
+};
+
+function setup(rules: readonly AqDraftBranchRule[]) {
+  TestBed.configureTestingModule({ providers: [
+    { provide: AqApi, useValue: {} },
+    { provide: I18nService, useValue: { locale: signal('en') } },
+  ] });
+  const fixture = TestBed.createComponent(AqWorkspaceBranchPreview);
+  fixture.componentRef.setInput('designer', true);
+  fixture.componentRef.setInput('formId', 'form');
+  fixture.componentRef.setInput('revision', 4);
+  fixture.componentRef.setInput('fields', fields);
+  fixture.componentRef.setInput('rules', rules);
+  const save = vi.fn();
+  fixture.componentInstance.save.subscribe(save);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const click = (label: string) => {
+    [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!.click();
+    fixture.detectChanges();
+  };
+  const select = (label: string, value: string) => {
+    const selector = [...root.querySelectorAll('label')].find(item =>
+      item.firstChild?.textContent?.trim() === label)?.querySelector('select');
+    expect(selector).toBeDefined();
+    selector!.value = value;
+    selector!.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  };
+  return { fixture, root, click, select, save };
+}
+
+describe('Workspace branching designer', () => {
+  it('shows conditional and linear routes with a keyboard-accessible source filter', () => {
+    const { root, select } = setup([firstRule]);
+    expect(root.querySelector('details')).toBeNull();
+    expect(root.querySelectorAll('.aq-branch-node')).toHaveLength(3);
+    select('Show routes after', 'a');
+    const nodes = root.querySelectorAll('.aq-branch-node');
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].textContent).toContain('First question · Equals · Yes');
+    expect(nodes[0].textContent).toContain('Section · Feedback');
+    expect(nodes[0].textContent).toContain('Otherwise');
+    expect(nodes[0].textContent).toContain('Question · Second question');
+  });
+
+  it('adds a condition to a second source and preserves the existing rule', () => {
+    const { fixture, select, click, save } = setup([firstRule]);
+    select('Branch question', 'b');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    click('Save rule');
+    expect(save).toHaveBeenCalledWith([firstRule, {
+      fieldKey: 'b', transitions: [{ condition: condition('b'), destination: { kind: 'complete' } }],
+    }]);
+    fixture.componentRef.setInput('revision', 5);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('edits one transition while retaining unrelated routing', () => {
+    const second: AqDraftBranchRule = {
+      fieldKey: 'b', transitions: [{ condition: condition('b'), destination: { kind: 'complete' } }],
+    };
+    const { fixture, root, click, select, save } = setup([firstRule, second]);
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit saved rule · First question · 1"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid=aq-saved-rule-editor]')).not.toBeNull();
+    select('When the answer is', 'false');
+    click('Save rule changes');
+    expect(save).toHaveBeenCalledWith([second, {
+      fieldKey: 'a', transitions: [{ condition: condition('a', false), destination: { kind: 'section', key: 'feedback' } }],
+    }]);
+  });
+
+  it('blocks a default jump that makes content unreachable and shows the affected question', () => {
+    const { root, select, click, save } = setup([firstRule]);
+    select('Branch question', 'a');
+    select('Set default destination', 'section:feedback');
+    click('Save default destination');
+    expect(save).not.toHaveBeenCalled();
+    expect(root.querySelector('.aq-branch-issues')?.textContent).toContain('Unreachable question · Second question');
+  });
+
+  it('requires confirmation before removing routing from a source', () => {
+    const { root, click, save } = setup([firstRule]);
+    click('Remove routing from this question');
+    expect(save).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Removing this routing sends respondents to the next question in order.');
+    click('Confirm removal');
+    expect(save).toHaveBeenCalledExactlyOnceWith(null);
+  });
+});
+
+describe('branch layout inspection', () => {
+  it('detects missing, backward, and conditional dependency references', () => {
+    const rules: AqDraftBranchRule[] = [firstRule, {
+      fieldKey: 'c',
+      transitions: [{
+        condition: { kind: 'all', children: [condition('b'), condition('missing')] },
+        destination: { kind: 'question', key: 'a' },
+      }],
+      fallback: { kind: 'section', key: 'missingSection' },
+    }];
+    expect(inspectBranchLayout(fields, rules)).toEqual([
+      { kind: 'skippedDependency', fieldKey: 'c', relatedKey: 'b' },
+      { kind: 'missingDependency', fieldKey: 'c', relatedKey: 'missing' },
+      { kind: 'backward', fieldKey: 'c', relatedKey: 'a' },
+      { kind: 'missingDestination', fieldKey: 'c', relatedKey: 'missingSection' },
+    ]);
+  });
+});

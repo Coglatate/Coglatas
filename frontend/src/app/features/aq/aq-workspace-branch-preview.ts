@@ -1,8 +1,10 @@
 import { Component, DestroyRef, computed, inject, input, linkedSignal, output } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
+import { BranchLayoutIssue, inspectBranchLayout } from './aq-branch-layout';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
@@ -74,6 +76,21 @@ interface DestinationOption {
   label: string;
 }
 
+function destinationId(destination: BranchDestination | null | undefined): string {
+  if (!destination) return '';
+  return destination.kind === 'complete' ? 'complete' : destination.kind + ':' + destination.key;
+}
+
+function canRoundTripCondition(condition: unknown): boolean {
+  if (!condition || typeof condition !== 'object' || !('kind' in condition)) return false;
+  if ((condition.kind === 'all' || condition.kind === 'any') && 'children' in condition && Array.isArray(condition.children)) {
+    return condition.children.length > 0 && condition.children.every(canRoundTripCondition);
+  }
+  // A parsed server decimal may have lost precision before JavaScript received it.
+  return condition.kind === 'comparison' && (!('operand' in condition) ||
+    typeof condition.operand === 'string' || typeof condition.operand === 'boolean');
+}
+
 export interface AqDraftBranchRule {
   fieldKey: string;
   transitions: readonly { condition: unknown; destination: BranchDestination }[];
@@ -82,6 +99,7 @@ export interface AqDraftBranchRule {
 
 interface SimpleSavedRule {
   field: SurveyField;
+  index: number;
   predicate: ReplacementPredicate;
   destinationId: string;
 }
@@ -104,6 +122,19 @@ interface BranchPreview {
 
 const copy = {
   en: {
+    routes: 'Route map', otherwise: 'Otherwise', next: 'Continue in question order', always: 'Default path',
+    all: 'All conditions', any: 'Any condition', unknownCondition: 'Stored condition', containsOption: 'Includes option',
+    selectedRoute: 'Show routes after', allRoutes: 'All questions', author: 'Routing rules', previewHeading: 'Test a response path',
+    draftRequired: 'Save the question draft to edit and test its routes.', noRoutes: 'Questions follow their current order.',
+    editDefault: 'Set default destination', saveDefault: 'Save default destination', removeRoute: 'Remove routing from this question',
+    confirmRemove: 'Confirm removal', removeImpact: 'Removing this routing sends respondents to the next question in order.',
+    structureHeading: 'Route checks', invalidProposal: 'The proposed change breaks the question layout.',
+    preserveRules: 'This draft contains saved comparisons that require an exact server-side edit.',
+    issues: {
+      unreachable: 'Unreachable question', missingSource: 'Missing source question', missingDestination: 'Missing destination',
+      backward: 'Destination must be later in the form', missingDependency: 'Missing condition question',
+      skippedDependency: 'Condition question may be skipped',
+    },
     heading: 'Draft branching', noSource: 'Add a question to create a rule.', reset: 'Clear sample answers', note: 'Preview uses the saved revision. Clear saved rules before publishing this form.',
     source: 'Rules after', question: 'Branch question', when: 'When the answer is',
     condition: 'Branch condition', compare: 'Compare a value', isPresent: 'Answered', isAbsent: 'Unanswered',
@@ -124,6 +155,19 @@ const copy = {
     },
   },
   ja: {
+    routes: '経路マップ', otherwise: 'それ以外の場合', next: '設問の順序に沿って進む', always: '既定の経路',
+    all: 'すべての条件', any: 'いずれかの条件', unknownCondition: '保存済みの条件', containsOption: '選択肢を含む',
+    selectedRoute: '表示する分岐元', allRoutes: 'すべての設問', author: '分岐ルール', previewHeading: '回答経路をテスト',
+    draftRequired: '経路を編集してテストするには設問の下書きを保存してください。', noRoutes: '現在の設問の順序に沿って進みます。',
+    editDefault: '既定の移動先を設定', saveDefault: '既定の移動先を保存', removeRoute: 'この設問の分岐を削除',
+    confirmRemove: '削除を確定', removeImpact: 'この分岐を削除すると、回答者は順序に沿って次の設問へ進みます。',
+    structureHeading: '経路チェック', invalidProposal: 'この変更は設問の経路構造を壊します。',
+    preserveRules: 'この下書きにはサーバー上で正確に編集する必要がある比較条件が保存されています。',
+    issues: {
+      unreachable: '到達できない設問', missingSource: '分岐元の設問が見つかりません', missingDestination: '移動先が見つかりません',
+      backward: '移動先は後続の設問にしてください', missingDependency: '条件の設問が見つかりません',
+      skippedDependency: '条件の設問がスキップされる可能性があります',
+    },
     heading: '下書きの分岐', noSource: 'ルールを作成するには設問を追加してください。', reset: '回答例を消去', note: '保存済みの版をプレビューします。このフォームを公開する前に、保存済みのルールを消去してください。',
     source: '分岐元', question: '分岐元の設問', when: '回答が次の場合',
     condition: '分岐条件', compare: '値を比較する', isPresent: '回答あり', isAbsent: '未回答',
@@ -147,214 +191,9 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-branch-preview',
-  imports: [AqSurveyQuestion],
-  template: `
-    <details class="aq-panel">
-      <summary>{{ labels().heading }}</summary>
-      <p>{{ labels().note }}</p>
-      @if (rules().length) {
-        <ul>
-          @for (rule of rules(); track rule.fieldKey) {
-            <li>
-              {{ labels().source }} {{ questionLabel(rule.fieldKey) }}
-              @if (rule.transitions.length === 1 && !rule.fallback) {
-                @if (savedPresence(rule); as presence) { <span> · {{ labels()[presence] }}</span> }
-                <span> · {{ destinationLabel(rule.transitions[0].destination) }}</span>
-              }
-            </li>
-          }
-        </ul>
-        @if (savedSimpleRule() && !replacement() && !confirmClear()) {
-          <button type="button" [disabled]="disabled() || loading()" (click)="editSavedRule()">{{ labels().edit }}</button>
-        }
-        @if (confirmClear()) {
-          <button type="button" [disabled]="disabled()" (click)="clearRules()">{{ labels().confirm }}</button>
-          <button type="button" (click)="confirmClear.set(false)">{{ labels().cancel }}</button>
-        } @else {
-          <button type="button" [disabled]="disabled() || !!replacement()" (click)="confirmClear.set(true)">{{ labels().clear }}</button>
-        }
-        <p>{{ labels().answers }}</p>
-        @for (field of fields(); track field.fieldKey; let index = $index) {
-          <app-aq-survey-question [field]="field" [index]="index" identifierPrefix="aq-branch-preview"
-            [disabled]="disabled() || loading()" [answer]="answers().get(field.fieldKey)"
-            (answerChanged)="answer(field.fieldKey, $event)" />
-        }
-        <button type="button" [disabled]="disabled() || loading()" (click)="preview()">{{ labels().preview }}</button>
-        @if (answers().size) {
-          <button type="button" [disabled]="disabled() || loading()" (click)="clearAnswers()">{{ labels().reset }}</button>
-        }
-        @if (loading()) { <p role="status">{{ labels().working }}</p> }
-        @if (failed()) { <p role="alert">{{ labels().failed }}</p> }
-        @if (currentResult(); as result) {
-          @if (result.reachedFields.length) {
-            <p>{{ labels().reached }}</p>
-            <ol>
-              @for (key of result.reachedFields; track key) { <li>{{ questionLabel(key) }}</li> }
-            </ol>
-          }
-          @if (result.error; as error) {
-            <p role="status">{{ labels().errors[error] }} {{ result.fieldKey ? questionLabel(result.fieldKey) : '' }}</p>
-          } @else if (!result.reachedFields.length) {
-            <p role="status">{{ labels().checked }}</p>
-          }
-        }
-      } @else if (fields().length && !replacement()) {
-        <label>{{ labels().question }}
-          <select [disabled]="disabled()" [value]="source()" (change)="source.set($any($event.target).value)">
-            <option value="">{{ labels().select }}</option>
-            @for (field of fields(); track field.fieldKey) {
-              <option [value]="field.fieldKey">{{ questionLabel(field.fieldKey) }}</option>
-            }
-          </select>
-        </label>
-        @let selected = selectedSource();
-        @if (selected) {
-          <fieldset [disabled]="disabled()">
-            <legend>{{ labels().condition }}</legend>
-            @for (mode of conditionModes(); track mode) {
-              <label><input type="radio" [name]="'aq-branch-condition-' + formId()" [value]="mode" [checked]="conditionMode() === mode"
-                (change)="setConditionMode(mode)"> {{ labels()[mode] }}</label>
-            }
-          </fieldset>
-        }
-        @if (!selected || conditionMode() === 'compare') {
-          @if (!selected || selected.type === 'boolean') {
-            <label>{{ labels().when }}
-              <select [disabled]="disabled() || !selected" [value]="booleanAnswer() ? 'true' : 'false'"
-                (change)="booleanAnswer.set($any($event.target).value === 'true')">
-                <option value="true">{{ labels().yes }}</option>
-                <option value="false">{{ labels().no }}</option>
-              </select>
-            </label>
-          } @else if (selected.type === 'number' || selected.type === 'scale') {
-            <label>{{ labels().comparison }}
-              <select [disabled]="disabled()" [value]="numericComparison()"
-                #comparisonSelect (change)="setNumericComparison(comparisonSelect.value)">
-                @for (comparison of comparisons; track comparison) {
-                  <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
-                }
-              </select>
-            </label>
-            <label>{{ labels().threshold }}
-              <input type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()" [value]="threshold()"
-                #thresholdInput (input)="threshold.set(thresholdInput.value)"
-                [attr.aria-invalid]="invalidThreshold() || null">
-            </label>
-            @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
-          } @else if (selected.type === 'date' || selected.type === 'text') {
-            <label>{{ labels().comparison }}
-              <select [disabled]="disabled()" [value]="stringComparison()"
-                #stringSelect (change)="setStringComparison(stringSelect.value)">
-                @for (comparison of stringOptions; track comparison) {
-                  <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
-                }
-              </select>
-            </label>
-            @if (selected.type === 'date') {
-              <label>{{ labels().date }}
-                <input type="date" [disabled]="disabled()" [value]="comparisonDate()"
-                  [attr.min]="selected.constraints?.minimumDate" [attr.max]="selected.constraints?.maximumDate"
-                  #dateInput (input)="comparisonDate.set(dateInput.value)" [attr.aria-invalid]="invalidDate() || null">
-              </label>
-              @if (invalidDate()) { <p role="status">{{ labels().invalidDate }}</p> }
-            } @else {
-              <label>{{ labels().comparisonText }}
-                <textarea rows="2" [disabled]="disabled()" [value]="comparisonText()"
-                  [attr.minlength]="selected.constraints?.minLength" [attr.maxlength]="textComparisonLimit()"
-                  #textInput (input)="comparisonText.set(textInput.value)" [attr.aria-invalid]="invalidText() || null"></textarea>
-              </label>
-              @if (invalidText()) { <p role="status">{{ labels().invalidText }}</p> }
-            }
-          } @else {
-            <label>{{ selected.type === 'multipleChoice' ? labels().includes : labels().when }}
-              <select [disabled]="disabled()" [value]="choiceOption()" (change)="choiceOption.set($any($event.target).value)">
-                <option value="">{{ labels().selectOption }}</option>
-                @for (option of selected.options ?? []; track option.optionKey) {
-                  <option [value]="option.optionKey">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
-                }
-              </select>
-            </label>
-          }
-        }
-        <label>{{ labels().destination }}
-          <select [disabled]="disabled() || !selectedSource()" [value]="destinationId()"
-            (change)="destinationId.set($any($event.target).value)">
-            @for (option of destinations(); track option.id) {
-              <option [value]="option.id">{{ option.label }}</option>
-            }
-          </select>
-        </label>
-        <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination()" (click)="saveRule()">{{ labels().save }}</button>
-      } @else if (!replacement()) {
-        <p>{{ labels().noSource }}</p>
-      }
-      @if (replacement(); as edit) {
-        <p>{{ labels().source }} {{ edit.original.field.constraints?.labelTranslations?.[i18n.locale()] ?? edit.original.field.label }}</p>
-        <fieldset data-testid="aq-saved-rule-editor" [disabled]="disabled() || staleReplacement() || loading()">
-          @if (presenceReplacementModes().length) {
-            <label>{{ labels().condition }}
-              <select #editPresence (change)="setReplacementPresence(editPresence.value)">
-                @for (mode of presenceReplacementModes(); track mode) {
-                  <option [value]="mode" [selected]="mode === edit.predicate.comparison">{{ labels()[mode] }}</option>
-                }
-              </select>
-            </label>
-          } @else if (edit.original.field.type === 'boolean') {
-            <label>{{ labels().when }}
-              <select #editBoolean (change)="setReplacementOperand(editBoolean.value === 'true')">
-                <option value="true" [selected]="'operand' in edit.predicate && edit.predicate.operand === true">{{ labels().yes }}</option>
-                <option value="false" [selected]="'operand' in edit.predicate && edit.predicate.operand === false">{{ labels().no }}</option>
-              </select>
-            </label>
-          } @else if (edit.original.field.type === 'text' || edit.original.field.type === 'date') {
-            <label>{{ labels().comparison }}
-              <select #editComparison (change)="setReplacementStringComparison(editComparison.value)">
-                @for (option of stringOptions; track option) {
-                  <option [value]="option" [selected]="option === edit.predicate.comparison">{{ labels().numeric[option] }}</option>
-                }
-              </select>
-            </label>
-            @let operand = 'operand' in edit.predicate ? edit.predicate.operand.toString() : '';
-            @if (edit.original.field.type === 'date') {
-              <label>{{ labels().date }}
-                <input type="date" [value]="operand" [attr.min]="edit.original.field.constraints?.minimumDate"
-                  [attr.max]="edit.original.field.constraints?.maximumDate" [attr.aria-invalid]="!validReplacement() || null"
-                  #editDate (input)="setReplacementOperand(editDate.value)">
-              </label>
-              @if (operand && !validReplacement()) { <p>{{ labels().invalidDate }}</p> }
-            } @else {
-              <label>{{ labels().comparisonText }}
-                <textarea rows="2" [value]="operand" [attr.minlength]="edit.original.field.constraints?.minLength"
-                  [attr.maxlength]="edit.original.field.constraints?.maxLength ?? textLimit"
-                  [attr.aria-invalid]="!validReplacement() || null"
-                  #editText (input)="setReplacementOperand(editText.value)"></textarea>
-              </label>
-              @if (operand && !validReplacement()) { <p>{{ labels().invalidText }}</p> }
-            }
-          } @else {
-            <label>{{ edit.original.predicate.comparison === 'containsOption' ? labels().includes : labels().when }}
-              <select #editChoice (change)="setReplacementOperand(editChoice.value)">
-                @for (option of edit.original.field.options ?? []; track option.optionKey) {
-                  <option [value]="option.optionKey" [selected]="'operand' in edit.predicate && option.optionKey === edit.predicate.operand">{{ option.labelTranslations?.[i18n.locale()] ?? option.label }}</option>
-                }
-              </select>
-            </label>
-          }
-          <label>{{ labels().destination }}
-            <select #editDestination (change)="setReplacementDestination(editDestination.value)">
-              @for (option of edit.destinations; track option.id) {
-                <option [value]="option.id" [selected]="option.id === edit.destinationId">{{ destinationLabel(option.destination) }}</option>
-              }
-            </select>
-          </label>
-          <button type="button" [disabled]="!replacementChanged() || !validReplacement()"
-            (click)="replaceSavedRule()">{{ labels().replace }}</button>
-        </fieldset>
-        @if (staleReplacement()) { <p role="status">{{ labels().staleEdit }}</p> }
-        <button type="button" (click)="replacement.set(null)">{{ labels().cancel }}</button>
-      }
-    </details>
-  `,
+  imports: [AqSurveyQuestion, NgTemplateOutlet],
+  templateUrl: './aq-workspace-branch-preview.html',
+  styleUrl: './aq-workspace-branch-preview.css',
 })
 export class AqWorkspaceBranchPreview {
   readonly formId = input.required<string>();
@@ -362,6 +201,7 @@ export class AqWorkspaceBranchPreview {
   readonly fields = input.required<SurveyField[]>();
   readonly rules = input.required<readonly AqDraftBranchRule[]>();
   readonly disabled = input(false);
+  readonly designer = input(false);
   readonly save = output<readonly AqDraftBranchRule[] | null>();
   readonly accessLost = output<HttpErrorResponse>();
 
@@ -370,8 +210,41 @@ export class AqWorkspaceBranchPreview {
   private readonly destroy = inject(DestroyRef);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   private readonly context = computed(() => ({ formId: this.formId(), revision: this.revision() }));
+  protected readonly filterSource = linkedSignal({ source: this.context, computation: () => '' });
+  protected readonly pendingRemoval = linkedSignal({ source: this.context, computation: () => '' });
+  protected readonly proposedIssues = linkedSignal({ source: this.context, computation: (): BranchLayoutIssue[] => [] });
+  protected readonly visibleIssues = computed(() => this.proposedIssues().length
+    ? this.proposedIssues()
+    : inspectBranchLayout(this.fields(), this.rules()));
+  private readonly rulesBySource = computed(() => new Map(this.rules().map(rule => [rule.fieldKey, rule])));
+  protected readonly routeNodes = computed(() => this.fields()
+    .map((field, position, fields) => {
+      const rule = this.rulesBySource().get(field.fieldKey);
+      const section = field.constraints?.section;
+      const next = fields[position + 1];
+      return {
+        field, position, rule,
+        editableTransitions: this.canRewriteSavedRules() && rule
+          ? rule.transitions.map((_, index) => this.editableTransition(rule, index)) : [],
+        sectionLabel: section?.labelTranslations?.[this.i18n.locale()] ?? section?.label,
+        defaultLabel: rule?.fallback ? this.destinationLabel(rule.fallback)
+          : next ? this.destinationLabel({ kind: 'question', key: next.fieldKey }) : this.labels().finish,
+      };
+    })
+    .filter(node => !this.filterSource() || node.field.fieldKey === this.filterSource()));
+  protected readonly canRewriteSavedRules = computed(() => this.rules().every(rule =>
+    rule.transitions.every(transition => canRoundTripCondition(transition.condition))));
+  private readonly fieldByKey = computed(() => new Map(this.fields().map(field => [field.fieldKey, field])));
   protected readonly source = linkedSignal({ source: this.context, computation: () => '' });
-  protected readonly selectedSource = computed(() => this.fields().find(field => field.fieldKey === this.source()));
+  protected readonly selectedSource = computed(() => this.fieldByKey().get(this.source()));
+  private readonly selectedRule = computed(() => this.rulesBySource().get(this.source()));
+  protected readonly fallbackId = linkedSignal({
+    source: () => ({ source: this.ruleSource(), fallback: this.selectedRule()?.fallback }),
+    computation: ({ fallback }) => destinationId(fallback),
+  });
+  protected readonly fallbackChanged = computed(() => destinationId(this.selectedRule()?.fallback) !== this.fallbackId());
+  protected readonly canAppendTransition = computed(() => this.canRewriteSavedRules() && (this.selectedRule()?.transitions.length ?? 0) < 16);
+  protected readonly hasPendingTransition = linkedSignal({ source: this.context, computation: () => false });
   private readonly ruleSource = computed(() => ({ context: this.context(), source: this.source() }));
   protected readonly conditionModes = computed<RuleConditionMode[]>(() => {
     const field = this.selectedSource();
@@ -430,20 +303,20 @@ export class AqWorkspaceBranchPreview {
     const [rule] = this.rules();
     if (this.rules().length !== 1 || !rule || rule.transitions.length !== 1 || rule.fallback != null ||
         !Object.keys(rule).every(key => key === 'fieldKey' || key === 'transitions' || key === 'fallback')) return null;
-    const field = this.fields().find(candidate => candidate.fieldKey === rule.fieldKey);
-    if (!field) return null;
-    const [transition] = rule.transitions;
-    if (Object.keys(transition).length !== 2) return null;
-    const { destination } = transition;
-    const predicate = this.readReplacementPredicate(rule, field);
-    if (!predicate) return null;
-    if (!destination || Object.keys(destination).length !== (destination.kind === 'complete' ? 1 : 2)) return null;
-    const destinationId = destination.kind === 'complete' ? 'complete' : destination.kind + ':' + destination.key;
-    if (!this.destinationOptions(field).some(option => option.id === destinationId)) return null;
-    return { field, predicate, destinationId };
+    return this.editableTransition(rule, 0);
+  });
+  private readonly editingRoute = linkedSignal({
+    source: () => this.formId(),
+    computation: (): { key: string; index: number } | null => null,
+  });
+  private readonly currentEditableRule = computed(() => {
+    const selection = this.editingRoute();
+    if (!this.designer() || !selection) return this.savedSimpleRule();
+    const rule = this.rulesBySource().get(selection.key);
+    return rule ? this.editableTransition(rule, selection.index) : null;
   });
   private readonly replacementContext = computed(() => ({
-    formId: this.formId(), revision: this.revision(), saved: this.savedSimpleRule(),
+    formId: this.formId(), revision: this.revision(), saved: this.currentEditableRule(),
   }));
   protected readonly replacement = linkedSignal({
     source: this.replacementContext,
@@ -452,14 +325,16 @@ export class AqWorkspaceBranchPreview {
       if (!edit || current.formId !== previous?.source.formId) return null;
       const saved = current.saved;
       if (edit.submitted && current.revision === edit.revision + 1 && saved && saved.field.fieldKey === edit.original.field.fieldKey &&
+          saved.index === edit.original.index &&
           samePredicate(saved.predicate, edit.predicate) && saved.destinationId === edit.destinationId) return null;
       return edit;
     },
   });
   protected readonly staleReplacement = computed(() => {
     const edit = this.replacement();
-    const saved = this.savedSimpleRule();
+    const saved = this.currentEditableRule();
     return !!edit && (edit.revision !== this.revision() || !saved || saved.field.fieldKey !== edit.original.field.fieldKey ||
+      saved.index !== edit.original.index ||
       !samePredicate(saved.predicate, edit.original.predicate) ||
       saved.destinationId !== edit.original.destinationId);
   });
@@ -509,9 +384,23 @@ export class AqWorkspaceBranchPreview {
     }
     return options;
   }
-  protected editSavedRule(): void {
-    const original = this.savedSimpleRule();
+  protected editableTransition(rule: AqDraftBranchRule, index: number): SimpleSavedRule | null {
+    const field = this.fieldByKey().get(rule.fieldKey);
+    const transition = rule.transitions[index];
+    if (!field || !transition || Object.keys(transition).length !== 2) return null;
+    const { destination } = transition;
+    const predicate = this.readReplacementPredicate(transition.condition, field);
+    if (!predicate || !destination || Object.keys(destination).length !== (destination.kind === 'complete' ? 1 : 2)) return null;
+    const id = destinationId(destination);
+    if (!this.destinationOptions(field).some(option => option.id === id)) return null;
+    return { field, index, predicate, destinationId: id };
+  }
+
+  protected editSavedRule(route?: SimpleSavedRule): void {
+    const original = route ?? this.savedSimpleRule();
     if (!original || this.disabled() || this.loading() || this.replacement() || this.confirmClear()) return;
+    if (route && !this.canRewriteSavedRules()) return;
+    this.editingRoute.set(route ? { key: original.field.fieldKey, index: original.index } : null);
     this.replacement.set({
       revision: this.revision(), original, predicate: original.predicate, destinationId: original.destinationId,
       destinations: this.destinationOptions(original.field), submitted: false,
@@ -548,11 +437,16 @@ export class AqWorkspaceBranchPreview {
     const { field } = edit.original;
     const destination = this.destinationOptions(field).find(option => option.id === edit.destinationId)?.destination;
     if (!destination || !this.validReplacementPredicate(field, edit.predicate)) return;
+    const transition = { condition: { kind: 'comparison', fieldKey: field.fieldKey, ...edit.predicate }, destination };
     this.replacement.set({ ...edit, submitted: true });
-    this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
-      condition: { kind: 'comparison', fieldKey: field.fieldKey, ...edit.predicate },
-      destination,
-    }] }]);
+    if (this.designer()) {
+      const rule = this.rulesBySource().get(field.fieldKey);
+      if (!rule || !this.canRewriteSavedRules()) return;
+      const transitions = rule.transitions.map((item, index) => index === edit.original.index ? transition : item);
+      this.saveRoutes(field.fieldKey, { ...rule, transitions });
+    } else {
+      this.save.emit([{ fieldKey: field.fieldKey, transitions: [transition] }]);
+    }
   }
 
   protected setConditionMode(mode: RuleConditionMode): void {
@@ -560,19 +454,21 @@ export class AqWorkspaceBranchPreview {
   }
 
   protected savedPresence(rule: AqDraftBranchRule): PresenceComparison | undefined {
-    const condition = rule.transitions[0]?.condition;
+    return this.readPresence(rule.transitions[0]?.condition, rule.fieldKey);
+  }
+
+  private readPresence(condition: unknown, fieldKey: string): PresenceComparison | undefined {
     if (condition === null || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
-        !('fieldKey' in condition) || condition.fieldKey !== rule.fieldKey || !('comparison' in condition) ||
+        !('fieldKey' in condition) || condition.fieldKey !== fieldKey || !('comparison' in condition) ||
         'operand' in condition || Object.keys(condition).length !== 3) return undefined;
     const { comparison } = condition;
     return comparison === 'isPresent' || comparison === 'isAbsent' ? comparison : undefined;
   }
 
-  private readReplacementPredicate(rule: AqDraftBranchRule, field: SurveyField): ReplacementPredicate | undefined {
-    const presence = this.savedPresence(rule);
+  private readReplacementPredicate(condition: unknown, field: SurveyField): ReplacementPredicate | undefined {
+    const presence = this.readPresence(condition, field.fieldKey);
     if (presence) return presence === 'isAbsent' && field.required ? undefined : { comparison: presence };
 
-    const condition = rule.transitions[0].condition;
     if (!condition || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
         !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
         !('operand' in condition) || Object.keys(condition).length !== 4) return undefined;
@@ -606,7 +502,7 @@ export class AqWorkspaceBranchPreview {
   }
 
   protected questionLabel(key: string): string {
-    const field = this.fields().find(item => item.fieldKey === key);
+    const field = this.fieldByKey().get(key);
     return field?.constraints?.labelTranslations?.[this.i18n.locale()] ?? field?.label ?? key;
   }
 
@@ -616,6 +512,78 @@ export class AqWorkspaceBranchPreview {
     const section = this.fields().find(field => field.constraints?.section?.sectionKey === destination.key)?.constraints?.section;
     const label = section?.labelTranslations?.[this.i18n.locale()] ?? section?.label ?? destination.key;
     return this.labels().laterSection + ' · ' + label;
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.designer() && (this.replacementChanged() || this.fallbackChanged() || this.hasPendingTransition());
+  }
+
+  protected setSource(key: string): void {
+    this.source.set(key);
+    this.proposedIssues.set([]);
+    this.hasPendingTransition.set(!!key);
+  }
+
+  protected conditionLabel(condition: unknown): string {
+    const copy = this.labels();
+    if (!condition || typeof condition !== 'object' || !('kind' in condition)) return copy.unknownCondition;
+    if ((condition.kind === 'all' || condition.kind === 'any') &&
+        'children' in condition && Array.isArray(condition.children)) {
+      const separator = condition.kind === 'all' ? ' ∧ ' : ' ∨ ';
+      return copy[condition.kind] + ' (' + condition.children.map(child => this.conditionLabel(child)).join(separator) + ')';
+    }
+    if (condition.kind !== 'comparison' || !('fieldKey' in condition) || typeof condition.fieldKey !== 'string' ||
+        !('comparison' in condition) || typeof condition.comparison !== 'string') return copy.unknownCondition;
+    const source = this.questionLabel(condition.fieldKey);
+    const comparison = condition.comparison;
+    if (comparison === 'isPresent' || comparison === 'isAbsent') return source + ' · ' + copy[comparison];
+    const numeric = numericComparisons.find(option => option === comparison);
+    const operand = 'operand' in condition ? this.operandLabel(condition.fieldKey, condition.operand) : '';
+    if (comparison === 'containsOption') return source + ' · ' + copy.containsOption + ' · ' + operand;
+    return numeric ? source + ' · ' + copy.numeric[numeric] + ' · ' + operand : copy.unknownCondition;
+  }
+
+  private operandLabel(key: string, operand: unknown): string {
+    if (typeof operand === 'boolean') return this.labels()[operand ? 'yes' : 'no'];
+    if (typeof operand === 'number') return String(operand);
+    if (typeof operand !== 'string') return '';
+    const option = this.fieldByKey().get(key)?.options?.find(item => item.optionKey === operand);
+    return option?.labelTranslations?.[this.i18n.locale()] ?? option?.label ?? operand;
+  }
+
+  protected issueLabel(issue: BranchLayoutIssue): string {
+    return this.labels().issues[issue.kind] + ' · ' + this.questionLabel(issue.fieldKey) +
+      ('relatedKey' in issue ? ' → ' + this.questionLabel(issue.relatedKey) : '');
+  }
+
+  protected saveFallback(): void {
+    const field = this.selectedSource();
+    const fallback = this.destinations().find(option => option.id === this.fallbackId())?.destination;
+    if (!field || this.disabled() || this.loading() || !this.fallbackChanged() ||
+        (this.fallbackId() && !fallback) || !this.canRewriteSavedRules()) return;
+    const transitions = this.selectedRule()?.transitions ?? [];
+    this.saveRoutes(field.fieldKey, transitions.length || fallback
+      ? { fieldKey: field.fieldKey, transitions, ...(fallback ? { fallback } : {}) } : undefined);
+  }
+
+  protected removeSource(key: string): void {
+    if (this.disabled() || this.loading() || this.replacement() ||
+        key !== this.pendingRemoval() || !this.canRemoveSource(key)) return;
+    this.saveRoutes(key);
+  }
+
+  protected canRemoveSource(key: string): boolean {
+    return this.rules().every(rule => rule.fieldKey === key ||
+      rule.transitions.every(transition => canRoundTripCondition(transition.condition)));
+  }
+
+  private saveRoutes(key: string, replacement?: AqDraftBranchRule): void {
+    const rules = this.rules().filter(rule => rule.fieldKey !== key);
+    if (replacement) rules.push(replacement);
+    const issues = inspectBranchLayout(this.fields(), rules);
+    this.proposedIssues.set(issues);
+    if (issues.length) return;
+    this.save.emit(rules.length ? rules : null);
   }
 
   protected answer(key: string, value: AnswerValue): void {
@@ -637,11 +605,20 @@ export class AqWorkspaceBranchPreview {
     const field = this.selectedSource();
     const destination = this.selectedDestination();
     const predicate = this.selectedPredicate();
-    if (this.disabled() || this.replacement() || this.rules().length || !field || !destination || !predicate) return;
-    this.save.emit([{ fieldKey: field.fieldKey, transitions: [{
+    if (this.disabled() || this.loading() || this.replacement() || !field || !destination || !predicate) return;
+    const transition = {
       condition: { kind: 'comparison', fieldKey: field.fieldKey, ...predicate },
       destination: destination.destination,
-    }] }]);
+    };
+    if (this.designer()) {
+      if (!this.canAppendTransition()) return;
+      const rule = this.selectedRule();
+      this.saveRoutes(field.fieldKey, {
+        ...rule, fieldKey: field.fieldKey, transitions: [...(rule?.transitions ?? []), transition],
+      });
+    } else if (!this.rules().length) {
+      this.save.emit([{ fieldKey: field.fieldKey, transitions: [transition] }]);
+    }
   }
 
   protected clearRules(): void {
