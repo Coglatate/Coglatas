@@ -35,7 +35,8 @@ public static class FeedbackExportRequestHosting
             typeof(FeedbackExportStoredDelivery),
             typeof(FeedbackExportArtifactRenderer),
             typeof(FeedbackExportWorkExecutor),
-            typeof(FeedbackExportSessionWorkRunner)
+            typeof(FeedbackExportSessionWorkRunner),
+            typeof(IFeedbackExportRequestObservations)
         ];
         if (services.Any(item => !item.IsKeyedService && owned.Contains(item.ServiceType)))
             throw new InvalidOperationException("Durable export request services must have one explicit host binding.");
@@ -54,6 +55,29 @@ public static class FeedbackExportRequestHosting
         services.AddScoped<FeedbackExportArtifactRenderer>();
         services.AddScoped<FeedbackExportWorkExecutor>();
         services.AddScoped<FeedbackExportSessionWorkRunner>();
+        return services;
+    }
+
+    /// <summary>
+    /// Explicitly connect the request runner to a single host-owned meter.
+    /// Register the request composition and approved singleton meter first.
+    /// Maintenance-only metric registration does not implicitly observe requests.
+    /// </summary>
+    public static IServiceCollection AddObservations(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var runners = services.Where(item => !item.IsKeyedService &&
+            item.ServiceType == typeof(FeedbackExportSessionWorkRunner)).ToArray();
+        var meters = services.Where(item => !item.IsKeyedService &&
+            item.ServiceType == typeof(FeedbackExportOperationalMetrics)).ToArray();
+        if (runners.Length != 1 || runners[0].Lifetime != ServiceLifetime.Scoped ||
+            meters.Length != 1 || meters[0].Lifetime != ServiceLifetime.Singleton ||
+            services.Any(item => !item.IsKeyedService &&
+                item.ServiceType == typeof(IFeedbackExportRequestObservations)))
+            throw new InvalidOperationException("Request observation requires one scoped runner, one host-owned meter and no competing observer.");
+
+        services.AddSingleton<IFeedbackExportRequestObservations>(provider =>
+            new FeedbackExportRequestObservations(provider.GetServices<FeedbackExportOperationalMetrics>().Single()));
         return services;
     }
 
