@@ -325,6 +325,41 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it.each([
+    { label: 'empty completion', response: EMPTY },
+    { label: 'empty blob', response: of(new Blob([], { type: 'text/csv' })) },
+  ])('allows an explicit download retry after $label', async ({ response }) => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-export');
+    const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const harness = await RouterTestingHarness.create('/feedback/presentation');
+      const root = harness.routeNativeElement!;
+      const button = (label: string) => [...root.querySelectorAll('button')]
+        .find(item => item.textContent?.trim() === label);
+      download.mockReturnValueOnce(response);
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(root.querySelector('[role="alert"]')).not.toBeNull();
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(linkClick).not.toHaveBeenCalled();
+
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(download).toHaveBeenCalledTimes(2);
+      expect(command.mock.calls.filter(([, path]) => path.endsWith('/feedback-export'))).toHaveLength(1);
+      expect(linkClick).toHaveBeenCalledTimes(1);
+    } finally {
+      linkClick.mockRestore();
+      createUrl.mockRestore();
+    }
+  });
+
   it.each([0, 408, 429, 503])('retries an unconfirmed export creation with its original key and columns after HTTP %s', async status => {
     summaryMode = 'empty';
     exportCapabilities = { exportAggregate: true, exportDetail: true };
@@ -559,6 +594,81 @@ describe('AQ historical answer labels', () => {
       button('CSVを確認・保存')!.click();
       expect(command.mock.calls[1]).toEqual(command.mock.calls[2]);
       expect(download).toHaveBeenCalledTimes(1);
+    } finally {
+      click.mockRestore();
+      objectUrl.mockRestore();
+    }
+  });
+
+  it.each([
+    { label: 'empty completion', response: EMPTY },
+    { label: 'missing grant identity', response: of({ exportRequestId: 'export' }) },
+    { label: 'blank grant identity', response: of({ grantId: ' ' }) },
+    { label: 'invalid expiry', response: of({ grantId: 'grant', expiresAt: 'invalid' }) },
+  ])('reuses the durable grant key after $label without requesting content', async ({ response }) => {
+    durableExport = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-grant-receipt');
+    try {
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      command.mockReturnValueOnce(response);
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledTimes(2);
+      expect(download).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(objectUrl).not.toHaveBeenCalled();
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledTimes(3);
+      expect(command.mock.calls[1]).toEqual(command.mock.calls[2]);
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format: 'csv' });
+      expect(click).toHaveBeenCalledTimes(1);
+    } finally {
+      click.mockRestore();
+      objectUrl.mockRestore();
+    }
+  });
+
+  it('does not request content with an expired valid grant and uses a new key on the next save', async () => {
+    durableExport = true;
+    const harness = await RouterTestingHarness.create('/feedback/presentation');
+    const root = harness.routeNativeElement!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic-aq-expired-grant');
+    try {
+      button('集計を準備')!.click();
+      harness.detectChanges();
+      command.mockReturnValueOnce(of({ grantId: 'expired', expiresAt: '2000-01-01T00:00:00Z' }));
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledTimes(2);
+      expect(download).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(button('CSVを確認・保存')?.disabled).toBe(false);
+
+      button('CSVを確認・保存')!.click();
+      harness.detectChanges();
+
+      expect(command).toHaveBeenCalledTimes(3);
+      expect(command).toHaveBeenNthCalledWith(2, 'POST', 'presentation-feedback-exports/export/download-grants',
+        {}, expect.any(String));
+      expect(command).toHaveBeenNthCalledWith(3, 'POST', 'presentation-feedback-exports/export/download-grants',
+        {}, expect.any(String));
+      expect(command.mock.calls[1]).not.toEqual(command.mock.calls[2]);
+      expect(download).toHaveBeenCalledWith('presentation-feedback-exports/export/download-grants/grant/content', { format: 'csv' });
+      expect(click).toHaveBeenCalledTimes(1);
     } finally {
       click.mockRestore();
       objectUrl.mockRestore();
