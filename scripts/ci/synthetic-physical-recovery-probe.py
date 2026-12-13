@@ -51,8 +51,17 @@ def run(args: list[str], *, data: bytes | None = None, expected: int = 0,
 
 
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
-# Match the digest-pinned runtime in the repository Dockerfile.
-APPLICATION_IMAGE = "mcr.microsoft.com/dotnet/aspnet:11.0.0@sha256:bc0d6653979efba491ab3d6f589d691f96c309c3c3ef81325efa6978e7b7f242"
+
+
+def application_image() -> str:
+    # Use the same pinned ASP.NET runtime as this exact build, including a
+    # merge candidate that has received a servicing update from main.
+    dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile"
+    matches = re.findall(r"^FROM (mcr\.microsoft\.com/dotnet/aspnet:11\.0\.[0-9]+@sha256:[0-9a-f]{64}) AS runtime$",
+                         dockerfile.read_text(encoding="utf-8"), re.MULTILINE)
+    if len(matches) != 1:
+        raise ProbeFailure("APPLICATION_START_FAILED")
+    return matches[0]
 
 
 def application_command(web: Path, state: Path, socket_dir: Path, cid_file: Path,
@@ -73,7 +82,7 @@ def application_command(web: Path, state: Path, socket_dir: Path, cid_file: Path
         command.extend(["--mount", f"type=bind,source={path},target={path}{mode}"])
     for key in variables:
         command.extend(["--env", key])
-    return command + [APPLICATION_IMAGE, "dotnet", str(web / "bin/Release/net11.0/Coglatas.Web.dll")]
+    return command + [application_image(), "dotnet", str(web / "bin/Release/net11.0/Coglatas.Web.dll")]
 
 
 def docker(*args: str, data: bytes | None = None) -> bytes:

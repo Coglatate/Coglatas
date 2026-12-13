@@ -178,8 +178,15 @@ class RecoveryApplicationIsolationTests(unittest.TestCase):
             "type=bind,source=/postgres,target=/postgres,readonly",
             "type=bind,source=/state,target=/state"])
         self.assertNotIn("docker.sock", " ".join(options))
-        self.assertIn(PROBE.APPLICATION_IMAGE, (ROOT / "Dockerfile").read_text())
+        self.assertEqual(options[-3], PROBE.application_image())
+        self.assertIn(PROBE.application_image(), (ROOT / "Dockerfile").read_text())
         self.assertIn("subprocess.Popen(command, env=environment", PROBE_FILE.read_text())
+
+    def test_runtime_requires_a_single_digest_pin(self):
+        runtime = PROBE.application_image()
+        for value in (runtime.split("@")[0], "other.example/runtime:11", runtime + " AS runtime\nFROM " + runtime):
+            with patch.object(Path, "read_text", return_value=f"FROM {value} AS runtime"), self.assertRaises(PROBE.ProbeFailure):
+                PROBE.application_image()
 
     def test_no_privileged_or_ambiguous_mount_fallback(self):
         for uid, web in ((0, "/work/web"), (1001, "/work,other"), (1001, "web")):
