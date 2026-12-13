@@ -130,9 +130,15 @@
                   @if (form.description) { <p>{{ form.description }}</p> }
                 </div>
                 <footer class="forms-item-meta">
-                  <span class="forms-state" [class.forms-state--published]="form.state === 'published'">{{ text[form.state] }}</span>
+                  <span class="forms-state">{{ text[form.state] }}</span>
                   @if (form.state === 'published' && form.versionNo; as version) {
                     <span>{{ text.version }} {{ version }}</span>
+                  }
+                  @if (form.state === 'published') {
+                    <a class="duplicate-link"
+                       [attr.aria-label]="text.duplicate + ' · ' + form.title"
+                       [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
+                       [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
                   }
                 </footer>
               </li>

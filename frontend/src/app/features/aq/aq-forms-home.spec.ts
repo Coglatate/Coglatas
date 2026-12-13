@@ -97,6 +97,9 @@ describe('AQ Forms home', () => {
     expect(Array.from(root.querySelectorAll('.forms-item h3')).map(title => title.textContent?.trim()))
       .toEqual(['Another survey', 'One study']);
     expect(root.textContent).toContain('Question version 2');
+    expect(root.querySelector('[aria-label="Duplicate · Another survey"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/new?from=second');
+    expect(root.querySelector('[aria-label="Duplicate · One study"]')).toBeNull();
     expect(read).toHaveBeenCalledTimes(1);
     Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Cards')!.click();
     fixture.detectChanges();

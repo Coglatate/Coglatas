@@ -52,7 +52,21 @@
               <strong>{{ copy.library }}</strong>
               <span>{{ copy.libraryInfo }}</span>
             </button>
+            @if (duplicateId()) {
+              <button type="button" class="source-card" [attr.aria-pressed]="source() === 'copy'"
+                      [attr.aria-label]="copy.duplicate" [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
+                <svg lucideCopy aria-hidden="true"></svg>
+                <strong>{{ copy.duplicate }}</strong>
+                <span>{{ copy.duplicateInfo }}</span>
+              </button>
+            }
           </div>
+
+          @if (source() === 'copy' && duplicateId(); as duplicate) {
+            <app-aq-survey-copy-picker [workspaceId]="workspaceId()!" [sourceId]="duplicate"
+                                      [labels]="copy" [disabled]="phase === 'saving'"
+                                      (reviewed)="copySelection.set($event)" />
+          }
 
           @if (source() === 'library') {
             <div class="library" [attr.aria-busy]="libraryLoading()">
@@ -135,7 +149,7 @@
           <h2>{{ copy.details }}</h2>
           <fieldset [disabled]="phase === 'saving'">
             <label>{{ copy.title }}
-              <input type="text" #surveyTitle maxlength="200" [placeholder]="copy.defaultTitle"
+              <input type="text" #surveyTitle maxlength="200" [placeholder]="suggestedTitle()"
                      [value]="title()" (input)="title.set(surveyTitle.value)">
             </label>
             <label>{{ copy.description }}
@@ -155,6 +169,14 @@
                   }
                 </ol>
               }
+              @case ('copy') {
+                @if (copySelection(); as selected) {
+                  <p>{{ selected.form.title }}</p>
+                  <small>{{ copy.version }} {{ selected.version.versionNo }}</small>
+                } @else {
+                  <p>{{ copy.copyVersions }}</p>
+                }
+              }
               @case ('library') {
                 @if (selectedTemplate(); as selected) {
                   <p>{{ selected.version?.title ?? selected.template.title }}</p>
@@ -168,7 +190,7 @@
           @if (saveError()) { <p role="alert">{{ copy.saveError }}</p> }
           @if (phase === 'saving') { <p role="status">{{ copy.saving }}</p> }
           <button class="coglatas-button coglatas-button--primary" type="submit"
-                  [disabled]="phase === 'saving' || (source() === 'library' && !selectedTemplate())">{{ copy.create }}</button>
+                  [disabled]="phase === 'saving' || (source() === 'library' && !selectedTemplate()) || (source() === 'copy' && !copySelection())">{{ copy.create }}</button>
         </form>
       </div>
     }

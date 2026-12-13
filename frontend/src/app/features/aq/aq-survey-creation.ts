@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { LucideArrowLeft, LucideFilePlus, LucideFileText, LucideLibraryBig } from '@lucide/angular';
+import { LucideArrowLeft, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig } from '@lucide/angular';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
@@ -12,9 +12,15 @@ import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.fac
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { maximumAqDescriptionLength } from './aq-description';
+import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
 type LibraryScope = 'workspace' | 'personal' | 'tenant';
-type Source = 'blank' | 'standard' | 'library';
+type Source = 'blank' | 'standard' | 'library' | 'copy';
+interface CopyFrom { formId: string; versionId: string }
+type CreateBody = ReturnType<typeof surveyFormCreateBody> & {
+  template?: { templateId: string; templateVersionId: string; intentId: string };
+  copyFrom?: CopyFrom;
+};
 type Phase = 'loading' | 'ready' | 'denied' | 'error' | 'saving' | 'uncertain' | 'created';
 interface Template { id: string; title: string; versionId: string }
 interface Version { id: string; title: string; versionNo: number }
@@ -26,6 +32,9 @@ const labels = {
     blank: 'Blank form', blankInfo: 'Build a survey one question at a time.',
     standard: 'Presentation feedback', standardInfo: 'Start with two questions for presentation feedback.',
     library: 'Browse template library', libraryInfo: 'Use a template from your workspace, personal library, or tenant.',
+    duplicate: 'Duplicate published survey', duplicateInfo: 'Start with questions from a published survey version.',
+    copyVersions: 'Choose a published version', copyUnavailable: 'This source survey is unavailable in this workspace.',
+    copyError: 'Could not load this survey or version.',
     standardQuestions: ['What stood out from the presentation?', 'What would you suggest for the presentation?'],
     scopes: { workspace: 'Workspace', personal: 'Personal', tenant: 'Tenant' },
     search: 'Search loaded templates', empty: 'No templates in this library.', noMatches: 'No loaded templates match your search.',
@@ -45,6 +54,9 @@ const labels = {
     blank: '空のフォーム', blankInfo: '設問を追加してアンケートを作成します。',
     standard: '発表へのフィードバック', standardInfo: '発表へのフィードバックを集める2つの設問から始めます。',
     library: 'テンプレートライブラリを開く', libraryInfo: 'ワークスペース、個人、組織のテンプレートを利用できます。',
+    duplicate: '公開済みアンケートを複製', duplicateInfo: '公開された版の設問からアンケートを作成します。',
+    copyVersions: '公開版を選択', copyUnavailable: 'このワークスペースでは複製元のアンケートを利用できません。',
+    copyError: 'アンケートまたは公開版を読み込めませんでした。',
     standardQuestions: ['発表で印象に残ったことは何ですか？', '発表への提案があればお書きください。'],
     scopes: { workspace: 'ワークスペース', personal: '個人', tenant: 'テナント' },
     search: '読み込み済みのテンプレートを検索', empty: 'この範囲にはテンプレートがありません。', noMatches: '読み込み済みのテンプレートに一致するものがありません。',
@@ -62,7 +74,7 @@ const labels = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideArrowLeft, LucideFilePlus, LucideFileText, LucideLibraryBig],
+  imports: [RouterLink, LucideArrowLeft, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig, AqSurveyCopyPicker],
   templateUrl: './aq-survey-creation.html',
   styleUrl: './aq-survey-creation.css',
 })
@@ -76,24 +88,27 @@ export class AqSurveyCreation {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly params = toSignal(this.route.paramMap);
+  private readonly queryParams = toSignal(this.route.queryParamMap);
   protected readonly i18n = inject(I18nService);
 
   protected readonly text = computed(() => labels[this.i18n.locale()]);
   protected readonly workspaceId = computed(() => this.params()?.get('workspaceId') ?? null);
+  protected readonly duplicateId = computed(() => this.queryParams()?.get('from') || null);
   protected readonly workspaceLabel = computed(() => {
     const workspace = this.activeWorkspace.activeWorkspace();
     return workspace?.id === this.workspaceId() ? workspace?.label : null;
   });
   private readonly scope = computed(() => {
     const workspaceId = this.workspaceId();
+    const duplicateId = this.duplicateId();
     const actorId = this.auth.currentUser()?.userId;
     const tenant = this.auth.currentTenant();
     const revision = [this.selection.transitionRevision(), this.realtime.authorizationRevision()];
     if (!workspaceId || this.selection.selection().workspaceId !== workspaceId || !actorId ||
         !tenant?.isAvailable || tenant.isPlatformScope) return null;
-    return { workspaceId, actorId, tenantId: tenant.tenantId, revision };
+    return { workspaceId, actorId, tenantId: tenant.tenantId, revision, duplicateId };
   }, { equal: (a, b) => a?.workspaceId === b?.workspaceId && a?.actorId === b?.actorId &&
-    a?.tenantId === b?.tenantId && a?.revision[0] === b?.revision[0] && a?.revision[1] === b?.revision[1] });
+    a?.duplicateId === b?.duplicateId && a?.tenantId === b?.tenantId && a?.revision[0] === b?.revision[0] && a?.revision[1] === b?.revision[1] });
   private readonly phase = signal<Phase>('loading');
   private readonly confirmedScope = signal<ReturnType<typeof this.scope>>(null);
   protected readonly state = computed(() => {
@@ -102,6 +117,7 @@ export class AqSurveyCreation {
     return scope === this.confirmedScope() ? this.phase() : 'loading';
   });
   protected readonly source = signal<Source>('blank');
+  protected readonly copySelection = signal<SurveyCopySource | null>(null);
   protected readonly title = signal('');
   protected readonly description = signal('');
   protected readonly descriptionLimit = maximumAqDescriptionLength;
@@ -121,9 +137,11 @@ export class AqSurveyCreation {
   });
   private request = 0;
   private libraryRequest = 0;
-  private templateAttempt: {
-    body: ReturnType<typeof surveyFormCreateBody> & { template: { templateId: string; templateVersionId: string; intentId: string } };
-  } | null = null;
+  protected readonly suggestedTitle = computed(() => {
+    const selected = this.selectedTemplate();
+    return this.copySelection()?.form.title ?? selected?.version?.title ?? selected?.template.title ?? this.text().defaultTitle;
+  });
+  private templateAttempt: CreateBody | null = null;
 
   constructor() {
     effect(() => {
@@ -132,6 +150,7 @@ export class AqSurveyCreation {
       this.libraryRequest++;
       this.confirmedScope.set(null);
       this.source.set('blank');
+      this.copySelection.set(null);
       this.title.set('');
       this.description.set('');
       this.selectedTemplate.set(null);
@@ -159,7 +178,8 @@ export class AqSurveyCreation {
         next: access => {
           if (scope === this.scope() && request === this.request) {
             this.phase.set(access?.canOpenCatalogue === true ? 'ready' : 'denied');
-            if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
+            if (scope.duplicateId) this.chooseSource('copy');
+            else if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
           }
         },
         error: error => {
@@ -170,8 +190,9 @@ export class AqSurveyCreation {
   }
 
   protected chooseSource(source: Source): void {
-    if (this.state() !== 'ready' || source === this.source()) return;
+    if (this.state() !== 'ready' || source === this.source() || (source === 'copy' && !this.duplicateId())) return;
     this.source.set(source);
+    this.copySelection.set(null);
     this.selectedTemplate.set(null);
     this.saveError.set(false);
     if (source === 'library') this.loadTemplates(this.libraryScope());
@@ -250,28 +271,30 @@ export class AqSurveyCreation {
     const scope = this.scope();
     if (!scope || this.state() !== 'ready') return;
     const selected = this.selectedTemplate();
-    if (this.source() === 'library' && !selected) return;
-    const title = this.title().trim() || selected?.version?.title || selected?.template.title || this.text().defaultTitle;
+    const copied = this.copySelection();
+    if ((this.source() === 'library' && !selected) ||
+        (this.source() === 'copy' && (!copied || copied.form.id !== scope.duplicateId))) return;
+    const title = this.title().trim() || this.suggestedTitle();
     const description = this.description().trim();
     if (title.length > 200 || description.length > this.descriptionLimit) return;
     const body = surveyFormCreateBody('workspace', scope.workspaceId, title,
       this.source() === 'standard' ? AQ_PRESENTATION_FEEDBACK_TEMPLATE : '', description);
     if (selected) {
-      this.templateAttempt = { body: { ...body, template: {
+      this.templateAttempt = { ...body, template: {
         templateId: selected.template.id, templateVersionId: selected.version?.id ?? selected.template.versionId,
         intentId: createCryptographicUuid(),
-      } } };
+      } };
     }
-    this.persist(this.templateAttempt?.body ?? body);
+    this.persist(this.templateAttempt ?? (copied ? { ...body, copyFrom: { formId: copied.form.id, versionId: copied.version.id } } : body));
   }
 
   protected canRetry = computed(() => this.state() === 'uncertain' && this.templateAttempt !== null);
 
   protected retryCreation(): void {
-    if (this.canRetry() && this.templateAttempt) this.persist(this.templateAttempt.body);
+    if (this.canRetry() && this.templateAttempt) this.persist(this.templateAttempt);
   }
 
-  private persist(body: ReturnType<typeof surveyFormCreateBody> & { template?: object }): void {
+  private persist(body: CreateBody): void {
     const scope = this.scope();
     if (!scope) return;
     const request = ++this.request;
