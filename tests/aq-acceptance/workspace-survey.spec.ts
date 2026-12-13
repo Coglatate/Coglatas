@@ -158,6 +158,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await expect(page).toHaveURL(editorUrl + '?view=analytics');
     const analytics = page.getByRole('region', { name: '集計', exact: true });
     await expect(analytics.getByText('1 件の回答', { exact: true })).toBeVisible();
+    await expect(analytics.getByRole('region', { name: '日別の回答数（UTC）' })).toContainText('1');
     checkpoint('generate-export');
     const exportPath = formPath + '/workspace-publication/exports';
     const preparing = responseFor(page, 'POST', exportPath);

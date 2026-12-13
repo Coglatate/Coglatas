@@ -248,6 +248,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(1, aggregate.GetProperty("responses").GetInt64());
                 Assert.Equal(1, Assert.Single(aggregate.GetProperty("questions").EnumerateArray()).GetProperty("denominator").GetInt64());
 
+                var day = Assert.Single(aggregate.GetProperty("trend").EnumerateArray());
+                Assert.Equal(persistedResponse.SubmittedAtUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    day.GetProperty("dateUtc").GetString());
+                Assert.Equal(1, day.GetProperty("responses").GetInt64());
+                var future = await GetAsync(host.Client, responseSummary + "&submittedFrom=2100-01-01T00%3A00%3A00Z");
+                Assert.Equal(0, future.GetProperty("responses").GetInt64());
+                Assert.Empty(future.GetProperty("trend").EnumerateArray());
+                using (var invalidRange = await host.Client.GetAsync(responseSummary +
+                    "&submittedFrom=2100-01-02T00%3A00%3A00Z&submittedBefore=2100-01-01T00%3A00%3A00Z"))
+                    Assert.Equal(HttpStatusCode.BadRequest, invalidRange.StatusCode);
+
                 Grant("feedback.export.aggregate");
                 await db.SaveChangesAsync();
                 var exportCreate = workspacePublicationRoute + $"/exports?versionId={versionId:D}";

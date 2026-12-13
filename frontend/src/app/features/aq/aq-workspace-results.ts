@@ -13,7 +13,12 @@ interface Entry { id: string; submittedAt: string; versionId: string; versionNo:
 interface Answer { id: string; label?: string; visibility: string; value?: AnswerValue; choiceLabels?: (string | null)[] }
 interface Detail extends Entry { answers: Answer[] }
 interface Catalogue extends Page<Entry> { total: number; matchingTotal: number }
-interface Summary { responses: number; questions: QuestionSummary[]; canExportAggregate: boolean }
+interface Summary {
+  responses: number;
+  questions: QuestionSummary[];
+  canExportAggregate: boolean;
+  trend: { dateUtc: string; responses: number }[];
+}
 
 const copy = {
   en: {
@@ -26,7 +31,9 @@ const copy = {
     noData: 'No responses for this version.', noAnswers: 'This response has no visible answers.', missing: AQ_FEEDBACK_DETAIL_COPY.en.unavailableQuestionLabel,
     totals: (matching: string, total: string) => `${matching} of ${total} responses`,
     count: (total: string) => `${total} responses`, number: (n: number) => `Version ${n}`,
-    export: 'CSV export', dateError: 'The end date must be on or after the start date.',
+    trend: 'Daily responses (UTC)', trendScope: 'Showing up to the 90 most recent days with submissions.',
+    export: 'CSV export', exportScope: 'The CSV includes all responses for the selected version.',
+    dateError: 'The end date must be on or after the start date.',
   },
   ja: {
     responses: '回答', analytics: '集計', version: '設問の版', all: 'すべての版', select: '版を選択',
@@ -38,7 +45,9 @@ const copy = {
     noData: 'この版への回答はありません。', noAnswers: '表示できる回答項目がありません。', missing: AQ_FEEDBACK_DETAIL_COPY.ja.unavailableQuestionLabel,
     totals: (matching: string, total: string) => `全 ${total} 件中 ${matching} 件の回答`,
     count: (total: string) => `${total} 件の回答`, number: (n: number) => `第${n}版`,
-    export: 'CSV エクスポート', dateError: '終了日は開始日以降にしてください。',
+    trend: '日別の回答数（UTC）', trendScope: '回答があった直近最大 90 日を表示しています。',
+    export: 'CSV エクスポート', exportScope: 'CSV には選択した版のすべての回答が含まれます。',
+    dateError: '終了日は開始日以降にしてください。',
   },
 } as const;
 
@@ -62,6 +71,7 @@ export class AqWorkspaceResults {
   protected readonly selected = signal('');
   protected readonly catalogue = signal<Catalogue | null>(null);
   protected readonly summary = signal<Summary | null>(null);
+  protected readonly trendPeak = computed(() => Math.max(1, ...(this.summary()?.trend ?? []).map(day => day.responses)));
   protected readonly detail = signal<Detail | null>(null);
   protected readonly detailId = signal('');
   protected readonly busy = signal(false);
@@ -139,7 +149,7 @@ export class AqWorkspaceResults {
     }
     if (end) end.setDate(end.getDate() + 1);
     this.filters = {
-      order,
+      ...(this.mode() === 'responses' ? { order } : {}),
       ...(search.trim() ? { search: search.trim() } : {}),
       ...(start ? { submittedFrom: start.toISOString() } : {}),
       ...(end ? { submittedBefore: end.toISOString() } : {}),
@@ -150,7 +160,7 @@ export class AqWorkspaceResults {
   protected clear(): void {
     this.filters = {};
     this.dateError.set(false);
-    this.selected.set('');
+    if (this.mode() === 'responses') this.selected.set('');
     this.loadFirstPage();
   }
 
@@ -197,7 +207,7 @@ export class AqWorkspaceResults {
         error: fail,
       });
     } else if (versionId) {
-      this.api.read<Summary>(path + 'summary', { versionId }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      this.api.read<Summary>(path + 'summary', { versionId, ...this.filters }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
           if (!current()) return;
           this.summary.set(result);

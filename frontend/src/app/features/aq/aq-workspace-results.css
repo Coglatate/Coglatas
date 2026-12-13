@@ -1,6 +1,7 @@
 .results, .detail, .entries { display: grid; gap: var(--coglatas-space-3); min-inline-size: 0; }
 .filters, .actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-3); align-items: end; }
 .filters label { display: grid; gap: var(--coglatas-space-1); max-inline-size: 100%; }
+.filters label[hidden] { display: none; }
 .filters input, .filters select { max-inline-size: 100%; }
 .entries { padding: 0; margin: 0; list-style: none; }
 .entries li {
@@ -10,10 +11,14 @@
   align-items: center;
   gap: var(--coglatas-space-3);
   padding-block: var(--coglatas-space-2);
-  border-block-end: 1px solid var(--coglatas-color-border);
+  border-block-end: 1px solid var(--coglatas-color-border-default);
 }
 .entries span { display: block; }
-.detail { border-block-start: 1px solid var(--coglatas-color-border); padding-block-start: var(--coglatas-space-3); }
+.detail { border-block-start: 1px solid var(--coglatas-color-border-default); padding-block-start: var(--coglatas-space-3); }
 .detail dd, .detail code { overflow-wrap: anywhere; }
 .detail dd { margin-inline-start: 0; margin-block-end: var(--coglatas-space-3); white-space: pre-wrap; }
+.trend ul { display: grid; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+.trend li { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(3ch, max-content); gap: .5rem; align-items: center; }
+.trend meter { inline-size: 100%; }
+.trend span { text-align: end; font-variant-numeric: tabular-nums; }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: var(--coglatas-space-3); }

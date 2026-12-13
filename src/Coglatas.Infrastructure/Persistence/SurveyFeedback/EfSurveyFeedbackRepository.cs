@@ -210,11 +210,33 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, fieldKey), cancellationToken);
     }
 
-    public Task<FeedbackSummaryInput> ReadWorkspaceSummaryAsync(
-        Guid tenantId, Guid publicationId, Guid versionId, CancellationToken token)
+    public async Task<WorkspaceSurveySummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, DateTimeOffset? from, DateTimeOffset? before, CancellationToken token)
     {
         var submissions = WorkspaceSubmissions(tenantId, publicationId, versionId);
-        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, null).Where(answer => !answer.IsHidden), token);
+        if (from is { } start)
+            submissions = submissions.Where(submission => submission.SubmittedAtUtc >= start);
+        if (before is { } end)
+            submissions = submissions.Where(submission => submission.SubmittedAtUtc < end);
+        var answers = Values(submissions, tenantId, null).Where(answer => !answer.IsHidden);
+
+        await using var snapshot = dbContext.Database.IsNpgsql()
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token)
+            : null;
+        var total = await submissions.LongCountAsync(token);
+        var values = snapshot is null
+            ? (await answers.ToListAsync(token)).Select(ToValue).ToArray()
+            : await ReadSummaryValuesAsync(answers, token);
+        var days = await submissions.GroupBy(submission => submission.SubmittedAtUtc.UtcDateTime.Date)
+            .Select(group => new { DateUtc = group.Key, Responses = group.LongCount() })
+            .OrderByDescending(day => day.DateUtc)
+            .Take(90)
+            .ToArrayAsync(token);
+        if (snapshot is not null)
+            await snapshot.CommitAsync(token);
+
+        return new(new(total, values), days.Reverse()
+            .Select(day => new WorkspaceSurveyDay(DateOnly.FromDateTime(day.DateUtc), day.Responses)).ToArray());
     }
 
     private async Task<FeedbackSummaryInput> ReadSummarySnapshotAsync(IQueryable<FormSubmission> submissions,
