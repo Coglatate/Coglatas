@@ -77,7 +77,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
             var sourceIds = await SecurityArchitectureRlsRelationCatalogue.CapturePreCutoverFormIdsAsync(database, sourceTenant);
             await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var current = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
-            Assert.Equal(SecurityArchitectureRlsRelationCatalogue.WorkspaceSurveyVersion, current.Version);
+            Assert.Equal(SecurityArchitectureRlsRelationCatalogue.EventHeaderVersion, current.Version);
             await SecurityArchitectureRlsRelationCatalogue.AssertFormsCutoverAsync(database, sourceTenant, sourceIds);
             var aqTables = await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, current);
             var appliedRls = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
@@ -114,6 +114,12 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                     ("20261213080327_AddWorkspaceSurveyPublication", "aq-workspace-surveys-v15", true, true, true),
                     ("20261213081514_BindWorkspaceSurveyPublicEntry", "aq-workspace-surveys-v15", true, true, true),
                     ("20261213083701_ScopeDurableExportToWorkspaceSurvey", "aq-workspace-surveys-v15", true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.PublicBranchBindingMigration,
+                        SecurityArchitectureRlsRelationCatalogue.WorkspaceSurveyVersion, true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.WorkspaceHeaderMigration,
+                        SecurityArchitectureRlsRelationCatalogue.WorkspaceHeaderVersion, true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.EventHeaderMigration,
+                        SecurityArchitectureRlsRelationCatalogue.EventHeaderVersion, true, true, true),
                 };
 
                 async Task AssertBoundaryAsync((string Migration, string Version, bool Reservations, bool Bindings, bool Grants) boundary)
@@ -125,6 +131,9 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                     Assert.Equal(boundary.Reservations, catalogue.Relations.Any(row => row.Name == "survey_feedback_export_artifact_reservations"));
                     Assert.Equal(boundary.Bindings, catalogue.Relations.Any(row => row.Name == "survey_test_publication_bindings"));
                     Assert.Equal(boundary.Grants, catalogue.Relations.Any(row => row.Name == "survey_feedback_export_stored_grants"));
+                    Assert.Equal(boundary.Version is SecurityArchitectureRlsRelationCatalogue.WorkspaceHeaderVersion
+                        or SecurityArchitectureRlsRelationCatalogue.EventHeaderVersion, catalogue.Relations.Any(row =>
+                            row is { Name: "survey_published_headers", Kind: "r", TenantColumnType: "uuid" }));
                     await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, catalogue);
                 }
 
@@ -138,7 +147,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
 
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 var final = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
-                Assert.Equal(SecurityArchitectureRlsRelationCatalogue.WorkspaceSurveyVersion, final.Version);
+                Assert.Equal(SecurityArchitectureRlsRelationCatalogue.EventHeaderVersion, final.Version);
                 await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
                 Assert.False(context.Database.HasPendingModelChanges());
             });
