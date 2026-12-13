@@ -7,7 +7,7 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
-public sealed record AqWorkspaceHeaderReview(string ReviewDigest, string ImageBase64, string ContentType,
+public sealed record AqSurveyHeaderReview(string ReviewDigest, string ImageBase64, string ContentType,
     bool IsDecorative, string AlternativeText, string Placement, long DraftRevision);
 
 public interface IAqHeaderReviewCodec
@@ -20,28 +20,25 @@ public sealed partial class AqSurveyManagementService
 {
     private static readonly TimeSpan HeaderReviewLifetime = TimeSpan.FromMinutes(15);
 
-    public async Task<Result<AqWorkspaceHeaderReview>> ReviewWorkspaceHeaderAsync(
+    public async Task<Result<AqSurveyHeaderReview>> ReviewWorkspaceHeaderAsync(
         Guid formId, Guid formVersionId, CancellationToken token)
     {
         var authority = await RequireWorkspacePublicationAuthorityAsync(formId, token);
         if (!authority.IsSuccess)
-            return Failure<AqWorkspaceHeaderReview>(authority.ErrorDetail!);
+            return Failure<AqSurveyHeaderReview>(authority.ErrorDetail!);
 
         var (workspace, form) = authority.Value;
         var version = await store.FindAsync<FormVersion>(item => item.Id == formVersionId &&
             item.FormDefinitionId == formId, token);
         if (version is null)
-            return NotFound<AqWorkspaceHeaderReview>();
+            return NotFound<AqSurveyHeaderReview>();
 
         var publication = await FindWorkspacePublicationAsync(formId, token);
         var prepared = await PrepareWorkspaceHeaderAsync(workspace, form, version, publication, token);
         if (prepared is null)
-            return NotFound<AqWorkspaceHeaderReview>();
+            return NotFound<AqSurveyHeaderReview>();
 
-        return Success(new AqWorkspaceHeaderReview(
-            headerReviews.Protect(prepared.ReviewDigest, clock.UtcNow.Add(HeaderReviewLifetime)),
-            Convert.ToBase64String(prepared.Content), SurveyPublishedHeader.ContentType, prepared.Asset.IsDecorative,
-            prepared.Asset.AlternativeText, Wire(prepared.Asset.Placement), prepared.DraftRevision));
+        return Success(ToHeaderReview(prepared));
     }
 
     public Task<Result<AqWorkspaceSurveyPublication>> RevokeWorkspaceHeaderAsync(
@@ -68,18 +65,42 @@ public sealed partial class AqSurveyManagementService
             return Success(await ToWorkspacePublicationAsync(publication, token, readHeader: false));
         }, cancellationToken);
 
-    private async Task<PreparedWorkspaceHeader?> PrepareWorkspaceHeaderAsync(Workspace workspace, FormDefinition form,
+    private async Task<PreparedHeader?> PrepareWorkspaceHeaderAsync(Workspace workspace, FormDefinition form,
         FormVersion version, WorkspaceSurveyPublication? publication, CancellationToken token)
     {
         var actor = currentUser.UserId!.Value;
+        var draft = await FindDraftAsync(form.Id, false, token);
+        if (draft?.ReadHeader() is not { } selected ||
+            await PrepareHeaderSourceAsync(workspace, actor, selected, token) is not { } source)
+            return null;
+        var digest = AqPublicSurveyService.Hash(JsonSerializer.Serialize(new
+        {
+            workspace.TenantId,
+            WorkspaceId = workspace.Id,
+            FormId = form.Id,
+            VersionId = version.Id,
+            PublicationId = publication?.Id,
+            PublicationRevision = publication?.VersionNo ?? 0,
+            ActorId = actor,
+            DraftRevision = draft.Revision,
+            FileVersionId = selected.VersionId,
+            SharingVersion = source.SharingVersion,
+            classification = source.Classification,
+            Asset = selected.Asset,
+            RepresentationDigest = Convert.ToHexStringLower(SHA256.HashData(source.Content))
+        }));
+        return new PreparedHeader(selected.Asset, selected.VersionId, source.SharingVersion, source.Classification,
+            draft.Revision, source.Content, digest);
+    }
+
+    private async Task<PreparedHeaderSource?> PrepareHeaderSourceAsync(Workspace workspace, Guid actor,
+        SurveyQuestionDraft.SurveyDraftHeader selected, CancellationToken token)
+    {
         // The Files sharing service uses current Workspace management authority
         // to change who can read direct Workspace attachments.
         if (!await workspaces.CanManageWorkspace(actor, workspace.Id, token))
             return null;
 
-        var draft = await FindDraftAsync(form.Id, false, token);
-        if (draft?.ReadHeader() is not { } selected)
-            return null;
         var asset = selected.Asset;
         var source = await fileActivity.ReadWorkspaceImageCandidateAsync(workspace.Id, asset.FileObjectId,
             selected.VersionId, token);
@@ -93,34 +114,20 @@ public sealed partial class AqSurveyManagementService
             classification is DataClassification.UnknownSensitive or DataClassification.StudentRecordRestricted)
             return null;
         var normalized = headerNormalizer.Normalize(source.Value, asset.Crop);
-        if (normalized is null)
-            return null;
-
-        var digest = AqPublicSurveyService.Hash(JsonSerializer.Serialize(new
-        {
-            workspace.TenantId,
-            WorkspaceId = workspace.Id,
-            FormId = form.Id,
-            VersionId = version.Id,
-            PublicationId = publication?.Id,
-            PublicationRevision = publication?.VersionNo ?? 0,
-            ActorId = actor,
-            DraftRevision = draft.Revision,
-            FileVersionId = selected.VersionId,
-            file.SharingVersion,
-            classification,
-            Asset = asset,
-            RepresentationDigest = Convert.ToHexStringLower(SHA256.HashData(normalized))
-        }));
-        return new PreparedWorkspaceHeader(asset, selected.VersionId, file.SharingVersion, classification,
-            draft.Revision, normalized, digest);
+        return normalized is null ? null : new PreparedHeaderSource(file.SharingVersion, classification, normalized);
     }
+
+    private AqSurveyHeaderReview ToHeaderReview(PreparedHeader header) =>
+        new(headerReviews.Protect(header.ReviewDigest, clock.UtcNow.Add(HeaderReviewLifetime)),
+            Convert.ToBase64String(header.Content), SurveyPublishedHeader.ContentType, header.Asset.IsDecorative,
+            header.Asset.AlternativeText, Wire(header.Asset.Placement), header.DraftRevision);
 
     private Task<SurveyPublishedHeader?> FindWorkspaceHeaderAsync(Guid publicationId, CancellationToken token) =>
         store.FindAsync<SurveyPublishedHeader>(header => header.WorkspaceSurveyPublicationId == publicationId &&
             header.RevokedAtUtc == null, token);
 
-    private sealed record PreparedWorkspaceHeader(FormDesignAsset Asset, Guid SourceVersionId,
+    private sealed record PreparedHeader(FormDesignAsset Asset, Guid SourceVersionId,
         long SourceSharingVersion, DataClassification SourceClassification, long DraftRevision, byte[] Content,
         string ReviewDigest);
+    private sealed record PreparedHeaderSource(long SharingVersion, DataClassification Classification, byte[] Content);
 }

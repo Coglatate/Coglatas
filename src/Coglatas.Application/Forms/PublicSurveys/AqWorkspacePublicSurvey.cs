@@ -26,11 +26,6 @@ public sealed partial class AqPublicSurveyService
             HeaderImage: survey.HeaderImage);
     }
 
-    public Task<byte[]?> ReadHeaderImageAsync(string code, Guid headerId, CancellationToken token) =>
-        workspaceSurveys is not null && headerId != Guid.Empty
-            ? workspaceSurveys.ReadWorkspaceSurveyHeaderAsync(Hash(code), headerId, token)
-            : Task.FromResult<byte[]?>(null);
-
     private AqPublicWriteDecision DecideWorkspaceSubmission(AqWorkspacePublicSurvey survey, SubmissionIdempotency? receipt,
         AqPublicSubmissionInput input, string requestId)
     {

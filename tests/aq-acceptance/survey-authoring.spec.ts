@@ -389,7 +389,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await expect(agenda.getByText('Updated Hall', { exact: true })).toBeVisible();
 });
 
-test('publishes reviewed Event branching and submits both pinned respondent paths', async ({ page, browser, browserName }) => {
+test('publishes reviewed Event branching and submits both pinned respondent paths with a revocable header', async ({ page, browser, browserName }) => {
   test.setTimeout(120_000);
   const eventId = fixture('EVENT_ID');
   const eventPath = core + '/events/' + eventId;
@@ -467,19 +467,57 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   const published = await readData<{ branchGraphVersionId: string; schemaDigest: string }>(await publishing, 201);
   expect(published.branchGraphVersionId).toBe(graph.id);
 
+  await page.getByTestId('aq-target').selectOption(target.id);
+  await page.getByTestId('aq-edit-target-questions').click();
+  const picker = page.locator('app-aq-design-image-picker');
+  await picker.locator('summary').click();
+  const uploaded = observe(page, 'POST', '/api/files');
+  const sourceBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNkYGhgwAaYsIoOWgkAaYgAkK2VydMAAAAASUVORK5CYII=', 'base64');
+  await picker.getByLabel('ヘッダー画像をワークスペースのファイルにアップロード').setInputFiles({
+    name: 'synthetic-event-header.png', mimeType: 'image/png', buffer: sourceBytes,
+  });
+  const uploadResponse = await uploaded;
+  expect(uploadResponse.ok()).toBe(true);
+  const { fileObjectId } = await uploadResponse.json() as { fileObjectId: string };
+  const fileVersion = picker.getByRole('combobox', { name: 'ファイルの版', exact: true });
+  await expect(fileVersion.locator('option').nth(1)).toHaveAttribute('value', fileObjectId);
+  await fileVersion.selectOption(fileObjectId);
+  await expect(picker.locator('img')).toBeVisible();
+  await picker.getByRole('spinbutton', { name: '左', exact: true }).fill('25');
+  await picker.getByRole('spinbutton', { name: '右', exact: true }).fill('25');
+  const imageName = 'Synthetic Event header';
+  await picker.getByLabel('代替テキスト', { exact: true }).fill(imageName);
+  const headerDraftSave = observe(page, 'PUT', targetPath + '/question-draft');
+  await picker.getByRole('button', { name: '下書きでこの画像を使用', exact: true }).click();
+  await readData(await headerDraftSave, 200);
+  const header = page.locator('app-aq-event-header-publication');
+  await header.getByRole('button', { name: 'ヘッダー画像の公開内容を確認', exact: true }).click();
+  await expect(header.getByRole('img', { name: imageName })).toBeVisible();
+  const headerPublishing = observe(page, 'PUT', targetPath + '/header');
+  await header.getByRole('button', { name: '確認したヘッダー画像を公開', exact: true }).click();
+  const selectedHeader = await readData<{ headerImageRef: string }>(await headerPublishing, 200);
+  const publicPath = '/api/v1/public/surveys/' + target.surveyEntryRef;
+  const headerPath = publicPath + '/header/' + selectedHeader.headerImageRef;
+  const respondentViewport = devices[browserName === 'webkit' ? 'iPhone 13' : 'Pixel 5'];
+
   for (const abandonFollowUp of [true, false]) {
-    const guest = await browser.newContext({
-      ...devices[browserName === 'webkit' ? 'iPhone 13' : 'Pixel 5'],
-      baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP',
-    });
+    const guest = await browser.newContext({ ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
     try {
       const audience = await guest.newPage();
-      const publicPath = '/api/v1/public/surveys/' + target.surveyEntryRef;
       const loading = observe(audience, 'GET', publicPath);
+      const delivery = observe(audience, 'GET', headerPath);
       await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
       const loaded = await readData<{ schemaDigest: string; branchSnapshot: { version: number } }>(await loading, 200);
       expect(loaded.schemaDigest).toBe(published.schemaDigest);
       expect(loaded.branchSnapshot.version).toBe(1);
+      const imageResponse = await delivery;
+      expect(imageResponse.status()).toBe(200);
+      expect(imageResponse.headers()['cache-control']).toContain('no-store');
+      await expect(audience.getByRole('img', { name: imageName })).toBeVisible();
+      await expect.poll(() => audience.getByRole('img', { name: imageName })
+        .evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(4);
+      expect((await guest.request.get('/api/files/' + fileObjectId + '/download')).status()).toBe(401);
       const first = audience.getByRole('group', { name: /Continue to the follow-up/ });
       await first.getByRole('radio').first().check();
       await audience.getByRole('button', { name: '次のページ', exact: true }).click();
@@ -504,6 +542,16 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     } finally {
       await guest.close();
     }
+  }
+
+  const revoke = observe(page, 'DELETE', targetPath + '/header');
+  await header.getByRole('button', { name: 'ヘッダー画像の公開を取り消す', exact: true }).click();
+  await readData(await revoke, 200);
+  const revokedGuest = await browser.newContext({ ...respondentViewport, baseURL: fixture('SYNTHETIC_ORIGIN'), locale: 'ja-JP' });
+  try {
+    expect((await revokedGuest.request.get(headerPath)).status()).toBe(404);
+  } finally {
+    await revokedGuest.close();
   }
 });
 

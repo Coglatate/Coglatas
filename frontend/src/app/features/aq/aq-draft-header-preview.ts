@@ -22,7 +22,8 @@ import { aqDesignImageCandidatePath, aqDesignImageHash, aqHeaderClip, type AqDra
   `,
 })
 export class AqDraftHeaderPreview {
-  readonly formId = input.required<string>();
+  readonly formId = input<string>();
+  readonly targetId = input<string>();
   readonly header = input.required<AqDraftHeader>();
   protected readonly i18n = inject(I18nService);
   protected readonly source = signal('');
@@ -32,17 +33,20 @@ export class AqDraftHeaderPreview {
   private readonly normalizeImage = inject(AQ_DESIGN_IMAGE_NORMALIZER);
   private readonly identity = computed(() => {
     const { selection, contentSha256 } = this.header();
-    return { formId: this.formId(), fileObjectId: selection.fileObjectId, versionId: selection.versionId, contentSha256 };
-  }, { equal: (a, b) => a.formId === b.formId && a.fileObjectId === b.fileObjectId &&
+    return { formId: this.formId(), targetId: this.targetId(), fileObjectId: selection.fileObjectId,
+      versionId: selection.versionId, contentSha256 };
+  }, { equal: (a, b) => a.formId === b.formId && a.targetId === b.targetId && a.fileObjectId === b.fileObjectId &&
     a.versionId === b.versionId && a.contentSha256 === b.contentSha256 });
 
   constructor() {
     effect(onCleanup => {
-      const { formId, fileObjectId, versionId, contentSha256 } = this.identity();
+      const { formId, targetId, fileObjectId, versionId, contentSha256 } = this.identity();
       this.source.set('');
       this.unavailable.set(false);
+      const ownerId = formId ?? targetId;
+      if (!ownerId) return;
       let active = true;
-      const subscription = this.http.get(aqDesignImageCandidatePath('forms', formId, fileObjectId, versionId),
+      const subscription = this.http.get(aqDesignImageCandidatePath(formId ? 'forms' : 'survey-targets', ownerId, fileObjectId, versionId),
         { responseType: 'blob' }).subscribe({
         next: async blob => {
           try {

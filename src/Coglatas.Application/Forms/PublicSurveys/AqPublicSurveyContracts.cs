@@ -92,7 +92,8 @@ public sealed record AqPublicSurveyTarget(
     IReadOnlyList<FormFieldDefinition> Fields,
     bool AccountEligible,
     bool ParentCanReceive = true,
-    PublishedSurveyComponentSnapshots? Components = null, Guid EntryGenerationId = default);
+    PublishedSurveyComponentSnapshots? Components = null, Guid EntryGenerationId = default,
+    Guid WorkspaceId = default, AqPublicHeaderImage? HeaderImage = null);
 
 public sealed record AqPublicWritePlan(
     string IntentDigest,
@@ -119,6 +120,9 @@ public interface IAqWorkspacePublicSurveyStore
 
 public interface IAqPublicSurveyStore
 {
+    Task<byte[]?> ReadEventSurveyHeaderAsync(string codeDigest, Guid headerId, AqPublicSession? session,
+        CancellationToken cancellationToken) => Task.FromResult<byte[]?>(null);
+
     Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,
         AqProgramFilters? filters = null);
 

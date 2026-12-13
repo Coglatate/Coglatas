@@ -50,7 +50,7 @@ public sealed partial class AqSurveyManagementService
                 return NotFound<AqWorkspaceSurveyPublication>();
 
             var (workspace, form) = owner.Value;
-            PreparedWorkspaceHeader? prepared = null;
+            PreparedHeader? prepared = null;
             if (request.HeaderReviewDigest is { } headerReview)
             {
                 var digest = headerReviews.Unprotect(headerReview, clock.UtcNow);

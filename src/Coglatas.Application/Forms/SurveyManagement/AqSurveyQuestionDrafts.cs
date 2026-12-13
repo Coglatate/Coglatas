@@ -124,7 +124,7 @@ public sealed partial class AqSurveyManagementService
             SurveyQuestionDraft.SurveyDraftHeader? header = null;
             if (request.Header is { } headerChange)
             {
-                if (forTarget || !await store.AnyAsync<FormDefinition>(item => item.Id == ownerId &&
+                if (!forTarget && !await store.AnyAsync<FormDefinition>(item => item.Id == ownerId &&
                     item.WorkspaceId != null && item.Status != FormStatus.Archived, token))
                     return Invalid<AqQuestionDraft>("Select a header on a Workspace survey draft.");
                 if (headerChange.Selection is { } selection)
@@ -144,8 +144,9 @@ public sealed partial class AqSurveyManagementService
                     {
                         return Invalid<AqQuestionDraft>("The header crop must stay within the image.");
                     }
-                    var candidate = await ReadWorkspaceSurveyDesignImageCandidateAsync(ownerId, selection.FileObjectId,
-                        selection.VersionId, token);
+                    var candidate = forTarget
+                        ? await ReadTargetDesignImageCandidateAsync(ownerId, selection.FileObjectId, selection.VersionId, token)
+                        : await ReadWorkspaceSurveyDesignImageCandidateAsync(ownerId, selection.FileObjectId, selection.VersionId, token);
                     if (!candidate.IsSuccess)
                         return Invalid<AqQuestionDraft>("Choose an available Workspace image version.");
                     var digest = Convert.ToHexString(SHA256.HashData(candidate.Value!.Content));

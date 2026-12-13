@@ -166,8 +166,15 @@ public sealed partial class EfAqPublicSurveyStore(
 
     public Task<AqPublicSurveyTarget?> ReadTargetAsync(
         string codeDigest, AqPublicSession? session, CancellationToken cancellationToken) =>
-        InPublicScopeAsync(codeDigest, PublicEntry.EventSurvey,
-            (code, token) => FindTargetAsync(code, session, lockIdentity: false, token), cancellationToken);
+        InPublicScopeAsync(codeDigest, PublicEntry.EventSurvey, async (code, token) =>
+        {
+            var survey = await FindTargetAsync(code, session, lockIdentity: false, token);
+            if (survey is null)
+                return null;
+
+            var header = await FindAuthorizedHeaderAsync(CurrentEventHeaders(code, survey), code.TenantId, token);
+            return header is null ? survey : survey with { HeaderImage = ToPublicHeader(header) };
+        }, cancellationToken);
 
     public async Task<AqPublicCommandResult> SubmitAsync(
         string codeDigest,
@@ -366,7 +373,7 @@ public sealed partial class EfAqPublicSurveyStore(
         var accountEligible = await IsAccountEligibleAsync(session, lockIdentity, token);
         return new AqPublicSurveyTarget(picked.Target, picked.Schema, picked.Settings, picked.Campaign,
             picked.Definition, fields.OfType<FormFieldDefinition>().ToArray(), accountEligible, parent.CanReceive,
-            components, code.Id);
+            components, code.Id, parent.WorkspaceId);
     }
 
     private async Task<PublishedSurveyComponentSnapshots?> ReadBranchComponentsAsync(

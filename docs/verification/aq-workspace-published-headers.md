@@ -1,4 +1,4 @@
-# Workspace Survey published headers
+# Survey published headers
 
 A Workspace Survey operator with current Form publication authority and current Workspace Files sharing authority can review and release a cropped header representation. The source remains a protected Files object. The existing immutable file-version download and scan rules still apply to selection and publication preparation. Restricted Student Record and unknown-classification sources cannot be released through this workflow.
 
@@ -8,8 +8,10 @@ The public survey projection contains an opaque header reference and its respond
 
 Explicit revocation and replacement retain the historical approval row and identifiers. Source quarantine or loss of the relevant access blocks subsequent deliveries while that condition persists. Changing the source sharing revision permanently invalidates that prior approval. Revocation applies to future requests to controlled endpoints. Previously saved copies can persist independently.
 
+Event Survey operators use the target appearance editor to save the private header selection, review the actual cropped representation and explicitly confirm release. Event approval requires current target and form authority, a current session and Workspace Files sharing authority. The target review token binds the exact Event, Presentation, target, active schema and current target revision. Public delivery uses the same typed Event survey admission as the form. Publishing a replacement question composition retires delivery from the prior schema, and new delivery requires a fresh review for the replacement. Event header approval and revocation advance the target revision while preserving the exact question schema and previously accepted responses.
+
 ## Deployment and recovery
 
-Apply the additive PostgreSQL migration before starting the updated host. The representation is stored in PostgreSQL with a per-image limit of 2 MiB. Workspace Files continue to use their existing storage, hashing and scanning configuration. The Web host needs its locked SkiaSharp native runtime assets and its existing shared data-protection key ring. Keep applicable AQ public admission configuration unchanged and preserve the no-store response through reverse proxies.
+Apply the Workspace representation migration followed by the Event extension before starting the updated host. The representation is stored in PostgreSQL with a per-image limit of 2 MiB. Workspace Files continue to use their existing storage, hashing and scanning configuration. The Web host needs its locked SkiaSharp native runtime assets and its existing shared data-protection key ring. Keep applicable AQ public admission configuration unchanged and preserve the no-store response through reverse proxies.
 
-Application rollback can retain the additive header table and all historical records. The migration's schema downgrade is restricted to an empty header table. A smoke check should review an actual image, release it with a disposable code, verify anonymous form and image retrieval, rotate the code, revoke the image, and confirm that the old code and revoked current route fail while the private Files endpoint still requires its own authority.
+Application rollback can retain the additive schema and all historical records. The Workspace schema downgrade requires an empty header table. The Event extension downgrade requires an empty Event approval history. A smoke check should review an actual image, release it with a disposable code, verify anonymous form and image retrieval, rotate the code, revoke the image, and confirm that the old code and revoked current route fail while the private Files endpoint still requires its own authority.

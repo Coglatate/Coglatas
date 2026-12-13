@@ -517,7 +517,9 @@ public sealed partial class AqSurveyManagementService
             }
         }
 
-        return Success(new AqPinnedTargetAppearance(target.VersionNo, theme));
+        var approved = await FindActiveEventHeaderAsync(targetId, cancellationToken);
+        return Success(new AqPinnedTargetAppearance(target.VersionNo, theme,
+            approved?.PublishedSurveySchemaId == publication.Id ? approved.Id : null));
     }
 
     public Task<Result<AqTargetSummary>> CreateTargetAsync(
