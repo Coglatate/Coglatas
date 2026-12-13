@@ -26,6 +26,25 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
         }
     }
 
+    public async Task<IReadOnlyList<FeedbackCsvHistoryRow>> ReadWorkspaceHistoryAsync(WorkspaceSurveyExportScope scope,
+        Guid requesterId, IReadOnlyList<string> modes, int take, CancellationToken cancellationToken)
+    {
+        if (dbContext.ActiveTenantId != scope.TenantId || requesterId == Guid.Empty)
+            return [];
+
+        return await dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking()
+            .Where(item => item.TenantId == scope.TenantId && item.RequesterId == requesterId &&
+                item.PresentationId == null && item.WorkspaceSurveyPublicationId == scope.PublicationId &&
+                item.FormDefinitionId == scope.FormId && item.FormVersionId == scope.VersionId &&
+                modes.Contains(item.Mode) && EF.Property<int?>(item, FeedbackExportExecutionColumns.StateColumn) != null)
+            .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+            .Take(Math.Clamp(take, 1, 21))
+            .Select(item => new FeedbackCsvHistoryRow(item.Id, item.Mode, item.CreatedAt, item.ExpiresAtUtc,
+                (SurveyFeedbackExportExecutionState)EF.Property<int?>(item, FeedbackExportExecutionColumns.StateColumn)!.Value,
+                EF.Property<int?>(item, FeedbackExportExecutionColumns.AttemptColumn)!.Value))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public Task<SurveyFeedbackExportRequest?> FindRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken) =>
         dbContext.Set<SurveyFeedbackExportRequest>().AsNoTracking().SingleOrDefaultAsync(

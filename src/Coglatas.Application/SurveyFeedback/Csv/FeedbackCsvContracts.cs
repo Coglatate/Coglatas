@@ -26,6 +26,14 @@ public sealed record FeedbackCsvStatus(
     public int? AttemptCount { get; init; }
 }
 
+public sealed record FeedbackCsvHistoryItem(Guid ExportRequestId, string Mode, DateTimeOffset CreatedAtUtc,
+    string RecordedState, int AttemptCount);
+
+public sealed record FeedbackCsvHistoryPage(IReadOnlyList<FeedbackCsvHistoryItem> Items, bool HasOlder);
+
+public sealed record FeedbackCsvHistoryRow(Guid ExportRequestId, string Mode, DateTimeOffset CreatedAtUtc,
+    DateTimeOffset ExpiresAtUtc, SurveyFeedbackExportExecutionState State, int AttemptCount);
+
 public sealed record FeedbackCsvGrantReceipt(Guid GrantId, DateTimeOffset ExpiresAt);
 
 public sealed record FeedbackCsvGrantResponse(FeedbackCsvGrantReceipt Data, string RequestId);
@@ -85,6 +93,9 @@ public interface IFeedbackCsvRepository
         PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken);
     Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(
         WorkspaceSurveyExportScope scope, int maximum, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<FeedbackCsvHistoryRow>> ReadWorkspaceHistoryAsync(WorkspaceSurveyExportScope scope, Guid requesterId,
+        IReadOnlyList<string> modes, int take, CancellationToken cancellationToken);
 
     Task<SurveyFeedbackExportRequest?> FindRequestAsync(
         Guid tenantId, Guid requesterId, Guid requestId, CancellationToken cancellationToken);

@@ -15,6 +15,9 @@ public sealed class WorkspaceSurveyExportRuntime(FeedbackCsvService exports, IFe
         string key, string receiptId, CancellationToken token) =>
         exports.RequestStoredWorkspaceAsync(formId, versionId, request, key, receiptId, enrollment, token);
 
+    public Task<Result<FeedbackCsvHistoryPage>> WorkspaceHistoryAsync(Guid formId, Guid versionId, CancellationToken token) =>
+        exports.WorkspaceStoredHistoryAsync(formId, versionId, token);
+
     public Task<Result<FeedbackCsvStatus>> WorkspaceStatusAsync(Guid formId, Guid id, CancellationToken token) =>
         exports.WorkspaceStoredStatusAsync(formId, id, executions, token);
 
