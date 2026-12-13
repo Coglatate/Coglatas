@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { EMPTY, of, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { AqApi } from './aq-api';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
@@ -69,6 +69,38 @@ describe('Workspace Survey CSV', () => {
     expect(dom.querySelector('[role=status]')?.textContent).toContain('キャンセル済み');
     expect(button('CSVを生成・再試行')).toBeUndefined();
     expect(button('CSVを準備')).toBeDefined();
+  });
+
+  it('loads version-scoped history, ignores stale reads and checks authoritative status before allowing downloads', () => {
+    const id = '32efc2af-70ea-4179-9264-798b053c5315';
+    const recently = { items: [{ exportRequestId: id, mode: 'aggregate', recordedState: 'ready',
+      createdAtUtc: '2026-06-01T10:00:00Z', attemptCount: 1 }], hasOlder: true };
+    const old = new Subject<typeof recently>();
+    const read = vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(of(recently))
+      .mockReturnValueOnce(of({ exportRequestId: id, state: 'revoked', attemptCount: 1 }));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read } }] });
+    const fixture = TestBed.createComponent(AqWorkspaceSurveyExport);
+    fixture.componentRef.setInput('formId', 'survey');
+    fixture.componentRef.setInput('versionId', 'previous-version');
+    fixture.detectChanges();
+    const dom: HTMLElement = fixture.nativeElement;
+    const button = (name: string) => [...dom.querySelectorAll('button')].find(item => item.textContent?.trim() === name);
+    const click = (name: string) => { button(name)!.click(); fixture.detectChanges(); };
+
+    click('最近の出力を表示');
+    fixture.componentRef.setInput('versionId', 'current-version');
+    fixture.detectChanges();
+    old.next(recently);
+    fixture.detectChanges();
+    expect(button('状態を確認')).toBeUndefined();
+    click('最近の出力を表示');
+    expect(read).toHaveBeenNthCalledWith(2, 'forms/survey/workspace-publication/exports?versionId=current-version');
+    expect(dom.textContent).toContain('最新20件');
+    expect(button('CSVをダウンロード')).toBeUndefined();
+    click('状態を確認');
+    expect(read).toHaveBeenLastCalledWith('forms/survey/workspace-publication/exports/' + id);
+    expect(dom.querySelector('[role=status]')?.textContent).toContain('アクセス取り消し済み');
+    expect(button('CSVをダウンロード')).toBeUndefined();
   });
 
   it('uses a new idempotency key after an expired download grant', () => {

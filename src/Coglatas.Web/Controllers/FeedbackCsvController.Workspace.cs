@@ -32,6 +32,17 @@ public sealed partial class FeedbackCsvController
             : Fail(result);
     }
 
+    [HttpGet(WorkspaceExports)]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvHistoryPage>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> GetWorkspaceExportHistory(Guid formId, Guid versionId, CancellationToken ct)
+    {
+        if (workspaceExports is null)
+            return WorkspaceExportsUnavailable();
+        var result = await workspaceExports.WorkspaceHistoryAsync(formId, versionId, ct);
+        return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
+    }
+
     [HttpGet(WorkspaceExport)]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvStatus>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
