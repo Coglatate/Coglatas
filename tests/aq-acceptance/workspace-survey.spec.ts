@@ -103,9 +103,10 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await expect(design.getByText(instructions, { exact: true })).toBeVisible();
   await design.getByRole('button', { name: 'イベント', exact: true }).click();
   await design.getByRole('button', { name: 'カスタム', exact: true }).click();
-  const appearanceSaved = responseFor(page, 'PUT', formPath + '/question-draft');
+  const appearanceSaved = page.waitForResponse(response => response.request().method() === 'PUT' &&
+    new URL(response.url()).pathname === formPath + '/question-draft' &&
+    response.request().postDataJSON()?.appearance?.customTheme?.actionBackground === '#143C75');
   await design.getByLabel('送信ボタンの背景色', { exact: true }).fill('#143c75');
-  await design.getByRole('button', { name: '下書きを保存', exact: true }).click();
   expect(await read(await appearanceSaved, 200)).toMatchObject({ customTheme: { actionBackground: '#143C75' } });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'デザイン', exact: true }).click();
