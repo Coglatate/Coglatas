@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { request } from '@playwright/test';
 import { browserFailureSummary, suites, selectSyntheticProject, suitesForProfile, scopeForProfile, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
@@ -258,6 +259,17 @@ async function seedCrossTenant() {
   assert.equal(saved.fields[0].fieldKey, 'positive');
   phase = 'FIXTURE_EVENTS';
   const event = await createEvent(alpha.client, alpha.projectId, 'Synthetic AQ cross-Tenant authoring');
+  phase = 'FIXTURE_AUTHORIZATION_SETTLE';
+  const deadline = Date.now() + 25_000;
+  for (const actor of [alpha, beta]) {
+    let settled = false;
+    while (!settled && Date.now() < deadline) {
+      const snapshot = await api(actor.client, 'GET', '/internal/browser-smoke/authorization-outbox', 200);
+      settled = snapshot.isSettled === true;
+      if (!settled) await delay(200);
+    }
+    assert.ok(settled, 'Synthetic authorization changes did not settle');
+  }
   return {
     COGLATAS_AQ_SYNTHETIC_ORIGIN: origin,
     COGLATAS_AQ_SYNTHETIC_EMAIL: alphaEmail,
