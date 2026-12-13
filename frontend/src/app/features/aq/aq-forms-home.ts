@@ -15,7 +15,7 @@ import { AqApi, Page, aqSegment } from './aq-api';
 
 type Publication = 'draft' | 'published';
 type Layout = 'cards' | 'list';
-type Sort = 'catalogue' | 'a-z' | 'z-a';
+type Sort = '' | 'title-asc' | 'title-desc';
 const layoutKey = 'coglatas.aq.forms.layout';
 interface FormSummary {
   readonly id: string;
@@ -56,7 +56,7 @@ const copy = {
     error: 'The forms catalogue could not be loaded.', retry: 'Try again',
     empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
     more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage personal templates', duplicate: 'Duplicate', revision: 'Form revision',
-    sort: 'Sort loaded forms', defaultSort: 'Catalogue order', az: 'Title A–Z', za: 'Title Z–A',
+    sort: 'Sort forms', defaultSort: 'Catalogue order', az: 'Title ascending', za: 'Title descending',
     shown: (count: string) => `${count} loaded`,
   },
   ja: {
@@ -74,7 +74,7 @@ const copy = {
     error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
     empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
     more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: '個人テンプレートを管理', duplicate: '複製', revision: 'フォームのリビジョン',
-    sort: '読み込み済みフォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順',
+    sort: 'フォームの並べ替え', defaultSort: '一覧順', az: 'タイトルの昇順', za: 'タイトルの降順',
     shown: (count: string) => `${count} 件を表示`,
   },
 } as const;
@@ -125,15 +125,7 @@ export class AqFormsHome {
   protected readonly publication = signal<Publication | ''>('');
   protected readonly createdByMe = signal(false);
   protected readonly layout = signal<Layout>(this.readLayout());
-  protected readonly sort = signal<Sort>('catalogue');
-  protected readonly sortedItems = computed(() => {
-    const items = this.view()?.page?.items ?? [];
-    const sort = this.sort();
-    if (sort === 'catalogue') return items;
-    const collator = new Intl.Collator(this.i18n.localeTag(), { numeric: true, sensitivity: 'base' });
-    const direction = sort === 'a-z' ? 1 : -1;
-    return [...items].sort((a, b) => direction * collator.compare(a.title, b.title));
-  });
+  protected readonly sort = signal<Sort>('');
   protected readonly filters = signal<Filters>(emptyFilters);
   protected readonly hasFilters = computed(() => {
     const { search, state, createdByMe } = this.filters();
@@ -167,7 +159,10 @@ export class AqFormsHome {
   }
 
   protected setSort(value: string): void {
-    this.sort.set(value === 'a-z' || value === 'z-a' ? value : 'catalogue');
+    const sort = value === 'title-asc' || value === 'title-desc' ? value : '';
+    if (sort === this.sort()) return;
+    this.sort.set(sort);
+    this.load();
   }
 
   protected setLayout(layout: Layout): void {
@@ -230,6 +225,7 @@ export class AqFormsHome {
     if (search) query['search'] = search;
     if (state) query['state'] = state;
     if (createdByMe) query['createdByMe'] = 'true';
+    if (this.sort()) query['sort'] = this.sort();
     if (cursor) query['cursor'] = cursor;
     this.state.set({ scope, status: 'loading', page: cursor ? previous : undefined });
     this.activeRequest = this.api.read<Page<FormSummary>>(

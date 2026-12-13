@@ -104,30 +104,32 @@
         <p role="alert">{{ text.error }}</p>
         <button class="coglatas-button coglatas-button--secondary" type="button" (click)="retry()">{{ text.retry }}</button>
       }
+      <div class="catalogue-options">
+        @if (catalogue?.page; as visiblePage) {
+          <span class="result-count" role="status">{{ countLabel(visiblePage.items.length) }}</span>
+        }
+        <label class="sort-control">{{ text.sort }}
+          <select #sortChoice [value]="sort()" (change)="setSort(sortChoice.value)">
+            <option value="">{{ text.defaultSort }}</option>
+            <option value="title-asc">{{ text.az }}</option>
+            <option value="title-desc">{{ text.za }}</option>
+          </select>
+        </label>
+        <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
+          <button class="coglatas-button coglatas-button--secondary" type="button"
+                  [attr.aria-pressed]="layout() === 'cards'" (click)="setLayout('cards')">
+            <svg lucideLayoutGrid aria-hidden="true"></svg>{{ text.cards }}
+          </button>
+          <button class="coglatas-button coglatas-button--secondary" type="button"
+                  [attr.aria-pressed]="layout() === 'list'" (click)="setLayout('list')">
+            <svg lucideList aria-hidden="true"></svg>{{ text.list }}
+          </button>
+        </div>
+      </div>
       @if (catalogue?.page; as page) {
         @if (page.items.length) {
-          <div class="catalogue-options">
-            <span class="result-count" role="status">{{ countLabel(page.items.length) }}</span>
-            <label class="sort-control">{{ text.sort }}
-              <select #sortChoice [value]="sort()" (change)="setSort(sortChoice.value)">
-                <option value="catalogue">{{ text.defaultSort }}</option>
-                <option value="a-z">{{ text.az }}</option>
-                <option value="z-a">{{ text.za }}</option>
-              </select>
-            </label>
-            <div class="forms-layout" role="group" [attr.aria-label]="text.layout">
-              <button class="coglatas-button coglatas-button--secondary" type="button"
-                      [attr.aria-pressed]="layout() === 'cards'" (click)="setLayout('cards')">
-                <svg lucideLayoutGrid aria-hidden="true"></svg>{{ text.cards }}
-              </button>
-              <button class="coglatas-button coglatas-button--secondary" type="button"
-                      [attr.aria-pressed]="layout() === 'list'" (click)="setLayout('list')">
-                <svg lucideList aria-hidden="true"></svg>{{ text.list }}
-              </button>
-            </div>
-          </div>
           <ul class="forms-items" [class.forms-items--list]="layout() === 'list'">
-            @for (form of sortedItems(); track form.id) {
+            @for (form of page.items; track form.id) {
               <li class="forms-item">
                 <div class="forms-item-content">
                   <div class="forms-item-heading">
