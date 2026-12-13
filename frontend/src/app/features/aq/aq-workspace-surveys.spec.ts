@@ -594,6 +594,35 @@ describe('AQ workspace survey forms', () => {
     });
   });
 
+  it('previews the protected immutable questions before choosing a template version', () => {
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const read = vi.fn((path: string) => {
+      if (path === 'survey-templates') return of({
+        items: [{ id: 'template', versionId: 'pinned', title: 'Workshop template' }],
+      });
+      if (path === 'survey-templates/template/versions/pinned') return of({
+        id: 'pinned', title: 'Workshop template', versionNo: 3,
+        fields: [{ fieldKey: 'session', label: 'Which session helped you?', type: 'text', required: true }],
+      });
+      return of({ items: [] });
+    });
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (label: string) => {
+      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    click('Preview template');
+    expect(read).toHaveBeenLastCalledWith('survey-templates/template/versions/pinned');
+    click('Preview form appearance');
+    expect(root.textContent).toContain('Which session helped you?');
+    expect(command).not.toHaveBeenCalled();
+    click('Use this version');
+    expect(root.querySelector('select')?.value).toBe('pinned');
+    expect(root.querySelector('app-aq-design-preview')).toBeNull();
+  });
+
   it('uses an explicitly selected historical Tenant template version from a later cursor page', () => {
     const personalVersions = new Subject<{ items: { id: string; title: string; versionNo: number }[] }>();
     const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));

@@ -188,7 +188,27 @@
               @case ('library') {
                 @if (selectedTemplate(); as selected) {
                   <p>{{ selected.version?.title ?? selected.template.title }}</p>
-                  <small>{{ selected.version ? copy.version + ' ' + selected.version.versionNo : copy.latest }}</small>
+                  <small>{{ templatePreview() || selected.version ? copy.version + ' ' + (templatePreview()?.versionNo ?? selected.version?.versionNo) : copy.latest }}</small>
+                  @if (templatePreviewLoading()) { <p role="status">{{ copy.loading }}</p> }
+                  @if (templatePreviewFailed()) {
+                    <p role="alert">{{ copy.libraryError }}</p>
+                    <button class="coglatas-button coglatas-button--secondary" type="button"
+                            (click)="loadTemplatePreview()">{{ copy.retry }}</button>
+                  }
+                  @if (templatePreview(); as preview) {
+                    <ol>
+                      @for (field of preview.fields; track field.fieldKey) {
+                        <li>
+                          {{ field.label }} <small>{{ field.required ? copy.required : copy.optional }}</small>
+                          @if (field.options?.length) {
+                            <ul>
+                              @for (option of field.options; track option.optionKey) { <li>{{ option.label }}</li> }
+                            </ul>
+                          }
+                        </li>
+                      }
+                    </ol>
+                  }
                 } @else {
                   <p>{{ copy.select }}</p>
                 }

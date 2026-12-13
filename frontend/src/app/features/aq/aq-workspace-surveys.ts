@@ -9,8 +9,9 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, SurveyField, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqAppearanceSettings } from './aq-appearance-settings';
+import { AqDesignPreview } from './aq-design-preview';
 import { maximumAqDescriptionLength } from './aq-description';
 import { confirmAqDraftDiscard } from './aq-draft-exit.guard';
 import { AqFormHistory } from './aq-form-history';
@@ -46,6 +47,8 @@ interface TemplateSummary {
 }
 type PersonalTemplate = TemplateSummary & { scope: 'personal'; revision: number };
 interface TemplateVersionSummary { id: string; title: string; versionNo: number }
+interface TemplateVersionPreview extends TemplateVersionSummary { fields: SurveyField[] }
+interface TemplatePreviewState { template: TemplateSummary; versionId: string; preview?: TemplateVersionPreview; failed?: boolean }
 interface TemplateHistory { template: TemplateSummary; page: Page<TemplateVersionSummary> | null }
 interface TemplateSelection { templateId: string; templateVersionId: string; intentId: string }
 
@@ -62,6 +65,7 @@ const copy = {
     standard: 'Standard templates', presentationFeedback: 'Presentation feedback', loading: 'Loading…', error: 'The survey drafts could not be loaded or changed.',
     browseTemplates: 'Browse template library', selectTemplate: 'Select template', templateEmpty: 'No templates in this scope.',
     templateError: 'Templates could not be loaded.',
+    previewTemplate: 'Preview template', closePreview: 'Close preview', usePreview: 'Use this version',
     templateVersions: 'Versions', templateHistory: (title: string) => `Versions of ${title}`,
     templateVersion: (title: string, version: number) => `${title} (version ${version})`,
     templateVersionsEmpty: 'No template versions are available.',
@@ -86,6 +90,7 @@ const copy = {
     standard: '標準テンプレート', presentationFeedback: '発表へのフィードバック', loading: '読み込み中…', error: 'アンケートを読み込めないか、変更できませんでした。',
     browseTemplates: 'テンプレートライブラリを開く', selectTemplate: 'テンプレートを選択', templateEmpty: 'この範囲にはテンプレートがありません。',
     templateError: 'テンプレートを読み込めませんでした。',
+    previewTemplate: 'テンプレートをプレビュー', closePreview: 'プレビューを閉じる', usePreview: 'この版を使用',
     templateVersions: '公開版', templateHistory: (title: string) => `${title}の公開版`,
     templateVersion: (title: string, version: number) => `${title}（第${version}版）`,
     templateVersionsEmpty: '利用できるテンプレートの公開版がありません。',
@@ -106,7 +111,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory],
+  imports: [NgTemplateOutlet, RouterLink, AqWorkspaceDraftEditor, AqWorkspacePublication, AqWorkspaceResults, AqAppearanceSettings, AqFormHistory, AqDesignPreview],
   styleUrl: './aq-page.css',
   styles: [`
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
@@ -238,6 +243,8 @@ const copy = {
                     <button type="button" [disabled]="busy()" [attr.aria-label]="labels().templateHistory(template.title)"
                       [attr.aria-expanded]="templateHistory()?.template.id === template.id"
                       (click)="loadTemplateVersions(template)">{{ labels().templateVersions }}</button>
+                    <button type="button" [disabled]="busy()" [attr.aria-label]="labels().previewTemplate + ' · ' + template.title"
+                      (click)="showTemplatePreview(template, template.versionId)">{{ labels().previewTemplate }}</button>
                     @if (canRetirePersonalTemplate(template)) {
                       <button type="button" [disabled]="busy() || templateLoading()" [attr.aria-label]="labels().retireTitle(template.title)"
                         (click)="reviewTemplateRetirement(template)">{{ labels().retire }}</button>
@@ -266,7 +273,10 @@ const copy = {
                     @for (version of versions.items; track version.id) {
                       <li><button type="button" [disabled]="busy()" (click)="selectLibraryVersion(history.template, version)">
                         {{ labels().templateVersion(version.title, version.versionNo) }}
-                      </button></li>
+                      </button>
+                      <button type="button" [disabled]="busy()"
+                        [attr.aria-label]="labels().previewTemplate + ' · ' + labels().templateVersion(version.title, version.versionNo)"
+                        (click)="showTemplatePreview(history.template, version.id)">{{ labels().previewTemplate }}</button></li>
                     } @empty { <li>{{ labels().templateVersionsEmpty }}</li> }
                   </ul>
                   @if (versions.nextCursor; as cursor) {
@@ -276,6 +286,19 @@ const copy = {
                   }
                 }
               </fieldset>
+            }
+            @if (templatePreview(); as state) {
+              <section class="aq-panel" [attr.aria-label]="labels().previewTemplate">
+                <h3 #templatePreviewHeading tabindex="-1">{{ labels().previewTemplate }}</h3>
+                @if (state.preview; as preview) {
+                  <app-aq-design-preview [formId]="preview.id" [title]="labels().templateVersion(preview.title, preview.versionNo)"
+                    [fields]="preview.fields" [persistedDescription]="null" />
+                  <button type="button" [disabled]="busy()" (click)="useTemplatePreview(state, preview)">{{ labels().usePreview }}</button>
+                } @else if (state.failed) {
+                  <p role="alert">{{ labels().templateError }}</p>
+                } @else { <p role="status">{{ labels().loading }}</p> }
+                <button type="button" (click)="closeTemplatePreview()">{{ labels().closePreview }}</button>
+              </section>
             }
           }
           <button type="submit">{{ labels().create }}</button>
@@ -422,6 +445,9 @@ export class AqWorkspaceSurveys {
   protected readonly templateScope = signal<TemplateScope>('workspace');
   protected readonly templatePage = signal<Page<TemplateSummary> | null>(null);
   protected readonly templateHistory = signal<TemplateHistory | null>(null);
+  protected readonly templatePreview = signal<TemplatePreviewState | null>(null);
+  private readonly templatePreviewHeading = viewChild<ElementRef<HTMLHeadingElement>>('templatePreviewHeading');
+  private templatePreviewTrigger?: HTMLElement;
   protected readonly templateRetirement = signal<PersonalTemplate | null>(null);
   protected readonly templateRetirementMessage = signal<'retired' | 'retireConflict' | 'retireFailed' | null>(null);
   protected readonly templateLoading = signal(false);
@@ -467,6 +493,8 @@ export class AqWorkspaceSurveys {
       this.templateLibraryOpen.set(false);
       this.templatePage.set(null);
       this.templateHistory.set(null);
+      this.templatePreview.set(null);
+      this.templatePreviewTrigger = undefined;
       this.templateRetirement.set(null);
       this.templateRetirementMessage.set(null);
       this.templateLoading.set(false);
@@ -790,6 +818,41 @@ export class AqWorkspaceSurveys {
     }, { injector: this.injector });
   }
 
+  protected showTemplatePreview(template: TemplateSummary, versionId: string): void {
+    const scope = this.scope();
+    if (!scope || !this.templateLibraryOpen() || this.busy()) return;
+    const state = { template, versionId };
+    const activeElement = this.document.activeElement;
+    this.templatePreviewTrigger = activeElement instanceof HTMLElement ? activeElement : undefined;
+    this.templatePreview.set(state);
+    afterNextRender(() => {
+      if (this.templatePreview()?.versionId === versionId) this.templatePreviewHeading()?.nativeElement.focus();
+    }, { injector: this.injector });
+    const isCurrent = () => this.scope() === scope && this.templatePreview() === state;
+    const path = 'survey-templates/' + aqSegment(template.id) + '/versions/' + aqSegment(versionId);
+    this.api.read<TemplateVersionPreview>(path).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: preview => {
+        if (!isCurrent()) return;
+        this.templatePreview.set(preview?.id === versionId && Array.isArray(preview.fields) ?
+          { ...state, preview } : { ...state, failed: true });
+      },
+      error: () => {
+        if (isCurrent()) this.templatePreview.set({ ...state, failed: true });
+      },
+    });
+  }
+
+  protected useTemplatePreview(state: TemplatePreviewState, preview: TemplateVersionPreview): void {
+    if (this.templatePreview() !== state || state.preview !== preview || this.busy()) return;
+    this.selectLibraryTemplate({ ...state.template, title: preview.title, versionId: preview.id, versionNo: preview.versionNo });
+  }
+
+  protected closeTemplatePreview(): void {
+    this.templatePreview.set(null);
+    this.templatePreviewTrigger?.focus();
+    this.templatePreviewTrigger = undefined;
+  }
+
   protected selectLibraryVersion(template: TemplateSummary, version: TemplateVersionSummary): void {
     const history = this.templateHistory();
     if (history?.template.id !== template.id || !history.page?.items.some(item => item.id === version.id)) return;
@@ -855,6 +918,8 @@ export class AqWorkspaceSurveys {
 
   private closeTemplateLibrary(): void {
     this.templateLibraryOpen.set(false);
+    this.templatePreview.set(null);
+    this.templatePreviewTrigger = undefined;
     this.templateHistory.set(null);
     this.templateRetirement.set(null);
     this.templateGeneration++;
@@ -910,6 +975,8 @@ export class AqWorkspaceSurveys {
       kind === 'personal' ? workspace?.actorId : workspace?.tenantId;
     const generation = ++this.templateGeneration;
     this.templateScope.set(kind);
+    this.templatePreview.set(null);
+    this.templatePreviewTrigger = undefined;
     this.templateHistory.set(null);
     this.templateRetirement.set(null);
     this.templateFailed.set(false);
