@@ -19,6 +19,7 @@ const historical = { id: 'version-1', title: 'First workshop', versionNo: 1 };
 function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragment: string | null = null, duplicateId = '') {
   const authorizationRevision = signal(0);
   const initialSynchronizationSettled = signal(true);
+  const currentUser = signal(DEFAULT_AUTH_SESSION.currentUser);
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -26,7 +27,7 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
         queryParamMap: of(convertToParamMap({ from: duplicateId })), paramMap: of(convertToParamMap({ workspaceId: 'workspace-a' })), snapshot: { fragment },
       } },
       { provide: AuthSessionFacade, useValue: {
-        currentUser: () => DEFAULT_AUTH_SESSION.currentUser,
+        currentUser,
         currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
       } },
       { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
@@ -51,7 +52,7 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
       .find(button => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === label)!.click();
     fixture.detectChanges();
   };
-  return { authorizationRevision, initialSynchronizationSettled, fixture, root, navigate, submit, click };
+  return { currentUser, authorizationRevision, initialSynchronizationSettled, fixture, root, navigate, submit, click };
 }
 
 describe('AQ survey creation', () => {
@@ -69,14 +70,32 @@ describe('AQ survey creation', () => {
     fixture.detectChanges();
     expect(root.querySelector('form')).not.toBeNull();
   });
-  it('retains user-entered title when refreshing authorization for the same Workspace', () => {
-    const { authorizationRevision, fixture, root } = render();
+  it('keeps user-entered details through an asynchronous authorization refresh before creating', () => {
+    const refresh = new Subject<{ canOpenCatalogue: boolean }>();
+    const read = vi.fn().mockReturnValueOnce(access).mockReturnValueOnce(refresh);
+    const command = vi.fn().mockReturnValue(of({ id: 'form-a' }));
+    const { authorizationRevision, fixture, root, submit } = render(read, command);
     const input = root.querySelector<HTMLInputElement>('.confirmation input')!;
     input.value = 'Workshop survey';
     input.dispatchEvent(new Event('input'));
+    const description = root.querySelector<HTMLTextAreaElement>('.confirmation textarea')!;
+    description.value = 'Choose an activity.';
+    description.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
     authorizationRevision.set(1);
     fixture.detectChanges();
+    expect(root.querySelector('form')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
+
+    refresh.next({ canOpenCatalogue: true });
+    fixture.detectChanges();
     expect(root.querySelector<HTMLInputElement>('.confirmation input')?.value).toBe('Workshop survey');
+    expect(root.querySelector<HTMLTextAreaElement>('.confirmation textarea')?.value).toBe('Choose an activity.');
+    submit();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace-a' }, purpose: 'survey',
+      title: 'Workshop survey', description: 'Choose an activity.',
+    });
   });
 
   it('creates a survey using the submitted input values', () => {
@@ -88,6 +107,19 @@ describe('AQ survey creation', () => {
     expect(command).toHaveBeenCalledWith('POST', 'forms', expect.objectContaining({
       title: 'Workshop survey', description: 'Choose an activity.',
     }));
+  });
+
+  it('clears the editable details when a different actor opens the creation screen', () => {
+    const { currentUser, fixture, root } = render();
+    const input = root.querySelector<HTMLInputElement>('.confirmation input')!;
+    input.value = 'Workshop survey';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    currentUser.set({ ...currentUser()!, userId: 'another-actor' });
+    fixture.detectChanges();
+
+    expect(root.querySelector<HTMLInputElement>('.confirmation input')?.value).toBe('');
   });
 
   it('creates a blank survey once and opens the exact returned editor', () => {
@@ -200,6 +232,26 @@ describe('AQ survey creation', () => {
     pending.next({ id: 'old-scope' });
     fixture.detectChanges();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('unavailable');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps an uncertain creation blocked after a same-scope authorization refresh', () => {
+    const pending = new Subject<{ id: string }>();
+    const refresh = new Subject<{ canOpenCatalogue: boolean }>();
+    const read = vi.fn().mockReturnValueOnce(access).mockReturnValueOnce(refresh);
+    const command = vi.fn().mockReturnValue(pending);
+    const { authorizationRevision, fixture, root, submit, navigate } = render(read, command);
+    submit();
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    refresh.next({ canOpenCatalogue: true });
+    fixture.detectChanges();
+    pending.next({ id: 'response-from-earlier-authorization' });
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('Creation could not be confirmed');
+    expect(root.querySelector('form')).toBeNull();
+    expect(command).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
   });
 });

@@ -146,17 +146,26 @@ export class AqSurveyCreation {
     return this.copySelection()?.form.title ?? selected?.version?.title ?? selected?.template.title ?? this.text().defaultTitle;
   });
   private templateAttempt: CreateBody | null = null;
+  private creationNeedsConfirmation = false;
 
   constructor() {
     effect(() => {
       const scope = this.scope();
+      const previous = untracked(this.confirmedScope);
+      const sameDraft = scope && previous &&
+        scope.workspaceId === previous.workspaceId && scope.actorId === previous.actorId &&
+        scope.tenantId === previous.tenantId && scope.duplicateId === previous.duplicateId &&
+        scope.revision[0] === previous.revision[0];
       this.request++;
       this.libraryRequest++;
       this.confirmedScope.set(null);
       this.source.set('blank');
       this.copySelection.set(null);
-      this.title.set('');
-      this.description.set('');
+      if (!sameDraft) {
+        this.title.set('');
+        this.description.set('');
+        this.creationNeedsConfirmation = false;
+      }
       this.clearTemplateChoice();
       this.templatePage.set(null);
       this.versions.set(null);
@@ -166,7 +175,7 @@ export class AqSurveyCreation {
       this.libraryError.set(false);
       this.saveError.set(false);
       this.createdId.set(null);
-      this.templateAttempt = null;
+      if (!this.creationNeedsConfirmation) this.templateAttempt = null;
       if (scope) untracked(() => this.checkAccess());
     });
   }
@@ -181,7 +190,15 @@ export class AqSurveyCreation {
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: access => {
           if (scope === this.scope() && request === this.request) {
-            this.phase.set(access?.canOpenCatalogue === true ? 'ready' : 'denied');
+            if (access?.canOpenCatalogue !== true) {
+              this.phase.set('denied');
+              return;
+            }
+            if (this.creationNeedsConfirmation) {
+              this.phase.set('uncertain');
+              return;
+            }
+            this.phase.set('ready');
             if (scope.duplicateId) this.chooseSource('copy');
             else if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
           }
@@ -343,6 +360,7 @@ export class AqSurveyCreation {
     const scope = this.scope();
     if (!scope) return;
     const request = ++this.request;
+    this.creationNeedsConfirmation = true;
     this.phase.set('saving');
     this.saveError.set(false);
     this.api.command<{ id: string }>('POST', 'forms', body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -352,6 +370,7 @@ export class AqSurveyCreation {
           this.phase.set('uncertain');
           return;
         }
+        this.creationNeedsConfirmation = false;
         this.createdId.set(result.id);
         this.phase.set('created');
         void this.router.navigate(['/workspaces', scope.workspaceId, 'survey-forms', result.id, 'edit'], { replaceUrl: true });
@@ -359,9 +378,13 @@ export class AqSurveyCreation {
       error: error => {
         if (scope !== this.scope() || request !== this.request) return;
         const { httpStatus } = normalizeApiError(error);
-        if (isAccessLost(error)) this.phase.set('denied');
-        else if (!httpStatus || httpStatus >= 500) this.phase.set('uncertain');
-        else {
+        if (isAccessLost(error)) {
+          this.creationNeedsConfirmation = false;
+          this.phase.set('denied');
+        } else if (!httpStatus || httpStatus >= 500) {
+          this.phase.set('uncertain');
+        } else {
+          this.creationNeedsConfirmation = false;
           this.phase.set('ready');
           this.templateAttempt = null;
           this.saveError.set(true);
