@@ -148,15 +148,15 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
             using var queue = new AqSyntheticSubmissionQueue();
             var route = new SyntheticRouteObservation();
-            var accepted = await SubmitWorkspaceAsync(true, "synthetic-workspace-queue-a", "workspace-first");
+            var accepted = await SubmitWorkspaceAsync(queue, true, "synthetic-workspace-queue-a", "workspace-first");
             Assert.Null(accepted.ErrorCode);
             Assert.Equal(new AqPublicReceipt("workspace-first"), accepted.Receipt);
 
-            var replay = await SubmitWorkspaceAsync(true, "synthetic-workspace-queue-a", "workspace-replay");
+            var replay = await SubmitWorkspaceAsync(queue, true, "synthetic-workspace-queue-a", "workspace-replay");
             Assert.Null(replay.ErrorCode);
             Assert.Equal(accepted.Receipt, replay.Receipt);
 
-            var direct = await SubmitWorkspaceAsync(false, "synthetic-workspace-queue-b", "workspace-second");
+            var direct = await SubmitWorkspaceAsync(queue, false, "synthetic-workspace-queue-b", "workspace-second");
             Assert.Null(direct.ErrorCode);
             Assert.Equal(new AqPublicReceipt("workspace-second"), direct.Receipt);
             Assert.Equal(0, route.Direct);
@@ -168,13 +168,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(2, await reader.Set<SubmissionIdempotency>()
                 .CountAsync(row => row.WorkspaceSurveyPublicationId == publication.Id));
 
-            async Task<AqPublicCommandResult> SubmitWorkspaceAsync(bool enableQueue, string key, string requestId)
+            async Task<AqPublicCommandResult> SubmitWorkspaceAsync(AqSyntheticSubmissionQueue selectedQueue, bool enableQueue, string key, string requestId)
             {
                 await using var scope = host.Services.CreateAsyncScope();
                 var services = scope.ServiceProvider;
                 var context = services.GetRequiredService<AppDbContext>();
                 var clock = services.GetRequiredService<IClock>();
-                var queueObservation = new SyntheticQueueScopeObservation(queue, context);
+                var queueObservation = new SyntheticQueueScopeObservation(selectedQueue, context);
                 var store = new EfAqPublicSurveyStore(context, services.GetRequiredService<ICurrentTenantAccessor>(),
                     services.GetRequiredService<IAqPublicProjectionCodec>(), clock,
                     services.GetRequiredService<ISurveyFeedbackInvalidation>(),
