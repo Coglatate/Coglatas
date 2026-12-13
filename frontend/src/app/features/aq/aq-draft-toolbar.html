@@ -13,6 +13,6 @@
     <button type="button" [disabled]="questionLimitReached()" (click)="questionAdded.emit()">
       {{ questionType() === 'text' ? copy().addText : copy().addQuestion }}
     </button>
-    <button type="button" [disabled]="sectionLimitReached()" (click)="sectionAdded.emit()">{{ copy().addSection }}</button>
+    <button #addSectionButton type="button" [disabled]="sectionLimitReached()" (click)="sectionAdded.emit()">{{ copy().addSection }}</button>
   </div>
 </div>

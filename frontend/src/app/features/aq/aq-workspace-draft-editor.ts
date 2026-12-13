@@ -451,7 +451,13 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected duplicateQuestion(fieldKey: string): void {
     if (this.questionLimitReached()) return;
-    this.update(fields => duplicateSurveyQuestion(fields, fieldKey));
+    const fields = this.fields();
+    const position = fields.findIndex(field => field.fieldKey === fieldKey);
+    if (position === -1) return;
+    const next = duplicateSurveyQuestion(fields, fieldKey);
+    if (this.update(() => next)) {
+      afterNextRender(() => this.focusQuestion(next[position + 1].fieldKey), { injector: this.injector });
+    }
   }
 
   protected addOption(fieldKey: string): void {
@@ -673,7 +679,18 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected removeSection(sectionKey: string): void {
     if (this.sectionUsed(sectionKey) || this.sectionHasUnsavedDeletion(sectionKey)) return;
-    this.updateContent({ fields: this.fields(), sections: this.sections().filter(section => section.sectionKey !== sectionKey) });
+    const sections = this.sections();
+    const position = sections.findIndex(section => section.sectionKey === sectionKey);
+    if (position === -1 || !this.updateContent({
+      fields: this.fields(),
+      sections: sections.filter(section => section.sectionKey !== sectionKey),
+    })) return;
+
+    const neighbor = sections[position + 1] ?? sections[position - 1];
+    afterNextRender(() => {
+      if (neighbor) this.focusSection(neighbor.sectionKey);
+      else this.toolbar()?.focusAddSection();
+    }, { injector: this.injector });
   }
 
   protected renameSection(section: SurveySection, label: string): void {

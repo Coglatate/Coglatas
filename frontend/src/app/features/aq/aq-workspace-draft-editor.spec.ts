@@ -876,6 +876,28 @@ describe('Workspace survey draft editor', () => {
     expect(command).toHaveBeenCalledTimes(1);
   });
 
+  it('moves focus to the remaining section and then to Add section after removing empty sections', () => {
+    const sections = [
+      { sectionKey: 'first', label: 'First' },
+      { sectionKey: 'second', label: 'Second' },
+    ];
+    const fixture = render(vi.fn().mockReturnValue(of({ ...draft(3, field), sections })), vi.fn());
+    const root: HTMLElement = fixture.nativeElement;
+    const removeFirstSection = () => root.querySelector<HTMLButtonElement>('[aria-label="Remove section 1"]')!;
+
+    removeFirstSection().focus();
+    removeFirstSection().click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(root.querySelector('app-aq-draft-section-card h3'));
+
+    removeFirstSection().focus();
+    removeFirstSection().click();
+    fixture.detectChanges();
+    const addSection = [...root.querySelectorAll('app-aq-draft-toolbar button')]
+      .find(button => button.textContent?.trim() === 'Add section');
+    expect(document.activeElement).toBe(addSection);
+  });
+
   it('duplicates a question next to the original with new field and option keys and keeps undo and redo', () => {
     vi.useFakeTimers();
     const choice: SurveyField = {
@@ -899,6 +921,7 @@ describe('Workspace survey draft editor', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Duplicate question 1"]')!.click();
     fixture.detectChanges();
     expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(3);
+    expect(document.activeElement).toBe(root.querySelectorAll('app-aq-draft-question-card h3')[1]);
     clickButton('Undo question edit');
     fixture.detectChanges();
     expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(2);
