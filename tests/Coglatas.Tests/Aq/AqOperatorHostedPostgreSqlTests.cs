@@ -971,6 +971,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 new LoginRequest(foreignUser.Email, AdmissionHost.Password)))
                 Assert.Equal(HttpStatusCode.OK, login.StatusCode);
 
+            var templateAccessRoute = $"/api/v1/core/forms/workspace-access?workspaceId={project.WorkspaceId:D}&templateManagement=true";
+            var templateAccess = await GetAsync(host.Client, templateAccessRoute);
+            Assert.True(templateAccess.GetProperty("canManageWorkspaceTemplates").GetBoolean());
+            Assert.True(templateAccess.GetProperty("canManageTenantTemplates").GetBoolean());
+
             foreach (var owner in new[] { new AqFormOwnerRequest("personal", host.Actor.Id),
                 new AqFormOwnerRequest("workspace", project.WorkspaceId), tenantOwner })
             {
@@ -1031,6 +1036,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 {
                     member.Role = TenantUserRole.Member;
                     await db.SaveChangesAsync();
+                    var downgraded = await GetAsync(host.Client, templateAccessRoute);
+                    Assert.False(downgraded.TryGetProperty("canManageTenantTemplates", out _));
                     using var denied = await SendAsync(host.Client, HttpMethod.Post, route + "/retire", new AqTemplateRetireRequest(2));
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                     member.Role = TenantUserRole.Admin;

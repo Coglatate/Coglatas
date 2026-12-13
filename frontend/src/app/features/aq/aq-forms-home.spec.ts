@@ -56,7 +56,7 @@ describe('AQ Forms home', () => {
       .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit');
     expect(root.querySelector('[data-testid="aq-open-events"]')?.getAttribute('href')).toBe('/aq/manage');
     expect(root.querySelector('a[href="/workspaces/workspace-a/survey-templates"]')?.textContent?.trim())
-      .toBe('Manage personal templates');
+      .toBe('Manage templates');
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
   });
 

@@ -98,6 +98,37 @@ describe('AQ personal template management', () => {
     expect(root.textContent).toContain('Template published.');
   });
 
+  it('publishes to a managed Workspace and keeps the Tenant library read-only', () => {
+    const workspaceTemplate = { ...existing, id: 'workspace-template', title: 'Shared workshop', scope: 'workspace' };
+    const command = vi.fn().mockReturnValue(of(workspaceTemplate));
+    const read = vi.fn((path: string, query?: Record<string, string>) => {
+      if (path === 'forms/workspace-access') return of({ canOpenCatalogue: true, canManageWorkspaceTemplates: true });
+      if (path === 'survey-templates' && query?.['scopeType'] === 'workspace') return of({ items: [workspaceTemplate] });
+      if (path === 'survey-templates' && query?.['scopeType'] === 'tenant') return of({
+        items: [{ ...workspaceTemplate, title: 'Tenant workshop', scope: 'tenant' }],
+      });
+      return backend(path, query);
+    });
+    const { button, click, review, setTitle, root } = render(command, read);
+    click('Workspace');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'workspace', scopeId: 'workspace-a' });
+    click('New template');
+    setTitle('Shared workshop');
+    review();
+    click('Publish template');
+    expect(command).toHaveBeenCalledOnce();
+    expect(command.mock.calls[0][2]).toMatchObject({ owner: { scopeType: 'workspace', scopeId: 'workspace-a' } });
+
+    click('Tenant');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', {
+      scopeType: 'tenant', scopeId: DEFAULT_AUTH_SESSION.currentTenant?.tenantId,
+    });
+    expect(root.textContent).toContain('Tenant workshop');
+    expect(button('New template')).toBeUndefined();
+    expect(button('Retire · Tenant workshop')).toBeUndefined();
+    expect(button('Version history · Tenant workshop')).toBeDefined();
+  });
+
   it('publishes a new version against only the reviewed template revision', () => {
     const command = vi.fn().mockReturnValue(of({ ...existing, revision: 5 }));
     const { click, review } = render(command);

@@ -20,13 +20,21 @@ public sealed partial class AqSurveyManagementService
     }
 
     public async Task<Result<AqWorkspaceSurveyAccess>> GetWorkspaceSurveyAccessAsync(
-        Guid workspaceId, CancellationToken token)
+        Guid workspaceId, CancellationToken token, bool templateManagement = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqWorkspaceSurveyAccess>(new("AuthenticationRequired", "Sign in to continue."));
 
         // Navigation must reveal neither workspace existence nor which check denied access.
-        return Success(new AqWorkspaceSurveyAccess(await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token)));
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return Success(new AqWorkspaceSurveyAccess(false));
+
+        if (!templateManagement)
+            return Success(new AqWorkspaceSurveyAccess(true));
+
+        var canManageWorkspaceTemplates = await AuthorizeTemplateScopeAsync(new("workspace", workspaceId), write: true, token);
+        var canManageTenantTemplates = await AuthorizeTemplateScopeAsync(new("tenant", currentTenant.TenantId), write: true, token);
+        return Success(new AqWorkspaceSurveyAccess(true, canManageWorkspaceTemplates.IsSuccess, canManageTenantTemplates.IsSuccess));
     }
 
     private async Task<bool> CanOpenWorkspaceCatalogueAsync(Guid actor, Guid workspaceId, CancellationToken token) =>
