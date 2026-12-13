@@ -76,18 +76,23 @@
   @else if (changed() && status() !== 'conflict') { <p role="status">{{ copy().unsaved }}</p> }
   @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
   @if (saved()) { <p role="status">{{ copy().saved }}</p> }
-  @if (status() !== 'unavailable' && (readyToEdit() || settings() || publication())) {
+  @if (status() !== 'unavailable' && (readyToEdit() || settings() || publication() || responses() || analytics())) {
     <nav class="aq-editor-views" [attr.aria-label]="copy().navigation">
-      <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="view.set('questions')">
+      <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="selectView('questions')">
         {{ copy().questions }}
       </button>
+      @if (readyToEdit() && inheritedTheme()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'design'" (click)="selectView('design')">
+          {{ copy().design }}
+        </button>
+      }
       @if (readyToEdit() && fields().length) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="view.set('preview')">
+        <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="selectView('preview')">
           {{ copy().preview }}
         </button>
       }
       @if (readyToEdit() && revision()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'branching'" (click)="view.set('branching')">
+        <button type="button" [attr.aria-pressed]="activeView() === 'branching'" (click)="selectView('branching')">
           {{ copy().branching }}
         </button>
       }
@@ -96,8 +101,18 @@
           {{ copy().publication }}
         </button>
       }
+      @if (responses()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'responses'" (click)="selectView('responses')">
+          {{ copy().responses }}
+        </button>
+      }
+      @if (analytics()) {
+        <button type="button" [attr.aria-pressed]="activeView() === 'analytics'" (click)="selectView('analytics')">
+          {{ copy().analytics }}
+        </button>
+      }
       @if (settings()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'settings'" (click)="view.set('settings')">
+        <button type="button" [attr.aria-pressed]="activeView() === 'settings'" (click)="selectView('settings')">
           {{ copy().settings }}
         </button>
       }
@@ -113,7 +128,7 @@
       <button type="button" (click)="reviewArchive()">{{ copy().archive }}</button>
     }
   }
-  @if (activeView() !== 'settings' && revision() === 0 && versions().items.length) {
+  @if (activeView() === 'questions' && revision() === 0 && versions().items.length) {
     <h3>{{ copy().history }}</h3>
     <ul class="aq-list">
       @for (version of versions().items; track version.id) {
@@ -140,10 +155,11 @@
           <app-aq-draft-toolbar
             [questionType]="questionType()" [undoAvailable]="!!undoStack().length" [redoAvailable]="!!redoStack().length"
             [questionLimitReached]="questionLimitReached()" [sectionLimitReached]="sections().length >= 200"
-            [canSave]="!busy() && changed() && !invalid()"
+            [canSave]="!busy() && changed() && !invalid() && !customAppearanceInvalid()"
             (typeChanged)="questionType.set($event)" (undone)="undo()" (redone)="redo()"
             (questionAdded)="addQuestion()" (sectionAdded)="addSection()" />
           @if (invalid()) { <p role="status">{{ copy().invalid }}</p> }
+          @if (customAppearanceInvalid()) { <p role="status">{{ copy().designInvalid }}</p> }
           @if (incompleteSections()) { <p role="status">{{ copy().sectionIncomplete }}</p> }
           <div cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="editingBlocked()"
             [cdkDropListSortPredicate]="canSortQuestion" (cdkDropListDropped)="dropQuestion($event)">
@@ -190,10 +206,24 @@
         (sectionAssigned)="assignSection($event.field, $event.sectionKey)"
         (questionFocused)="focusQuestion($event)" (sectionFocused)="focusSection($event)" />
     </div>
+    @if (activeView() === 'design') {
+      <section [attr.aria-label]="copy().design">
+        <div class="aq-actions">
+          <button type="button" [disabled]="editingBlocked() || !undoStack().length" (click)="undo()">{{ copy().undoDesign }}</button>
+          <button type="button" [disabled]="editingBlocked() || !redoStack().length" (click)="redo()">{{ copy().redoDesign }}</button>
+          <button type="button" [disabled]="busy() || editingBlocked() || !changed() || invalid() || customAppearanceInvalid()"
+            (click)="save($event)">{{ copy().save }}</button>
+        </div>
+        <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [appearanceBlocked]="editingBlocked()" (appearanceChanged)="editAppearance($event)" />
+      </section>
+    }
     @if (fields().length) {
       <section [hidden]="activeView() !== 'preview'" [attr.aria-label]="copy().preview">
         <app-aq-design-preview [formId]="formId()" [title]="title()" [persistedDescription]="description()"
-          [fields]="fields()" [interactive]="true" />
+          [fields]="fields()" [interactive]="true" [appearance]="appearance()" [inheritedTheme]="inheritedTheme()"
+          [publishedStylePreview]="!!inheritedTheme()" />
       </section>
     }
     @if (revision(); as savedRevision) {
@@ -203,7 +233,7 @@
           (save)="saveBranchRules($event)" (accessLost)="fail($event)" />
       </section>
     }
-    @if (canPublish() && activeView() !== 'settings') {
+    @if (canPublish() && (activeView() === 'questions' || activeView() === 'publication')) {
       @if (confirmingPublish()) {
         <p>{{ isNextPublication() ? copy().publishNextNotice : copy().publishNotice }}</p>
         @if (isNextPublication()) {
@@ -231,7 +261,7 @@
       }
     }
   }
-  @if (status() !== 'unavailable' && publicationOpened()) {
+  @if (status() !== 'unavailable' && (publicationOpened() || activeView() === 'publication')) {
     @if (publication(); as formPublication) {
       <section [hidden]="activeView() !== 'publication'" [attr.aria-label]="copy().publication">
         @for (generation of [publicationGeneration()]; track generation) {
@@ -240,6 +270,13 @@
       </section>
     }
   }
+  @if (status() !== 'unavailable' && activeView() === 'responses') {
+    <ng-container [ngTemplateOutlet]="responses() ?? null" />
+  }
+  @if (status() !== 'unavailable' && activeView() === 'analytics') {
+    <ng-container [ngTemplateOutlet]="analytics() ?? null" />
+  }
+
   @if (settings(); as formSettings) {
     @if (status() !== 'unavailable') {
       <section [hidden]="activeView() !== 'settings'" [attr.aria-label]="copy().settings">

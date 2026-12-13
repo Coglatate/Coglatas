@@ -129,13 +129,18 @@ describe('AQ survey creation', () => {
   it('uses the exact reviewed version and reuses its creation intent after an uncertain result', () => {
     const read = vi.fn().mockReturnValueOnce(access)
       .mockReturnValueOnce(of({ items: [template] }))
-      .mockReturnValueOnce(of({ items: [historical] }));
+      .mockReturnValueOnce(of({ items: [historical] }))
+      .mockReturnValueOnce(of({ ...historical, fields: [
+        { fieldKey: 'review', label: 'Which session helped most?', type: 'text', required: true },
+      ] }));
     const command = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })))
       .mockReturnValueOnce(of({ id: 'from-template' }));
-    const { click, submit, navigate } = render(read, command, 'templates');
+    const { root, click, submit, navigate } = render(read, command, 'templates');
     expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'workspace', scopeId: 'workspace-a' });
     click('Versions · Workshop');
     click('Version 1 · First workshop');
+    expect(read).toHaveBeenLastCalledWith('survey-templates/' + template.id + '/versions/' + historical.id);
+    expect(root.textContent).toContain('Which session helped most?');
     submit();
     click('Retry the same creation');
     expect(command).toHaveBeenCalledTimes(2);

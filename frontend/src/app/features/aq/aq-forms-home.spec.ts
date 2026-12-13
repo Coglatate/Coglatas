@@ -93,14 +93,36 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('.forms-item-meta')?.textContent).toContain('Created by me');
   });
 
-  it('restores the saved layout and sorts the loaded results without changing server filters', () => {
-    const api = vi.fn().mockReturnValue(of({ items: [form, { id: 'second', title: 'Another survey', state: 'published', versionNo: 2 }] }));
+  it('restores the layout and restarts at the first server-sorted page while preserving filters', () => {
+    const second = { id: 'second', title: 'Another survey', state: 'published', versionNo: 2 };
+    const sorted = new Subject<{ items: (typeof form | typeof second)[]; nextCursor: string }>();
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(of({ items: [form], nextCursor: 'old-page' }))
+      .mockReturnValueOnce(sorted)
+      .mockReturnValueOnce(of({ items: [form] }));
     const { fixture, root, read, storage } = render(api, 'list');
     expect(root.querySelector('.forms-items--list')).not.toBeNull();
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'survey';
+    search.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
     const sort = root.querySelector<HTMLSelectElement>('.sort-control select')!;
-    sort.value = 'a-z';
+    sort.focus();
+    sort.value = 'title-asc';
     sort.dispatchEvent(new Event('change'));
     fixture.detectChanges();
+    expect(document.activeElement).toBe(sort);
+    expect(root.querySelector('.forms-item')).toBeNull();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { search: 'survey', sort: 'title-asc' });
+    sorted.next({ items: [second], nextCursor: 'sorted-page' });
+    fixture.detectChanges();
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('Load more forms'))!.click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(
+      'workspaces/workspace-a/survey-forms', { search: 'survey', sort: 'title-asc', cursor: 'sorted-page' },
+    );
     expect(Array.from(root.querySelectorAll('.forms-item h3')).map(title => title.textContent?.trim()))
       .toEqual(['Another survey', 'One study']);
     expect(root.textContent).toContain('Form revision 2');
@@ -108,7 +130,7 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('[aria-label="Duplicate · Another survey"]')?.getAttribute('href'))
       .toBe('/workspaces/workspace-a/survey-forms/new?from=second');
     expect(root.querySelector('[aria-label="Duplicate · One study"]')).toBeNull();
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(4);
     Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Cards')!.click();
     fixture.detectChanges();
     expect(root.querySelector('.forms-items--list')).toBeNull();

@@ -433,14 +433,18 @@ describe('AqManagement workspace navigation', () => {
     expect(root.querySelectorAll('button')).toHaveLength(1);
   });
 
-  it('provides five keyboard-operable section shortcuts without hiding reception controls', async () => {
+  it('provides keyboard shortcuts for distinct event reception and program publication sections', async () => {
     const harness = await RouterTestingHarness.create('/manage/event');
     const root = harness.routeNativeElement as HTMLElement;
     const navigation = root.querySelector('nav.aq-management-nav')!;
     const buttons = navigation.querySelectorAll<HTMLButtonElement>('button');
-    expect(buttons).toHaveLength(5);
+    expect(buttons).toHaveLength(6);
     buttons[2].click();
     expect(document.activeElement?.id).toBe('aq-management-questions');
+    buttons[4].click();
+    expect(document.activeElement?.id).toBe('aq-management-program');
+    expect(root.querySelector('[data-testid=aq-check-program]')?.closest('section')?.getAttribute('aria-labelledby'))
+      .toBe('aq-management-program');
     expect(root.querySelector('#aq-management-reception')).not.toBeNull();
     expect(root.querySelector('#aq-management-reception')?.closest('section')?.hidden).toBe(false);
     expect(command).not.toHaveBeenCalled();

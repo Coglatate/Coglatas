@@ -10,7 +10,7 @@ import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, SurveyField, aqSegment, surveyFormCreateBody } from './aq-api';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyCopyPicker, type SurveyCopySource } from './aq-survey-copy-picker';
 
@@ -130,6 +130,9 @@ export class AqSurveyCreation {
   protected readonly templatePage = signal<Page<Template> | null>(null);
   protected readonly versions = signal<{ template: Template; page: Page<Version> | null } | null>(null);
   protected readonly selectedTemplate = signal<TemplateChoice | null>(null);
+  protected readonly templatePreview = signal<{ versionNo: number; fields: SurveyField[] } | null>(null);
+  protected readonly templatePreviewLoading = signal(false);
+  protected readonly templatePreviewFailed = signal(false);
   protected readonly libraryLoading = signal(false);
   protected readonly libraryError = signal(false);
   protected readonly visibleTemplates = computed(() => {
@@ -154,7 +157,7 @@ export class AqSurveyCreation {
       this.copySelection.set(null);
       this.title.set('');
       this.description.set('');
-      this.selectedTemplate.set(null);
+      this.clearTemplateChoice();
       this.templatePage.set(null);
       this.versions.set(null);
       this.libraryScope.set('workspace');
@@ -194,7 +197,7 @@ export class AqSurveyCreation {
     if (this.state() !== 'ready' || source === this.source() || (source === 'copy' && !this.duplicateId())) return;
     this.source.set(source);
     this.copySelection.set(null);
-    this.selectedTemplate.set(null);
+    this.clearTemplateChoice();
     this.saveError.set(false);
     if (source === 'library') this.loadTemplates(this.libraryScope());
     else {
@@ -208,7 +211,7 @@ export class AqSurveyCreation {
     if (!scope || this.state() !== 'ready' || this.source() !== 'library') return;
     const request = ++this.libraryRequest;
     if (kind !== this.libraryScope()) {
-      this.selectedTemplate.set(null);
+      this.clearTemplateChoice();
       this.search.set('');
     }
     this.libraryScope.set(kind);
@@ -253,7 +256,7 @@ export class AqSurveyCreation {
           if (isAccessLost(error)) {
             this.versions.set(null);
             this.templatePage.update(page => page && ({ ...page, items: page.items.filter(item => item !== template) }));
-            if (this.selectedTemplate()?.template === template) this.selectedTemplate.set(null);
+            if (this.selectedTemplate()?.template === template) this.clearTemplateChoice();
           }
           this.failLibrary(scope, request);
         },
@@ -263,8 +266,49 @@ export class AqSurveyCreation {
   protected pickTemplate(template: Template, version?: Version): void {
     if (this.state() !== 'ready' || !this.templatePage()?.items.includes(template)) return;
     if (version && !this.versions()?.page?.items.includes(version)) return;
-    this.selectedTemplate.set({ template, version });
+    const choice = { template, version };
+    this.clearTemplateChoice();
+    this.selectedTemplate.set(choice);
     this.saveError.set(false);
+    this.loadTemplatePreview();
+  }
+
+  protected loadTemplatePreview(): void {
+    const scope = this.scope();
+    const choice = this.selectedTemplate();
+    if (!scope || !choice || this.templatePreviewLoading()) return;
+    const versionId = choice.version?.id ?? choice.template.versionId;
+    this.templatePreview.set(null);
+    this.templatePreviewFailed.set(false);
+    this.templatePreviewLoading.set(true);
+    const current = () => scope === this.scope() && this.selectedTemplate() === choice;
+    const path = 'survey-templates/' + aqSegment(choice.template.id) + '/versions/' + aqSegment(versionId);
+    this.api.read<{ id: string; versionNo: number; fields: SurveyField[] }>(path)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: preview => {
+          if (!current()) return;
+          this.templatePreviewLoading.set(false);
+          if (preview?.id === versionId && Array.isArray(preview.fields)) this.templatePreview.set(preview);
+          else this.templatePreviewFailed.set(true);
+        },
+        error: error => {
+          if (!current()) return;
+          this.templatePreviewLoading.set(false);
+          if (isAccessLost(error)) {
+            this.clearTemplateChoice();
+            this.libraryError.set(true);
+          } else {
+            this.templatePreviewFailed.set(true);
+          }
+        },
+      });
+  }
+
+  private clearTemplateChoice(): void {
+    this.selectedTemplate.set(null);
+    this.templatePreview.set(null);
+    this.templatePreviewLoading.set(false);
+    this.templatePreviewFailed.set(false);
   }
 
   protected submit(event: Event, rawTitle: string, rawDescription: string): void {

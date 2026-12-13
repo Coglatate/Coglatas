@@ -2,8 +2,11 @@
 @let dateError = receptionWindowError();
 @let eventDateError = dateError?.scope === 'event' ? dateError : null;
 <section lang="ja" class="aq-page aq-management">
-  <a routerLink="/aq/feedback">発表一覧へ</a>
-  <h1>発表イベントの運営</h1>
+  <nav class="aq-actions" [attr.lang]="i18n.localeTag()" [attr.aria-label]="managementCopy().eventNavigation">
+    <a routerLink="/aq/manage">{{ managementCopy().events }}</a>
+    <a routerLink="/aq/feedback">{{ managementCopy().feedback }}</a>
+  </nav>
+  <h1>{{ eventScope()?.title || managementCopy().management }}</h1>
   @if (busy()) { <p role="status">処理中…</p> }
   @if (failed() && (!data() || !presentationError())) { <p role="alert">操作を完了できませんでした。アクセス権や現在の設定を確認してください。</p> }
   @if (outcome(); as message) {
@@ -61,11 +64,49 @@
       <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(presentationsHeading)">{{ presentationCopy.presentations }}</button>
       <button type="button" (click)="focusSection(questionsHeading)">{{ copy.questions }}</button>
       <button type="button" (click)="focusSection(distributionHeading)">{{ copy.distribution }}</button>
+      <button type="button" [attr.lang]="i18n.localeTag()" (click)="focusSection(programHeading)">{{ managementCopy().publication }}</button>
       <button type="button" (click)="focusSection(invitationsHeading)">{{ copy.invitations }}</button>
     </nav>
     <section class="aq-management-section" aria-labelledby="aq-management-reception">
       <h2 id="aq-management-reception" #receptionHeading tabindex="-1">{{ copy.reception }}</h2>
       <fieldset [disabled]="busy()">
+        <label><input type="checkbox" [checked]="event.settings.receptionStopped" (change)="setEventSetting('receptionStopped', $any($event.target).checked)"> 回答受付を停止</label>
+        <label><input type="checkbox" [checked]="event.settings.resultsStopped" (change)="setEventSetting('resultsStopped', $any($event.target).checked)"> 結果の閲覧を停止</label>
+        <label>回答者名
+          <select [value]="event.settings.nameMode" (change)="setNameMode($any($event.target).value)">
+            <option value="anonymous">匿名</option>
+            <option value="optionalName">お名前は任意</option>
+            <option value="requiredName">お名前は必須</option>
+          </select>
+        </label>
+        @if (event.settings.nameMode !== 'anonymous') {
+          <label><input type="checkbox" [checked]="event.settings.accountBindingAllowed" (change)="setEventSetting('accountBindingAllowed', $any($event.target).checked)"> 同意によるアカウント連携を許可</label>
+        }
+      </fieldset>
+      <app-aq-reception-notice-toggle [eventId]="id" />
+      <form class="aq-panel aq-grid" data-testid="aq-event-reception-window" [attr.lang]="i18n.localeTag()"
+        (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
+        <h3>{{ receptionCopy.eventReceptionWindow }}</h3>
+        <p id="aq-event-reception-hint">{{ event.settings.timeZone }} · {{ receptionCopy.receptionWindowHint }}</p>
+        <label>{{ receptionCopy.receptionStart }}
+          <input #eventReceptionStart type="text" required [value]="formatReceptionTime(event.settings.startAt, event.settings.timeZone)"
+            [attr.aria-invalid]="eventDateError?.start || null"
+            [attr.aria-describedby]="eventDateError?.start ? 'aq-event-reception-hint aq-event-reception-error' : 'aq-event-reception-hint'">
+        </label>
+        <label>{{ receptionCopy.receptionEnd }}
+          <input #eventReceptionEnd type="text" required [value]="formatReceptionTime(event.settings.endAt, event.settings.timeZone)"
+            [attr.aria-invalid]="eventDateError?.end || null"
+            [attr.aria-describedby]="eventDateError?.end ? 'aq-event-reception-hint aq-event-reception-error' : 'aq-event-reception-hint'">
+        </label>
+        @if (eventDateError) { <p id="aq-event-reception-error" role="alert">{{ receptionCopy.invalidReceptionWindow }}</p> }
+        <button type="submit" [disabled]="busy()">{{ receptionCopy.saveReceptionWindow }}</button>
+      </form>
+    </section>
+    <section class="aq-management-section" aria-labelledby="aq-management-program">
+      <h2 id="aq-management-program" #programHeading tabindex="-1">{{ managementCopy().publication }}</h2>
+      <p role="status">{{ event.settings.programPublished ? managementCopy().programLive : managementCopy().programDraft }}</p>
+      <fieldset [disabled]="busy()">
+        <legend>{{ managementCopy().programSharing }}</legend>
         <div class="aq-actions">
           <button type="button" data-testid="aq-check-program" [disabled]="!!programFields()" (click)="checkProgramReadiness()">{{ copy.programReadinessCheck }}</button>
           @if (event.settings.programPublished) {
@@ -91,18 +132,6 @@
             </ul>
           }
         }
-        <label><input type="checkbox" [checked]="event.settings.receptionStopped" (change)="setEventSetting('receptionStopped', $any($event.target).checked)"> 回答受付を停止</label>
-        <label><input type="checkbox" [checked]="event.settings.resultsStopped" (change)="setEventSetting('resultsStopped', $any($event.target).checked)"> 結果の閲覧を停止</label>
-        <label>回答者名
-          <select [value]="event.settings.nameMode" (change)="setNameMode($any($event.target).value)">
-            <option value="anonymous">匿名</option>
-            <option value="optionalName">お名前は任意</option>
-            <option value="requiredName">お名前は必須</option>
-          </select>
-        </label>
-        @if (event.settings.nameMode !== 'anonymous') {
-          <label><input type="checkbox" [checked]="event.settings.accountBindingAllowed" (change)="setEventSetting('accountBindingAllowed', $any($event.target).checked)"> 同意によるアカウント連携を許可</label>
-        }
         <button type="button" (click)="rotateProgram()">発表一覧リンクを発行または更新</button>
         @if (event.settings.programPublished) {
           <app-aq-qr-share [eventId]="id" [programRevision]="event.versionNo" [projectId]="projectId()" [suspended]="busy()" />
@@ -121,24 +150,6 @@
         @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
         <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" kind="program" />
       </fieldset>
-      <app-aq-reception-notice-toggle [eventId]="id" />
-      <form class="aq-panel aq-grid" data-testid="aq-event-reception-window" [attr.lang]="i18n.localeTag()"
-        (submit)="saveReceptionWindow($event, null, eventReceptionStart.value, eventReceptionEnd.value)">
-        <h3>{{ receptionCopy.eventReceptionWindow }}</h3>
-        <p id="aq-event-reception-hint">{{ event.settings.timeZone }} · {{ receptionCopy.receptionWindowHint }}</p>
-        <label>{{ receptionCopy.receptionStart }}
-          <input #eventReceptionStart type="text" required [value]="formatReceptionTime(event.settings.startAt, event.settings.timeZone)"
-            [attr.aria-invalid]="eventDateError?.start || null"
-            [attr.aria-describedby]="eventDateError?.start ? 'aq-event-reception-hint aq-event-reception-error' : 'aq-event-reception-hint'">
-        </label>
-        <label>{{ receptionCopy.receptionEnd }}
-          <input #eventReceptionEnd type="text" required [value]="formatReceptionTime(event.settings.endAt, event.settings.timeZone)"
-            [attr.aria-invalid]="eventDateError?.end || null"
-            [attr.aria-describedby]="eventDateError?.end ? 'aq-event-reception-hint aq-event-reception-error' : 'aq-event-reception-hint'">
-        </label>
-        @if (eventDateError) { <p id="aq-event-reception-error" role="alert">{{ receptionCopy.invalidReceptionWindow }}</p> }
-        <button type="submit" [disabled]="busy()">{{ receptionCopy.saveReceptionWindow }}</button>
-      </form>
       <form (submit)="saveProgramFields($event)">
         <fieldset [disabled]="busy()">
           <legend>{{ copy.programFields }}</legend>

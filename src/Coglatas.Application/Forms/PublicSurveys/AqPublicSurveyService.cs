@@ -62,13 +62,14 @@ public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, IC
                 ? "回答は、閲覧権限のある発表者や審査員などに表示されます。自由記述には個人情報を書かないでください。"
                 : "回答は、閲覧権限のある発表者や審査員などに表示されます。入力した氏名や連携したアカウントの情報は、本人情報の閲覧権限を持つ担当者にのみ表示されます。自由記述には個人情報を書かないでください。",
             receptionReason, survey.Target.RequiresConfirmation, appearance?.DescriptionMarkdown,
-            theme is null ? null : new AqPublicTheme(theme.Background.ToString(), theme.Text.ToString(),
-                theme.ActionBackground.ToString(), theme.ActionText.ToString(),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
-                JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString())),
+            ToPublicTheme(theme),
             requestAttempt && receptionReason is null ? IssueAttempt(survey, now) : null);
     }
+
+    private static AqPublicTheme? ToPublicTheme(FormDesignTheme? theme) => theme is null ? null : new AqPublicTheme(
+        theme.Background.ToString(), theme.Text.ToString(), theme.ActionBackground.ToString(), theme.ActionText.ToString(),
+        JsonNamingPolicy.CamelCase.ConvertName(theme.Font.ToString()), JsonNamingPolicy.CamelCase.ConvertName(theme.Radius.ToString()),
+        JsonNamingPolicy.CamelCase.ConvertName(theme.Spacing.ToString()));
 
     private AqPublicAttempt? IssueAttempt(AqPublicSurveyTarget survey, DateTimeOffset now)
     {

@@ -31,6 +31,7 @@ describe('AQ workspace survey forms', () => {
         { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
+          queryParamMap: of(convertToParamMap({})),
           paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
@@ -139,7 +140,9 @@ describe('AQ workspace survey forms', () => {
     button('Publish saved questions')!.click();
     fixture.detectChanges();
 
-    expect(navigate).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({
+      queryParams: { view: 'publication' }, replaceUrl: true,
+    }));
     expect(button('Publication')?.getAttribute('aria-pressed')).toBe('true');
     expect(read).toHaveBeenCalledWith('forms/survey/workspace-publication');
     expect(root.querySelector('app-aq-workspace-publication')?.textContent).toContain('Public Survey');
@@ -294,6 +297,45 @@ describe('AQ workspace survey forms', () => {
     expect(root.textContent).not.toContain('Prior actor title');
     expect(root.querySelector('[aria-label="Edit draft details · Original"]')).not.toBeNull();
     expect(dirty()).toBe(false);
+  });
+
+
+  it.each(['allow', 'deny', 'replace actor'] as const)('handles unsaved questions during an authorization recheck (%s)', result => {
+    const form = { id: 'survey', title: 'Original', versionNo: 1, canReadHistory: true };
+    const draft = { revision: 1, questions: [], sections: [] };
+    const recheck = new Subject<typeof form>();
+    let checking = false;
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/question-draft')) return of(draft);
+      if (path === 'workspaces/workspace/survey-forms/survey') return checking ? recheck : of(form);
+      return of({ items: [] });
+    });
+    const fixture = render(read, undefined, undefined, 'edit', form.id);
+    const root: HTMLElement = fixture.nativeElement;
+    const button = [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Add text question')!;
+    button.click();
+    fixture.detectChanges();
+    let question = root.querySelector<HTMLInputElement>('app-aq-draft-question-card input')!;
+    question.value = 'Retain my question';
+    question.dispatchEvent(new Event('input'));
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    checking = true;
+    authorizationRevision.update(revision => revision + 1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-draft-question-card')).toBeNull();
+
+    if (result === 'replace actor') {
+      currentUser.set({ userId: 'different', displayName: 'Replacement' });
+      fixture.detectChanges();
+    }
+    if (result === 'deny') recheck.error(new HttpErrorResponse({ status: 403 }));
+    else recheck.next(form);
+    fixture.detectChanges();
+
+    question = root.querySelector<HTMLInputElement>('app-aq-draft-question-card input')!;
+    expect(question?.value).toBe(result === 'allow' ? 'Retain my question' : undefined);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(result === 'allow');
   });
 
   it('offers Workspace theme settings only after the protected read and clears inherited overrides by revision', () => {
@@ -550,6 +592,35 @@ describe('AQ workspace survey forms', () => {
       owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey', title: 'Library copy',
       template: { templateId: 'library-template', templateVersionId: 'pinned-version', intentId: expect.any(String) },
     });
+  });
+
+  it('previews the protected immutable questions before choosing a template version', () => {
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const read = vi.fn((path: string) => {
+      if (path === 'survey-templates') return of({
+        items: [{ id: 'template', versionId: 'pinned', title: 'Workshop template' }],
+      });
+      if (path === 'survey-templates/template/versions/pinned') return of({
+        id: 'pinned', title: 'Workshop template', versionNo: 3,
+        fields: [{ fieldKey: 'session', label: 'Which session helped you?', type: 'text', required: true }],
+      });
+      return of({ items: [] });
+    });
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (label: string) => {
+      [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+      fixture.detectChanges();
+    };
+    click('Browse template library');
+    click('Preview template');
+    expect(read).toHaveBeenLastCalledWith('survey-templates/template/versions/pinned');
+    click('Preview form appearance');
+    expect(root.textContent).toContain('Which session helped you?');
+    expect(command).not.toHaveBeenCalled();
+    click('Use this version');
+    expect(root.querySelector('select')?.value).toBe('pinned');
+    expect(root.querySelector('app-aq-design-preview')).toBeNull();
   });
 
   it('uses an explicitly selected historical Tenant template version from a later cursor page', () => {

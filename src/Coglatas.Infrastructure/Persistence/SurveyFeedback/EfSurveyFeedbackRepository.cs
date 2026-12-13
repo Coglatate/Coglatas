@@ -128,11 +128,13 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         var versions = dbContext.Set<FormVersion>().AsNoTracking().Where(version => version.TenantId == tenantId);
         var rows = from row in submissions
                    join version in versions on row.FormVersionId equals version.Id
-                   select new WorkspaceResponseCatalogueRow(row.Id, row.SubmittedAtUtc, version.Id, version.Number);
+                   select new { row.Id, row.SubmittedAtUtc, VersionId = version.Id, VersionNo = version.Number };
         var ordered = query.Order == "oldest"
-            ? rows.OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id)
-            : rows.OrderByDescending(row => row.SubmittedAt).ThenByDescending(row => row.Id);
-        var items = await ordered.Take(take).ToArrayAsync(token);
+            ? rows.OrderBy(row => row.SubmittedAtUtc).ThenBy(row => row.Id)
+            : rows.OrderByDescending(row => row.SubmittedAtUtc).ThenByDescending(row => row.Id);
+        var items = await ordered.Take(take)
+            .Select(row => new WorkspaceResponseCatalogueRow(row.Id, row.SubmittedAtUtc, row.VersionId, row.VersionNo))
+            .ToArrayAsync(token);
         if (snapshot is not null)
             await snapshot.CommitAsync(token);
         return new WorkspaceResponseCatalogueSnapshot(items, total, matchingTotal);
@@ -208,11 +210,34 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, fieldKey), cancellationToken);
     }
 
-    public Task<FeedbackSummaryInput> ReadWorkspaceSummaryAsync(
-        Guid tenantId, Guid publicationId, Guid versionId, CancellationToken token)
+    public async Task<WorkspaceSurveySummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, DateTimeOffset? from, DateTimeOffset? before, CancellationToken token)
     {
         var submissions = WorkspaceSubmissions(tenantId, publicationId, versionId);
-        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, null).Where(answer => !answer.IsHidden), token);
+        if (from is { } start)
+            submissions = submissions.Where(submission => submission.SubmittedAtUtc >= start);
+        if (before is { } end)
+            submissions = submissions.Where(submission => submission.SubmittedAtUtc < end);
+        var answers = Values(submissions, tenantId, null).Where(answer => !answer.IsHidden);
+
+        await using var snapshot = dbContext.Database.IsNpgsql()
+            ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token)
+            : null;
+        var total = await submissions.LongCountAsync(token);
+        var values = snapshot is null
+            ? (await answers.ToListAsync(token)).Select(ToValue).ToArray()
+            : await ReadSummaryValuesAsync(answers, token);
+        // Npgsql translates DateTimeOffset.Date with an explicit UTC zone; the stored submission timestamps are UTC.
+        var days = await submissions.GroupBy(submission => submission.SubmittedAtUtc.Date)
+            .Select(group => new { DateUtc = group.Key, Responses = group.LongCount() })
+            .OrderByDescending(day => day.DateUtc)
+            .Take(90)
+            .ToArrayAsync(token);
+        if (snapshot is not null)
+            await snapshot.CommitAsync(token);
+
+        return new(new(total, values), days.Reverse()
+            .Select(day => new WorkspaceSurveyDay(DateOnly.FromDateTime(day.DateUtc), day.Responses)).ToArray());
     }
 
     private async Task<FeedbackSummaryInput> ReadSummarySnapshotAsync(IQueryable<FormSubmission> submissions,

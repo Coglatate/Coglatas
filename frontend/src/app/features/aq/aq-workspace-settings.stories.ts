@@ -36,6 +36,7 @@ function dependencies(scenario: Scenario) {
       provideRouter([], withDisabledInitialNavigation()),
       { provide: ActivatedRoute, useValue: {
         snapshot: { data: { surveyWorkspaceView: 'edit' } },
+        queryParamMap: of(convertToParamMap({})),
         paramMap: of(convertToParamMap({ workspaceId, formId })),
       } },
       { provide: AuthSessionFacade, useValue: {

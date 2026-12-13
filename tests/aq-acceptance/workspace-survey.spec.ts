@@ -55,15 +55,13 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   checkpoint('open-forms');
   await page.getByTestId('mobile-nav-toggle').click();
   await page.getByTestId('mobile-navigation').locator('a[href="/app/aq/forms"]').click();
-  await page.getByTestId('aq-open-events').click();
   await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
-  await page.getByTestId('aq-open-catalogue').click();
 
   checkpoint('create-survey');
   const draftTitle = 'Synthetic Workshop ' + randomUUID();
   const title = draftTitle + ' revised';
   const instructions = 'Select one activity.';
-  await page.getByRole('link', { name: '新しいアンケート', exact: true }).click();
+  await page.getByTestId('aq-create-form').click();
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(draftTitle);
   const creatingForm = responseFor(page, 'POST', forms);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
@@ -87,6 +85,8 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
 
   checkpoint('author-questions');
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(editorUrl + '?view=settings');
+  await page.getByRole('button', { name: '設問', exact: true }).click();
   await expect(page).toHaveURL(editorUrl);
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: '設問の種類', exact: true }).selectOption('singleChoice');
@@ -95,13 +95,33 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
   await page.getByRole('textbox', { name: '選択肢 1', exact: true }).fill('Robotics');
   await page.getByRole('button', { name: '選択肢を追加', exact: true }).click();
   await page.getByRole('textbox', { name: '選択肢 2', exact: true }).fill('Drawing');
+
+  checkpoint('save-appearance');
+  await page.getByRole('button', { name: 'デザイン', exact: true }).click();
+  await expect(page).toHaveURL(editorUrl + '?view=design');
+  const design = page.getByRole('region', { name: 'デザイン', exact: true });
+  await expect(design.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(design.getByText(instructions, { exact: true })).toBeVisible();
+  await design.getByRole('button', { name: 'イベント', exact: true }).click();
+  await design.getByRole('button', { name: 'カスタム', exact: true }).click();
+  const appearanceSaved = page.waitForResponse(response => response.request().method() === 'PUT' &&
+    new URL(response.url()).pathname === formPath + '/question-draft' &&
+    response.request().postDataJSON()?.appearance?.customTheme?.actionBackground === '#143C75');
+  const accent = design.getByLabel('送信ボタンの背景色', { exact: true });
+  await accent.fill('#143c75');
+  await accent.blur();
+  expect(await read(await appearanceSaved, 200)).toMatchObject({ customTheme: { actionBackground: '#143C75' } });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(editorUrl + '?view=design');
+  await expect(design.getByLabel('送信ボタンの背景色', { exact: true })).toHaveValue('#143c75');
+  await page.getByRole('button', { name: '設問', exact: true }).click();
   await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
   const versionPublishing = responseFor(page, 'POST', formPath + '/versions');
   await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
   const version = await read<{ id: string; versionNo: number }>(await versionPublishing, 201);
   expect(version.versionNo).toBe(1);
 
-  await expect(page).toHaveURL(editorUrl);
+  await expect(page).toHaveURL(editorUrl + '?view=publication');
   checkpoint('distribute');
   await expect(page.getByRole('button', { name: '公開管理', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const panel = page.getByRole('region', { name: '公開アンケート', exact: true });
@@ -138,6 +158,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await guest.goto(url.href, { waitUntil: 'domcontentloaded' });
     await expect(guest.getByRole('heading', { name: title })).toBeVisible();
     await expect(guest.getByText(instructions, { exact: true })).toBeVisible();
+    await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCSS('background-color', 'rgb(20, 60, 117)');
     await guest.getByRole('radio', { name: 'Robotics', exact: true }).check();
     const submissionPath = '/api/v1/public/surveys/' + url.pathname.split('/').at(-1) + '/submissions';
     const submitting = responseFor(guest, 'POST', submissionPath);
@@ -145,19 +166,28 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     expect(await read(await submitting, 201)).toMatchObject({ accepted: true });
 
     checkpoint('view-results');
-    await panel.getByRole('button', { name: '回答・集計を表示' }).click();
-    await expect(panel.getByText('回答数 1', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('listitem').filter({ has: page.locator('time') })).toContainText('Robotics');
+    await page.getByRole('button', { name: '回答', exact: true }).click();
+    await expect(page).toHaveURL(editorUrl + '?view=responses');
+    const responses = page.getByRole('region', { name: '回答', exact: true });
+    await expect(responses.getByRole('status').filter({ hasText: /^全 1 件中 1 件の回答$/u })).toBeVisible();
+    await responses.getByRole('button', { name: '回答を見る', exact: true }).click();
+    await expect(responses.getByRole('region', { name: '回答の詳細' })).toContainText('Robotics');
+
+    await page.getByRole('button', { name: '集計', exact: true }).click();
+    await expect(page).toHaveURL(editorUrl + '?view=analytics');
+    const analytics = page.getByRole('region', { name: '集計', exact: true });
+    await expect(analytics.getByText('1 件の回答', { exact: true })).toBeVisible();
+    await expect(analytics.getByRole('region', { name: '日別の回答数（UTC）' })).toContainText('1');
     checkpoint('generate-export');
     const exportPath = formPath + '/workspace-publication/exports';
     const preparing = responseFor(page, 'POST', exportPath);
-    await panel.getByRole('button', { name: 'CSVを準備', exact: true }).click();
+    await analytics.getByRole('button', { name: 'CSVを準備', exact: true }).click();
     const { exportRequestId } = await read<{ exportRequestId: string }>(await preparing, 202);
     const running = responseFor(page, 'POST', exportPath + '/' + exportRequestId + '/retry');
-    await panel.getByRole('button', { name: 'CSVを生成・再試行' }).click();
+    await analytics.getByRole('button', { name: 'CSVを生成・再試行' }).click();
     expect(await read(await running, 200)).toMatchObject({ state: 'ready' });
     const downloading = page.waitForEvent('download');
-    await panel.getByRole('button', { name: 'CSVをダウンロード', exact: true }).click();
+    await analytics.getByRole('button', { name: 'CSVをダウンロード', exact: true }).click();
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('workspace-survey.csv');
     expect(await csv.failure()).toBeNull();
@@ -167,6 +197,7 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await csv.delete();
 
     checkpoint('close-reception');
+    await page.getByRole('button', { name: '公開管理', exact: true }).click();
     await lateGuest.goto(url.href, { waitUntil: 'domcontentloaded' });
     await lateGuest.getByRole('radio', { name: 'Drawing', exact: true }).check();
     await expect(lateGuest.getByRole('button', { name: '送信', exact: true })).toBeEnabled();

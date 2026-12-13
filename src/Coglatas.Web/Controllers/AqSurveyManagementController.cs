@@ -169,8 +169,8 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceForms(Guid workspaceId, CancellationToken ct, string? cursor = null,
-        int pageSize = 25, string? search = null, string? state = null, bool createdByMe = false) =>
-        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct, search, state, createdByMe));
+        int pageSize = 25, string? search = null, string? state = null, bool createdByMe = false, string? sort = null) =>
+        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct, search, state, createdByMe, sort));
 
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms/{formId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqFormSummary>>(StatusCodes.Status200OK, "application/json")]
@@ -215,6 +215,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> SurveyTemplateVersions(Guid templateId, CancellationToken ct,
         string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListTemplateVersionsAsync(templateId, cursor, pageSize, ct));
+
+    [HttpGet("survey-templates/{templateId:guid}/versions/{versionId:guid}")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqTemplateVersionPreview>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> SurveyTemplatePreview(Guid templateId, Guid versionId, CancellationToken ct) =>
+        Respond(await service.ReadTemplatePreviewAsync(templateId, versionId, ct));
 
     [HttpPost("survey-templates")]
     [HttpPost("survey-templates/{templateId:guid}/versions")]
@@ -332,6 +337,12 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> WorkspaceSurveyPublication(Guid formId, CancellationToken ct) =>
         Respond(await service.GetWorkspacePublicationAsync(formId, ct));
 
+    [HttpGet("forms/{formId:guid}/workspace-publication/history")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqWorkspaceSurveyPublicationHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyPublicationHistory(Guid formId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await service.ReadWorkspacePublicationHistoryAsync(formId, cursor, pageSize, ct));
+
     [HttpPut("forms/{formId:guid}/workspace-publication")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -371,8 +382,9 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 
     [HttpGet("forms/{formId:guid}/workspace-publication/summary")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySummary>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId, CancellationToken ct) =>
-        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, durableExports is not null, ct));
+    public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId,
+        DateTimeOffset? submittedFrom, DateTimeOffset? submittedBefore, CancellationToken ct) =>
+        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, submittedFrom, submittedBefore, durableExports is not null, ct));
 
     [HttpGet("events/{eventId:guid}/survey-campaigns")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCampaignSummary>>>(StatusCodes.Status200OK, "application/json")]

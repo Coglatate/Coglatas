@@ -19,6 +19,8 @@ export interface AqSurveyTheme extends AqThemePalette {
   spacing: keyof typeof aqThemeSpacing;
 }
 
+export type AqCustomTheme = AqSurveyTheme & { mode: 'light' | 'dark' };
+
 const standard = {
   background: '#FFFFFF', text: '#29374C', actionBackground: '#315BD8', actionText: '#F0F4FA',
   font: 'coglatas', radius: 'medium', spacing: 'comfortable',
@@ -30,6 +32,15 @@ export const aqBuiltInThemes = {
   business: { ...standard, actionBackground: '#29374C', radius: 'small' },
 } as const satisfies Record<string, AqSurveyTheme>;
 export type AqBuiltInTheme = keyof typeof aqBuiltInThemes;
+export type AqDraftAppearance =
+  | { publicThemePreset: AqBuiltInTheme | null }
+  | { publicThemePreset: 'custom'; customTheme: AqCustomTheme };
+
+export function resolveAqDraftTheme(appearance: AqDraftAppearance, inherited: AqCustomTheme): AqCustomTheme {
+  const preset = appearance.publicThemePreset;
+  return preset === 'custom' ? appearance.customTheme
+    : preset === null ? inherited : { ...aqBuiltInThemes[preset], mode: 'light' };
+}
 
 function contrast(first: string, second: string): number {
   const a = luminance(first);

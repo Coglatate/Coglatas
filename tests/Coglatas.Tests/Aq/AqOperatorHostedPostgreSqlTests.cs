@@ -248,6 +248,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(1, aggregate.GetProperty("responses").GetInt64());
                 Assert.Equal(1, Assert.Single(aggregate.GetProperty("questions").EnumerateArray()).GetProperty("denominator").GetInt64());
 
+                var day = Assert.Single(aggregate.GetProperty("trend").EnumerateArray());
+                Assert.Equal(persistedResponse.SubmittedAtUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    day.GetProperty("dateUtc").GetString());
+                Assert.Equal(1, day.GetProperty("responses").GetInt64());
+                var future = await GetAsync(host.Client, responseSummary + "&submittedFrom=2100-01-01T00%3A00%3A00Z");
+                Assert.Equal(0, future.GetProperty("responses").GetInt64());
+                Assert.Empty(future.GetProperty("trend").EnumerateArray());
+                using (var invalidRange = await host.Client.GetAsync(responseSummary +
+                    "&submittedFrom=2100-01-02T00%3A00%3A00Z&submittedBefore=2100-01-01T00%3A00%3A00Z"))
+                    Assert.Equal(HttpStatusCode.BadRequest, invalidRange.StatusCode);
+
                 Grant("feedback.export.aggregate");
                 await db.SaveChangesAsync();
                 var exportCreate = workspacePublicationRoute + $"/exports?versionId={versionId:D}";
@@ -985,6 +996,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using var current = JsonDocument.Parse(await competitors.Single(response => response.IsSuccessStatusCode).Content.ReadAsStringAsync());
                 Assert.NotEqual(firstVersion, current.RootElement.GetProperty("data").GetProperty("versionId").GetGuid());
                 Assert.Equal(2, (await GetAsync(host.Client, route + "/versions")).GetProperty("items").GetArrayLength());
+
+
+                var previewPath = route + $"/versions/{firstVersion:D}";
+                var preview = await GetAsync(host.Client, previewPath);
+                var previewQuestion = Assert.Single(preview.GetProperty("fields").EnumerateArray());
+                Assert.Equal("First version", preview.GetProperty("title").GetString());
+                Assert.Equal("Original", previewQuestion.GetProperty("label").GetString());
+                Assert.Equal("One", Assert.Single(previewQuestion.GetProperty("options").EnumerateArray()).GetProperty("label").GetString());
+                using (var denied = await foreign.GetAsync(previewPath))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
                 var use = new AqTemplateUseRequest(templateId, firstVersion, Guid.NewGuid());
                 var request = new AqCreateFormRequest(destination, "survey", "Independent copy", null, Template: use);
