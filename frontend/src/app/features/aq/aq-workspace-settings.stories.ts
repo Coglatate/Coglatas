@@ -88,7 +88,7 @@ function story(scenario: Scenario): Story {
         await expect(await canvas.findByRole('status')).toHaveTextContent('Loading…');
         return;
       }
-      await userEvent.click(await canvas.findByRole('button', { name: 'Settings', exact: true }));
+      await userEvent.click(await canvas.findByRole('button', { name: /^Settings$/ }));
       const settings = within(await canvas.findByRole('region', { name: 'General' }));
       if (scenario === 'ready') {
         await userEvent.click(await canvas.findByRole('button', { name: 'Form history · ' + form.title }));
