@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { LucideCalendarDays, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus } from '@lucide/angular';
+import { LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus } from '@lucide/angular';
 import { Subscription } from 'rxjs';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -63,7 +63,7 @@ const copy = {
     error: 'The forms catalogue could not be loaded.', retry: 'Try again',
     empty: 'This workspace has no forms yet.', noMatches: 'No forms match your filters.',
     more: 'Load more forms', templates: 'Browse templates', personalTemplates: 'Manage templates', duplicate: 'Duplicate', responses: 'Responses', analytics: 'Analytics', preview: 'Preview', revision: 'Form revision',
-    publication: 'Publication', receptionFilter: 'Reception status', allReception: 'All reception statuses', reception: {
+    actions: 'Form actions', settings: 'Settings', publication: 'Publication', receptionFilter: 'Reception status', allReception: 'All reception statuses', reception: {
       awaitingLink: 'Response link pending', open: 'Accepting responses', manualStop: 'Reception closed',
       notStarted: 'Reception scheduled', windowExpired: 'Reception ended',
     },
@@ -86,7 +86,7 @@ const copy = {
     error: 'フォームの一覧を読み込めませんでした。', retry: '再試行',
     empty: 'このワークスペースにはまだフォームがありません。', noMatches: '条件に一致するフォームがありません。',
     more: 'さらに表示', templates: 'テンプレートを見る', personalTemplates: 'テンプレートを管理', duplicate: '複製', responses: '回答', analytics: '分析', preview: 'プレビュー', revision: 'フォームのリビジョン',
-    publication: '公開管理', receptionFilter: '回答受付状態', allReception: 'すべての受付状態', reception: {
+    actions: 'フォームの操作', settings: '設定', publication: '公開管理', receptionFilter: '回答受付状態', allReception: 'すべての受付状態', reception: {
       awaitingLink: '回答リンク未発行', open: '回答受付中', manualStop: '回答受付終了',
       notStarted: '回答受付予定', windowExpired: '回答受付期間終了',
     },
@@ -97,7 +97,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideCalendarDays, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
+  imports: [RouterLink, LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
   templateUrl: './aq-forms-home.html',
   styleUrl: './aq-forms-home.css',
 })
@@ -238,6 +238,14 @@ export class AqFormsHome {
 
   protected setReception(value: string): void {
     this.reception.set(Object.hasOwn(this.labels().reception, value) ? value as PublicState : '');
+  }
+
+  protected closeActions(event: Event, details: HTMLDetailsElement, trigger: HTMLElement): void {
+    if (!details.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    details.open = false;
+    trigger.focus();
   }
 
   protected retry(): void {
