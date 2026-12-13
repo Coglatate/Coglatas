@@ -705,7 +705,7 @@ test('creates independent Workspace drafts from the standard template version', 
   await expect(page.getByRole('textbox', { name: '設問 2', exact: true })).toHaveValue('発表への提案があればお書きください。');
 });
 
-test('sets up a Workspace, Project, Event and Survey through the first-use UI', async ({ page }) => {
+test('sets up a Survey and assigns it to an Event presentation through the first-use UI', async ({ page }) => {
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -827,6 +827,38 @@ test('sets up a Workspace, Project, Event and Survey through the first-use UI', 
   const publishedVersion = await readData<{ id: string; versionNo: number }>(published, 201);
   expect(publishedVersion.id).toMatch(/^[0-9a-f-]{36}$/i);
   expect(publishedVersion.versionNo).toBe(1);
+
+  await openEventReception(page, draft.id);
+  const presentationTitle = `AQ first-use presentation ${randomUUID()}`;
+  await page.getByRole('textbox', { name: '発表名', exact: true }).fill(presentationTitle);
+  await page.getByLabel('開始日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:15');
+  await page.getByLabel('終了日時（この端末の時間帯）', { exact: true }).fill('2030-01-02T09:45');
+  const eventPath = `${core}/events/${draft.id}`;
+  const presentationCreation = observe(page, 'POST', eventPath + '/presentations');
+  await page.getByRole('button', { name: '発表を追加', exact: true }).click();
+  const { presentation } = await readData<{ presentation: { id: string; title: string } }>(
+    await presentationCreation, 201);
+  expect(presentation.title).toBe(presentationTitle);
+
+  await page.getByTestId('aq-common-form').selectOption(survey.id);
+  await page.getByTestId('aq-form-version').selectOption(publishedVersion.id);
+  const campaignCreation = observe(page, 'POST', eventPath + '/survey-campaigns');
+  await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
+  const campaign = await readData<{ id: string; eventId: string; formDefinitionId: string; published: boolean }>(
+    await campaignCreation, 201);
+  expect(campaign).toMatchObject({ eventId: draft.id, formDefinitionId: survey.id, published: false });
+  await page.getByTestId('aq-campaign').selectOption(campaign.id);
+
+  await page.getByRole('combobox', { name: '割り当て先の発表', exact: true }).selectOption(presentation.id);
+  await page.getByRole('combobox', { name: '共通フォーム公開版', exact: true }).selectOption(publishedVersion.id);
+  const targetCreation = observe(page, 'POST', `${core}/survey-campaigns/${campaign.id}/targets`);
+  await page.getByRole('button', { name: '発表に割り当てる', exact: true }).click();
+  const assigned = await targetCreation;
+  const target = await readData<{ id: string; presentationId: string; campaignId: string }>(assigned, 201);
+  expect(target).toMatchObject({ presentationId: presentation.id, campaignId: campaign.id });
+  expect(assigned.request().postDataJSON()).toMatchObject({ commonVersionId: publishedVersion.id });
+  await expect(page.getByTestId('aq-target').locator('option').filter({ hasText: presentationTitle })).toHaveValue(target.id);
+
 
 });
 
