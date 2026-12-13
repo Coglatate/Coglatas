@@ -115,3 +115,13 @@ it('keeps Event editing hidden when the protected agenda is denied', async () =>
   expect(root.querySelector('app-aq-event-details-editor')).toBeNull();
   expect(root.textContent).not.toContain(event.title);
 });
+
+it('restores focus to the rebuilt schedule action after canceling', async () => {
+  const { root, click, settle } = await open();
+  click('Reschedule');
+  await settle();
+  expect(document.activeElement).toBe(root.querySelector('li input[type="datetime-local"]'));
+  click('Cancel editing');
+  await settle();
+  expect(document.activeElement).toBe(root.querySelector('button[data-presentation-id="first"]'));
+});

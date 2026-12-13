@@ -162,7 +162,8 @@ export class AqEventSchedule {
     this.editing.set(null);
     if (this.error() !== 'presentationConflict') this.error.set(null);
     afterNextRender(() => {
-      const trigger = this.editButtons().find(button => button.nativeElement.dataset['presentationId'] === id);
+      const trigger = this.editButtons().find(button => !button.nativeElement.disabled &&
+        button.nativeElement.dataset['presentationId'] === id);
       (trigger?.nativeElement ?? this.agendaHeading()?.nativeElement)?.focus();
     }, { injector: this.injector });
   }
