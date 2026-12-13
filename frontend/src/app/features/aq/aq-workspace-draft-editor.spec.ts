@@ -736,6 +736,8 @@ describe('Workspace survey draft editor', () => {
     vi.advanceTimersByTime(650);
     fixture.detectChanges();
     expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, { expectedVersionNo: 4, fields: [laterEdit] });
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Preview')!.click();
+    fixture.detectChanges();
     Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Review first publication')!.click();
     fixture.detectChanges();
     Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Publish saved questions')!.click();
