@@ -69,7 +69,7 @@
       "path": "/aq/manage",
       "kind": "screen",
       "component": "AqManagementIndex",
-      "ownerPath": "frontend/src/app/features/aq/aq-management.ts",
+      "ownerPath": "frontend/src/app/features/aq/aq-management-index.ts",
       "stateOwners": [
         "AqManagementIndex",
         "AqApi",
@@ -88,8 +88,7 @@
         "AqManagement",
         "AqApi",
         "AuthSessionFacade",
-        "RealtimeFacade",
-        "WorkspaceSelectionFacade"
+        "RealtimeFacade"
       ],
       "access": "signed-in"
     },
@@ -121,6 +120,21 @@
     {
       "path": "/workspaces/:workspaceId/survey-forms/new",
       "kind": "screen",
+      "component": "AqSurveyCreation",
+      "ownerPath": "frontend/src/app/features/aq/aq-survey-creation.ts",
+      "stateOwners": [
+        "AqSurveyCreation",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade",
+        "WorkspaceSelectionFacade",
+        "ActiveWorkspaceFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/survey-forms/:formId/edit",
+      "kind": "screen",
       "component": "AqWorkspaceSurveys",
       "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
       "stateOwners": [
@@ -133,12 +147,12 @@
       "access": "workspace"
     },
     {
-      "path": "/workspaces/:workspaceId/survey-forms/:formId/edit",
+      "path": "/workspaces/:workspaceId/survey-templates",
       "kind": "screen",
-      "component": "AqWorkspaceSurveys",
-      "ownerPath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "component": "AqPersonalTemplates",
+      "ownerPath": "frontend/src/app/features/aq/aq-personal-templates.ts",
       "stateOwners": [
-        "AqWorkspaceSurveys",
+        "AqPersonalTemplates",
         "AqApi",
         "AuthSessionFacade",
         "RealtimeFacade",
@@ -175,7 +189,7 @@
     },
     {
       "name": "AqManagementIndex",
-      "sourcePath": "frontend/src/app/features/aq/aq-management.ts",
+      "sourcePath": "frontend/src/app/features/aq/aq-management-index.ts",
       "kind": "component-local"
     },
     {
@@ -196,6 +210,16 @@
     {
       "name": "AqWorkspaceSurveys",
       "sourcePath": "frontend/src/app/features/aq/aq-workspace-surveys.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqSurveyCreation",
+      "sourcePath": "frontend/src/app/features/aq/aq-survey-creation.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqPersonalTemplates",
+      "sourcePath": "frontend/src/app/features/aq/aq-personal-templates.ts",
       "kind": "component-local"
     }
   ]
