@@ -32,7 +32,14 @@
     }
     <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
     @switch (state()) {
-      @case ('accepted') { <p #outcome tabindex="-1" role="status">{{ copy.accepted }}</p> }
+      @case ('accepted') {
+        <div #outcome tabindex="-1" role="status">
+          <p>{{ copy.accepted }}</p>
+          @if (confirmationMessage(); as message) {
+            <p class="aq-confirmation-message">{{ message }}</p>
+          }
+        </div>
+      }
       @case ('pending') {
         <p #outcome tabindex="-1" role="alert">{{ copy.pending }}</p>
         <button type="button" [disabled]="checkingReplacement()" (click)="retry()">{{ copy.retrySubmit }}</button>

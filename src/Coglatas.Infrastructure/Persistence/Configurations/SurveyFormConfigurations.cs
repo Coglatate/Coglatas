@@ -14,6 +14,7 @@ public sealed class FormDefinitionConfiguration : IEntityTypeConfiguration<FormD
         builder.ConfigureSoftDeletableEntity();
         builder.Property(form => form.Title).HasMaxLength(240).IsRequired();
         builder.Property(form => form.Description).HasMaxLength(4000);
+        builder.Property(form => form.WorkspaceConfirmationMessage).HasMaxLength(FormDefinition.MaximumConfirmationMessageLength);
         builder.Property(form => form.Purpose).HasEnumStringConversion().HasDefaultValue(FormPurpose.Ordinary).IsRequired();
         // The authenticated Forms contract continues to use the existing metadata.
         builder.Property<string>("LegacyFormType").HasMaxLength(40);
@@ -46,6 +47,8 @@ public sealed class FormVersionConfiguration : IEntityTypeConfiguration<FormVers
         });
         builder.ConfigureEntity();
         builder.Property(version => version.SnapshotJson).IsRequired();
+        builder.Property(version => version.WorkspaceConfirmationMessage).HasMaxLength(FormDefinition.MaximumConfirmationMessageLength)
+            .Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Throw);
         builder.Property<bool>("IsLegacyObservedSnapshot").HasDefaultValue(false);
         builder.HasAlternateKey(version => new { version.Id, version.TenantId });
         builder.HasAlternateKey(version => new { version.Id, version.TenantId, version.FormDefinitionId });

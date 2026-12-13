@@ -88,6 +88,11 @@ export interface Program {
   presentations: ProgramEntry[];
   nextCursor?: string;
 }
+export interface PublicSurveyReceipt {
+  accepted: true;
+  confirmationMessage?: string | null;
+}
+
 export interface Submission {
   attemptReference?: string;
   versionRef: string;
@@ -153,10 +158,10 @@ export class AqApi {
     }).pipe(map(response => response.data));
   }
 
-  submit(code: string, body: Submission, key: string): Observable<{ accepted: true }> {
+  submit(code: string, body: Submission, key: string): Observable<PublicSurveyReceipt> {
     const url = '/api/v1/public/surveys/' + aqSegment(code) + '/submissions';
     const post = () => this.csrf.ensureToken('aq-public').pipe(
-      switchMap(csrf => this.publicHttp.post<Envelope<{ accepted: true }>>(url, body, {
+      switchMap(csrf => this.publicHttp.post<Envelope<PublicSurveyReceipt>>(url, body, {
         withCredentials: true,
         headers: { [csrf.headerName]: csrf.token, 'Idempotency-Key': key },
       })),

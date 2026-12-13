@@ -31,6 +31,7 @@ interface SurveySummary {
   title: string;
   versionNo?: number;
   description?: string | null;
+  confirmationMessage?: string | null;
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
   canEditPublishedMetadata?: boolean;
@@ -80,6 +81,8 @@ const copy = {
     apply: 'Apply filters', clear: 'Clear filters', noMatches: 'No survey forms match the filters.',
     editDetails: 'Edit draft details', saveDetails: 'Save draft details', savePublishedDetails: 'Save published details', editPublishedDetails: 'Edit published details', cancelDetails: 'Cancel',
     generalSettings: 'General', historySettings: 'Version history', formRevision: 'Form revision',
+    confirmationMessage: 'Confirmation message (optional)',
+    confirmationHelp: 'Shown after a successful submission. Publish a new question version and update the public survey to apply changes.',
     metadataSaved: 'Form details saved.', metadataUnsaved: 'Form details have unsaved changes.',
     detailsConflict: 'The survey changed. Reload the catalogue to review its current details.',
     edit: 'Edit draft', empty: 'No survey forms in this workspace.', more: 'Load more', retry: 'Reload', created: 'Survey draft created.', published: 'Survey version published.' },
@@ -105,6 +108,8 @@ const copy = {
     apply: '絞り込む', clear: '絞り込みを解除', noMatches: '条件に一致するアンケートがありません。',
     editDetails: '下書きの詳細を編集', saveDetails: '下書きの詳細を保存', savePublishedDetails: '公開済みアンケートの詳細を保存', editPublishedDetails: '公開済みアンケートの詳細を編集', cancelDetails: 'キャンセル',
     generalSettings: '全般', historySettings: '版の履歴', formRevision: 'フォームのリビジョン',
+    confirmationMessage: '送信完了メッセージ（任意）',
+    confirmationHelp: '回答の送信後に表示されます。変更を反映するには、新しい質問版を公開して公開中のアンケートを更新してください。',
     metadataSaved: 'フォームの詳細を保存しました。', metadataUnsaved: 'フォームの詳細に未保存の変更があります。',
     detailsConflict: 'アンケートが変更されました。カタログを再読み込みして、現在の詳細を確認してください。',
     edit: '下書きを編集', empty: 'このワークスペースにはアンケートがありません。', more: 'さらに表示', retry: '再読み込み', created: '下書きを作成しました。', published: 'アンケートの版を公開しました。' },
@@ -156,6 +161,10 @@ const copy = {
                   @if (form.description) {
                     <dt>{{ labels().description }}</dt>
                     <dd>{{ form.description }}</dd>
+                  }
+                  @if (form.confirmationMessage) {
+                    <dt>{{ labels().confirmationMessage }}</dt>
+                    <dd>{{ form.confirmationMessage }}</dd>
                   }
                   @if (form.versionNo; as version) {
                     <dt>{{ labels().formRevision }}</dt>
@@ -347,7 +356,7 @@ const copy = {
     </section>
     <ng-template #metadataEditor let-form>
     @if (editingMetadata() === form) {
-      <form (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value)">
+      <form (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value, draftConfirmation.value)">
         <label>{{ labels().title }}
           <input #draftTitle required maxlength="200" [value]="metadataTitle()" [disabled]="busy()" (input)="metadataTitle.set(draftTitle.value)">
         </label>
@@ -356,6 +365,12 @@ const copy = {
                     [value]="metadataDescription()" [disabled]="busy()"
                     (input)="metadataDescription.set(draftDescription.value)"></textarea>
         </label>
+        <label>{{ labels().confirmationMessage }}
+          <textarea #draftConfirmation [maxLength]="confirmationLimit" [value]="metadataConfirmation()"
+                    [disabled]="busy()" aria-describedby="aq-survey-confirmation-help"
+                    (input)="metadataConfirmation.set(draftConfirmation.value)"></textarea>
+        </label>
+        <p id="aq-survey-confirmation-help">{{ labels().confirmationHelp }}</p>
         <button type="submit" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
         <button type="button" [disabled]="busy()" (click)="cancelMetadata()">{{ labels().cancelDetails }}</button>
       </form>
@@ -470,11 +485,14 @@ export class AqWorkspaceSurveys {
   protected readonly editingMetadata = signal<SurveySummary | null>(null);
   protected readonly metadataTitle = signal('');
   protected readonly metadataDescription = signal('');
+  protected readonly metadataConfirmation = signal('');
+  protected readonly confirmationLimit = 1000;
   protected readonly metadataSaving = signal(false);
   protected readonly metadataDirty = computed(() => {
     const baseline = this.editingMetadata();
     return baseline !== null &&
-      (this.metadataTitle() !== baseline.title || this.metadataDescription() !== (baseline.description ?? ''));
+      (this.metadataTitle() !== baseline.title || this.metadataDescription() !== (baseline.description ?? '') ||
+        this.metadataConfirmation() !== (baseline.confirmationMessage ?? ''));
   });
   protected readonly metadataSaved = signal(false);
   protected readonly metadataConflict = signal(false);
@@ -563,6 +581,7 @@ export class AqWorkspaceSurveys {
     this.editingMetadata.set(form);
     this.metadataTitle.set(form.title);
     this.metadataDescription.set(form.description ?? '');
+    this.metadataConfirmation.set(form.confirmationMessage ?? '');
     this.metadataConflict.set(false);
     this.focusMetadataControl(this.metadataTitleControl);
   }
@@ -601,6 +620,7 @@ export class AqWorkspaceSurveys {
     this.editingMetadata.set(null);
     this.metadataTitle.set('');
     this.metadataDescription.set('');
+    this.metadataConfirmation.set('');
     this.metadataSaving.set(false);
     this.metadataConflict.set(false);
   }
@@ -706,26 +726,32 @@ export class AqWorkspaceSurveys {
     });
   }
 
-  protected saveMetadata(event: Event, form: SurveySummary, rawTitle: string, rawDescription: string): void {
+  protected saveMetadata(event: Event, form: SurveySummary, rawTitle: string, rawDescription: string,
+                         rawConfirmation: string): void {
     event.preventDefault();
     const scope = this.scope();
     const title = rawTitle.trim();
     const description = rawDescription.trim() || null;
+    const confirmation = rawConfirmation.trim() || null;
+    const previousConfirmation = form.confirmationMessage ?? null;
     if (!scope || this.busy() || this.editingMetadata() !== form ||
         (form.versionNo !== 1 && form.canEditPublishedMetadata !== true) ||
-        !title || title.length > 200 || (description?.length ?? 0) > this.descriptionLimit) return;
+        !title || title.length > 200 || (description?.length ?? 0) > this.descriptionLimit ||
+        rawConfirmation.length > this.confirmationLimit) return;
 
     const revision = ++this.revision;
     this.busy.set(true);
     this.failed.set(false);
     this.metadataTitle.set(rawTitle);
     this.metadataDescription.set(rawDescription);
+    this.metadataConfirmation.set(rawConfirmation);
     this.metadataSaving.set(true);
     this.metadataConflict.set(false);
     const previousFocus = this.document.activeElement;
     this.api.command<SurveySummary>('PATCH', 'forms/' + aqSegment(form.id) + '/metadata', {
       expectedTitle: form.title, expectedDescription: form.description ?? null, title, description,
       ...(form.versionNo !== 1 ? { expectedVersionNo: form.versionNo } : {}),
+      ...(confirmation !== previousConfirmation ? { confirmation: { expectedMessage: previousConfirmation, message: confirmation } } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: response => {
         if (!this.current(scope, revision)) return;
@@ -736,7 +762,8 @@ export class AqWorkspaceSurveys {
         }
         this.busy.set(false);
         if (this.view === 'edit') {
-          this.editing.set({ ...form, ...response, description: response.description ?? null });
+          this.editing.set({ ...form, ...response, description: response.description ?? null,
+            confirmationMessage: response.confirmationMessage ?? null });
           this.resetMetadata();
           this.metadataSaved.set(true);
           this.focusMetadataControl(this.metadataEditControl, previousFocus);

@@ -52,6 +52,7 @@ export class AqPublicSurvey {
   protected readonly consent = signal(false);
   protected readonly invalidName = signal(false);
   protected readonly state = signal<SubmissionState>('ready');
+  protected readonly confirmationMessage = signal<string | null>(null);
   protected readonly marked = signal(false);
   protected readonly invalidFields = signal<ReadonlySet<string>>(new Set());
   protected readonly reviewBody = signal<Submission | null>(null);
@@ -120,6 +121,7 @@ export class AqPublicSurvey {
       this.consent.set(false);
       this.invalidFields.set(new Set());
       this.state.set('ready');
+      this.confirmationMessage.set(null);
       this.load();
     });
   }
@@ -535,7 +537,7 @@ export class AqPublicSurvey {
     this.state.set('sending');
     this.replacementUnavailable.set(false);
     this.api.submit(attempt.code, attempt.body, attempt.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
+      next: receipt => {
         if (generation !== this.generation) return;
         const marker = attempt.localMarkerKey;
         if (marker) this.writeMarker(marker);
@@ -543,6 +545,7 @@ export class AqPublicSurvey {
         this.answers.set(new Map());
         this.displayName.set('');
         this.consent.set(false);
+        this.confirmationMessage.set(typeof receipt.confirmationMessage === 'string' ? receipt.confirmationMessage : null);
         this.showOutcome('accepted');
       },
       error: (error: unknown) => {
