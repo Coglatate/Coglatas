@@ -7,7 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
+import { RealtimeFacade, type ProtectedStateClearReason, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
 import { AqApi, SurveyField } from './aq-api';
 import { AqManagement } from './aq-management';
@@ -24,7 +24,8 @@ describe('AqManagement workspace navigation', () => {
   const download = vi.fn();
   let catchUp: RealtimeCatchUpCallback;
   let clearReportCount: () => void;
-  let clearSelectedQr: () => void;
+  let clearSelectedQr: (reason?: ProtectedStateClearReason) => void;
+  let catchUpEventScope: RealtimeCatchUpCallback;
   let programPublished = false;
   let shareCode = 'a';
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
@@ -82,9 +83,10 @@ describe('AqManagement workspace navigation', () => {
         { provide: RealtimeFacade, useValue: {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
+            if (owner.startsWith('aq-event-scope')) catchUpEventScope = callback;
             return () => {};
           },
-          registerProtectedStateClearer: (owner: string, callback: () => void) => {
+          registerProtectedStateClearer: (owner: string, callback: (reason?: ProtectedStateClearReason) => void) => {
             if (owner.startsWith('aq-selected-qr')) clearSelectedQr = callback;
             else if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
             return () => {};
@@ -206,6 +208,32 @@ describe('AqManagement workspace navigation', () => {
     expect(publishDraftEvent).toHaveBeenCalledExactlyOnceWith('event', 'project');
     expect(root.textContent).toContain('イベントを公開しました。');
     expect(review()).toBeNull();
+  });
+
+  it('restores authorized Event publication after realtime catch-up without a page reload', async () => {
+    const draft = { id: 'event', projectId: 'project', status: 'Draft' };
+    eventScope.mockReturnValue(of(draft));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const review = () => harness.routeNativeElement!.querySelector('[data-testid="aq-review-event-publication"]');
+    expect(review()).not.toBeNull();
+
+    const stale = new Subject<typeof draft>();
+    eventScope.mockReturnValueOnce(stale);
+    clearSelectedQr('authorization');
+    harness.detectChanges();
+    expect(review()).toBeNull();
+    const catchUpContext = { deniedOwners: new Set<string>() };
+    const pending = catchUpEventScope(catchUpContext);
+    clearSelectedQr('authorization');
+    stale.next(draft);
+    await pending;
+    harness.detectChanges();
+    expect(review()).toBeNull();
+
+    await catchUpEventScope(catchUpContext);
+    harness.detectChanges();
+    expect(review()).not.toBeNull();
+    expect(publishDraftEvent).not.toHaveBeenCalled();
   });
 
   it('opens the independent saved draft from the selected standard template version', async () => {

@@ -786,6 +786,7 @@ export class AqManagement {
   protected id = '';
   private generation = 0;
   private eventScopeGeneration = 0;
+  private eventScopeNeedsRefresh = false;
   private targetGeneration = 0;
   private presentationResultsGeneration = 0;
   private formGeneration = 0;
@@ -812,11 +813,13 @@ export class AqManagement {
     this.destroyRef.onDestroy(() => this.cancelQuestionAutosave());
     const realtime = inject(RealtimeFacade);
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));
+    this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-event-scope'), () => this.refreshEventScope()));
     this.destroyRef.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('aq-selected-qr'),
-      () => {
+      reason => {
         this.resetSelectedQr();
         this.resetRollout(true);
         ++this.eventScopeGeneration;
+        this.eventScopeNeedsRefresh = reason === 'authorization';
         this.eventScope.set(null);
         this.reviewingEventPublication.set(false);
         this.eventPublicationUncertain.set(false);
@@ -847,6 +850,7 @@ export class AqManagement {
     if (!keepParticipantEditor) this.closeParticipantEditor(false);
     if (this.presentationError()) this.presentationFeedback.set(null);
     const generation = ++this.generation;
+    this.eventScopeNeedsRefresh = false;
     const eventId = this.id;
     const root = this.eventPath();
     const selectedCampaign = this.campaignId();
@@ -903,13 +907,15 @@ export class AqManagement {
     const eventScopeGeneration = ++this.eventScopeGeneration;
     this.api.eventScope(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: scope => {
-        if (generation === this.generation) {
+        if (generation === this.generation && eventScopeGeneration === this.eventScopeGeneration) {
           this.projectId.set(scope.projectId ?? '');
-          if (eventScopeGeneration === this.eventScopeGeneration) this.eventScope.set(scope);
+          this.eventScope.set(scope);
         }
       },
       error: () => {
-        if (generation === this.generation) this.projectId.set('');
+        if (generation === this.generation && eventScopeGeneration === this.eventScopeGeneration) {
+          this.projectId.set('');
+        }
       },
     });
     this.api.read<Page<FormSummary>>('forms', { eventId: this.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -998,6 +1004,7 @@ export class AqManagement {
   }
 
   private clearEventAccess(): void {
+    this.eventScopeNeedsRefresh = false;
     this.resetRollout(true);
     this.receptionWindowError.set(null);
     ++this.generation;
@@ -1018,6 +1025,27 @@ export class AqManagement {
     this.selectCampaign('');
     this.loadPresentationResults('');
     this.resetEventLists();
+  }
+
+  private async refreshEventScope(): Promise<void> {
+    if (!this.eventScopeNeedsRefresh) return;
+    this.eventScopeNeedsRefresh = false;
+    const generation = this.generation;
+    const scopeGeneration = ++this.eventScopeGeneration;
+    const current = () => generation === this.generation && scopeGeneration === this.eventScopeGeneration;
+    try {
+      const scope = await firstValueFrom(
+        this.api.eventScope(this.id).pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: null },
+      );
+      if (!scope || !current()) return;
+      this.projectId.set(scope.projectId ?? '');
+      this.eventScope.set(scope);
+    } catch (error) {
+      if (!current()) return;
+      if (isAccessLost(error)) this.clearEventAccess();
+      else this.eventScopeNeedsRefresh = true;
+    }
   }
 
   protected publishEvent(): void {
