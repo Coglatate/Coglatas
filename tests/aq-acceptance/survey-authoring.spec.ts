@@ -542,12 +542,15 @@ test('authors and publishes all seven Workspace survey question types', async ({
   await expect(catalogue).toHaveAttribute('href', `/app/workspaces/${workspaceId}/survey-forms`);
   await catalogue.click();
   await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms`, page.url()).href);
+  await page.getByRole('link', { name: '新しいアンケート', exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms/new`, page.url()).href);
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
   const creating = observe(page, 'POST', formPath);
   await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
   const { id } = await readData<{ id: string }>(await creating, 201);
   const openEditor = () => page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
-  await openEditor();
+  const editorUrl = new URL(`/app/workspaces/${workspaceId}/survey-forms/${id}/edit`, page.url()).href;
+  await expect(page).toHaveURL(editorUrl);
 
   const types = ['text', 'number', 'scale', 'date', 'boolean', 'singleChoice', 'multipleChoice'];
   const sections = page.locator('app-aq-workspace-draft-editor section.aq-management-section');
@@ -598,6 +601,9 @@ test('authors and publishes all seven Workspace survey question types', async ({
   expect(questions.at(-1)!.field.options).toEqual([originalOptions[1], originalOptions[0]]);
   await page.getByRole('button', { name: 'アンケート一覧に戻る', exact: true }).click();
   await openEditor();
+  await expect(page).toHaveURL(editorUrl);
+  await page.reload();
+  await expect(page).toHaveURL(editorUrl);
   await expect(sections).toHaveCount(types.length);
   await expect(sections.last().getByRole('textbox', { name: '選択肢 2', exact: true })).toHaveValue('First choice');
   await expect(page.getByRole('button', { name: '設問の編集を元に戻す', exact: true })).toBeDisabled();
@@ -647,7 +653,7 @@ test('selects a published Workspace template and opens an independent draft', as
   expect(template.status()).toBe(201);
   const { data: templateVersion } = await template.json();
 
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`);
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms/new`);
   await page.getByRole('button', { name: 'テンプレートライブラリを開く', exact: true }).click();
   await page.getByRole('button', { name: `テンプレートを選択 · ${name}`, exact: true }).click();
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
@@ -658,7 +664,7 @@ test('selects a published Workspace template and opens an independent draft', as
   expect(created.request().postDataJSON()).toMatchObject({
     template: { templateId: templateVersion.id, templateVersionId: templateVersion.versionId },
   });
-  await page.getByRole('button', { name: `下書きを編集 · ${title}`, exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/app/workspaces/${workspaceId}/survey-forms/${id}/edit`, page.url()).href);
   await expect(page.getByRole('textbox', { name: '設問 1', exact: true })).toHaveValue('Template question');
   const saved = await page.request.get(`${formPath}/${id}/question-draft`);
   const { data } = await saved.json();
