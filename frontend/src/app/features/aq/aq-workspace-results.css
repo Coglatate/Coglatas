@@ -22,3 +22,19 @@
 .trend meter { inline-size: 100%; }
 .trend span { text-align: end; font-variant-numeric: tabular-nums; }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: var(--coglatas-space-3); }
+.results h3 { margin: 0; font-size: 1.25rem; }
+.results button, .filters input, .filters select {
+  min-block-size: var(--coglatas-touch-target, 44px);
+  padding: .375rem .625rem;
+  border: 1px solid var(--coglatas-color-border-strong);
+  border-radius: .5rem;
+  background: var(--coglatas-color-bg-control);
+  color: inherit;
+  font: inherit;
+}
+.results button:focus-visible, .filters input:focus-visible, .filters select:focus-visible {
+  outline: 2px solid var(--coglatas-color-focus);
+  outline-offset: 2px;
+}
+.entries li > div { display: grid; gap: .25rem; }
+.trend ul { max-inline-size: 64rem; }
