@@ -47,6 +47,10 @@ describe('AQ Forms home', () => {
     expect(root.textContent).toContain('Draft');
     expect(root.querySelector('[data-testid="aq-open-catalogue"]')?.getAttribute('href'))
       .toBe('/workspaces/workspace-a/survey-forms');
+    expect(root.querySelector('[data-testid="aq-create-form"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/new');
+    expect(root.querySelector('.forms-item h3 a')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-a/survey-forms/survey-a/edit');
     expect(root.querySelector('[data-testid="aq-open-events"]')?.getAttribute('href')).toBe('/aq/manage');
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
   });
@@ -96,5 +100,6 @@ describe('AQ Forms home', () => {
     expect(root.textContent).not.toContain('One study');
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('permission');
     expect(root.querySelector('[data-testid="aq-open-catalogue"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-create-form"]')).toBeNull();
   });
 });

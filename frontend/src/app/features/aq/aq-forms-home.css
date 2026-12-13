@@ -54,6 +54,8 @@
 .forms-catalogue label {
   display: grid;
   gap: .35rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .forms-search { flex: 1 1 16rem; }
@@ -120,3 +122,11 @@
 
 .forms-catalogue > button { justify-self: start; }
 .forms-home :focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
+
+@media (max-width: 30rem) {
+  .forms-home { padding: 1rem; }
+  .forms-header { margin-block-end: 1rem; padding-block-end: 1rem; }
+  .forms-header h1 { font-size: 1.75rem; }
+  .forms-catalogue { gap: .75rem; }
+  .forms-actions { gap: .5rem; }
+}

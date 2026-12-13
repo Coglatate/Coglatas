@@ -34,8 +34,10 @@
           </label>
         }
         @if (currentWorkspace && canOpenCatalogue()) {
-          <a class="coglatas-button coglatas-button--primary" data-testid="aq-open-catalogue"
+          <a class="coglatas-button coglatas-button--secondary" data-testid="aq-open-catalogue"
              [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms']">{{ text.openCatalogue }}</a>
+          <a class="coglatas-button coglatas-button--primary" data-testid="aq-create-form"
+             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']">{{ text.create }}</a>
         }
       </div>
     </header>
@@ -94,7 +96,9 @@
             @for (form of page.items; track form.id) {
               <li class="forms-item">
                 <div class="forms-item-heading">
-                  <h3>{{ form.title }}</h3>
+                  <h3>
+                    <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
+                  </h3>
                   <span class="forms-state">{{ text[form.state] }}</span>
                 </div>
                 @if (form.description) { <p>{{ form.description }}</p> }
