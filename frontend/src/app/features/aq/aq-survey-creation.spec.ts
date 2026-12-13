@@ -69,6 +69,16 @@ describe('AQ survey creation', () => {
     fixture.detectChanges();
     expect(root.querySelector('form')).not.toBeNull();
   });
+  it('retains user-entered title when refreshing authorization for the same Workspace', () => {
+    const { authorizationRevision, fixture, root } = render();
+    const input = root.querySelector<HTMLInputElement>('.confirmation input')!;
+    input.value = 'Workshop survey';
+    input.dispatchEvent(new Event('input'));
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLInputElement>('.confirmation input')?.value).toBe('Workshop survey');
+  });
+
   it('creates a survey using the submitted input values', () => {
     const command = vi.fn().mockReturnValue(of({ id: 'form-a' }));
     const { root, submit } = render(undefined, command);
