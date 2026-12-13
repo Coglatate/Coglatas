@@ -80,6 +80,29 @@ describe('Workspace survey draft editor', () => {
     expect(document.activeElement).toBe(root.querySelector('.aq-question-card h3'));
   });
 
+  it('protects document navigation only while the editor has unconfirmed changes', () => {
+    vi.useFakeTimers();
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, field))),
+      vi.fn().mockReturnValue(of(draft(5, { ...field, label: 'Updated question' }))));
+    const checkUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    expect(checkUnload()).toBe(false);
+    rename(fixture.nativeElement, 'Updated question');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    expect(checkUnload()).toBe(true);
+    vi.advanceTimersByTime(700);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    expect(checkUnload()).toBe(false);
+    rename(fixture.nativeElement, 'Another unconfirmed edit');
+    fixture.destroy();
+    expect(checkUnload()).toBe(false);
+  });
+
   it('requires explicit revisioned archival before restoring an immutable version', () => {
     const archived = new Subject<ReturnType<typeof draft>>();
     const read = vi.fn()

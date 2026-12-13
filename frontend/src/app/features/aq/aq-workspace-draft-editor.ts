@@ -97,6 +97,7 @@ const labels = {
 
 @Component({
   selector: 'app-aq-workspace-draft-editor',
+  host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
   imports: [AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical],
   styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css'],
   template: `
@@ -473,6 +474,16 @@ export class AqWorkspaceDraftEditor implements OnInit {
     !this.branchRules().length && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
       !field.options?.some(option => !option.label.trim())));
+
+  hasUnsavedChanges(): boolean {
+    return this.changed();
+  }
+
+  protected warnBeforeUnload(event: BeforeUnloadEvent): void {
+    if (!this.hasUnsavedChanges()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
 
   ngOnInit(): void {
     this.destroy.onDestroy(() => this.cancelAutosave());
