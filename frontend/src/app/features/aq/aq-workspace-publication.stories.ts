@@ -12,7 +12,7 @@ const meta: Meta<AqWorkspacePublication> = {
 export default meta;
 type Story = StoryObj<AqWorkspacePublication>;
 
-function scenario(state: 'draft' | 'closed' | 'open' | 'loading' | 'failed'): Story {
+function scenario(state: 'draft' | 'awaitingLink' | 'closed' | 'open' | 'loading' | 'failed'): Story {
   const versions = [
     { id: 'initial-version', versionNo: 1 },
     { id: 'reviewed-version', versionNo: 2 },
@@ -26,6 +26,11 @@ function scenario(state: 'draft' | 'closed' | 'open' | 'loading' | 'failed'): St
           if (state === 'loading') return NEVER;
           if (state === 'failed') return throwError(() => new Error('Publication unavailable'));
           if (path.endsWith('/versions')) return of({ items: versions });
+          const version = versions.find(item => path.endsWith('/versions/' + item.id));
+          if (version) return of({ ...version, fields: [{
+            fieldKey: 'session', label: 'Preferred session', required: true,
+            options: [{ optionKey: 'first', label: 'Hands-on workshop' }],
+          }] });
           if (path.endsWith('/responses')) return of({
             items: [{
               id: 'response', submittedAt: '2026-12-01T00:00:00Z',
@@ -41,6 +46,7 @@ function scenario(state: 'draft' | 'closed' | 'open' | 'loading' | 'failed'): St
             versionNo: state === 'draft' ? 0 : 4,
             formVersionId: state === 'draft' ? null : 'reviewed-version',
             receptionOpen: state === 'open',
+            hasActivePublicCode: state === 'open' || state === 'closed',
           });
         },
       } },
@@ -48,6 +54,7 @@ function scenario(state: 'draft' | 'closed' | 'open' | 'loading' | 'failed'): St
   };
 }
 export const Draft = scenario('draft');
+export const AwaitingResponseLink = scenario('awaitingLink');
 export const ReceptionOpen = scenario('open');
 export const ReceptionClosed = scenario('closed');
 export const Loading = scenario('loading');

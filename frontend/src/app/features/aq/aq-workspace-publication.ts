@@ -10,8 +10,16 @@ import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { AqWorkspaceSurveyExport } from './aq-workspace-survey-export';
 
-interface Publication { formVersionId?: string | null; versionNo: number; receptionOpen: boolean }
+interface Publication {
+  formVersionId?: string | null;
+  versionNo: number;
+  receptionOpen: boolean;
+  hasActivePublicCode: boolean;
+}
 interface QuestionVersion { id: string; versionNo: number }
+interface QuestionVersionDetail extends QuestionVersion {
+  fields: { fieldKey: string; label: string; required: boolean; options?: { optionKey: string; label: string }[] | null }[];
+}
 interface RotatedCode { versionNo: number; state: string }
 interface ResponseAnswer { id: string; label?: string; visibility: 'visible' | 'hidden'; value?: AnswerValue; choiceLabels?: (string | null)[] }
 interface SurveyResponse { id: string; submittedAt: string; answers: ResponseAnswer[] }
@@ -19,12 +27,24 @@ interface SurveySummary { responses: number; questions: QuestionSummary[]; canEx
 
 const copy = {
   en: {
-    heading: 'Public Survey', draft: 'Public sharing has not been published.', open: 'Reception is open.',
-    closed: 'Reception is closed.', version: 'Reviewed question version', number: (n: number) => `Version ${n}`,
-    select: 'Select a version', more: 'Load more versions', publish: 'Publish selected version',
-    review: 'Publish this version for respondents?', confirm: 'Confirm publication', cancel: 'Cancel',
-    issue: 'Issue or replace response link', confirmIssue: 'Confirm link issuance', view: 'Show response link and QR code',
+    heading: 'Public Survey', draft: 'No question version is active.',
+    awaitingLink: 'Issue a response link to make the active version reachable.',
+    open: 'The response link is active and reception is open.',
+    closed: 'The response link is active and reception is closed.',
+    version: 'Saved question versions', number: (n: number) => `Version ${n}`,
+    activeNumber: (n: number) => `Version ${n} (active)`, required: 'Required',
+    select: 'Select a version', more: 'Load more versions', publish: 'Review selected version',
+    noVersions: 'Publish an immutable question version from the editor before activating a survey.',
+    review: 'Activate this question version, then issue a response link to share the survey.',
+    reviewReplacement: 'The current response link will lead to this version. Existing responses retain their original question versions.',
+    confirm: 'Confirm publication', cancel: 'Cancel',
+    issue: 'Issue response link', rotate: 'Replace response link',
+    reviewIssue: 'Create a public URL and QR code for this survey.',
+    reviewRotation: 'Replacing the link invalidates the existing URL and any QR codes already distributed.',
+    confirmIssue: 'Confirm link issuance', confirmRotate: 'Confirm link replacement', view: 'Show response link and QR code',
     close: 'Close reception', reopen: 'Reopen reception', confirmReception: 'Confirm reception change',
+    reviewClose: 'Respondents will no longer be able to submit answers through the current link.',
+    reviewReopen: 'The current link will accept new responses.',
     results: 'Show responses and summary', responseCount: (n: number) => `Responses ${n}`, moreResponses: 'Load more responses',
     analytics: 'Question analytics', individual: 'Individual responses', exports: 'Export responses',
     emptyResponses: 'No responses for this version.', resultsFailed: 'The responses could not be loaded.',
@@ -32,12 +52,24 @@ const copy = {
     failed: 'The publication could not be confirmed. Reload its current state before trying again.',
   },
   ja: {
-    heading: '公開アンケート', draft: '回答者向けにはまだ公開していません。', open: '回答を受け付けています。',
-    closed: '回答の受付を終了しました。', version: '確認済みの設問の版', number: (n: number) => `第${n}版`,
-    select: '公開する版を選択', more: 'さらに版を表示', publish: '選択した版を公開',
-    review: 'この版を回答者に公開しますか？', confirm: '公開を確定', cancel: 'キャンセル',
-    issue: '回答リンクを発行・更新', confirmIssue: 'リンクの発行を確定', view: '回答リンクとQRコードを表示',
+    heading: '公開アンケート', draft: '公開に使用する設問の版がありません。',
+    awaitingLink: '回答者がアクセスできるように、回答リンクを発行してください。',
+    open: '回答リンクは有効で、回答を受け付けています。',
+    closed: '回答リンクは有効です。回答の受付を終了しました。',
+    version: '保存済みの設問の版', number: (n: number) => `第${n}版`,
+    activeNumber: (n: number) => `第${n}版（公開中）`, required: '必須',
+    select: '版を選択', more: 'さらに版を表示', publish: '選択した版を確認',
+    noVersions: '公開する前に、編集画面で設問の版を確定してください。',
+    review: 'この設問の版を公開し、共有するための回答リンクを発行してください。',
+    reviewReplacement: '現在の回答リンクでこの版が表示されます。既存の回答には回答時の設問の版が保持されます。',
+    confirm: '公開を確定', cancel: 'キャンセル',
+    issue: '回答リンクを発行', rotate: '回答リンクを更新',
+    reviewIssue: 'このアンケートの公開URLとQRコードを発行します。',
+    reviewRotation: 'リンクを更新すると、配布済みのURLとQRコードは無効になります。',
+    confirmIssue: 'リンクの発行を確定', confirmRotate: 'リンクの更新を確定', view: '回答リンクとQRコードを表示',
     close: '回答受付を終了', reopen: '回答受付を再開', confirmReception: '受付状態の変更を確定',
+    reviewClose: '現在のリンクから新しい回答を送信できなくなります。',
+    reviewReopen: '現在のリンクから新しい回答を送信できるようになります。',
     results: '回答・集計を表示', responseCount: (n: number) => `回答数 ${n}`, moreResponses: 'さらに回答を表示',
     analytics: '設問ごとの集計', individual: '個別の回答', exports: '回答のエクスポート',
     emptyResponses: 'この版への回答はありません。', resultsFailed: '回答を読み込めませんでした。',
@@ -59,13 +91,19 @@ const copy = {
         <button type="button" [disabled]="busy()" (click)="load()">{{ labels().retry }}</button>
       }
       @if (publication(); as current) {
-        <p class="aq-reception-state" role="status">{{ !current.formVersionId ? labels().draft : current.receptionOpen ? labels().open : labels().closed }}</p>
+        <p class="aq-reception-state" role="status">
+          {{ !current.formVersionId ? labels().draft : !current.hasActivePublicCode ? labels().awaitingLink
+            : current.receptionOpen ? labels().open : labels().closed }}
+        </p>
+        @if (!versions().length) { <p>{{ labels().noVersions }}</p> }
         <label>{{ labels().version }}
           <select [value]="selected()" [disabled]="busy() || failed()"
             (change)="chooseVersion($any($event.target).value)">
             <option value="">{{ labels().select }}</option>
             @for (version of versions(); track version.id) {
-              <option [value]="version.id" [selected]="version.id === selected()">{{ labels().number(version.versionNo) }}</option>
+              <option [value]="version.id" [selected]="version.id === selected()">
+                {{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().number(version.versionNo) }}
+              </option>
             }
           </select>
         </label>
@@ -73,28 +111,54 @@ const copy = {
           @if (nextCursor()) {
             <button type="button" [disabled]="busy() || failed()" (click)="loadMore()">{{ labels().more }}</button>
           }
-          <button type="button" [disabled]="busy() || failed() || !selected() || selected() === current.formVersionId"
-            (click)="review.set('publish')">{{ labels().publish }}</button>
+          <button type="button" [disabled]="busy() || failed() || !selected()"
+            (click)="reviewVersion()">{{ labels().publish }}</button>
           @if (current.formVersionId) {
-            <button type="button" [disabled]="busy() || failed()" (click)="review.set('entry')">{{ labels().issue }}</button>
-            <button type="button" [disabled]="busy() || failed()" (click)="showShare.set(true)">{{ labels().view }}</button>
-            <button type="button" [disabled]="resultsBusy() || !selected()" (click)="loadResults()">{{ labels().results }}</button>
-            <button type="button" [disabled]="busy() || failed()" (click)="review.set('reception')">
-              {{ current.receptionOpen ? labels().close : labels().reopen }}
+            <button type="button" [disabled]="busy() || failed()" (click)="beginReview('entry')">
+              {{ current.hasActivePublicCode ? labels().rotate : labels().issue }}
             </button>
+            <button type="button" [disabled]="resultsBusy() || !selected()" (click)="loadResults()">{{ labels().results }}</button>
+            @if (current.hasActivePublicCode) {
+              <button type="button" [disabled]="busy() || failed()" (click)="showShare.set(!showShare())"
+                [attr.aria-expanded]="showShare()">{{ labels().view }}</button>
+              <button type="button" [disabled]="busy() || failed()" (click)="beginReview('reception')">
+                {{ current.receptionOpen ? labels().close : labels().reopen }}
+              </button>
+            }
           }
         </div>
         @if (review(); as action) {
           <div class="aq-publication-review">
-            @if (action === 'publish') { <p>{{ labels().review }}</p> }
-            <button type="button" [disabled]="busy()" (click)="confirm(action, current)">
-              {{ action === 'publish' ? labels().confirm : action === 'entry' ? labels().confirmIssue : labels().confirmReception }}
-            </button>
+            @if (action === 'publish' && reviewedVersion(); as version) {
+              <h4>{{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().number(version.versionNo) }}</h4>
+              <ol>
+                @for (field of version.fields; track field.fieldKey) {
+                  <li>
+                    {{ field.label }} @if (field.required) { <small>({{ labels().required }})</small> }
+                    @if (field.options?.length) {
+                      <ul>@for (option of field.options; track option.optionKey) { <li>{{ option.label }}</li> }</ul>
+                    }
+                  </li>
+                }
+              </ol>
+              @if (version.id !== current.formVersionId) {
+                <p>{{ current.hasActivePublicCode ? labels().reviewReplacement : labels().review }}</p>
+                <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">{{ labels().confirm }}</button>
+              }
+            } @else if (action === 'entry') {
+              <p>{{ current.hasActivePublicCode ? labels().reviewRotation : labels().reviewIssue }}</p>
+              <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">
+                {{ current.hasActivePublicCode ? labels().confirmRotate : labels().confirmIssue }}
+              </button>
+            } @else if (action === 'reception') {
+              <p>{{ current.receptionOpen ? labels().reviewClose : labels().reviewReopen }}</p>
+              <button type="button" [disabled]="busy() || failed()" (click)="confirm(action, current)">{{ labels().confirmReception }}</button>
+            }
             <button type="button" [disabled]="busy()" (click)="review.set(null)">{{ labels().cancel }}</button>
           </div>
         }
-        @if (showShare() && !failed()) {
-          <app-aq-qr-share [workspaceSurveyId]="formId()" [programRevision]="current.versionNo" />
+        @if (showShare() && current.hasActivePublicCode && !failed()) {
+          <app-aq-qr-share [workspaceSurveyId]="formId()" [programRevision]="current.versionNo" [suspended]="busy()" />
         }
         @if (resultsBusy()) { <p role="status">{{ labels().loading }}</p> }
         @if (resultsFailed()) { <p role="alert">{{ labels().resultsFailed }}</p> }
@@ -156,6 +220,7 @@ export class AqWorkspacePublication {
   protected readonly selected = signal('');
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly review = signal<'publish' | 'entry' | 'reception' | null>(null);
+  protected readonly reviewedVersion = signal<QuestionVersionDetail | null>(null);
   protected readonly showShare = signal(false);
   protected readonly busy = signal(false);
   protected readonly failed = signal(false);
@@ -188,6 +253,22 @@ export class AqWorkspacePublication {
     this.selected.set(versionId);
     this.review.set(null);
     this.resetResults();
+  }
+
+  protected reviewVersion(): void {
+    const versionId = this.selected();
+    if (!versionId || !this.versions().some(version => version.id === versionId)) return;
+    this.beginReview(null);
+    this.run(this.api.read<QuestionVersionDetail>(this.formPath() + '/versions/' + aqSegment(versionId)), version => {
+      if (version.id !== versionId || this.selected() !== versionId) return;
+      this.reviewedVersion.set(version);
+      this.review.set('publish');
+    });
+  }
+
+  protected beginReview(action: 'entry' | 'reception' | null): void {
+    this.reviewedVersion.set(null);
+    this.review.set(action);
   }
 
   protected loadResults(cursor: string | null = null): void {
@@ -252,7 +333,7 @@ export class AqWorkspacePublication {
     const expectedVersionNo = current.versionNo;
     if (action === 'publish') {
       const formVersionId = this.selected();
-      if (!this.versions().some(version => version.id === formVersionId) || formVersionId === current.formVersionId) return;
+      if (this.reviewedVersion()?.id !== formVersionId || formVersionId === current.formVersionId) return;
       this.run(this.api.command<Publication>('PUT', this.path(), { formVersionId, expectedVersionNo }), this.setCurrent);
     } else if (action === 'reception') {
       this.run(this.api.command<Publication>('PATCH', this.path() + '/reception', {
@@ -260,7 +341,7 @@ export class AqWorkspacePublication {
       }), this.setCurrent);
     } else {
       this.run(this.api.command<RotatedCode>('POST', this.path() + '/public-code/rotate', { expectedVersionNo }), value => {
-        this.setCurrent({ ...current, versionNo: value.versionNo });
+        this.setCurrent({ ...current, versionNo: value.versionNo, hasActivePublicCode: value.state === 'active' });
         this.showShare.set(true);
       });
     }
