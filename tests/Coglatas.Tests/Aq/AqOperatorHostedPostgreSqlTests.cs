@@ -250,7 +250,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.DoesNotContain("Synthetic response", csvContent);
                 Assert.Single(await db.Set<SurveyFeedbackExportRequest>().ToArrayAsync());
 
-                await WriteAsync(host.Client, HttpMethod.Post, codeRoute,
+                var renewedCode = await WriteAsync(host.Client, HttpMethod.Post, codeRoute,
                     new AqChangeCodeRequest(closed.GetProperty("versionNo").GetInt64(), null));
                 using (var revokedLink = await guest.GetAsync(publicRoute))
                     Assert.Equal(HttpStatusCode.NotFound, revokedLink.StatusCode);
@@ -328,6 +328,32 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Single(secondPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
                 using (var mismatch = await host.Client.GetAsync(workspaceRoute + $"?search=workspace&state=draft&cursor={next}"))
                     Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
+                var reopenedReception = await WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(true, nextWorkspacePublication.GetProperty("versionNo").GetInt64()));
+                var nextPublicRoute = $"/api/v1/public/surveys/{renewedCode.GetProperty("entryRef").GetString()}";
+                var latestPublic = await GetAsync(guest, nextPublicRoute);
+                Assert.Equal(nextVersionId.ToString("D"), latestPublic.GetProperty("versionRef").GetString());
+                var latestAnswer = new
+                {
+                    versionRef = latestPublic.GetProperty("versionRef").GetString(),
+                    schemaDigest = latestPublic.GetProperty("schemaDigest").GetString(),
+                    answers = new[] { new { fieldKey = "question", value = "Racing synthetic response" } }
+                };
+                var closing = WriteAsync(host.Client, HttpMethod.Patch, receptionRoute,
+                    new AqWorkspaceSurveyReceptionRequest(false, reopenedReception.GetProperty("versionNo").GetInt64()));
+                var submitting = SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
+                    latestAnswer, "workspace-survey-concurrent-response");
+                await Task.WhenAll(closing, submitting);
+                Assert.False((await closing).GetProperty("receptionOpen").GetBoolean());
+                using var racingResponse = await submitting;
+                Assert.Contains(racingResponse.StatusCode, new[] { HttpStatusCode.Created, HttpStatusCode.Conflict });
+                using var rejectedAfterClose = await SendAsync(guest, HttpMethod.Post, nextPublicRoute + "/submissions",
+                    latestAnswer, "workspace-survey-after-concurrent-close");
+                Assert.Equal(HttpStatusCode.Conflict, rejectedAfterClose.StatusCode);
+                Assert.Equal(racingResponse.StatusCode == HttpStatusCode.Created ? 1 : 0,
+                    await db.FormSubmissions.CountAsync(row => row.FormVersionId == nextVersionId));
+                Assert.Equal(1, await db.FormSubmissions.CountAsync(row => row.FormVersionId == versionId));
 
                 Assert.False(await db.ActivityEvents.AnyAsync());
                 var manageGrant = await db.Set<CapabilityGrant>().SingleAsync(item => item.CapabilityKey == "survey.manage");
