@@ -23,7 +23,7 @@ describe('AQ workspace survey forms', () => {
   });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
     selection: Signal<{ workspaceId: string | null; status?: string }> = signal({ workspaceId: 'workspace' }),
-    view: 'catalogue' | 'create' | 'edit' = 'catalogue', formId?: string) {
+    view: 'catalogue' | 'create' | 'edit' = 'catalogue', formId?: string, editorView?: string) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -31,7 +31,7 @@ describe('AQ workspace survey forms', () => {
         { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
-          queryParamMap: of(convertToParamMap({})),
+          queryParamMap: of(convertToParamMap(editorView ? { view: editorView } : {})),
           paramMap: of(convertToParamMap({ workspaceId: 'workspace', ...(formId ? { formId } : {}) })) } },
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
@@ -147,6 +147,45 @@ describe('AQ workspace survey forms', () => {
     expect(read).toHaveBeenCalledWith('forms/survey/workspace-publication');
     expect(root.querySelector('app-aq-workspace-publication')?.textContent).toContain('Public Survey');
   });
+
+  it.each(['allow', 'changed revision', 'deny', 'replace actor'] as const)
+    ('keeps a pending link review only after an unchanged authorized recheck (%s)', outcome => {
+      const form = { id: 'survey', title: 'Feedback', versionNo: 2, canReadHistory: true };
+      const access = new Subject<typeof form>();
+      let rechecking = false;
+      const read = vi.fn((path: string) => {
+        if (path.endsWith('/question-draft')) return of({ revision: 1, questions: [] });
+        if (path.endsWith('/versions')) return of({ items: [{ id: 'version', versionNo: 1 }] });
+        if (path.endsWith('/workspace-publication')) return of({ formVersionId: 'version',
+          versionNo: rechecking && outcome === 'changed revision' ? 2 : 1, receptionOpen: true, hasActivePublicCode: false });
+        return rechecking ? access : of(form);
+      });
+      const command = vi.fn();
+      const selection = signal<{ workspaceId: string | null; status: string }>({ workspaceId: 'workspace', status: 'selected' });
+      const fixture = render(read, command, selection, 'edit', form.id, 'publication');
+      const root: HTMLElement = fixture.nativeElement;
+      const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+      button('Issue response link')!.click();
+      fixture.detectChanges();
+      expect(button('Confirm link issuance')).toBeDefined();
+
+      rechecking = true;
+      selection.set({ workspaceId: null, status: 'loading' });
+      authorizationRevision.update(revision => revision + 1);
+      fixture.detectChanges();
+      expect(button('Confirm link issuance')).toBeUndefined();
+      if (outcome === 'replace actor') {
+        currentUser.set({ userId: 'different', displayName: 'Replacement' });
+        fixture.detectChanges();
+      }
+      selection.set({ workspaceId: 'workspace', status: 'selected' });
+      fixture.detectChanges();
+      if (outcome === 'deny') access.error(new HttpErrorResponse({ status: 403 }));
+      else access.next(form);
+      fixture.detectChanges();
+      expect(!!button('Confirm link issuance')).toBe(outcome === 'allow');
+      expect(command).not.toHaveBeenCalled();
+    });
 
   function openEditorMetadata(command: ReturnType<typeof vi.fn>) {
     const draft = { id: 'survey', title: 'Original', description: 'Instructions', versionNo: 1, canPublishFirstVersion: true, canReadHistory: true };
