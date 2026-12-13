@@ -107,7 +107,7 @@ public sealed class EventService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var persisted = await events.GetAsync(activityEvent.Id, cancellationToken) ?? activityEvent;
-        return Result<EventDetailResponse>.Success(ToDetail(persisted, 0, null));
+        return Result<EventDetailResponse>.Success(ToDetail(persisted, 0, null) with { CanManage = true });
     }
 
     public async Task<Result<EventDetailResponse>> GetAsync(Guid eventId, CancellationToken cancellationToken = default)
@@ -125,7 +125,9 @@ public sealed class EventService(
 
         var currentAttendance = await events.GetAttendanceAsync(activityEvent.Id, userId, cancellationToken);
         var attendingCounts = await events.GetAttendingCountsAsync([activityEvent.Id], cancellationToken);
-        return Result<EventDetailResponse>.Success(ToDetail(activityEvent, attendingCounts.GetValueOrDefault(activityEvent.Id), currentAttendance));
+        var canManage = await authorization.CanManageEvent(userId, activityEvent, cancellationToken);
+        return Result<EventDetailResponse>.Success(
+            ToDetail(activityEvent, attendingCounts.GetValueOrDefault(activityEvent.Id), currentAttendance) with { CanManage = canManage });
     }
 
     public async Task<Result<EventDetailResponse>> UpdateAsync(Guid eventId, UpdateEventRequest request, CancellationToken cancellationToken = default)
@@ -206,7 +208,8 @@ public sealed class EventService(
 
         var currentAttendance = await events.GetAttendanceAsync(activityEvent.Id, userId, cancellationToken);
         var attendingCounts = await events.GetAttendingCountsAsync([activityEvent.Id], cancellationToken);
-        return Result<EventDetailResponse>.Success(ToDetail(activityEvent, attendingCounts.GetValueOrDefault(activityEvent.Id), currentAttendance));
+        return Result<EventDetailResponse>.Success(
+            ToDetail(activityEvent, attendingCounts.GetValueOrDefault(activityEvent.Id), currentAttendance) with { CanManage = true });
     }
 
     public async Task<Result> DeleteAsync(Guid eventId, CancellationToken cancellationToken = default)

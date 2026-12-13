@@ -65,11 +65,13 @@ describe('AqManagement workspace navigation', () => {
   const read = vi.fn((path: string, _params?: Record<string, string>) => readDefault(path));
 
   const eventScope = vi.fn();
+  const updateEventDetails = vi.fn();
   const publishDraftEvent = vi.fn();
 
   beforeEach(() => {
     command.mockReset();
     publishDraftEvent.mockReset();
+    updateEventDetails.mockReset();
     eventScope.mockReset().mockReturnValue(of({ projectId: 'project' }));
     memberReader.mockClear();
     download.mockReset();
@@ -79,7 +81,7 @@ describe('AqManagement workspace navigation', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
-        { provide: AqApi, useValue: { read, command, download, eventScope, publishDraftEvent, projectWorkspaceMembers: memberReader } },
+        { provide: AqApi, useValue: { read, command, download, eventScope, updateEventDetails, publishDraftEvent, projectWorkspaceMembers: memberReader } },
         { provide: RealtimeFacade, useValue: {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
@@ -208,6 +210,32 @@ describe('AqManagement workspace navigation', () => {
     expect(publishDraftEvent).toHaveBeenCalledExactlyOnceWith('event', 'project');
     expect(root.textContent).toContain('イベントを公開しました。');
     expect(review()).toBeNull();
+  });
+
+  it('submits only changed Event details and reloads the saved event', async () => {
+    const event = {
+      id: 'event', projectId: 'project', status: 'Draft', canManage: true, title: 'Original Event',
+      description: 'Original description', location: 'Hall',
+      startsAt: '2026-12-13T09:00:00Z', endsAt: '2026-12-13T10:00:00Z',
+    };
+    const endsAt = '2026-12-13T11:30:00.000Z';
+    eventScope.mockReturnValueOnce(of(event)).mockReturnValue(of({ ...event, title: 'Updated Event', description: null, endsAt }));
+    updateEventDetails.mockReturnValue(of({ id: 'event' }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    const editor = () => root.querySelector('app-aq-event-details-editor')!;
+    editor().querySelector('button')!.click();
+    harness.detectChanges();
+
+    editor().querySelector<HTMLInputElement>('input')!.value = ' Updated Event ';
+    editor().querySelector<HTMLTextAreaElement>('textarea')!.value = '';
+    editor().querySelectorAll<HTMLInputElement>('input[type=datetime-local]')[1].value = '2026-12-13T11:30';
+    editor().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+
+    expect(updateEventDetails).toHaveBeenCalledExactlyOnceWith('event', { title: 'Updated Event', description: '', endsAt });
+    expect(eventScope).toHaveBeenCalledTimes(2);
+    expect(editor().querySelector('form')).toBeNull();
   });
 
   it('restores authorized Event publication after realtime catch-up without a page reload', async () => {
