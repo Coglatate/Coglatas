@@ -710,9 +710,21 @@ test('selects a published Workspace template and opens an independent draft', as
   await page.getByRole('link', { name: '個人テンプレートを管理', exact: true }).click();
   const choosePersonalSource = async () => {
     await page.getByRole('searchbox', { name: '元のアンケートを探す', exact: true }).fill(sourceTitle);
+    const sourceResults = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === core + '/workspaces/' + workspaceId + '/survey-forms'
+        && url.searchParams.get('search') === sourceTitle && url.searchParams.get('state') === 'published';
+    }, { timeout: 20_000 });
     await page.locator('.template-manager').getByRole('button', { name: '検索', exact: true }).click();
-    await page.getByRole('combobox', { name: '公開済みアンケート', exact: true }).selectOption(sourceForm.id);
-    await page.getByRole('button', { name: '版 ' + sourceVersion.versionNo, exact: true }).click();
+    const { items } = await readData<{ items: { id: string }[] }>(await sourceResults, 200);
+    expect(items).toContainEqual(expect.objectContaining({ id: sourceForm.id }));
+    const source = page.getByRole('combobox', { name: '公開済みアンケート', exact: true });
+    await expect(source).toBeEnabled();
+    await source.selectOption(sourceForm.id);
+    await expect(source).toHaveValue(sourceForm.id);
+    const version = page.getByRole('button', { name: '版 ' + sourceVersion.versionNo, exact: true });
+    await expect(version).toBeVisible();
+    await version.click();
     await expect(page.getByText('Template question', { exact: false })).toBeVisible();
   };
 

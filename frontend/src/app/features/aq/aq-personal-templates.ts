@@ -259,7 +259,7 @@ export class AqPersonalTemplates {
   }
 
   protected selectSource(id: string): void {
-    if (this.saving()) return;
+    if (this.sourceLoading() || this.saving()) return;
     this.sourceForm.set(this.sourcePage()?.items.find(source => source.id === id) ?? null);
     this.reviewed.set(null);
   }
