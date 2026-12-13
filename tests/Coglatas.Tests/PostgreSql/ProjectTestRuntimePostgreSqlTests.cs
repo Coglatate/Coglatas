@@ -368,6 +368,103 @@ public sealed class ProjectTestRuntimePostgreSqlTests
                 Assert.IsType<ProjectTestJob>(await new ProjectTestJobStore(context).FindAsync(fixture.Key, default)).RetainedResultState);
         });
 
+    [PostgreSqlFact]
+    public Task RuntimeRefusesMismatchedStorageResponsesWithoutChangingTheOriginalJob() =>
+        WithFixtureAsync(async fixture =>
+        {
+            fixture.Policy.Allowed.UnionWith([ProjectTestRuntime.StartOperation, ProjectTestRuntime.ReadOperation,
+                ProjectTestRuntime.CancelOperation, ProjectTestRuntime.ExportOperation]);
+            await using var context = fixture.Open();
+            Assert.NotNull(await fixture.Runtime(context).StartAsync(fixture.Request));
+            var store = new ProjectTestJobStore(context);
+            var pending = Assert.IsType<ProjectTestJob>(await store.FindAsync(fixture.Key, default));
+
+            // The real store remains unchanged. A synthetic adapter response models an
+            // inconsistent future provider, not a change to PostgreSQL authorization.
+            var otherKey = pending.Key with { JobId = Guid.NewGuid() };
+            var wrongKey = pending with { Key = otherKey };
+            var lookup = fixture.Runtime(context, new StorageResponseDouble(wrongKey));
+            Assert.Null(await lookup.StartAsync(fixture.Request));
+            Assert.Null(await lookup.FindAsync(fixture.Key));
+            Assert.Null(await lookup.ExecuteAsync(fixture.Key));
+            Assert.Null(await lookup.CancelAsync(fixture.Key));
+            Assert.Null(await lookup.ExportAsync(fixture.Key));
+
+            // Export would normally disclose a completed summary. Use a valid
+            // retained result so the wrong-key refusal is not vacuous.
+            var run = fixture.Evaluate();
+            var completed = wrongKey with
+            {
+                State = ProjectTestJobState.Completed, TerminalAtUtc = Now.AddTicks(1),
+                Result = Summary(run), RetainedResult = ProjectTestRetainedResult.Capture(run)
+            };
+            var wrongCompleted = fixture.Runtime(context, new StorageResponseDouble(completed));
+            Assert.Null(await wrongCompleted.FindAsync(fixture.Key));
+            Assert.Null(await wrongCompleted.ExportAsync(fixture.Key));
+            var exactCompleted = fixture.Runtime(context, new StorageResponseDouble(completed with { Key = pending.Key }));
+            Assert.Equal(completed.Result, Assert.IsType<ProjectTestJobView>(await exactCompleted.FindAsync(fixture.Key)).Result);
+            Assert.NotNull(await exactCompleted.ExportAsync(fixture.Key));
+
+            var exactResult = completed with { Key = pending.Key };
+            var historical = fixture.Runtime(context, new StorageResponseDouble(exactResult with { RetainedResult = null }));
+            Assert.Equal(exactResult.Result, Assert.IsType<ProjectTestJobView>(await historical.FindAsync(fixture.Key)).Result);
+            Assert.NotNull(await historical.ExportAsync(fixture.Key));
+
+            ProjectTestJob[] inconsistentLifecycle =
+            [
+                pending with { Result = exactResult.Result },
+                pending with { TerminalAtUtc = Now.AddTicks(1) },
+                pending with { State = (ProjectTestJobState)99 },
+                exactResult with { TerminalAtUtc = null },
+                exactResult with { TerminalAtUtc = exactResult.CreatedAtUtc.AddSeconds(-1) },
+                exactResult with { Result = null },
+                exactResult with { Result = exactResult.Result! with { ResultDigest = fixture.Request.SourceDigest.Value } },
+                exactResult with { State = ProjectTestJobState.Cancelled }
+            ];
+            foreach (var inconsistent in inconsistentLifecycle)
+            {
+                var invalid = fixture.Runtime(context, new StorageResponseDouble(inconsistent));
+                Assert.Null(await invalid.FindAsync(fixture.Key));
+                Assert.Null(await invalid.ExportAsync(fixture.Key));
+            }
+
+            var otherBranch = new BranchRef(pending.Key.Branch.TenantId, pending.Key.Branch.ProjectId, BranchId.New());
+            var inconsistentScope = pending with { Key = new(otherBranch, pending.Key.JobId) };
+            var scopedLookup = fixture.Runtime(context, new StorageResponseDouble(inconsistentScope));
+            Assert.Null(await scopedLookup.FindAsync(inconsistentScope.Key));
+
+            Func<ProjectTestJob, ProjectTestJob>[] mismatches =
+            [
+                job => job with { Key = job.Key with { JobId = Guid.NewGuid() } },
+                job => job with { Binding = job.Binding with { RequestedByUserId = Guid.NewGuid() } }
+            ];
+            foreach (var mutate in mismatches)
+            {
+                var creating = fixture.Runtime(context, new StorageResponseDouble(null, create: mutate));
+                Assert.Null(await creating.StartAsync(fixture.Request with { JobId = Guid.NewGuid() }));
+                var writing = fixture.Runtime(context, new StorageResponseDouble(pending, transition: mutate));
+                Assert.Null(await writing.ExecuteAsync(fixture.Key));
+                Assert.Null(await writing.CancelAsync(fixture.Key));
+            }
+
+            var wrongTime = fixture.Runtime(context, new StorageResponseDouble(pending,
+                transition: job => job with { CreatedAtUtc = job.CreatedAtUtc.AddTicks(1) }));
+            Assert.Null(await wrongTime.CancelAsync(fixture.Key));
+            var nonterminal = fixture.Runtime(context, new StorageResponseDouble(pending,
+                transition: _ => pending));
+            Assert.Null(await nonterminal.CancelAsync(fixture.Key));
+            var invalidTerminal = fixture.Runtime(context, new StorageResponseDouble(pending,
+                transition: job => job with { TerminalAtUtc = null }));
+            Assert.Null(await invalidTerminal.CancelAsync(fixture.Key));
+
+            // A valid response remains visible, and no synthetic response can
+            // modify the real pending row.
+            var exact = fixture.Runtime(context, new StorageResponseDouble(pending));
+            Assert.Equal(pending.ToView(includeResult: true), await exact.FindAsync(fixture.Key));
+            Assert.Equal(ProjectTestJobState.Pending,
+                Assert.IsType<ProjectTestJob>(await store.FindAsync(fixture.Key, default)).State);
+        });
+
     private static ProjectTestResultSummary Summary(ProjectTestRun run) => new(run.Execution, run.Coverage, run.Verdict,
         run.Freshness, run.EvidenceKind, run.DiscoveredTests, run.ExecutedAssertions,
         run.Data.Value.GetProperty("planDigest").GetProperty("value").GetString()!, run.Digest.Value);
@@ -438,13 +535,14 @@ public sealed class ProjectTestRuntimePostgreSqlTests
         public AppDbContext Open() => new(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database).Options, tenant);
 
-        public ProjectTestRuntime Runtime(AppDbContext db)
+        public ProjectTestRuntime Runtime(AppDbContext db, IProjectTestJobStore? responseStore = null)
         {
             var clock = new FixedClock();
             var contexts = new ProjectIdeViewerContextReader(viewer, tenant, new SessionRepository(db),
                 new TenantRepository(db), clock);
             return new(new ProjectIdeOperationAccess(contexts, Policy), inputs,
-                new ResultCommitHookStore(new ProjectTestJobStore(db), () => BeforeResultCommit), clock, evaluator);
+                responseStore ?? new ResultCommitHookStore(new ProjectTestJobStore(db), () => BeforeResultCommit),
+                clock, evaluator);
         }
     }
 
@@ -469,6 +567,23 @@ public sealed class ProjectTestRuntimePostgreSqlTests
                 await beforeResolve(cancellationToken);
             return input;
         }
+    }
+
+    private sealed class StorageResponseDouble(ProjectTestJob? found,
+        Func<ProjectTestJob, ProjectTestJob>? create = null, Func<ProjectTestJob, ProjectTestJob>? transition = null)
+        : IProjectTestJobStore
+    {
+        public Task<ProjectTestJob?> FindAsync(ProjectTestJobKey key, CancellationToken cancellationToken) =>
+            Task.FromResult(found);
+
+        public Task<ProjectTestJob?> CreateAsync(ProjectTestJob job, Func<CancellationToken, Task<bool>> reauthorize,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<ProjectTestJob?>(create is null ? throw new InvalidOperationException("Unexpected creation.") : create(job));
+
+        public Task<ProjectTestJob?> TransitionAsync(ProjectTestJob pending, ProjectTestJob terminal,
+            Func<CancellationToken, Task<bool>> reauthorize, CancellationToken cancellationToken) =>
+            Task.FromResult<ProjectTestJob?>(transition is null
+                ? throw new InvalidOperationException("Unexpected transition.") : transition(terminal));
     }
 
     private sealed class ResultCommitHookStore(ProjectTestJobStore store, Func<Func<CancellationToken, Task>?> beforeCommit)
