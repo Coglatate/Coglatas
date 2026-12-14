@@ -173,7 +173,7 @@ public sealed class AuthService(
         if (tokenHash is null) return Result<LoginResponse>.Failure(denied);
         var normalizedEmail = NormalizeEmail(request.Email);
 
-        return await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        return await sharedRegistrationLinks.ExecuteAsync(async ct =>
         {
             var link = await sharedRegistrationLinks.FindRegistrationLinkForUpdateAsync(tokenHash, ct);
             if (link is null || !link.CanRegister(clock.UtcNow) || link.TenantId == Guid.Empty ||

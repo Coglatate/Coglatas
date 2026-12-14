@@ -77,7 +77,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
             var sourceIds = await SecurityArchitectureRlsRelationCatalogue.CapturePreCutoverFormIdsAsync(database, sourceTenant);
             await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
             var current = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
-            Assert.Equal(SecurityArchitectureRlsRelationCatalogue.WorkspaceSurveyVersion, current.Version);
+            Assert.Equal(SecurityArchitectureRlsRelationCatalogue.SharedRegistrationVersion, current.Version);
             await SecurityArchitectureRlsRelationCatalogue.AssertFormsCutoverAsync(database, sourceTenant, sourceIds);
             var aqTables = await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, current);
             var appliedRls = await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
@@ -114,6 +114,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                     ("20261213080327_AddWorkspaceSurveyPublication", "aq-workspace-surveys-v15", true, true, true),
                     ("20261213081514_BindWorkspaceSurveyPublicEntry", "aq-workspace-surveys-v15", true, true, true),
                     ("20261213083701_ScopeDurableExportToWorkspaceSurvey", "aq-workspace-surveys-v15", true, true, true),
+                    ("20261214112000_AddSharedRegistrationLinks", "shared-registration-v16", true, true, true),
                 };
 
                 async Task AssertBoundaryAsync((string Migration, string Version, bool Reservations, bool Bindings, bool Grants) boundary)
@@ -138,7 +139,7 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
 
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 var final = await SecurityArchitectureRlsRelationCatalogue.AssertMigratedAsync(database);
-                Assert.Equal(SecurityArchitectureRlsRelationCatalogue.WorkspaceSurveyVersion, final.Version);
+                Assert.Equal(SecurityArchitectureRlsRelationCatalogue.SharedRegistrationVersion, final.Version);
                 await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
                 Assert.False(context.Database.HasPendingModelChanges());
             });

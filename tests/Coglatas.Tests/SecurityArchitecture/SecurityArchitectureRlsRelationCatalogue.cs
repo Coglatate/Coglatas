@@ -16,6 +16,7 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string WorkspaceAppearanceVersion = "aq-workspace-appearance-v11";
     private const string StoredExportGrantVersion = "aq-stored-export-grants-v14";
     internal const string WorkspaceSurveyVersion = "aq-workspace-surveys-v15";
+    internal const string SharedRegistrationVersion = "shared-registration-v16";
     private const string TestPublicationBindingVersion = "aq-test-publication-binding-v13";
     private const string ExportArtifactReservationVersion = "aq-export-artifact-reservations-v12";
     private const string ReceptionStopIntentVersion = "aq-reception-stop-intents-v10";
@@ -67,6 +68,9 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string WorkspaceExportMigration = "20261213083701_ScopeDurableExportToWorkspaceSurvey";
     private static readonly AqTable WorkspaceSurveyTable =
         new("workspace_survey_publications", WorkspaceSurveyMigration, ["form_versions"], []);
+    private const string SharedRegistrationMigration = "20261214112000_AddSharedRegistrationLinks";
+    private static readonly AqTable SharedRegistrationTable =
+        new("shared_registration_links", SharedRegistrationMigration, ["workspaces"], []);
     internal static object HistoricalReceiptIdentity { get; } = new
     {
         version = HistoricalVersion, latestMigration = HistoricalMigration
@@ -377,6 +381,13 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             expected = expected.Append(new Relation(WorkspaceSurveyTable.Name, "r", "uuid"));
         }
 
+        if (migrations.Contains(SharedRegistrationMigration))
+        {
+            Assert.Equal(WorkspaceSurveyVersion, version);
+            version = SharedRegistrationVersion;
+            expected = expected.Append(new Relation(SharedRegistrationTable.Name, "r", "uuid"));
+        }
+
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """
             SELECT c.relname, c.relkind::text, format_type(a.atttypid, a.atttypmod)
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -406,12 +417,12 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     internal static async Task<IReadOnlyList<AqSource>> AssertCurrentAqSourcesAsync(string database, Snapshot catalogue)
     {
         var hasFeedback = catalogue.Version is FeedbackVersion or DraftsVersion or ScopedTemplatesVersion or
-            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion or WorkspaceSurveyVersion;
+            BranchReviewSnapshotsVersion or CommonBranchGraphsVersion or EventAppearanceVersion or ReceptionNoticeVersion or ReceptionStopIntentVersion or WorkspaceAppearanceVersion or ExportArtifactReservationVersion or TestPublicationBindingVersion or StoredExportGrantVersion or WorkspaceSurveyVersion or SharedRegistrationVersion;
         var hasWorkspaceEntry = string.CompareOrdinal(catalogue.LatestMigration, WorkspaceEntryMigration) >= 0;
         var hasWorkspaceExport = string.CompareOrdinal(catalogue.LatestMigration, WorkspaceExportMigration) >= 0;
         AqTable[] tables = catalogue.Version switch
         {
-            StoredExportGrantVersion or WorkspaceSurveyVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
+            StoredExportGrantVersion or WorkspaceSurveyVersion or SharedRegistrationVersion => [.. FoundationTables, .. FeedbackTables, QuestionDraftsTable,
                 .. ScopedTemplateTables, BranchReviewSnapshotsTable, CommonBranchGraphsTable, EventAppearanceTable,
                 ReceptionNoticeTable, .. ReceptionStopIntentTables, WorkspaceAppearanceTable, ExportArtifactReservationTable,
                 TestPublicationBindingTable, StoredExportGrantTable],
@@ -442,8 +453,10 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             FeedbackVersion => [.. FoundationTables, .. FeedbackTables],
             _ => FoundationTables
         };
-        if (catalogue.Version == WorkspaceSurveyVersion)
+        if (catalogue.Version is WorkspaceSurveyVersion or SharedRegistrationVersion)
             tables = [.. tables, WorkspaceSurveyTable];
+        if (catalogue.Version == SharedRegistrationVersion)
+            tables = [.. tables, SharedRegistrationTable];
         var sources = new List<AqSource>();
         foreach (var table in tables)
         {

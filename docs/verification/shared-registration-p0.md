@@ -32,3 +32,9 @@ no-store HTTP, actual account registration and settings UI, and native concurren
 capacity/duplicate/rollback/tenant-denial and browser acceptance. No external
 identity-provider adapter or OIDC is required for those P0 slices. No release,
 Main merge or production activation is authorized by this candidate.
+
+## PostgreSQL and management metadata candidate
+
+The shared-link store now has a tenant-scoped migration, composite workspace foreign key, unique credential hash, capacity and timestamp checks, and a version concurrency token. The provider owns the existing unit-of-work transaction; locks the link and current tenant/workspace; serializes registrations at capacity; rejects duplicate email with whole-transaction rollback; and authorizes settings from current account/session/membership rows. Manager listing is bounded and metadata-only. The migration refuses destructive rollback if any shared links exist.
+
+Added native concurrent-capacity and duplicate-email regression tests and migration-inventory coverage. The migration snapshot/designer were prepared from the existing snapshot and need hosted EF model parity verification. No local SDK/DB execution was performed. No HTTP/UI routes or production activation are implied; OIDC and identity-provider work remain P1/P2.
