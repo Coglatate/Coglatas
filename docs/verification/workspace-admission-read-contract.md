@@ -32,9 +32,11 @@ The exact link is locked before current authority reads. Only the caller's
 own record may be returned. A verified active Tenant account with no
 Workspace membership can see its current receipt, or an eligible state
 for an unexpired, unrevoked link with capacity. An active member can see
-their own approved receipt, not any other request. Invalid, foreign,
-unverified, missing-session or unavailable reads return the same null
-result. No raw token or hash is serialized. Approval is not a session or
+their exact own approved receipt, not any other request, even when
+independent applicant verification is no longer present. Current active
+membership and valid current account/session are still mandatory.
+Unverified nonmembers, invalid or foreign credentials, missing sessions
+and unavailable reads return the same null result. No raw token or hash is serialized. Approval is not a session or
 access token. A lost submit response may be recovered through the own
 receipt read, not by retrying the mutation blindly.
 
@@ -67,3 +69,19 @@ receipt isolation, approval and historical receipt after revocation,
 unverified/malformed token refusal and current session revocation.
 The isolated model includes scoped indexes for both cursor orderings.
 No tests have yet run on this combined head.
+
+## Integration review repairs
+
+Own-receipt authority and canonical general/new-relationship eligibility
+now live in Application policies with focused unit regressions. Approval
+identifies every participant under the scoped link locks and acquires
+identity locks before the existing exclusive Workspace mutation fence,
+instead of upgrading a shared Workspace lock at save. Two native provider
+scenarios cover different-link approvals waiting on the same Workspace
+and an incumbent writer following the invite account/Tenant membership
+lock order before AppDbContext membership save. The latter is a targeted
+lock-order reproduction, not a full AuthService invite acceptance journey.
+The complete production writer lock-order matrix remains unqualified.
+The applicant receipt scenario now revokes the actual approved applicant's
+session, and the RLS fixture checks exact visible Tenant and link identity,
+not only credential counts.

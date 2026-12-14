@@ -21,23 +21,25 @@ applicant ID or link version is used in this submission command. Revocation
 uses the same scoped link lock and a fresh manager authority read, then
 checks the supplied expected version before committing terminal revocation.
 
-The current-facts adapter is deliberately an interface, not a production
-implementation. It must lock the required account/session, Tenant,
-Workspace, membership and verified identity facts in a qualified order
-until commit. Tests use synthetic authority; they cannot prove the real
-authority or identity provider. The existing isolated store remains a
-provider-level qualification path, not a second runtime command owner.
-Neither store is registered. No production schema, foreign keys to actual
-identity entities, RLS, rate limits, audit, endpoint, routing, automatic
-admission or membership provisioning is added. The candidate still needs
-approved semantics and production qualification.
+At the earlier isolated command checkpoint, the current-facts adapter
+was a synthetic test contract and the store recorded review decisions only.
+The combined successor uses AppDbContextWorkspaceAdmissionAuthority for
+actual account/session, Tenant and Workspace membership facts, and the
+required AppDbContext review effects adapter stages canonical membership,
+grant/review audits and authorization Outbox events on approval. Rejection
+stages a review audit only. A refusal or save failure aborts the whole
+transaction. The verified-identity evidence remains a synthetic fixture
+behind a required source contract; production identity evidence and
+complete writer lock-order qualification are still missing. Neither store
+is registered. The production schema, runtime RLS, rate limits, endpoints,
+routing, automatic admission and activation remain held.
 
 A null response is deliberately not a guarantee that no write occurred:
 the caller may change context after a durable commit. A lost issuance
 response must be handled through authorized recovery/revocation, not
 automatic retry or token retrieval. Provider exceptions propagate without
-returning credentials. The subsequent read-projection commands must share the same current-facts
-and scoped transaction contract.
+returning credentials. The read-projection successor shares the same current-facts and scoped
+transaction contract.
 
 Five real PostgreSQL test cases exercise hash-only issuance, token-resolved
 submission, duplicate and cross-Tenant denial, absent/invalid authority,
@@ -48,15 +50,20 @@ transaction; it is not evidence for real authority locking.
 ## Bounded manual batch decision
 
 The candidate uses an all-or-nothing batch of 1–50 distinct request IDs.
-All link rows are acquired in deterministic ID order, then current manager
-facts and exact request rows are resolved. Approval also requires current
+All link rows are acquired in deterministic ID order, then exact scoped
+request rows identify all participants. Approval acquires every required
+account, manager session and Tenant identity lock before the exclusive
+Workspace save fence; current manager and applicant facts are evaluated
+afterwards. Approval also requires current
 applicant facts (active account/Tenant identity, verified identity, no
 existing Workspace membership), with no online applicant session
 requirement. Rejection does not require an eligible applicant. A stale,
 foreign, self-review, expired, revoked or ineligible item prevents saving
-any decision. All transitions are evaluated before one SaveChanges and
-commit; no partial success, capacity change, role change, membership
-provisioning or session grant is returned. The host must qualify a
+any decision. All transitions and required review effects are evaluated
+before one SaveChanges and commit. The combined approval stages ordinary
+Member, canonical General, grant and review audits and Outbox invalidations;
+rejection stages review audit only. There is no partial success, capacity
+change, elevated role or session grant. The host must qualify a
 consistent lock order against existing account/membership writers before
 runtime registration. The all-or-nothing behavior and 50-item bound are
 proposals, not approved public API semantics.

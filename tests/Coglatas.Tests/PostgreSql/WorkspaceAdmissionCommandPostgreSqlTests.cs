@@ -340,6 +340,14 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
                 role.HasValue ? MembershipStatus.Active : null, role));
         }
 
+        public Task<bool> PrepareApprovalLocksAsync(AdmissionContext db, WorkspaceAdmissionActor actor,
+            WorkspaceAdmissionScope scope, IReadOnlyList<Guid> applicantUserIds, CancellationToken cancellationToken)
+        {
+            Assert.NotNull(db.Database.CurrentTransaction);
+            return Task.FromResult(actor.TenantId == tenantId && scope.TenantId == tenantId &&
+                scope.WorkspaceId == workspaceId && applicantUserIds.Count > 0);
+        }
+
         public Task<WorkspaceAdmissionAuthoritySnapshot?> ReadLockedAsync(AdmissionContext db,
             WorkspaceAdmissionActor actor, Guid requestedWorkspaceId, CancellationToken cancellationToken)
         {

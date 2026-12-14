@@ -2,6 +2,8 @@ using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.MembershipAdmission;
 using Coglatas.Domain.Enums;
+using Coglatas.Domain.MembershipAdmission;
+using Coglatas.Domain.Entities;
 using Coglatas.Infrastructure.Security;
 
 namespace Coglatas.Tests.MembershipAdmission;
@@ -100,6 +102,55 @@ public sealed class WorkspaceAdmissionAuthorizationTests
         fixture.Actor.SessionId = fixture.Facts.SessionId;
         fixture.Reader.BeforeReturn = () => fixture.Tenant.TenantId = Guid.NewGuid();
         Assert.False(await fixture.Policy.CanPrepareAsync(fixture.WorkspaceId, WorkspaceAdmissionOperation.Submit));
+    }
+
+    [Fact]
+    public void OwnApprovedReceiptRequiresCurrentActorSessionAndExactRequestIdentity()
+    {
+        var fixture = new Fixture();
+        var facts = fixture.Facts;
+        var actor = new WorkspaceAdmissionActor(facts.TenantId, facts.UserId, facts.SessionId);
+        var scope = new WorkspaceAdmissionScope(facts.TenantId, facts.WorkspaceId);
+        var now = new DateTimeOffset(2026, 12, 14, 0, 0, 0, TimeSpan.Zero);
+        var reviewer = Guid.NewGuid();
+        var link = WorkspaceAdmissionLink.Issue(Guid.NewGuid(), scope, reviewer, 1, now, now.AddDays(1));
+        var request = link.Submit(scope, Guid.NewGuid(), actor.UserId, 1, now);
+        Assert.True(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id, facts, request));
+        Assert.False(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id,
+            facts with { VerifiedIdentity = false }, request));
+
+        var memberFacts = facts with { VerifiedIdentity = false, WorkspaceMembershipStatus = MembershipStatus.Active,
+            WorkspaceRole = WorkspaceRole.Member };
+        Assert.False(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id, memberFacts, request));
+        request.Review(link, scope, reviewer, true, 1, 2, now);
+        Assert.True(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id, memberFacts, request));
+        Assert.False(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id,
+            memberFacts with { ActiveSession = false }, request));
+        Assert.False(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id, memberFacts, null));
+        Assert.False(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, Guid.NewGuid(), memberFacts, request));
+        var other = actor with { UserId = Guid.NewGuid() };
+        Assert.False(WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(other, scope.WorkspaceId, link.Id,
+            memberFacts with { UserId = other.UserId }, request));
+    }
+
+    [Fact]
+    public void AdmissionMembershipPolicyRequiresCanonicalGeneralAndNoExistingRelationship()
+    {
+        var tenant = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        var general = new Conversation
+        {
+            TenantId = tenant, WorkspaceId = workspace, Type = ConversationType.WorkspaceChannel,
+            DefaultKind = ConversationDefaultKind.WorkspaceGeneral, Visibility = ConversationVisibility.PublicWithinScope
+        };
+        Assert.True(WorkspaceAdmissionMembershipPolicy.AllowsCanonicalGeneral(tenant, workspace, general));
+        Assert.False(WorkspaceAdmissionMembershipPolicy.AllowsCanonicalGeneral(tenant, workspace, null));
+        Assert.False(WorkspaceAdmissionMembershipPolicy.AllowsCanonicalGeneral(Guid.NewGuid(), workspace, general));
+        general.IsArchived = true;
+        Assert.False(WorkspaceAdmissionMembershipPolicy.AllowsCanonicalGeneral(tenant, workspace, general));
+        Assert.True(WorkspaceAdmissionMembershipPolicy.AllowsNewRelationship(false, false));
+        Assert.False(WorkspaceAdmissionMembershipPolicy.AllowsNewRelationship(true, false));
+        Assert.False(WorkspaceAdmissionMembershipPolicy.AllowsNewRelationship(false, true));
     }
 
     private sealed class Fixture

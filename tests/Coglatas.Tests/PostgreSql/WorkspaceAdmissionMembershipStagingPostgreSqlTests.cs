@@ -407,6 +407,14 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             var historical = await firstQueries.ReadOwnAsync(issued.Token);
             Assert.NotNull(historical);
             Assert.Equal("approved", historical.Status);
+
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(fixture.ConnectionString))
+            {
+                var session = await db.Sessions.SingleAsync(row => row.UserId == fixture.Graph.Intents[0].ApplicantUserId);
+                session.RevokedAt = Now;
+                await db.SaveChangesAsync();
+            }
+            Assert.Null(await firstQueries.ReadOwnAsync(issued.Token));
         });
 
     [PostgreSqlFact]
@@ -432,6 +440,125 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             Assert.Null(await fixture.ManagerQueries.ListLinksAsync(fixture.Graph.WorkspaceId, 50));
             Assert.Null(await fixture.ManagerQueries.ListRequestsAsync(fixture.Graph.WorkspaceId, 50));
         });
+
+    [PostgreSqlFact]
+    public Task ConcurrentApprovalsOnDifferentLinksSerializeAtWorkspaceWriteFence() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var workspace = fixture.Graph.WorkspaceId;
+            var first = await fixture.ManagerCommands.IssueAsync(workspace, 1, 7);
+            var second = await fixture.ManagerCommands.IssueAsync(workspace, 1, 7);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            var one = await fixture.ApplicantCommands(0).SubmitAsync(first.Token);
+            var two = await fixture.ApplicantCommands(1).SubmitAsync(second.Token);
+            Assert.NotNull(one);
+            Assert.NotNull(two);
+
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await using var blocker = fixture.Factory.CreateDbContext();
+            await using var held = await blocker.Database.BeginTransactionAsync(deadline.Token);
+            await blocker.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM workspaces WHERE \"Id\" = {workspace} FOR UPDATE", deadline.Token);
+            var left = fixture.ManagerCommands.ReviewBatchAsync(workspace, true,
+                [new WorkspaceAdmissionReviewItem(first.LinkId, one.RequestId, 1, 2)], deadline.Token);
+            var right = fixture.ManagerCommands.ReviewBatchAsync(workspace, true,
+                [new WorkspaceAdmissionReviewItem(second.LinkId, two.RequestId, 1, 2)], deadline.Token);
+            var released = false;
+            try
+            {
+                await WaitForBlockedApprovalsAsync(fixture.ConnectionString, 2, deadline.Token);
+                await held.RollbackAsync(deadline.Token);
+                released = true;
+            }
+            finally
+            {
+                if (!released)
+                    await held.RollbackAsync(CancellationToken.None);
+                await Task.WhenAll(left, right);
+            }
+
+            Assert.True(await left);
+            Assert.True(await right);
+            await using var observer = fixture.Factory.CreateDbContext();
+            Assert.Equal(2, await observer.Set<WorkspaceAdmissionRequest>().CountAsync(
+                row => row.Status == WorkspaceAdmissionRequestStatus.Approved));
+            Assert.Equal(3, await observer.WorkspaceMembers.CountAsync());
+            Assert.Equal(2, await observer.ConversationMembers.CountAsync());
+            Assert.Equal(4, await observer.OutboxEvents.CountAsync());
+        });
+
+    [PostgreSqlFact]
+    public Task ApprovalWaitsForExistingInviteAccountLockBeforeTakingWorkspaceFence() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var workspace = fixture.Graph.WorkspaceId;
+            var applicant = fixture.Graph.Intents[0].ApplicantUserId;
+            var issued = await fixture.ManagerCommands.IssueAsync(workspace, 1, 7);
+            Assert.NotNull(issued);
+            var receipt = await fixture.ApplicantCommands(0).SubmitAsync(issued.Token);
+            Assert.NotNull(receipt);
+
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await using var incumbent = fixture.Factory.CreateDbContext();
+            await using var held = await incumbent.Database.BeginTransactionAsync(deadline.Token);
+            // Mirror the existing invite acceptance account and membership
+            // locks, then use the actual AppDbContext membership save fence.
+            await incumbent.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM users WHERE \"Id\" = {applicant} FOR NO KEY UPDATE", deadline.Token);
+            await incumbent.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM tenant_users WHERE \"TenantId\" = {fixture.Graph.TenantId} AND \"UserId\" = {applicant} FOR UPDATE",
+                deadline.Token);
+            var approval = fixture.ManagerCommands.ReviewBatchAsync(workspace, true,
+                [new WorkspaceAdmissionReviewItem(issued.LinkId, receipt.RequestId, 1, 2)], deadline.Token);
+            var committed = false;
+            try
+            {
+                await WaitForBlockedApprovalsAsync(fixture.ConnectionString, 1, deadline.Token);
+                incumbent.WorkspaceMembers.Add(new WorkspaceMember
+                {
+                    TenantId = fixture.Graph.TenantId, WorkspaceId = workspace, UserId = applicant,
+                    Role = WorkspaceRole.Member, Status = MembershipStatus.Active, JoinedAt = Now
+                });
+                await incumbent.SaveChangesAsync(deadline.Token);
+                await held.CommitAsync(deadline.Token);
+                committed = true;
+            }
+            finally
+            {
+                if (!committed)
+                    await held.RollbackAsync(CancellationToken.None);
+                await approval;
+            }
+
+            Assert.False(await approval);
+            await using var observer = fixture.Factory.CreateDbContext();
+            var request = await observer.Set<WorkspaceAdmissionRequest>().SingleAsync();
+            Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, request.Status);
+            Assert.Equal(1L, request.VersionNo);
+            Assert.Equal(1, await observer.WorkspaceMembers.CountAsync(row => row.UserId == applicant));
+            Assert.Empty(await observer.AuditLogs.ToListAsync());
+            Assert.Empty(await observer.OutboxEvents.ToListAsync());
+        });
+
+    private static async Task WaitForBlockedApprovalsAsync(string connectionString, int expected,
+        CancellationToken cancellationToken)
+    {
+        await using var observer = new NpgsqlConnection(connectionString);
+        await observer.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND cardinality(pg_blocking_pids(pid)) > 0
+            """, observer);
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) >= expected)
+                return;
+            await Task.Delay(25, cancellationToken);
+        }
+    }
 
     private static Task WithIntegratedAsync(Func<IntegratedFixture, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(

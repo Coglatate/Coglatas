@@ -1,4 +1,5 @@
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.MembershipAdmission;
 using Coglatas.Application.Realtime;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Entities;
@@ -80,30 +81,31 @@ public sealed class WorkspaceAdmissionMembershipStager(AppDbContext db, ICurrent
             return false;
 
         // Never reactivate or elevate an existing Workspace relationship.
-        if (await db.WorkspaceMembers.AsNoTracking().AnyAsync(member =>
-                member.TenantId == tenantId && member.WorkspaceId == workspaceId &&
-                applicantIds.Contains(member.UserId), cancellationToken) ||
-            db.ChangeTracker.Entries<WorkspaceMember>().Any(entry =>
-                entry.Entity.TenantId == tenantId && entry.Entity.WorkspaceId == workspaceId &&
-                applicantIds.Contains(entry.Entity.UserId)))
+        var existingWorkspace = await db.WorkspaceMembers.AsNoTracking().AnyAsync(member =>
+            member.TenantId == tenantId && member.WorkspaceId == workspaceId &&
+            applicantIds.Contains(member.UserId), cancellationToken);
+        var trackedWorkspace = db.ChangeTracker.Entries<WorkspaceMember>().Any(entry =>
+            entry.Entity.TenantId == tenantId && entry.Entity.WorkspaceId == workspaceId &&
+            applicantIds.Contains(entry.Entity.UserId));
+        if (!WorkspaceAdmissionMembershipPolicy.AllowsNewRelationship(existingWorkspace, trackedWorkspace))
             return false;
 
         var canonical = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(conversation =>
             conversation.TenantId == tenantId && conversation.WorkspaceId == workspaceId &&
             conversation.ProjectId == null && conversation.DefaultKind == ConversationDefaultKind.WorkspaceGeneral,
             cancellationToken);
-        if (canonical is null || canonical.Type != ConversationType.WorkspaceChannel ||
-            canonical.Visibility != ConversationVisibility.PublicWithinScope || canonical.IsArchived)
+        if (!WorkspaceAdmissionMembershipPolicy.AllowsCanonicalGeneral(tenantId, workspaceId, canonical))
             return false;
 
         // The general synchronizer can preserve historic explicit conversation
         // roles. Admission must not implicitly restore such an old relationship.
-        if (await db.ConversationMembers.AsNoTracking().AnyAsync(member =>
-                member.TenantId == tenantId && member.ConversationId == canonical.Id &&
-                applicantIds.Contains(member.UserId), cancellationToken) ||
-            db.ChangeTracker.Entries<ConversationMember>().Any(entry =>
-                entry.Entity.TenantId == tenantId && entry.Entity.ConversationId == canonical.Id &&
-                applicantIds.Contains(entry.Entity.UserId)))
+        var existingGeneral = await db.ConversationMembers.AsNoTracking().AnyAsync(member =>
+            member.TenantId == tenantId && member.ConversationId == canonical.Id &&
+            applicantIds.Contains(member.UserId), cancellationToken);
+        var trackedGeneral = db.ChangeTracker.Entries<ConversationMember>().Any(entry =>
+            entry.Entity.TenantId == tenantId && entry.Entity.ConversationId == canonical.Id &&
+            applicantIds.Contains(entry.Entity.UserId));
+        if (!WorkspaceAdmissionMembershipPolicy.AllowsNewRelationship(existingGeneral, trackedGeneral))
             return false;
 
         if (currentUser is not { IsAuthenticated: true } || currentUser.UserId != actorId ||

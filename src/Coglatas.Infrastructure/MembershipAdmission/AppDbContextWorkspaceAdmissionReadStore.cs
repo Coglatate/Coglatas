@@ -132,14 +132,9 @@ public sealed class AppDbContextWorkspaceAdmissionReadStore(IDbContextFactory<Ap
         var own = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().SingleOrDefaultAsync(row =>
             row.TenantId == scope.TenantId && row.WorkspaceId == scope.WorkspaceId &&
             row.LinkId == link.Id && row.ApplicantUserId == actor.UserId, cancellationToken);
-        var canSubmit = WorkspaceAdmissionAuthorityPolicy.Allows(actor, scope.WorkspaceId,
-            WorkspaceAdmissionOperation.Submit, facts);
-        // An existing active Member may read only their own approved receipt.
-        // Revoked verification, unrelated membership and invalid tokens must
-        // not reveal Workspace names or other applicants' information.
-        var ownApprovedMembership = own?.Status == WorkspaceAdmissionRequestStatus.Approved &&
-            facts.WorkspaceMembershipStatus == MembershipStatus.Active;
-        if (!canSubmit && !ownApprovedMembership)
+        // The Application policy distinguishes verified nonmembers from
+        // active members recovering their exact own approved receipt.
+        if (!WorkspaceAdmissionAuthorityPolicy.AllowsOwnReceipt(actor, scope.WorkspaceId, link.Id, facts, own))
             return null;
 
         var now = clock.UtcNow;

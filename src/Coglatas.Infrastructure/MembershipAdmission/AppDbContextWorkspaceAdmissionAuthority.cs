@@ -29,6 +29,49 @@ public interface IWorkspaceAdmissionVerifiedIdentitySource
 public sealed class AppDbContextWorkspaceAdmissionAuthority(IClock clock,
     IWorkspaceAdmissionVerifiedIdentitySource verifiedIdentity) : IWorkspaceAdmissionTransactionAuthority<AppDbContext>
 {
+    public async Task<bool> PrepareApprovalLocksAsync(AppDbContext db, WorkspaceAdmissionActor actor,
+        WorkspaceAdmissionScope scope, IReadOnlyList<Guid> applicantUserIds, CancellationToken cancellationToken)
+    {
+        if (!CanRead(db, scope.TenantId, scope.WorkspaceId, actor.UserId) ||
+            actor.TenantId != scope.TenantId || actor.SessionId == Guid.Empty ||
+            applicantUserIds.Count is < 1 or > WorkspaceAdmissionReviewBatch.MaximumItems ||
+            applicantUserIds.Any(id => id == Guid.Empty || id == actor.UserId))
+            return false;
+
+        // Cheap refusal before taking additional account locks. This is not
+        // authority: all facts are checked again after the required locks.
+        if (!await db.WorkspaceMembers.AsNoTracking().AnyAsync(row =>
+                row.TenantId == scope.TenantId && row.WorkspaceId == scope.WorkspaceId &&
+                row.UserId == actor.UserId && row.Status == MembershipStatus.Active &&
+                (row.Role == WorkspaceRole.Owner || row.Role == WorkspaceRole.Admin), cancellationToken))
+            return false;
+
+        var userIds = applicantUserIds.Append(actor.UserId).Distinct().ToArray();
+        // Existing invite acceptance locks the account before acquiring the
+        // Workspace save fence. Acquire every involved account first; never
+        // wait for an applicant account while holding the Workspace lock.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM tenants WHERE \"Id\" = {scope.TenantId} FOR SHARE", cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM users WHERE "Id" = ANY({userIds}) ORDER BY "Id" FOR SHARE
+            """, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM sessions WHERE \"Id\" = {actor.SessionId} AND \"UserId\" = {actor.UserId} FOR SHARE",
+            cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT 1 FROM tenant_users WHERE "TenantId" = {scope.TenantId} AND "UserId" = ANY({userIds})
+            ORDER BY "UserId", "Id" FOR SHARE
+            """, cancellationToken);
+
+        // AppDbContext.SaveChanges acquires this same FOR UPDATE fence for a
+        // WorkspaceMember mutation. Acquire it directly, not by upgrading a
+        // shared lock. Workspace-member row checks follow the write fence.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM workspaces WHERE \"TenantId\" = {scope.TenantId} AND \"Id\" = {scope.WorkspaceId} FOR UPDATE",
+            cancellationToken);
+        return db.ActiveTenantId == scope.TenantId;
+    }
+
     public async Task<WorkspaceAdmissionAuthoritySnapshot?> ReadLockedAsync(AppDbContext db,
         WorkspaceAdmissionActor actor, Guid workspaceId, CancellationToken cancellationToken)
     {

@@ -124,6 +124,7 @@ public sealed class WorkspaceAdmissionSchemaBoundaryPostgreSqlTests
                         await SetTenantAsync(connection, transaction, alpha.TenantId);
                         foreach (var table in Tables)
                             Assert.Equal(1L, await CountAsync(connection, transaction, table));
+                        await AssertVisibleCredentialAsync(connection, transaction, alpha.TenantId, alphaLink);
                         Assert.Equal(0, await ExecuteAsync(connection, transaction, """
                             UPDATE workspace_admission_links SET "VersionNo"=2 WHERE "Id"=@id
                             """, ("id", betaLink)));
@@ -149,6 +150,7 @@ public sealed class WorkspaceAdmissionSchemaBoundaryPostgreSqlTests
                         Assert.Equal(2L, await CountAsync(connection, transaction, "workspace_admission_links"));
                         Assert.Equal(1L, await CountAsync(connection, transaction, "workspace_admission_requests"));
                         Assert.Equal(1L, await CountAsync(connection, transaction, "workspace_admission_credentials"));
+                        await AssertVisibleCredentialAsync(connection, transaction, beta.TenantId, betaLink);
                         Assert.Equal(1, await InsertRequestAsync(connection, transaction, beta, betaUnused, Guid.NewGuid()));
                         Assert.Equal(1, await InsertCredentialAsync(connection, transaction, beta, betaUnused, new string('C', 64)));
                         await transaction.RollbackAsync();
@@ -250,6 +252,19 @@ public sealed class WorkspaceAdmissionSchemaBoundaryPostgreSqlTests
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
         Assert.Contains("row-level security policy", error.MessageText, StringComparison.Ordinal);
         await transaction.RollbackAsync();
+    }
+
+    private static async Task AssertVisibleCredentialAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        Guid tenantId, Guid linkId)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT "TenantId", "LinkId" FROM workspace_admission_credentials
+            """, connection, transaction);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(tenantId, reader.GetGuid(0));
+        Assert.Equal(linkId, reader.GetGuid(1));
+        Assert.False(await reader.ReadAsync());
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId)

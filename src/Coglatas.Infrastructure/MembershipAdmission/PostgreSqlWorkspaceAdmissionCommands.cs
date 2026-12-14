@@ -39,6 +39,14 @@ public sealed record WorkspaceAdmissionApplicantSnapshot(Guid TenantId, Guid Wor
 /// </summary>
 public interface IWorkspaceAdmissionTransactionAuthority<in TContext> where TContext : DbContext
 {
+    /// <summary>
+    /// Before an approval takes any shared Workspace lock, acquire all
+    /// involved identity locks and the existing exclusive Workspace write fence.
+    /// The caller still reads and checks current facts afterwards.
+    /// </summary>
+    Task<bool> PrepareApprovalLocksAsync(TContext db, WorkspaceAdmissionActor actor,
+        WorkspaceAdmissionScope scope, IReadOnlyList<Guid> applicantUserIds, CancellationToken cancellationToken);
+
     Task<WorkspaceAdmissionAuthoritySnapshot?> ReadLockedAsync(TContext db, WorkspaceAdmissionActor actor,
         Guid workspaceId, CancellationToken cancellationToken);
 
@@ -199,10 +207,8 @@ public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
             links.Add(linkId, link);
         }
 
-        var facts = await authority.ReadLockedAsync(db, actor, workspaceId, cancellationToken);
-        if (!WorkspaceAdmissionAuthorityPolicy.Allows(actor, workspaceId, WorkspaceAdmissionOperation.Review, facts))
-            return false;
-
+        // Resolve only the scoped rows needed to identify all participants
+        // under the existing link locks. No data is returned before authority.
         var requests = new List<(WorkspaceAdmissionReviewItem Item, WorkspaceAdmissionRequest Request)>(items.Count);
         foreach (var item in items)
         {
@@ -215,20 +221,24 @@ public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
             requests.Add((item, request));
         }
 
+        var applicantIds = requests.Select(row => row.Request.ApplicantUserId).Distinct().Order().ToArray();
+        if (approve && (applicantIds.Length != requests.Count ||
+            !await authority.PrepareApprovalLocksAsync(db, actor, scope, applicantIds, cancellationToken)))
+            return false;
+
+        var facts = await authority.ReadLockedAsync(db, actor, workspaceId, cancellationToken);
+        if (!WorkspaceAdmissionAuthorityPolicy.Allows(actor, workspaceId, WorkspaceAdmissionOperation.Review, facts))
+            return false;
+
         if (approve)
         {
-            foreach (var applicantId in requests.Select(row => row.Request.ApplicantUserId).Distinct().Order())
+            foreach (var applicantId in applicantIds)
             {
                 var applicant = await authority.ReadApplicantLockedAsync(db, scope, applicantId, cancellationToken);
                 if (applicant is null || !applicant.AllowsApproval(scope, applicantId))
                     return false;
             }
         }
-
-        // An approval cannot create two memberships for the same applicant,
-        // including distinct requests created under different links.
-        if (approve && requests.Select(row => row.Request.ApplicantUserId).Distinct().Count() != requests.Count)
-            return false;
 
         // Capture time only after the required locks and reads. No changes
         // are saved if any item fails. Context disposal drops staged state.

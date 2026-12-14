@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Domain.Enums;
+using Coglatas.Domain.MembershipAdmission;
 
 namespace Coglatas.Application.MembershipAdmission;
 
@@ -59,6 +60,26 @@ public static class WorkspaceAdmissionAuthorityPolicy
             ActiveWorkspace: true, ActiveTenantIdentity: true } &&
         facts.TenantId == actor.TenantId && facts.WorkspaceId == workspaceId &&
         facts.UserId == actor.UserId && facts.SessionId == actor.SessionId;
+
+    /// <summary>
+    /// Verified nonmembers may read their own request or current eligibility.
+    /// An active member may recover only their exact own approved receipt.
+    /// Both cases still require current account, session and scoped identity.
+    /// </summary>
+    public static bool AllowsOwnReceipt(WorkspaceAdmissionActor actor, Guid workspaceId, Guid linkId,
+        WorkspaceAdmissionAuthoritySnapshot? facts, WorkspaceAdmissionRequest? own)
+    {
+        if (linkId == Guid.Empty || !HasCurrentIdentity(actor, workspaceId, facts))
+            return false;
+
+        if (own is not null && (own.TenantId != actor.TenantId || own.WorkspaceId != workspaceId ||
+            own.LinkId != linkId || own.ApplicantUserId != actor.UserId))
+            return false;
+
+        return Allows(actor, workspaceId, WorkspaceAdmissionOperation.Submit, facts) ||
+            (own?.Status == WorkspaceAdmissionRequestStatus.Approved &&
+             facts.WorkspaceMembershipStatus == MembershipStatus.Active);
+    }
 
     public static bool Allows(WorkspaceAdmissionActor actor, Guid workspaceId,
         WorkspaceAdmissionOperation operation, WorkspaceAdmissionAuthoritySnapshot? facts)
