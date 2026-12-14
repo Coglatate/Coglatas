@@ -2194,6 +2194,11 @@ test('issues and revokes Workspace survey access through Tenant grant administra
   const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
   expect(workspace.name).toBe(workspaceName);
   await expect(page.getByTestId('workspace-selection-status')).toHaveText(workspaceName);
+  await expect.poll(async () => {
+    const status = await page.request.get('/internal/browser-smoke/authorization-outbox');
+    expect(status.status()).toBe(200);
+    return (await status.json() as { isSettled: boolean }).isSettled;
+  }, { timeout: 25_000 }).toBe(true);
 
   const catalogueUrl = `/app/workspaces/${workspace.id}/survey-forms`;
   const cataloguePath = `${core}/workspaces/${workspace.id}/survey-forms`;
@@ -2205,6 +2210,7 @@ test('issues and revokes Workspace survey access through Tenant grant administra
   }
   checkpoint('workspace-grant-initial-denial');
   await expectCatalogue(404);
+  await page.bringToFront();
 
   async function openGrantAdministration() {
     await page.goto('/app/account');
