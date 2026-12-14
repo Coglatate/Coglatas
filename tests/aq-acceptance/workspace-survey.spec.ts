@@ -228,18 +228,39 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     const responses = page.getByRole('region', { name: '回答', exact: true });
     await expect(responses.getByRole('status').filter({ hasText: /^全 1 件中 1 件の回答$/u })).toBeVisible();
     await responses.getByRole('button', { name: '回答を見る', exact: true }).click();
-    await expect(responses.getByRole('region', { name: '回答の詳細' })).toContainText('Robotics');
+    const responseDetails = responses.getByRole('region', { name: '回答の詳細' });
+    await expect(responseDetails).toContainText('Robotics');
+    const metadata = responseDetails.locator('.response-metadata');
+    await expect(metadata.locator('dt')).toHaveText(['回答 ID', '回答日時', '設問の版', '状態']);
+    await expect(metadata.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/u);
 
     await page.getByRole('button', { name: '集計', exact: true }).click();
     await expect(page).toHaveURL(editorUrl + '?view=analytics');
     const analytics = page.getByRole('region', { name: '集計', exact: true });
     await expect(analytics.getByText('1 件の回答', { exact: true })).toBeVisible();
     await expect(analytics.getByRole('region', { name: '日別の回答数（UTC）' })).toContainText('1');
+
+    checkpoint('view-date-filtered-results');
+    await analytics.getByLabel('回答日（開始）', { exact: true }).fill('2099-01-01');
+    const filteredSummary = page.waitForResponse(response => {
+      const endpoint = new URL(response.url());
+      return response.request().method() === 'GET' &&
+        endpoint.pathname === formPath + '/workspace-publication/summary' && endpoint.searchParams.has('submittedFrom');
+    });
+    await analytics.getByRole('button', { name: '絞り込む', exact: true }).click();
+    const filtered = await filteredSummary;
+    expect(await read(filtered, 200)).toMatchObject({ responses: 0, canExportAggregate: true });
+    const publicationId = new URL(filtered.url()).searchParams.get('versionId');
+    expect(publicationId).toMatch(/^[a-f\d-]{36}$/iu);
+    await expect(analytics.getByText('日付の絞り込みは集計にのみ適用されます。', { exact: false })).toBeVisible();
+
     checkpoint('request-export');
     const exportPath = formPath + '/workspace-publication/exports';
     const preparing = responseFor(page, 'POST', exportPath);
     await analytics.getByRole('button', { name: 'CSVを準備', exact: true }).click();
-    const { exportRequestId } = await read<{ exportRequestId: string }>(await preparing, 202);
+    const preparedExport = await preparing;
+    expect([...new URL(preparedExport.url()).searchParams]).toEqual([['versionId', publicationId]]);
+    const { exportRequestId } = await read<{ exportRequestId: string }>(preparedExport, 202);
     checkpoint('generate-export');
     const requestPath = exportPath + '/' + exportRequestId;
     const running = responseFor(page, 'POST', requestPath + '/retry');
