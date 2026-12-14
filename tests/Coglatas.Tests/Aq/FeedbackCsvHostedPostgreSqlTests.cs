@@ -336,11 +336,9 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
         using var bootstrap = await client.GetAsync("/api/security/csrf-token");
         bootstrap.EnsureSuccessStatusCode();
         var token = Assert.IsType<CsrfTokenResponse>(await bootstrap.Content.ReadFromJsonAsync<CsrfTokenResponse>());
-        using var archive = new HttpRequestMessage(HttpMethod.Patch, lifecycle)
-        {
-            Headers = { { SecurityOptions.CsrfHeaderName, token.Token } },
-            Content = JsonContent.Create(new { state = "archived", expectedRevision = reviewed.GetProperty("revision").GetString() })
-        };
+        using var archive = new HttpRequestMessage(HttpMethod.Patch, lifecycle);
+        archive.Headers.Add(SecurityOptions.CsrfHeaderName, token.Token);
+        archive.Content = JsonContent.Create(new { state = "archived", expectedRevision = reviewed.GetProperty("revision").GetString() });
         using var archived = await client.SendAsync(archive);
         Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
     }
