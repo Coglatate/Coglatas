@@ -38,15 +38,17 @@ public sealed class PresentationFeedbackController(SurveyFeedbackService feedbac
     [HttpGet("events/{id:guid}/feedback-summary")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackComparison>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
-    public async Task<IActionResult> GetComparison(Guid id, string? comparisonRef, CancellationToken cancellationToken) =>
-        ToResponse(await comparison.CompareAsync(id, comparisonRef, cancellationToken));
+    public async Task<IActionResult> GetComparison(Guid id, string? comparisonRef, long? policyVersion,
+        CancellationToken cancellationToken) =>
+        ToResponse(await comparison.CompareAsync(id, QueryFilter(comparisonRef, nameof(comparisonRef)),
+            cancellationToken, policyVersion));
 
     [HttpGet("presentations/{id:guid}/feedback-summary")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackSummary>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
     public async Task<IActionResult> GetSummary(Guid id, string? fieldKey, string? versionRef, CancellationToken cancellationToken) =>
-        ToResponse(await feedback.SummaryAsync(id, fieldKey, QueryVersionRef(versionRef), cancellationToken));
+        ToResponse(await feedback.SummaryAsync(id, fieldKey, QueryFilter(versionRef, nameof(versionRef)), cancellationToken));
 
     [HttpGet("presentations/{id:guid}/feedback")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackPage<FeedbackRow>>>(StatusCodes.Status200OK, "application/json")]
@@ -55,9 +57,9 @@ public sealed class PresentationFeedbackController(SurveyFeedbackService feedbac
     public async Task<IActionResult> GetFeedback(Guid id, string? cursor, int pageSize = 25,
         string? fieldKey = null, string? visibility = null, string? versionRef = null,
         CancellationToken cancellationToken = default) =>
-        ToResponse(await feedback.FeedbackAsync(id, cursor, pageSize, fieldKey, visibility, QueryVersionRef(versionRef), cancellationToken));
+        ToResponse(await feedback.FeedbackAsync(id, cursor, pageSize, fieldKey, visibility, QueryFilter(versionRef, nameof(versionRef)), cancellationToken));
 
     // An explicit empty filter must not be treated as an unfiltered read.
-    private string? QueryVersionRef(string? versionRef) =>
-        versionRef ?? (Request.Query.ContainsKey(nameof(versionRef)) ? string.Empty : null);
+    private string? QueryFilter(string? value, string name) =>
+        value ?? (Request.Query.ContainsKey(name) ? string.Empty : null);
 }
