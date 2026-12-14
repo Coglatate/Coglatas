@@ -501,7 +501,11 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
     .toHaveAttribute('href', '/app/aq/feedback/' + first);
 
   await page.getByRole('searchbox', { name: '発表名または会場' }).fill('Updated Hall');
-  const searching = observe(page, 'GET', presentations);
+  const searching = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname === presentations &&
+      url.searchParams.get('search') === 'Updated Hall';
+  }, { timeout: 25_000 });
   await page.getByRole('button', { name: '検索', exact: true }).click();
   const searched = await searching;
   expect(searched.status()).toBe(200);
@@ -1660,7 +1664,12 @@ test('publishes an Event Survey, exports its results and closes reception throug
 
     const feedbackUrl = `/app/aq/feedback/${presentation.id}`;
     const feedbackPath = `${core}/presentations/${presentation.id}`;
+    const capacityRead = observe(page, 'GET', eventPath + '/survey-capacity-health');
     await page.getByRole('navigation', { name: '発表イベントのナビゲーション' }).getByRole('link', { name: '分析', exact: true }).click();
+    expect(await readData(await capacityRead, 200)).toMatchObject({ cumulativeAcceptedCount: '1', capacityTotalsAgree: true });
+    const capacity = page.getByRole('region', { name: 'イベントの回答受付枠', exact: true });
+    await expect(capacity.getByText('累計受付件数', { exact: true })).toBeVisible();
+    await expect(capacity.getByText('1', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'イベント分析', exact: true })).toBeVisible();
     const analyticsRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);

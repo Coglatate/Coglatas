@@ -75,3 +75,30 @@
 .aq-analytics-results .aq-feedback-summary-list {
   margin-block-start: .75rem;
 }
+
+.aq-analytics-capacity {
+  margin-block: 1rem;
+}
+
+.aq-analytics-capacity h2 {
+  margin-block: 0 .75rem;
+}
+
+.aq-analytics-capacity dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .5rem 1rem;
+  margin-block: 0;
+}
+
+.aq-analytics-capacity dt {
+  color: var(--coglatas-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.aq-analytics-capacity dd {
+  margin-inline-start: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

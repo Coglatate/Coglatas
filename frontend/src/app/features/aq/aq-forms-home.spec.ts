@@ -264,6 +264,30 @@ describe('AQ Forms home', () => {
     expect(storage.setItem).toHaveBeenCalledWith('coglatas.aq.forms.layout', 'cards');
   });
 
+  it('discovers archived forms separately and opens their read-only history', () => {
+    const archived = { ...form, id: 'archived-form', title: 'Archived study', state: 'archived', versionNo: 2,
+      canReadHistory: true };
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(of({ items: [archived], nextCursor: 'archived-next' }))
+      .mockReturnValueOnce(of({ items: [] }));
+    const { fixture, root, read } = render(api);
+    const filter = root.querySelector<HTMLSelectElement>('select:has(option[value=archived])')!;
+    filter.value = 'archived';
+    filter.dispatchEvent(new Event('change'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { state: 'archived' });
+    expect(root.querySelector('.forms-item h3')?.textContent?.trim()).toBe('Archived study');
+    expect(root.querySelector('.forms-item a')).toBeNull();
+    expect(root.querySelector('.forms-item .forms-state')?.textContent?.trim()).toBe('Archived');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Form history · Archived study"]')!.click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('forms/archived-form/history', {});
+    expect(root.textContent).toContain('No entries in this history.');
+  });
+
   it('requests the recently edited order and renders recorded edit and creation times separately', () => {
     const createdAtUtc = '2026-12-10T10:00:00Z';
     const lastEditedAtUtc = '2026-12-11T10:00:00Z';
