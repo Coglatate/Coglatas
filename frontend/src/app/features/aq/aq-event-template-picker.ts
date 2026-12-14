@@ -1,12 +1,14 @@
 import { Component, computed, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Observable } from 'rxjs';
+import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqApi, aqSegment, Page, SurveyField } from './aq-api';
 
 type Scope = 'personal' | 'workspace' | 'tenant';
+type Library = Scope | 'all';
 interface Template { id: string; title: string; scope: Scope }
 interface Version { id: string; title: string; versionNo: number }
 interface Preview extends Version { fields: SurveyField[] }
@@ -14,6 +16,7 @@ export interface AqEventTemplateChoice { templateId: string; templateVersionId: 
 
 const labels = {
   en: {
+    library: 'Template library scope', all: 'All libraries',
     search: 'Search template titles', searchAction: 'Search templates',
     template: 'Library template', version: 'Published template version', choose: 'Select a template',
     chooseVersion: 'Select a version', more: 'Load more templates', moreVersions: 'Load more versions',
@@ -22,6 +25,7 @@ const labels = {
     scopes: { personal: 'Personal', workspace: 'Workspace', tenant: 'Tenant' },
   },
   ja: {
+    library: 'ライブラリの範囲', all: 'すべてのライブラリ',
     search: 'テンプレート名を検索', searchAction: 'テンプレートを検索',
     template: 'ライブラリのテンプレート', version: 'テンプレートの公開版', choose: 'テンプレートを選択',
     chooseVersion: '版を選択', more: 'さらにテンプレートを表示', moreVersions: 'さらに版を表示',
@@ -59,6 +63,16 @@ const labels = {
     }
   `],
   template: `
+    <label>{{ text().library }}
+      <select [disabled]="disabled()" (change)="selectLibrary($any($event.target).value)">
+        <option value="all" [selected]="library() === 'all'">{{ text().all }}</option>
+        @for (scope of scopes; track scope) {
+          <option [value]="scope" [disabled]="!scopeIds()[scope]" [selected]="library() === scope">
+            {{ text().scopes[scope] }}
+          </option>
+        }
+      </select>
+    </label>
     <div class="search">
       <label>{{ text().search }}
         <input #query type="search" maxlength="100" [disabled]="disabled()"
@@ -117,6 +131,18 @@ export class AqEventTemplatePicker {
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
   private readonly i18n = inject(I18nService);
+  private readonly auth = inject(AuthSessionFacade);
+  protected readonly scopes = ['personal', 'workspace', 'tenant'] as const;
+  protected readonly library = signal<Library>('all');
+  protected readonly scopeIds = computed(() => {
+    const tenant = this.auth.currentTenant();
+    return {
+      all: this.workspaceId(),
+      workspace: this.workspaceId(),
+      personal: this.auth.currentUser()?.userId,
+      tenant: tenant?.isAvailable && !tenant.isPlatformScope ? tenant.tenantId : undefined,
+    };
+  });
   protected readonly text = computed(() => labels[this.i18n.locale()]);
   protected readonly templates = signal<Page<Template> | null>(null);
   protected readonly versions = signal<Page<Version> | null>(null);
@@ -141,9 +167,15 @@ export class AqEventTemplatePicker {
       this.retryRead = () => this.loadTemplates();
     }));
     effect(() => {
-      this.workspaceId();
+      this.scopeIds();
       untracked(() => this.loadTemplates());
     });
+  }
+
+  protected selectLibrary(library: Library): void {
+    if (!this.scopeIds()[library]) return;
+    this.library.set(library);
+    this.loadTemplates();
   }
 
   protected search(query: string): void {
@@ -157,8 +189,11 @@ export class AqEventTemplatePicker {
       this.templates.set(null);
       this.resetVersions();
     }
+    const scopeType = this.library();
+    const scopeId = this.scopeIds()[scopeType];
+    if (!scopeId) return;
     this.read(this.api.read<Page<Template>>('survey-templates', {
-      scopeType: 'all', scopeId: this.workspaceId(),
+      scopeType, scopeId,
       ...(this.query ? { search: this.query } : {}), ...(cursor ? { cursor } : {}),
     }), page => this.templates.set(append(page, cursor, this.templates())));
   }
