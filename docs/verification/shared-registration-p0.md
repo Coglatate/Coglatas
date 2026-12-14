@@ -222,3 +222,19 @@ rejects all invalid boundary writes under the named constraint, and checks persi
 state after rejection. The exact logical restore and native acceptance still must
 pass; the raw internal trigger observation must also remain covered by the existing
 portable catalog oracle. This candidate does not establish recovery qualification.
+
+
+## Portable trigger mismatch after the capacity migration
+
+The exact integration logical run 49313799340 and component run 49313751686
+both confirm exact schema equality and zero changed CHECK definitions after
+#3150. Rows, sequences and database authority also remain equal. Only the
+portable catalog still differs; raw internal-trigger definition counters are
+not enough to establish which logical field differs. Compare the already
+validated private portable projections with bounded category, changed trigger
+field, and firing-group counters. Separate changed membership from reordering
+of generated RI-only and mixed/exact-name groups. Neither identifiers nor
+expressions nor firing order contents are published. This is diagnostic only:
+exact portable catalog acceptance, trigger identity checks and firing order
+comparison are unchanged. A fresh native receipt is required before changing
+the restore plan or schema further.
