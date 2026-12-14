@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideArrowLeft, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig } from '@lucide/angular';
@@ -88,6 +88,7 @@ export class AqSurveyCreation {
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly heading = viewChild<ElementRef<HTMLHeadingElement>>('heading');
   private readonly params = toSignal(this.route.paramMap);
   private readonly queryParams = toSignal(this.route.queryParamMap);
   protected readonly i18n = inject(I18nService);
@@ -157,6 +158,7 @@ export class AqSurveyCreation {
   private previousDraftIdentity: string | null = null;
 
   constructor() {
+    afterNextRender(() => this.heading()?.nativeElement.focus());
     effect(() => {
       const scope = this.scope();
       const draftIdentity = this.draftIdentity();

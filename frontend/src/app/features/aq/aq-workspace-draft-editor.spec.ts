@@ -108,6 +108,41 @@ describe('Workspace survey draft editor', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
+  it('moves focus through the grouped outline without changing the current card or native button keys', () => {
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const rating = { ...field, fieldKey: 'rating', label: 'Rate your experience', constraints: { section } };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, rating), sections: [section] }));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const outline = root.querySelector('nav[aria-label="Form outline"]')!;
+    const entries = [...outline.querySelectorAll<HTMLButtonElement>('button')];
+    const key = (entry: HTMLButtonElement, name: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options });
+      entry.dispatchEvent(event);
+      return event;
+    };
+
+    entries[0].click();
+    fixture.detectChanges();
+    expect(entries[0].getAttribute('aria-current')).toBe('true');
+    entries[0].focus();
+    expect(key(entries[0], 'End').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[2]);
+    expect(key(entries[2], 'ArrowUp').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[1]);
+    expect(key(entries[1], 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[2]);
+    expect(key(entries[2], 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[2]);
+    expect(key(entries[2], 'Home').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[0]);
+    for (const name of ['Tab', 'Enter', ' ']) expect(key(entries[0], name).defaultPrevented).toBe(false);
+    expect(key(entries[0], 'ArrowDown', { altKey: true }).defaultPrevented).toBe(false);
+    expect(entries[0].getAttribute('aria-current')).toBe('true');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('edits the selected question in the inspector and retains that draft across editor views', () => {
     vi.useFakeTimers();
     const section = { sectionKey: 'experience', label: 'Experience' };

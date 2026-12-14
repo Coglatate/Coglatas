@@ -61,6 +61,19 @@ function render(read = vi.fn().mockReturnValue(access), command = vi.fn(), fragm
 }
 
 describe('AQ survey creation', () => {
+  it('focuses the route heading once without recapturing focus on authorization refresh', async () => {
+    const { authorizationRevision, fixture, root } = render();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(root.querySelector('h1'));
+
+    const back = root.querySelector<HTMLAnchorElement>('.back')!;
+    back.focus();
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(back);
+  });
+
   it('waits for initial authorization synchronization before showing editable inputs', () => {
     const { authorizationRevision, initialSynchronizationSettled, fixture, root } = render();
     initialSynchronizationSettled.set(false);
