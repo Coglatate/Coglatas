@@ -171,8 +171,17 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 
     [HttpGet("forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
-        Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct));
+    public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null,
+        int pageSize = 25, string? state = null) => Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct, state));
+
+    [HttpPatch("events/{eventId:guid}/forms/{formId:guid}/lifecycle")]
+    [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ChangeProjectFormLifecycle(Guid eventId, Guid formId,
+        AqChangeProjectFormLifecycleRequest request, CancellationToken ct) =>
+        Respond(await service.ChangeProjectFormLifecycleAsync(eventId, formId, request, ct));
 
     [HttpGet("projects/aq-event-creation-access")]
     [ProducesResponseType<ApiSuccessEnvelope<AqProjectEventCreationAccess>>(StatusCodes.Status200OK, "application/json")]

@@ -103,6 +103,15 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
         Status = archive ? FormStatus.Archived : FormStatus.Draft;
     }
 
+    public void SetProjectSurveyArchived(bool archive)
+    {
+        if (ProjectId is null || Purpose != FormPurpose.Survey || IsDeleted ||
+            Status != (archive ? FormStatus.Draft : FormStatus.Archived))
+            throw new InvalidOperationException("Only a Project Survey can transition to or from archives.");
+
+        Status = archive ? FormStatus.Archived : FormStatus.Draft;
+    }
+
     public void AdvancePublicationVersion(long expectedVersionNo)
     {
         if (IsDeleted || Status == FormStatus.Archived)

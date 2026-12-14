@@ -94,13 +94,45 @@ describe('AqManagement workspace navigation', () => {
           },
           registerProtectedStateClearer: (owner: string, callback: (reason?: ProtectedStateClearReason) => void) => {
             if (owner.startsWith('aq-selected-qr')) clearSelectedQr = callback;
-            else if (!owner.startsWith('aq-reception-notice') && !owner.startsWith('event-lifecycle')) clearReportCount = callback;
+            else if (!owner.startsWith('aq-reception-notice') && !owner.startsWith('event-lifecycle') &&
+              !owner.startsWith('aq-project-form-lifecycle')) clearReportCount = callback;
             return () => {};
           },
           initialSynchronizationSettled: signal(false),
           durableEvents$: EMPTY,
         } },
       ],
+    });
+  });
+
+  it('discovers a Project Survey archive and confirms restoration with its catalogue revision', async () => {
+    read.mockImplementation((path, params) => {
+      if (path === 'forms' && params?.['state'] === 'archived') {
+        return of({ items: [{ id: 'archived', title: 'Research form', lifecycleRevision: 'archived-rev' }] });
+      }
+      return readDefault(path);
+    });
+    command.mockReturnValue(of(true));
+    TestBed.inject(I18nService).setLocale('en');
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Presentation Event' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const control = harness.routeNativeElement!.querySelector('app-aq-project-form-lifecycle')!;
+    const details = control.querySelector('details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith('forms', { eventId: 'event', state: 'archived' });
+    expect(details.textContent).toContain('Research form');
+    const restore = Array.from(details.querySelectorAll('button')).find(button => button.textContent?.includes('Restore Survey'))!;
+    restore.click();
+    harness.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    const confirm = Array.from(control.querySelectorAll('button'))
+      .find(button => button.getAttribute('aria-describedby') === 'aq-project-form-lifecycle-confirm')!;
+    confirm.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('PATCH', 'events/event/forms/archived/lifecycle', {
+      state: 'active', expectedRevision: 'archived-rev',
     });
   });
 

@@ -150,6 +150,73 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task ProjectSurveyArchiveAndRestoreClosesDistributionAndPreservesHistory() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            using (var accepted = await SubmitAsync(guest, survey.TargetCode, "project-form-archive", Payload(survey)))
+                await ReadMinimalReceiptAsync(accepted);
+            var before = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var target = await db.Set<SurveyTarget>().AsNoTracking().SingleAsync(row => row.Id == survey.TargetId);
+            var formId = target.FormDefinitionId;
+            var list = $"/api/v1/core/forms?eventId={activity.Id:D}";
+            var lifecycle = $"/api/v1/core/events/{activity.Id:D}/forms/{formId:D}/lifecycle";
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+
+            using var active = await GetDataAsync(host.Client, list);
+            var row = Assert.Single(active.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            var reviewed = row.GetProperty("lifecycleRevision").GetString();
+            using (var result = await PatchAsync(host.Client, lifecycle, new { state = "archived", expectedRevision = reviewed }))
+                Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            using (var result = await GetDataAsync(host.Client, list))
+                Assert.Empty(result.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            using (var denied = await guest.GetAsync(SurveyRoute + survey.TargetCode))
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+
+            var closedCampaign = await db.Set<SurveyCampaign>().AsNoTracking().SingleAsync(item => item.Id == target.CampaignId);
+            Assert.False(closedCampaign.IsEnabled);
+            Assert.False(closedCampaign.IsPublished);
+            var oldCode = await db.Set<SurveyPublicCode>().AsNoTracking().SingleAsync(item => item.SurveyTargetId == survey.TargetId);
+            Assert.NotNull(oldCode.RevokedAtUtc);
+            Assert.Null(oldCode.ProtectedReprintValue);
+
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}/lifecycle";
+            using (var eventState = await GetDataAsync(host.Client, eventRoute))
+            using (var archivedEvent = await PatchAsync(host.Client, eventRoute, new
+            {
+                state = "archived",
+                expectedRevision = eventState.RootElement.GetProperty("data").GetProperty("revision").GetString()
+            }))
+                Assert.Equal(HttpStatusCode.OK, archivedEvent.StatusCode);
+
+            using var archives = await GetDataAsync(host.Client, list + "&state=archived");
+            var archived = Assert.Single(archives.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            Assert.Equal(formId, archived.GetProperty("id").GetGuid());
+            Assert.Equal("archived", archived.GetProperty("state").GetString());
+            using (var history = await GetDataAsync(host.Client, $"/api/v1/core/forms/{formId:D}/history"))
+                Assert.Contains(history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray(),
+                    entry => entry.GetProperty("kind").GetString() == "form-archived");
+
+            using (var stale = await PatchAsync(host.Client, lifecycle, new { state = "active", expectedRevision = reviewed }))
+                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            using (var result = await PatchAsync(host.Client, lifecycle,
+                new { state = "active", expectedRevision = archived.GetProperty("lifecycleRevision").GetString() }))
+                Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            using (var denied = await guest.GetAsync(SurveyRoute + survey.TargetCode))
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+            Assert.Equal(before, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(item => item.Id == target.CampaignId);
+            Assert.False(campaign.IsEnabled);
+            Assert.False(campaign.IsPublished);
+            var code = await db.Set<SurveyPublicCode>().SingleAsync(item => item.SurveyTargetId == survey.TargetId);
+            Assert.NotNull(code.RevokedAtUtc);
+            Assert.Null(code.ProtectedReprintValue);
+        });
+
+    [PostgreSqlFact]
     public Task ArchivedFormBlocksExistingEventDistributionWhilePreservingResponses() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

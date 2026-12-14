@@ -23,7 +23,7 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<bool>("Select a form lifecycle action and supply the reviewed revision.");
 
             var archive = request.State == "archived";
-            if (!string.Equals(WorkspaceFormLifecycleRevision(form), request.ExpectedRevision, StringComparison.Ordinal) ||
+            if (!string.Equals(FormLifecycleRevision(form), request.ExpectedRevision, StringComparison.Ordinal) ||
                 form.Status != (archive ? FormStatus.Draft : FormStatus.Archived))
                 return Conflict<bool>("Reload the form catalogue before changing the lifecycle.");
 
@@ -41,6 +41,6 @@ public sealed partial class AqSurveyManagementService
             return Success(true);
         }, cancellationToken);
 
-    private static string WorkspaceFormLifecycleRevision(FormDefinition form) =>
+    private static string FormLifecycleRevision(FormDefinition form) =>
         string.Create(CultureInfo.InvariantCulture, $"{form.VersionNo}:{(int)form.Status}:{(form.UpdatedAt ?? form.CreatedAt).UtcTicks}");
 }
