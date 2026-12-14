@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Enums;
 
@@ -10,7 +11,11 @@ public sealed record AqEventCapacityCounters(bool IsTarget, long ScopeCount, lon
 public sealed record AqCapacityHealth(long ScopeCount, long UnreconciledCount, long ExhaustedCount);
 
 public sealed record AqEventCapacityHealth(bool Archived, string? CumulativeAcceptedCount, bool? CapacityTotalsAgree,
-    AqCapacityHealth Campaigns, AqCapacityHealth Targets);
+    AqCapacityHealth Campaigns, AqCapacityHealth Targets,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqEventFeedbackCounts? Feedback = null);
+
+public sealed record AqEventFeedbackCounts(string Responses, string RespondingPresentations, bool Partial);
+public sealed record AqEventFeedbackCountSnapshot(long Responses, long RespondingPresentations, bool Partial);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -21,6 +26,11 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqEventCapacityHealth>(scope.ErrorDetail!);
 
         var counters = await store.ReadEventCapacityAsync(eventId, token);
+        const string readManagedFeedback = "feedback.read.managed";
+        var workspaceId = scope.Value!.Project.WorkspaceId;
+        var feedback = await HasAsync(scope.Value.Actor, workspaceId, readManagedFeedback, token)
+            ? await store.ReadEventFeedbackCountsAsync(eventId, scope.Value.Project.Id, token)
+            : null;
         var current = await RequireEventAsync(eventId, Manage, token, includeArchived: true);
         if (!current.IsSuccess)
             return Failure<AqEventCapacityHealth>(current.ErrorDetail!);
@@ -37,7 +47,11 @@ public sealed partial class AqSurveyManagementService
         bool? totalsAgree = accepted is null || targets is { UnreconciledCount: > 0 }
             ? null : campaignAccepted == (targets?.AcceptedCount ?? 0);
         return Success(new AqEventCapacityHealth(current.Value.Event.Status == EventStatus.Archived,
-            accepted, totalsAgree, ToHealth(campaigns), ToHealth(targets)));
+            accepted, totalsAgree, ToHealth(campaigns), ToHealth(targets),
+            feedback is not null && await HasAsync(current.Value.Actor, workspaceId, readManagedFeedback, token)
+                ? new AqEventFeedbackCounts(feedback.Responses.ToString(CultureInfo.InvariantCulture),
+                    feedback.RespondingPresentations.ToString(CultureInfo.InvariantCulture), feedback.Partial)
+                : null));
     }
 
     private static AqCapacityHealth ToHealth(AqEventCapacityCounters? counters) => counters is null

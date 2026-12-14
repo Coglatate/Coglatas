@@ -3,6 +3,7 @@ using System.Text.Json;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
+using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -99,6 +100,37 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                     (secondTarget.AcceptedResponseCount >= 2 ? 1L : 0L), typedHealth.Targets.ExhaustedCount);
                 Assert.DoesNotContain(first.TargetId.ToString(), rollup.GetRawText(), StringComparison.Ordinal);
             }
+            db.Add(new CapabilityGrant
+            {
+                TenantId = project.TenantId,
+                SubjectUserId = host.Actor.Id,
+                GrantedByUserId = host.Actor.Id,
+                CapabilityKey = "feedback.read.managed",
+                ScopeType = CapabilityScopeType.Workspace,
+                ScopeId = project.WorkspaceId,
+                GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+            });
+            await db.SaveChangesAsync();
+            using (var health = await GetDataAsync(host.Client, healthPath))
+            {
+                var rollup = health.RootElement.GetProperty("data");
+                Assert.Equal("2", rollup.GetProperty("cumulativeAcceptedCount").GetString());
+                Assert.Equal(new AqEventFeedbackCounts("1", "1", false),
+                    rollup.GetProperty("feedback").Deserialize<AqEventFeedbackCounts>(JsonSerializerOptions.Web));
+            }
+
+            settings.SetResultsStop(settings.VersionNo, true);
+            await db.SaveChangesAsync();
+            using (var health = await GetDataAsync(host.Client, healthPath))
+            {
+                var rollup = health.RootElement.GetProperty("data");
+                Assert.Equal("2", rollup.GetProperty("cumulativeAcceptedCount").GetString());
+                Assert.Equal(new AqEventFeedbackCounts("0", "0", true),
+                    rollup.GetProperty("feedback").Deserialize<AqEventFeedbackCounts>(JsonSerializerOptions.Web));
+            }
+
+            settings.SetResultsStop(settings.VersionNo, false);
+            await db.SaveChangesAsync();
             using (var anonymous = await guestA.GetAsync(healthPath))
                 Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using var managedCampaign = await GetDataAsync(host.Client, campaignPath);

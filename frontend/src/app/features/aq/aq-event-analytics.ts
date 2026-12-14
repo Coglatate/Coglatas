@@ -16,6 +16,7 @@ interface EventCapacity {
   capacityTotalsAgree: boolean | null;
   campaigns: CapacityScope;
   targets: CapacityScope;
+  feedback?: { responses: string; respondingPresentations: string; partial: boolean };
 }
 
 const copy = {
@@ -30,6 +31,8 @@ const copy = {
     loading: 'Loading event analytics…', unavailable: 'Event analytics are unavailable.',
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
     loadingSummary: 'Loading the presentation summary…', summaryUnavailable: 'The presentation summary is unavailable.', retrySummary: 'Retry presentation summary',
+    eventResponses: 'Current Event responses', respondingPresentations: 'Presentations with responses',
+    partialFeedback: 'Results access is stopped for part or all of this Event. These totals cover available results.',
     responses: 'Responses', noQuestions: 'No question summaries are available.', feedback: 'Open presentation feedback',
   },
   ja: {
@@ -43,6 +46,8 @@ const copy = {
     loading: 'イベント分析を読み込んでいます…', unavailable: 'イベント分析を取得できません。',
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',
     loadingSummary: '発表の集計を読み込んでいます…', summaryUnavailable: '発表の集計を取得できません。', retrySummary: '発表の集計を再読み込み',
+    eventResponses: '現在のイベント回答数', respondingPresentations: '回答がある発表数',
+    partialFeedback: '一部またはすべての結果の閲覧が停止されています。表示中の件数は閲覧可能な結果を集計しています。',
     responses: '回答数', noQuestions: '設問ごとの集計はありません。', feedback: '発表のフィードバックを開く',
   },
 } as const;
@@ -72,9 +77,7 @@ export class AqEventAnalytics {
   protected readonly capacityState = signal<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
   protected readonly acceptedCount = computed(() => {
     const capacity = this.capacity();
-    const count = capacity?.cumulativeAcceptedCount;
-    return capacity?.capacityTotalsAgree === true && count && /^\d+$/.test(count)
-      ? new Intl.NumberFormat(this.localeTag()).format(BigInt(count)) : null;
+    return capacity?.capacityTotalsAgree === true ? this.formatCount(capacity.cumulativeAcceptedCount) : null;
   });
   protected readonly catalogState = signal<'loading' | 'ready' | 'unavailable'>('loading');
   protected readonly summaryState = signal<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
@@ -92,6 +95,10 @@ export class AqEventAnalytics {
       this.eventId.set(id);
       this.load();
     });
+  }
+
+  protected formatCount(count: string | null): string | null {
+    return count && /^\d+$/.test(count) ? new Intl.NumberFormat(this.localeTag()).format(BigInt(count)) : null;
   }
 
   protected load(cursor?: string): void {

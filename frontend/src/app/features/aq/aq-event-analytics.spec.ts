@@ -109,10 +109,17 @@ it('shows the exact authoritative lifetime count independently of the presentati
   const capacity = vi.fn().mockReturnValue(of({
     cumulativeAcceptedCount: '9007199254740993', capacityTotalsAgree: true,
     campaigns: scope, targets: { ...scope, exhaustedCount: 1 },
+    feedback: { responses: '0', respondingPresentations: '0', partial: true },
   }));
   const { root } = await open(read, capacity);
   expect(capacity).toHaveBeenCalledExactlyOnceWith('events/event/survey-capacity-health');
-  expect(root.querySelector('.aq-analytics-capacity')?.textContent).toContain('9,007,199,254,740,993');
+  const operations = root.querySelector('.aq-analytics-capacity')!;
+  const metrics = new Map([...operations.querySelectorAll('dl div')].map(row =>
+    [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]));
+  expect(metrics.get('Lifetime acceptances')).toBe('9,007,199,254,740,993');
+  expect(metrics.get('Current Event responses')).toBe('0');
+  expect(metrics.get('Presentations with responses')).toBe('0');
+  expect(operations.querySelector('[role=status]')?.textContent).toContain('These totals cover available results.');
   expect(read).toHaveBeenCalledExactlyOnceWith('me/presentation-feedback', { pageSize: '100' });
 });
 

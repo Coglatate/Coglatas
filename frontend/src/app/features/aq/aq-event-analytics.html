@@ -26,7 +26,16 @@
         } @else if (acceptedCount() === null) {
           <p role="status">{{ labels().capacityPending }}</p>
         }
+        @if (metrics.feedback?.partial) { <p role="status">{{ labels().partialFeedback }}</p> }
         <dl>
+          @if (metrics.feedback; as feedback) {
+            @if (formatCount(feedback.responses); as responses) {
+              <div><dt>{{ labels().eventResponses }}</dt><dd>{{ responses }}</dd></div>
+            }
+            @if (formatCount(feedback.respondingPresentations); as count) {
+              <div><dt>{{ labels().respondingPresentations }}</dt><dd>{{ count }}</dd></div>
+            }
+          }
           @if (acceptedCount(); as total) {
             <div><dt>{{ labels().accepted }}</dt><dd>{{ total }}</dd></div>
           }
