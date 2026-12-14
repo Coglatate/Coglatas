@@ -206,6 +206,15 @@ def catalog_diagnostic(before: bytes, after: bytes) -> dict:
                 counts[f"OTHER_CHANGED_{tag}_ON_{group}"] = 0
         for kind in (*constraint_kinds.values(), "OTHER"):
             counts[f"OTHER_CHANGED_CONSTRAINT_KIND_{kind}"] = 0
+        shared_checks = {
+            "CK_shared_registration_links_capacity": "CAPACITY",
+            "CK_shared_registration_links_dates": "DATES",
+            "CK_shared_registration_links_hash": "HASH",
+        }
+        for check in (*shared_checks.values(), "OTHER"):
+            counts[f"OTHER_CHANGED_SHARED_CHECK_{check}"] = 0
+        for shape in ("PARENTHESES_WHITESPACE_ONLY", "OTHER_TEXT"):
+            counts[f"OTHER_CHANGED_SHARED_CHECK_DEFINITION_{shape}"] = 0
         fields = {
             "constraint": {4: "KIND", 5: "VALIDATED", 6: "DEFERRABLE",
                            7: "DEFERRED", 8: "RAW_TREE", 9: "DEFINITION"},
@@ -241,6 +250,18 @@ def catalog_diagnostic(before: bytes, after: bytes) -> dict:
                     if tag == "constraint":
                         kind = constraint_kinds.get(left[4], "OTHER") if left[4] == right[4] else "OTHER"
                         counts[f"OTHER_CHANGED_CONSTRAINT_KIND_{kind}"] += 1
+                        if group == "SHARED_REGISTRATION_LINKS" and kind == "CHECK":
+                            check = shared_checks.get(left[3], "OTHER")
+                            counts[f"OTHER_CHANGED_SHARED_CHECK_{check}"] += 1
+                            if left[9] != right[9]:
+                                # Lexical observation only, not SQL equivalence.
+                                # Do not classify changes inside string literals as formatting.
+                                parens_only = ("'" not in left[9] and "'" not in right[9]
+                                               and re.sub(r"[()\s]", "", left[9])
+                                               == re.sub(r"[()\s]", "", right[9]))
+                                shape = ("PARENTHESES_WHITESPACE_ONLY" if parens_only
+                                         else "OTHER_TEXT")
+                                counts[f"OTHER_CHANGED_SHARED_CHECK_DEFINITION_{shape}"] += 1
                     else:
                         kind = ("INTERNAL_STATUS_CHANGED" if left[5] != right[5]
                                 else "INTERNAL" if left[5] else "USER_DEFINED")

@@ -500,6 +500,60 @@ class CatalogMetadataContracts(unittest.TestCase):
         self.assertEqual(0, observed["OTHER_CHANGED_TRIGGER_FIELD_ENABLED"])
         self.assertEqual(2, observed["OTHER_CHANGED_RECORDS"])
 
+    def test_shared_check_identity_and_lexical_shape_are_closed_diagnostics(self):
+        for name, expected in (
+            ("CK_shared_registration_links_capacity", "CAPACITY"),
+            ("CK_shared_registration_links_dates", "DATES"),
+            ("CK_shared_registration_links_hash", "HASH"),
+            (CANARY.decode(), "OTHER"),
+        ):
+            with self.subTest(check=expected):
+                source = catalog_rows()
+                source[0][1:5] = ["public", "shared_registration_links", name, "c"]
+                source[0][9] = 'CHECK ((("RegistrationLimit" >= 1) AND ("RegistrationLimit" <= 500)))'
+                restored = copy.deepcopy(source)
+                restored[0][8] = "RAW_B"
+                restored[0][9] = 'CHECK (("RegistrationLimit" >= 1) AND ("RegistrationLimit" <= 500))'
+                diagnostic = self.diagnose(source, restored)
+                observed = diagnostic["counts"]
+                for candidate in ("CAPACITY", "DATES", "HASH", "OTHER"):
+                    self.assertEqual(int(candidate == expected),
+                                     observed[f"OTHER_CHANGED_SHARED_CHECK_{candidate}"])
+                self.assertEqual(1, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_PARENTHESES_WHITESPACE_ONLY"])
+                self.assertEqual(0, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_OTHER_TEXT"])
+                self.assertEqual(1, observed["OTHER_CHANGED_RECORDS"])
+                self.assertNotEqual(diagnostic["sourceCatalogSha256"], diagnostic["restoredCatalogSha256"])
+
+    def test_shared_check_substantive_and_literal_changes_are_not_lexical_only(self):
+        for left, right in (
+            ("CHECK (x >= 1)", "CHECK (x >= 2)"),
+            ("CHECK (x = 'a(b)')", "CHECK (x = 'ab')"),
+        ):
+            source = catalog_rows()
+            source[0][1:5] = ["public", "shared_registration_links",
+                              "CK_shared_registration_links_capacity", "c"]
+            source[0][9] = left
+            restored = copy.deepcopy(source)
+            restored[0][9] = right
+            observed = self.diagnose(source, restored)["counts"]
+            self.assertEqual(1, observed["OTHER_CHANGED_SHARED_CHECK_CAPACITY"])
+            self.assertEqual(1, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_OTHER_TEXT"])
+            self.assertEqual(0, observed["OTHER_CHANGED_SHARED_CHECK_DEFINITION_PARENTHESES_WHITESPACE_ONLY"])
+
+    def test_shared_check_lookalike_scope_and_kind_do_not_claim_identity(self):
+        for schema, relation, kind in (
+            ("other", "shared_registration_links", "c"),
+            ("public", "other_relation", "c"),
+            ("public", "shared_registration_links", "f"),
+        ):
+            source = catalog_rows()
+            source[0][1:5] = [schema, relation, "CK_shared_registration_links_capacity", kind]
+            restored = copy.deepcopy(source)
+            restored[0][9] = "CHANGED"
+            observed = self.diagnose(source, restored)["counts"]
+            self.assertEqual(0, sum(observed[f"OTHER_CHANGED_SHARED_CHECK_{check}"]
+                                    for check in ("CAPACITY", "DATES", "HASH", "OTHER")))
+
     def test_unknown_names_and_non_public_lookalikes_never_become_output_keys(self):
         source = catalog_rows()
         source[0][2] = "shared_registration_links"

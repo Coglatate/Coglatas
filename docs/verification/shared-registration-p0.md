@@ -190,3 +190,17 @@ Arbitrary relation names, definitions, raw expressions and OIDs remain private.
 The strict schema and portable catalog acceptance criteria are untouched.
 Root cause remains unconfirmed pending the new native receipt; do not drop
 constraints or rewrite the already-applied integration migration speculatively.
+
+
+## Shared CHECK definition diagnostic follow-up
+
+Hosted #3147 logical restore run 49310913926 reported equal rows, sequences,
+roles, memberships and database security, but unequal exact schema and portable
+catalog. Its bounded receipt localizes one changed CHECK on
+`public.shared_registration_links` (definition and raw tree), and one changed
+internal trigger definition on another relation. Add a closed diagnostic for the
+three source-known shared CHECK identities and a lexical parentheses/whitespace
+observation that excludes string literals. This is not SQL equivalence and does
+not qualify recovery or change the acceptance oracle. Unknown identities and
+all raw definitions remain private. No migration or constraint is modified.
+A new exact native receipt is required before selecting the product correction.
