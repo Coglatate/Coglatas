@@ -31,3 +31,8 @@ The page cursor limit is the existing 50-row contract. This candidate
 does not activate the backend, production schema, identity provider, RLS,
 or release. Unit tests use the real Angular HttpClient testing backend
 and normal authentication interceptor, not a real network backend.
+
+Ten focused Angular cases cover strict page projections, current scope denial,
+exact review/revoke versions, uncertain command reconciliation, one-time
+share retention and origin refusal, context replacement, and composed UI
+binding/localization. They require exact-head hosted verification.

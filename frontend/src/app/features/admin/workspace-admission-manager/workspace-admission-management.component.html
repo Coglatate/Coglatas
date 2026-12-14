@@ -1,7 +1,7 @@
 <section class="admission-management" aria-labelledby="admission-management-title">
   <header class="admission-management__heading">
     <h2 id="admission-management-title">{{ i18n.translate('admission.manage.title') }}</h2>
-    <button type="button" (click)="refresh()" [disabled]="!state() || state()?.busy()">
+    <button type="button" (click)="refresh()" [disabled]="!state() || state()?.busy() === true || !!state()?.share()">
       {{ i18n.translate('admission.manage.refresh') }}
     </button>
   </header>

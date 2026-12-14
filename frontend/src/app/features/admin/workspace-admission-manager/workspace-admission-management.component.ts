@@ -60,8 +60,10 @@ export class WorkspaceAdmissionManagementComponent implements OnChanges, OnDestr
   }
 
   refresh(): void {
+    const state = this.state();
+    if (!state || state.share()) return;
     this.confirmation.set(null);
-    this.state()?.refresh();
+    state.refresh();
   }
 
   prepareRevoke(row: AdmissionLinkRow): void {
