@@ -76,10 +76,43 @@ describe('Workspace Survey results workspaces', () => {
     button('Close details').click();
     fixture.detectChanges();
     expect(root.ownerDocument.activeElement).toBe(trigger);
-    button('Next').click();
+    const next = button('Next');
+    next.focus();
+    next.click();
     fixture.detectChanges();
+    expect(root.ownerDocument.activeElement).toBe(root.querySelector('h3'));
     expect(read).toHaveBeenLastCalledWith(rootPath + 'response-catalogue', { pageSize: '25', cursor: 'cursor' });
     expect(root.textContent).not.toContain('Original option');
+  });
+
+  it('keeps focus on the results heading when a failed page is retried', () => {
+    const retryPage = new Subject();
+    const pages = vi.fn().mockReturnValueOnce(of({
+      items: [entry], total: 2, matchingTotal: 2, nextCursor: 'cursor',
+    })).mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(retryPage);
+    const read = vi.fn((path: string, params?: { cursor?: string }) =>
+      path.endsWith('/versions') ? of({ items: [] }) : pages(params));
+    const { fixture, root, button } = render('responses', read);
+
+    button('Next').click();
+    fixture.detectChanges();
+    const heading = root.querySelector('h3');
+    expect(root.ownerDocument.activeElement).toBe(heading);
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Results could not be loaded.');
+    const retry = button('Try again');
+    retry.focus();
+    retry.click();
+    fixture.detectChanges();
+    expect(pages.mock.calls).toEqual([
+      [{ pageSize: '25' }], [{ pageSize: '25', cursor: 'cursor' }], [{ pageSize: '25', cursor: 'cursor' }],
+    ]);
+    expect(root.ownerDocument.activeElement).toBe(heading);
+    expect(root.querySelector('[role=status]')?.textContent).toContain('Loading');
+    retryPage.next({ items: [{ ...entry, id: 'second' }], total: 2, matchingTotal: 2 });
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')).toBeNull();
+    expect(button('Previous').disabled).toBe(false);
   });
 
   it('retries the same response detail with stable keyboard focus and no stale answers', async () => {

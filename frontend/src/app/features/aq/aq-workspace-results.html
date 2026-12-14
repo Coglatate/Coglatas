@@ -1,5 +1,5 @@
 <section class="aq-panel results" [attr.aria-label]="text()[mode()]">
-  <h3>{{ text()[mode()] }}</h3>
+  <h3 #resultsHeading tabindex="-1">{{ text()[mode()] }}</h3>
   <div class="filters">
     <label>{{ text().version }}
       <select [value]="selected()" (change)="chooseVersion($any($event.target).value)">
@@ -57,7 +57,7 @@
   @if (busy()) { <p role="status">{{ text().loading }}</p> }
   @if (error(); as failure) {
     <p role="alert">{{ text()[failure] }}</p>
-    <button type="button" (click)="loadPage(pageIndex())">{{ text().retry }}</button>
+    <button type="button" (click)="resultsHeading.focus(); loadPage(pageIndex())">{{ text().retry }}</button>
   }
   @if (exploredQuestion(); as question) {
     <h4>{{ question.label }}</h4>
@@ -79,8 +79,8 @@
         } @else { <p>{{ text().empty }}</p> }
         @if (pageIndex() || page.nextCursor) {
           <nav class="actions" [attr.aria-label]="text().responses">
-            <button type="button" [disabled]="!pageIndex()" (click)="loadPage(pageIndex() - 1)">{{ text().previous }}</button>
-            <button type="button" [disabled]="!page.nextCursor" (click)="nextPage(page.nextCursor!)">{{ text().next }}</button>
+            <button type="button" [disabled]="!pageIndex()" (click)="resultsHeading.focus(); loadPage(pageIndex() - 1)">{{ text().previous }}</button>
+            <button type="button" [disabled]="!page.nextCursor" (click)="resultsHeading.focus(); nextPage(page.nextCursor!)">{{ text().next }}</button>
           </nav>
         }
       </div>
