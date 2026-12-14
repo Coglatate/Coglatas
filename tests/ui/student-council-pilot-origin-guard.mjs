@@ -1,7 +1,7 @@
 // Chromium Fetch interception pauses each redirect hop before transmission.
 // Playwright context.route alone does not observe redirected requests.
 // The caller validates the production HTTPS origin and installs this guard
-// on every credential-bearing page before its first navigation.
+// On every credential-bearing page before its first navigation.
 export async function installChromiumOriginGuard(page, expectedOrigin, onViolation) {
   let session;
   try {
@@ -17,7 +17,7 @@ export async function installChromiumOriginGuard(page, expectedOrigin, onViolati
           await session.send('Fetch.continueRequest', { requestId });
         }
       } catch {
-        if (!page.isClosed()) onViolation();
+        if (!page.isClosed()) {onViolation();}
       }
     });
     await session.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });

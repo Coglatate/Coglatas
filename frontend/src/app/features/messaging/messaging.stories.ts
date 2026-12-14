@@ -1,4 +1,4 @@
-import { applicationConfig, moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig, moduleMetadata } from '@storybook/angular';
 import { provideRouter } from '@angular/router';
 
 import { ChannelMessagingPageComponent } from './channel-messaging-page/channel-messaging-page.component';

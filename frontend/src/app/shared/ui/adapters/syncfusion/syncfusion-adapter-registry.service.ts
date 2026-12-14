@@ -1,7 +1,7 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
 
 import { FrontendFeatureFlagsService } from '../../../../core/feature-flags/frontend-feature-flags.service';
-import { CoglatasComplexAdapterName } from '../../contracts/coglatas-complex-adapter.contracts';
+import type { CoglatasComplexAdapterName } from '../../contracts/coglatas-complex-adapter.contracts';
 
 export type CoglatasAdapterImplementation = 'fallback' | 'syncfusion';
 
@@ -14,7 +14,7 @@ const fallbackFactory: CoglatasComplexAdapterFactory = {
 };
 
 // A future approved vendor implementation replaces this token from the adapter
-// boundary. Feature code continues to consume Coglatas contracts only.
+// Boundary. Feature code continues to consume Coglatas contracts only.
 export const COGLATAS_COMPLEX_ADAPTER_FACTORY = new InjectionToken<CoglatasComplexAdapterFactory>(
   'COGLATAS_COMPLEX_ADAPTER_FACTORY',
   { factory: () => fallbackFactory }

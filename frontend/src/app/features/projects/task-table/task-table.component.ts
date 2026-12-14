@@ -1,25 +1,26 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, projectPriorityText, ProjectUiCopy } from '../projects.i18n';
-import { computed, ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { type ProjectUiCopy, projectPriorityText, projectUiText } from '../projects.i18n';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed } from '@angular/core';
 import { LucideBan, LucideClock, LucideFileCheck, LucideFileX } from '@lucide/angular';
 
-import {
+import type {
   AppDataGridActionEvent,
   AppDataGridColumnDef
 } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-data-grid.component';
 import { WorkStatusBadgeComponent } from '../../../shared/ui/work-status/work-status-badge.component';
-import { WorkStatus } from '../../../shared/ui/work-status/work-status';
+import type { WorkStatus } from '../../../shared/ui/work-status/work-status';
 import {
   taskStageCategoryLabel,
   taskStageWorkStatus
 } from '../projects.mapper';
-import { TaskGridRow, TaskRowAction, TaskStageCategory } from '../projects.types';
+import type { TaskGridRow, TaskRowAction, TaskStageCategory } from '../projects.types';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-task-stage-category-cell',
-  standalone: true,
   imports: [WorkStatusBadgeComponent],
+  standalone: true,
   template: `
     @if (row) {
       <app-work-status-badge
@@ -27,8 +28,7 @@ import { TaskGridRow, TaskRowAction, TaskStageCategory } from '../projects.types
         [attr.data-testid]="'task-category-' + row.id + '-desktop'"
       />
     }
-  `,
-  changeDetection: ChangeDetectionStrategy.OnPush
+  `
 })
 export class TaskStageCategoryCellComponent {
   row: TaskGridRow | null = null;
@@ -48,8 +48,8 @@ export class TaskStageCategoryCellComponent {
 }
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-task-table',
-  standalone: true,
   imports: [
     AppDataGridComponent,
     LucideBan,
@@ -58,12 +58,13 @@ export class TaskStageCategoryCellComponent {
     LucideFileX,
     WorkStatusBadgeComponent
   ],
+  standalone: true,
   template: `
     <div class="task-state-list" data-testid="task-state-list">
       <div class="task-state-list__grid" data-testid="task-state-grid">
         <app-data-grid
-          [ariaLabel]="t('Project tasks')"
           rowIdField="id"
+          [ariaLabel]="t('Project tasks')"
           [rows]="rows"
           [columns]="columns"
           [defaultPageSize]="defaultPageSize"
@@ -170,8 +171,7 @@ export class TaskStageCategoryCellComponent {
       </div>
     </div>
   `,
-  styleUrl: './task-table.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  styleUrl: './task-table.component.scss'
 })
 export class TaskTableComponent {
   readonly i18n = injectProjectsI18n();

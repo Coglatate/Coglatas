@@ -39,7 +39,7 @@ async function deny(
     // accidental echo in a denial without logging or attaching their values.
     forbiddenMarkers: [...privateMarkers, ...forbiddenValues],
   });
-  expect(response.headers()['location'], label + ' cannot redirect to storage').toBeUndefined();
+  expect(response.headers().location, label + ' cannot redirect to storage').toBeUndefined();
   expect(response.headers()['content-disposition'], label + ' cannot reveal filenames').toBeUndefined();
 }
 
@@ -67,11 +67,11 @@ export async function createSec16GrantJourney({
     throw new Error('SEC-16 grant response was not an object.');
   }
   const data = payload as Record<string, unknown>;
-  const id = data['fileDownloadGrantId'];
-  const token = data['token'];
+  const id = data.fileDownloadGrantId;
+  const {token} = data;
   expect(typeof id === 'string' && /^[0-9a-f-]{36}$/iu.test(id)).toBe(true);
   expect(typeof token === 'string' && token.length > 0).toBe(true);
-  expect(data['fileObjectId'] === alphaFileId,
+  expect(data.fileObjectId === alphaFileId,
     'SEC-16 grant must be bound to the requested synthetic FileObject').toBe(true);
   if (typeof id !== 'string' || typeof token !== 'string') {
     throw new Error('SEC-16 grant lacked an in-memory identity or token.');

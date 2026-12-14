@@ -2,13 +2,13 @@ import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, inject } from '@angular/core';
 
 import { NotificationItemComponent } from '../notification-item/notification-item.component';
-import { RightPanelNotification } from '../right-panel.types';
+import type { RightPanelNotification } from '../right-panel.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-notifications-tab',
-  standalone: true,
   imports: [NotificationItemComponent],
+  standalone: true,
   template: `
     <section class="notifications-tab" [attr.aria-label]="i18n.translate('panel.notifications')">
       <p class="notifications-tab__note">{{ i18n.translate('panel.notificationScope') }}</p>
@@ -27,7 +27,7 @@ import { RightPanelNotification } from '../right-panel.types';
       }
     </section>
   `,
-  styleUrl: './notifications-tab.component.scss',
+  styleUrl: './notifications-tab.component.scss'
 })
 export class NotificationsTabComponent {
   readonly i18n = inject(I18nService);

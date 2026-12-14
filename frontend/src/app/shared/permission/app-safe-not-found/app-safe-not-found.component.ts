@@ -11,8 +11,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
       <p>{{ i18n.translate('shared.notFoundMessage') }}</p>
     </section>
   `,
-  styles: [
-    `
+  styles: `
       .safe-state {
         border: 1px solid #bfdbfe;
         border-radius: 8px;
@@ -30,8 +29,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
         margin-bottom: 0.5rem;
         font-size: 1rem;
       }
-    `
-  ],
+    `,
 })
 export class AppSafeNotFoundComponent {
   readonly i18n = inject(I18nService);

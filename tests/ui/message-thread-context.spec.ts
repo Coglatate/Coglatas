@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 import { installThreadApi, threadFixtureIds } from './fixtures/thread-api';
@@ -95,7 +95,7 @@ test.describe('Dedicated Thread Workspace mock browser regression', () => {
         }, { theme, locale });
         const unsafeRequests: string[] = [];
         page.on('request', (request) => {
-          const pathname = new URL(request.url()).pathname;
+          const {pathname} = new URL(request.url());
           if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !pathname.endsWith('/read')) {
             unsafeRequests.push(`${request.method()} ${pathname}`);
           }
@@ -286,7 +286,7 @@ async function activeThreadTabGeometry(page: Page) {
       scrollWidth: list.scrollWidth,
       clientWidth: list.clientWidth,
       activeFocused: active === document.activeElement,
-      fullyVisibleHorizontally: !!tab && tab.left >= bounds.left + list.clientLeft &&
+      fullyVisibleHorizontally: Boolean(tab) && tab.left >= bounds.left + list.clientLeft &&
         tab.right <= bounds.left + list.clientLeft + list.clientWidth,
       list: { left: bounds.left, right: bounds.right },
       activeTab: tab ? { left: tab.left, right: tab.right, width: tab.width } : null,
@@ -473,7 +473,7 @@ test.describe('Student council Approved Dark channel and thread diagnostics', ()
         const channelBounds = await conversation.boundingBox();
         const threadBounds = await page.getByTestId('thread-workspace').boundingBox();
         expect(threadBounds!.y).toBeLessThan(channelBounds!.y + 80);
-        if (width <= 1199) await expect(page.locator('.messaging-page__rail')).toBeHidden();
+        if (width <= 1199) {await expect(page.locator('.messaging-page__rail')).toBeHidden();}
       }
       await page.getByTestId('thread-reply-draft').fill('Synthetic isolated thread draft');
       await expectNoHorizontalOverflow(page);
@@ -500,7 +500,7 @@ test.describe('Student council Approved Dark DM diagnostics', () => {
       await installThreadApi(page);
       const posts: string[] = [];
       page.on('request', (request) => {
-        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) posts.push(request.url());
+        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) {posts.push(request.url());}
       });
       await page.goto(`/app/dm/${conversationId}`);
       await expect(page.getByTestId('dm-conversation-surface')).toBeVisible();

@@ -158,8 +158,8 @@ for (const [lockPath, metadata] of Object.entries(lockfile.packages ?? {})) {
     continue;
   }
 
-  // npm strict-allow-scripts requires a decision for every package represented
-  // in the lockfile, including optional packages for a different OS/CPU.
+  // Npm strict-allow-scripts requires a decision for every package represented
+  // In the lockfile, including optional packages for a different OS/CPU.
   const decision = resolveInstallScriptDecision(
     allowScripts,
     packageName,

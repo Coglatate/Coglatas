@@ -1,14 +1,14 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, timer } from 'rxjs';
+import { EMPTY, type Observable, type Subscription, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, switchMap, take, timer } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid, createLocalOpaqueId } from '../../core/security/client-id';
-import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
+import { type AnswerValue, AqApi, type Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_EXPORT_COPY, type AqFeedbackExportStatus } from './aq-feedback-export-copy';
-import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
+import { AqQuestionSummaryCard, type QuestionSummary } from './aq-summary-card';
 import { AQ_FEEDBACK_MODERATION_COPY, type AqFeedbackModerationStatus } from './aq-feedback-moderation-copy';
 import { AQ_FEEDBACK_HOME_COPY } from './aq-feedback-home-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
@@ -100,7 +100,7 @@ function displayFeedbackAnswer(answer: FeedbackAnswer, copy: (typeof AQ_FEEDBACK
   if (answer.choiceLabels) {
     return answer.choiceLabels.map(label => label || copy.unavailableChoiceLabel).join(copy.choiceSeparator);
   }
-  const value = answer.value;
+  const {value} = answer;
   if (value === undefined || value === null) return '';
   if (Array.isArray(value)) return copy.unavailableChoiceLabel;
   if (typeof value === 'boolean') return value ? copy.yes : copy.no;
@@ -109,9 +109,8 @@ function displayFeedbackAnswer(answer: FeedbackAnswer, copy: (typeof AQ_FEEDBACK
 
 @Component({
   imports: [RouterLink],
-  styleUrl: './aq-page.css',
   template: `
-    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+    <section class="aq-page" [attr.lang]="i18n.localeTag()">
       <h1>{{ copy.title }}</h1>
       <nav class="aq-actions" [attr.aria-label]="copy.navigation">
         <a routerLink="/aq/feedback/inbox">{{ copy.inbox }}</a>
@@ -184,6 +183,7 @@ function displayFeedbackAnswer(answer: FeedbackAnswer, copy: (typeof AQ_FEEDBACK
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqFeedbackHome {
   private readonly api = inject(AqApi);
@@ -308,9 +308,8 @@ export class AqFeedbackHome {
 
 @Component({
   imports: [RouterLink, AqQuestionSummaryCard],
-  styleUrl: './aq-page.css',
   template: `
-    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+    <section class="aq-page" [attr.lang]="i18n.localeTag()">
       <a routerLink="/aq/feedback">{{ copy.back }}</a>
       <h1>{{ copy.title }}</h1>
       <button type="button" (click)="load()">{{ copy.refresh }}</button>
@@ -509,6 +508,7 @@ export class AqFeedbackHome {
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqFeedbackDetail {
   private readonly api = inject(AqApi);
@@ -923,7 +923,7 @@ export class AqFeedbackDetail {
   private perform<T>(operation: Observable<T>, message: ActionMessage, done: (data: T) => void,
     onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
-    const generation = this.generation;
+    const {generation} = this;
     this.actionBusy.set(true);
     this.actionFailed.set(false);
     operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -1051,9 +1051,8 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
 
 @Component({
   imports: [RouterLink],
-  styleUrl: './aq-page.css',
   template: `
-    <section [attr.lang]="i18n.localeTag()" class="aq-page">
+    <section class="aq-page" [attr.lang]="i18n.localeTag()">
       <a routerLink="/aq/feedback">{{ copy.presentations }}</a>
       <h1>{{ copy.title }}</h1>
       <div class="aq-actions">
@@ -1103,6 +1102,7 @@ interface InboxPage extends Page<InboxEntry> { unreadCount: number; unresolvedRe
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqFeedbackInbox {
   private readonly api = inject(AqApi);

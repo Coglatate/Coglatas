@@ -1,22 +1,22 @@
-import { Component, WritableSignal, inject, signal } from '@angular/core';
+import { Component, type WritableSignal, inject, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
-import { CsrfToken, CsrfTokenService } from '../../core/auth/csrf-token.service';
+import { type CsrfToken, CsrfTokenService } from '../../core/auth/csrf-token.service';
 import {
-  ProtectedStateClearReason,
-  RealtimeCatchUpCallback,
+  type ProtectedStateClearReason,
+  type RealtimeCatchUpCallback,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
-import { TaskCreateInput } from './task-create.api';
+import type { TaskCreateInput } from './task-create.api';
 import { TaskCreateFacade } from './task-create.facade';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
@@ -286,7 +286,7 @@ describe('TaskCreateFacade', () => {
     expect(facade.createState().status).toBe('committedPendingNavigation');
 
     // The page explicitly releases this root-scoped state when the user
-    // chooses Return to Project rather than retrying navigation.
+    // Chooses Return to Project rather than retrying navigation.
     facade.release();
     const reentered = facade.load(projectId);
     http.expectOne(`/api/projects/${projectId}/tasks/create-options`).flush(optionsEnvelope);

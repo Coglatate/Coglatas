@@ -48,7 +48,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
   .account-profile div {
     grid-template-columns: 1fr;
     gap: 4px;

@@ -1,20 +1,20 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, HostListener, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild, computed, signal } from '@angular/core';
+import { type AfterViewInit, ChangeDetectionStrategy, Component, type ElementRef, HostListener, Input, type OnChanges, type OnDestroy, type SimpleChanges, ViewChild, computed, signal } from '@angular/core';
 import { LucideMaximize, LucideRotateCw, LucideZoomIn, LucideZoomOut } from '@lucide/angular';
 
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
 
 @Component({
-  selector: 'app-file-image-viewport',
-  standalone: true,
   changeDetection: ChangeDetectionStrategy.Eager,
+  selector: 'app-file-image-viewport',
   imports: [LucideMaximize, LucideRotateCw, LucideZoomIn, LucideZoomOut],
+  standalone: true,
   templateUrl: './file-image-viewport.component.html',
-  styleUrl: './file-image-viewport.component.scss',
+  styleUrl: './file-image-viewport.component.scss'
 })
 export class FileImageViewportComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input({ required: true }) source = '';
   @Input({ required: true }) alt = '';
-  @ViewChild('viewport', { static: true }) private viewport?: ElementRef<HTMLElement>;
+  @ViewChild('viewport', { static: true }) private readonly viewport?: ElementRef<HTMLElement>;
 
   readonly i18n = injectFilesI18n();
   private readonly naturalSize = signal({ width: 0, height: 0 });
@@ -39,7 +39,7 @@ export class FileImageViewportComponent implements AfterViewInit, OnChanges, OnD
   readonly imageWidth = computed(() => this.naturalSize().width * this.scale());
   readonly imageHeight = computed(() => this.naturalSize().height * this.scale());
   // CSS transforms do not change layout bounds. Reserve the rotated bounds so
-  // all four image edges remain reachable through the native scroll region.
+  // All four image edges remain reachable through the native scroll region.
   readonly stageWidth = computed(() => Math.max(this.viewportSize().width, this.rotatedSize().width * this.scale()));
   readonly stageHeight = computed(() => Math.max(this.viewportSize().height, this.rotatedSize().height * this.scale()));
   readonly transform = computed(() => `translate(-50%, -50%) rotate(${this.rotation()}deg)`);

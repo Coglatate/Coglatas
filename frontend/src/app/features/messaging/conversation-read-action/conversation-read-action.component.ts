@@ -4,10 +4,10 @@ import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n
 import { MessagingFacade } from '../messaging.facade';
 
 @Component({
-  selector: 'app-conversation-read-action',
   changeDetection: ChangeDetectionStrategy.Eager,
-  standalone: true,
+  selector: 'app-conversation-read-action',
   imports: [LucideCheckCheck],
+  standalone: true,
   template: `
     @if (facade.canMarkRead()) {
       <button type="button" data-testid="conversation-mark-read" [disabled]="facade.readAction().pending"

@@ -38,7 +38,7 @@ export async function orderSurveyShuffleGroup<T extends SurveyShuffleSlot>(
   const prefix = [String(algorithmVersion), seed, kind, groupKey];
   const movable = await Promise.all(canonicalSlots.filter(slot => !slot.isFixed).map(async slot => {
     const subtle = globalThis.crypto?.subtle;
-    if (!subtle) throw new Error('Survey shuffling requires Web Crypto in a secure context.');
+    if (!subtle) {throw new Error('Survey shuffling requires Web Crypto in a secure context.');}
     const hash = await subtle.digest('SHA-256', encodeFramed([...prefix, slot.key]));
     const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
     return { slot, digest };
@@ -71,6 +71,6 @@ function validatePart(part: string): void {
 }
 
 function ordinal(left: string, right: string): number {
-  if (left === right) return 0;
+  if (left === right) {return 0;}
   return left < right ? -1 : 1;
 }

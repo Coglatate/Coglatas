@@ -1,4 +1,4 @@
-import { type Meta, type StoryObj } from '@storybook/angular';
+import type { Meta, StoryObj } from '@storybook/angular';
 
 import type { CoglatasGanttContract } from '../../contracts/coglatas-complex-adapter.contracts';
 import { CoglatasDataGridComponent, CoglatasDialogComponent, CoglatasFileUploaderComponent, CoglatasGanttComponent } from './coglatas-adapter-shells.components';

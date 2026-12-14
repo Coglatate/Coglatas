@@ -126,7 +126,7 @@ dd {
   app-workspace-quick-actions { grid-column: 4; grid-row: 1; }
 }
 
-@media (max-width: 520px) {
+@media (width <= 520px) {
   .workspace-card {
     grid-template-columns: minmax(0, 1fr);
     padding: 14px;

@@ -152,7 +152,7 @@ button:focus-visible,
   min-width: 0;
 }
 
-@media (max-width: 520px) {
+@media (width <= 520px) {
   .project-create__form {
     gap: 0.35rem;
   }

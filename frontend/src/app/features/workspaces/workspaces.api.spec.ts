@@ -1,10 +1,10 @@
 import {
+  type WorkspaceDashboardListItemDto,
   canonicalizeWorkspaceCreateInput,
+  mapWorkspaceCreateSuccess,
   mapWorkspaceDashboardItem,
   mapWorkspaceDashboardResponse,
-  mapWorkspaceCreateSuccess,
   mapWorkspacePageCapabilities,
-  WorkspaceDashboardListItemDto,
 } from './workspaces.api';
 
 const dashboardItem = (

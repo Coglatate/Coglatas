@@ -1,10 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { FILES_PAGE_SCENARIOS } from '../files.mock';
-import { FileViewModel } from '../files.types';
+import type { FileViewModel } from '../files.types';
 import { FileActivityPanelComponent } from './file-activity-panel.component';
 
 const FILE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

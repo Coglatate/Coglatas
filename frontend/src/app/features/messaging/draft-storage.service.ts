@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 
-import { MessagingDraftScope } from './messaging.types';
+import type { MessagingDraftScope } from './messaging.types';
 
 @Injectable({ providedIn: 'root' })
 export class DraftStorageService {
@@ -30,7 +30,7 @@ export class DraftStorageService {
       storage.setItem(key, value);
     } catch {
       // Draft persistence is optional UX state. Storage denial/quota must not
-      // crash the protected messaging surface.
+      // Crash the protected messaging surface.
     }
   }
 

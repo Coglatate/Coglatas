@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 
@@ -20,7 +20,7 @@ const file = {
 };
 
 // Synthetic frontend evidence only. Tenant feature flags and actual upload
-// denial require independent cookie/CSRF HTTP evidence against the pilot host.
+// Denial require independent cookie/CSRF HTTP evidence against the pilot host.
 test.describe('Student council Approved Dark Files', () => {
   for (const width of [1536, 1366, 768, 390, 320]) {
     test(`keeps scoped Files, preview and denied states usable at ${width}px`, async ({ page }, testInfo) => {
@@ -102,14 +102,14 @@ test.describe('Student council Approved Dark Files', () => {
         const before = await scrollSurface.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth, scrollLeft: element.scrollLeft }));
         expect(before.scrollWidth).toBeGreaterThan(before.width);
         await tabTo(page, nameHeader);
-        for (let column = 0; column < 4; column++) await page.keyboard.press('ArrowRight');
+        for (let column = 0; column < 4; column++) {await page.keyboard.press('ArrowRight');}
         await expect(statusHeader).toBeFocused();
         await expectFullyVisible(statusHeader);
         await page.screenshot({ path: testInfo.outputPath('approved-dark-files-1366-scrolled-end.png') });
         const after = await scrollSurface.evaluate((element) => ({ width: element.clientWidth, scrollWidth: element.scrollWidth, scrollLeft: element.scrollLeft }));
         expect(after.scrollLeft).toBeGreaterThan(before.scrollLeft);
         await testInfo.attach('files-grid-scroll-recovery', { body: JSON.stringify({ before, after }), contentType: 'application/json' });
-        for (let column = 0; column < 4; column++) await page.keyboard.press('ArrowLeft');
+        for (let column = 0; column < 4; column++) {await page.keyboard.press('ArrowLeft');}
         await expect(nameHeader).toBeFocused();
         await expectFullyVisible(nameHeader);
         await expect.poll(() => scrollSurface.evaluate((element) => element.scrollLeft)).toBeLessThan(after.scrollLeft);
@@ -198,10 +198,10 @@ test.describe('Student council Approved Dark Files', () => {
 });
 
 // Exercise the natural browser tab order; locator.focus() would hide an
-// unreachable or offscreen action from this keyboard-only regression.
+// Unreachable or offscreen action from this keyboard-only regression.
 async function tabTo(page: Page, target: Locator): Promise<void> {
   for (let steps = 0; steps < 80; steps++) {
-    if (await target.evaluate((element) => element === document.activeElement)) return;
+    if (await target.evaluate((element) => element === document.activeElement)) {return;}
     await page.keyboard.press('Tab');
   }
   await expect(target).toBeFocused();

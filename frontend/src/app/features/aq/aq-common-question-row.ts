@@ -1,7 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import type { AppLocale } from '../../core/i18n/i18n.service';
-import { SurveyField } from './aq-api';
-import { AqQuestionSettingChange, AqQuestionSettings } from './aq-question-settings';
+import type { SurveyField } from './aq-api';
+import { type AqQuestionSettingChange, AqQuestionSettings } from './aq-question-settings';
 
 @Component({
   selector: 'app-aq-common-question-row',

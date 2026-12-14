@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { COGLATAS_WORKSPACES_DASHBOARD_MOCK, WorkspacesFacade } from '../workspaces.facade';
@@ -11,7 +11,7 @@ import {
   SYSTEM_ADMIN_WORKSPACE,
   WORKSPACE_DASHBOARD_SCENARIOS,
 } from '../workspaces.mock';
-import { WorkspaceCreateViewModel, WorkspaceDashboardViewModel } from '../workspaces.types';
+import type { WorkspaceCreateViewModel, WorkspaceDashboardViewModel } from '../workspaces.types';
 import { WorkspaceDashboardPageComponent } from './workspace-dashboard-page.component';
 
 const renderDashboard = async (

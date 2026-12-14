@@ -35,7 +35,7 @@ async function inputs() {
 
 function errorsFor(w, registry, allowlist) {
   const errors = [];
-  const check = (condition, message) => { if (!condition) errors.push(message); };
+  const check = (condition, message) => { if (!condition) {errors.push(message);} };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(same(w.permissions, { contents: 'read' }), 'read-only permissions');
   check(same(Object.keys(w.jobs ?? {}), ['qualification']), 'one qualification job');
@@ -61,7 +61,7 @@ function errorsFor(w, registry, allowlist) {
   const ids = steps.filter((s) => s?.id).map((s) => s.id);
   check(new Set(ids).size === ids.length, 'unique step IDs');
   const byId = Object.fromEntries(steps.filter((s) => s?.id).map((s) => [s.id, s]));
-  for (const s of steps) check(!Object.hasOwn(s, 'continue-on-error'), 'do not ignore step failures');
+  for (const s of steps) {check(!Object.hasOwn(s, 'continue-on-error'), 'do not ignore step failures');}
   for (const [id, expected] of Object.entries(COMMANDS)) {
     check(typeof byId[id]?.run === 'string' && byId[id].run.includes(expected), 'required command: ' + id);
   }

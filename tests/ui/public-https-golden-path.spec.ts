@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { expect, request, test, type BrowserContext, type Page } from '@playwright/test';
+import { type BrowserContext, type Page, expect, request, test } from '@playwright/test';
 
 import {
   isUuid,
@@ -85,7 +85,7 @@ async function assertPublicHttpRedirect(baseURL: string): Promise<void> {
 
   try {
     const response = await api.get(httpURL.toString(), { maxRedirects: 0 });
-    const location = response.headers()['location'];
+    const {location} = response.headers();
     const redirectsToHttps =
       [301, 302, 307, 308].includes(response.status()) &&
       typeof location === 'string' &&

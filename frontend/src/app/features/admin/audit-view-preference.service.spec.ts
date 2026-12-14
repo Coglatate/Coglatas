@@ -3,9 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { EMPTY_AUDIT_FILTERS } from './admin.types';
 import {
-  COGLATAS_AUDIT_VIEW_STORAGE,
   AuditViewPreferenceService,
-  AuditViewStorage,
+  type AuditViewStorage,
+  COGLATAS_AUDIT_VIEW_STORAGE,
 } from './audit-view-preference.service';
 
 class MemoryAuditViewStorage implements AuditViewStorage {

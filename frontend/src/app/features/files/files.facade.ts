@@ -1,42 +1,42 @@
-import { HttpClient, HttpEventType, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpEventType, type HttpResponse } from '@angular/common/http';
 import { Injectable, InjectionToken, inject, signal } from '@angular/core';
-import { catchError, concatMap, finalize, from, map, Observable, of, Subscription, toArray } from 'rxjs';
+import { type Observable, Subscription, catchError, concatMap, finalize, from, map, of, toArray } from 'rxjs';
 
 import { injectFilesI18n } from '../../core/i18n/providers/files-i18n';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
-import { TranslationKey } from '../../core/i18n/i18n.service';
+import type { TranslationKey } from '../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import {
-  AttachmentUploadResponseDto,
-  FileDownloadGrantDto,
-  FileDisplayLocalizer,
-  FileListItemDto,
-  FileSharingDetailViewModel,
-  mapFileSharingResponse,
+  type AttachmentUploadResponseDto,
+  type FileDisplayLocalizer,
+  type FileDownloadGrantDto,
+  type FileListItemDto,
+  type FileSharingDetailViewModel,
+  type PagedResponseDto,
   mapFileListItem,
-  PagedResponseDto,
+  mapFileSharingResponse,
   safeFileNameFromHeader,
 } from './files.api';
-import { fileErrorMessage, fileMessage, FileMessagePresentation } from './files-presentation';
+import { type FileMessagePresentation, fileErrorMessage, fileMessage } from './files-presentation';
 import {
   fileSearchFromDate,
   fileSearchParams,
   fileSearchSelectionSnapshotParams,
   mapFileSearchResponse,
 } from './files-search.api';
-import {
+import type {
   FileDeleteViewModel,
   FileDownloadState,
-  FilesPageViewModel,
+  FileSearchFilters,
+  FileSearchViewModel,
+  FileSelectionSnapshotState,
   FileUploadQueueItem,
   FileUploadViewModel,
   FileViewModel,
-  FileSearchFilters,
-  FileSelectionSnapshotState,
-  FileSearchViewModel,
+  FilesPageViewModel,
   TaskFilePickerState,
 } from './files.types';
 
@@ -279,7 +279,7 @@ export class FilesFacade {
     }
 
     const search = this.searchState();
-    const workspaceId = search.workspaceId;
+    const {workspaceId} = search;
     if (!workspaceId || search.status !== 'ready' || workspaceId !== this.pageWorkspaceId ||
       workspaceId !== this.activeWorkspace.activeWorkspace()?.id) {
       this.selectionSnapshotState.set({
@@ -291,7 +291,7 @@ export class FilesFacade {
     }
 
     const generation = ++this.selectionSnapshotGeneration;
-    const searchGeneration = this.searchGeneration;
+    const {searchGeneration} = this;
     this.selectionSnapshotRequest?.unsubscribe();
     this.selectionSnapshotRequest = null;
     this.selectionSnapshotState.set({
@@ -338,14 +338,14 @@ export class FilesFacade {
 
   /** The server consumes the snapshot and reauthorizes every captured FileObject. */
   deleteSearchSelectionSnapshot(onComplete?: () => void): void {
-    const selection = this.selectionSnapshotState().selection;
+    const {selection} = this.selectionSnapshotState();
     if (this.mockPage || !selection || this.selectionSnapshotDeleteRequest || this.deleteRequest) {
       return;
     }
 
     const workspaceId = this.pageWorkspaceId;
     const generation = this.pageGeneration;
-    const searchGeneration = this.searchGeneration;
+    const {searchGeneration} = this;
     if (!workspaceId) {
       return;
     }
@@ -573,7 +573,7 @@ export class FilesFacade {
 
   canRetryUpload(clientRequestId: string): boolean {
     const item = this.failedUploads.get(clientRequestId);
-    return !!item && item.workspaceId === this.activeWorkspace.activeWorkspace()?.id && item.generation === this.pageGeneration;
+    return Boolean(item) && item.workspaceId === this.activeWorkspace.activeWorkspace()?.id && item.generation === this.pageGeneration;
   }
 
   retryUpload(clientRequestId: string): void {
@@ -656,8 +656,8 @@ export class FilesFacade {
     });
     this.searchState.update((search) => {
       // Do not manufacture a new idle search snapshot. FilesPageComponent
-      // treats a replaced search snapshot as a server-authoritative reset,
-      // so an unnecessary write here would close the active Preview/dialog.
+      // Treats a replaced search snapshot as a server-authoritative reset,
+      // So an unnecessary write here would close the active Preview/dialog.
       if (search.status === 'idle') {
         return search;
       }

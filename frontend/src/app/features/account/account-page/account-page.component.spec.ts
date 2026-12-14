@@ -1,10 +1,10 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
 import { COGLATAS_ACCOUNT_MOCK } from '../account.facade';
 import { ACCOUNT_MOCK_SCENARIOS } from '../account.mock';
-import { AccountMockScenario } from '../account.types';
+import type { AccountMockScenario } from '../account.types';
 import { AccountPageComponent } from './account-page.component';
 
 const renderAccount = async (

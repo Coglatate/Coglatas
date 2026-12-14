@@ -1,5 +1,5 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, ProjectUiCopy } from '../projects.i18n';
+import { type ProjectUiCopy, projectUiText } from '../projects.i18n';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -13,7 +13,7 @@ import { AppPermissionDeniedComponent } from '../../../shared/permission/app-per
 import { ContinueWorkingPanelComponent } from '../../../shared/continue-working/continue-working-panel.component';
 import { WorkspacesFacade } from '../../workspaces/workspaces.facade';
 import { AqWorkspaceSurveyLink } from '../../aq/aq-workspace-survey-link';
-import { ProjectCreateInput } from '../project-create.api';
+import type { ProjectCreateInput } from '../project-create.api';
 import { ProjectCreateDialogComponent } from '../project-create-dialog/project-create-dialog.component';
 import { ProjectCreateFacade } from '../project-create.facade';
 import { ProjectsFacade } from '../projects.facade';
@@ -23,7 +23,6 @@ import { FrontendFeatureFlagsService } from '../../../core/feature-flags/fronten
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-projects-overview-page',
-  standalone: true,
   imports: [
     RouterLink,
     AqWorkspaceSurveyLink,
@@ -35,8 +34,9 @@ import { FrontendFeatureFlagsService } from '../../../core/feature-flags/fronten
     ProjectCreateDialogComponent,
     ProjectSummaryPanelComponent,
   ],
+  standalone: true,
   templateUrl: './projects-overview-page.component.html',
-  styleUrl: './projects-overview-page.component.scss',
+  styleUrl: './projects-overview-page.component.scss'
 })
 export class ProjectsOverviewPageComponent {
   readonly i18n = injectProjectsI18n();
@@ -76,7 +76,7 @@ export class ProjectsOverviewPageComponent {
   readonly createState = this.projectCreate.createState;
   private readonly scopedWorkspace = computed(() => {
     // A valid Workspace route owns scope. The global Projects route uses only
-    // the canonical active Workspace selected by the shell.
+    // The canonical active Workspace selected by the shell.
     const workspaceId = this.workspaceScopeId();
     if (!workspaceId) {
       return null;
@@ -98,8 +98,8 @@ export class ProjectsOverviewPageComponent {
   );
   readonly canBrowseFiles = computed(() =>
     // Workspace File inventory uses the same server CanViewWorkspace policy
-    // as this dashboard-owned openWorkspace projection. addFiles is a
-    // separate mutation bit and is intentionally not consulted here.
+    // As this dashboard-owned openWorkspace projection. addFiles is a
+    // Separate mutation bit and is intentionally not consulted here.
     this.scopedWorkspace()?.capabilities.includes('openWorkspace') === true,
   );
 
@@ -114,9 +114,9 @@ export class ProjectsOverviewPageComponent {
 
       if (nextWorkspaceScopeId !== null && nextWorkspaceScopeId !== this.observedWorkspaceScopeId) {
         // Non-null scope changes are real route/selection transitions, even
-        // when the dashboard happens to be refreshing at the same time. The
-        // canonical Workspace boundary already clears ProjectCreateFacade;
-        // this page only owns destruction of its local dialog/form.
+        // When the dashboard happens to be refreshing at the same time. The
+        // Canonical Workspace boundary already clears ProjectCreateFacade;
+        // This page only owns destruction of its local dialog/form.
         this.workspaceScopeRecheckPending = false;
         this.observedWorkspaceScopeId = nextWorkspaceScopeId;
         this.createDialogOpen.set(false);
@@ -125,11 +125,11 @@ export class ProjectsOverviewPageComponent {
 
       if (dashboard.status === 'loading' || dashboard.status === 'error') {
         // Authorization rechecks deliberately hide ActiveWorkspace while the
-        // server-owned Workspace list is refreshed. A Workspace-scoped route
-        // still exposes its route ID in this interval, so dashboard state—not
-        // only a null ActiveWorkspace—marks the transient gap. Protected
-        // options are cleared separately; keeping the dialog mounted retains
-        // only the user's local, non-authoritative form values.
+        // Server-owned Workspace list is refreshed. A Workspace-scoped route
+        // Still exposes its route ID in this interval, so dashboard state—not
+        // Only a null ActiveWorkspace—marks the transient gap. Protected
+        // Options are cleared separately; keeping the dialog mounted retains
+        // Only the user's local, non-authoritative form values.
         this.workspaceScopeRecheckPending = this.observedWorkspaceScopeId !== null;
         return;
       }
@@ -150,7 +150,7 @@ export class ProjectsOverviewPageComponent {
           : null;
       if (!authoritativeWorkspace?.capabilities.includes('openProjectCreate')) {
         // The Workspace list is terminal and either the route was revoked or
-        // the actor no longer has the server-projected full-create affordance.
+        // The actor no longer has the server-projected full-create affordance.
         // Preserve only an opaque, already-committed navigation recovery.
         this.workspaceScopeRecheckPending = false;
         if (!committedNavigationInProgress) {
@@ -184,8 +184,8 @@ export class ProjectsOverviewPageComponent {
       }
 
       // A ready dashboard row is the authoritative presentation grant. A
-      // ready list without the row is also an authoritative denial. Consume
-      // the marker either way so reload/back cannot loop the command surface.
+      // Ready list without the row is also an authoritative denial. Consume
+      // The marker either way so reload/back cannot loop the command surface.
       if (dashboard.status !== 'ready') {
         return;
       }

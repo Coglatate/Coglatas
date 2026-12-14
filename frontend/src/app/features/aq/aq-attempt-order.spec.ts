@@ -1,4 +1,4 @@
-import { orderSurveyShuffleGroup, SurveyShuffleGroupKind } from './aq-attempt-order';
+import { type SurveyShuffleGroupKind, orderSurveyShuffleGroup } from './aq-attempt-order';
 import vectors from './aq-attempt-order.vectors.json';
 
 describe('Published survey attempt order', () => {

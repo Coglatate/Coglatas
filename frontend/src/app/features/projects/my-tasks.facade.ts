@@ -1,38 +1,38 @@
 import { injectProjectsI18n } from '../../core/i18n/providers/projects-i18n';
-import { projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, ProjectFeedbackString, normalizeProjectFeedbackError, projectPriorityFeedback } from './project-feedback';
+import { type ProjectFeedbackString, normalizeProjectFeedbackError, projectFeedbackField, projectFeedbackText, projectFeedbackValue, projectFeedbackView, projectPriorityFeedback } from './project-feedback';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { Injectable, InjectionToken, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, forkJoin, of, Subscription } from 'rxjs';
+import { type Subscription, catchError, forkJoin, of } from 'rxjs';
 
-import { FrontendApiError } from '../../core/api/api-error.model';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { NotificationOpenContextService } from '../../core/notifications/notification-open-context.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { MyTasksCountsDto, MyTasksProjectionPageDto } from './projects.api';
+import type { MyTasksCountsDto, MyTasksProjectionPageDto } from './projects.api';
 import { mapMyTaskDtoToProjection, taskStageCategoryFromStatus } from './projects.mapper';
 import {
-  MyTasksCount,
-  MyTasksFilterCondition,
-  MyTasksFilters,
-  MyTasksLiveTask,
-  MyTasksSavedFilter,
-  MyTasksSavedFilterSnapshot,
-  MyTasksScope,
-  MyTasksTab,
-  MyTasksUrgencyGroup,
-  MyTasksViewModel,
+  type MyTasksCount,
+  type MyTasksFilterCondition,
+  type MyTasksFilters,
+  type MyTasksLiveTask,
+  type MyTasksSavedFilter,
+  type MyTasksSavedFilterSnapshot,
+  type MyTasksScope,
+  type MyTasksTab,
+  type MyTasksUrgencyGroup,
+  type MyTasksViewModel,
   PROJECTS_DEFAULT_PAGE_SIZE,
   PROJECTS_MAXIMUM_PAGE_SIZE,
-  ProjectsPageStatus,
-  ProjectsScenario,
-  TaskGridRow,
-  TaskRowAction
+  type ProjectsPageStatus,
+  type ProjectsScenario,
+  type TaskGridRow,
+  type TaskRowAction
 } from './projects.types';
-import { SavedFiltersStatus, WorkViewPreferenceService } from './work-view-preference.service';
+import { type SavedFiltersStatus, WorkViewPreferenceService } from './work-view-preference.service';
 
 export const COGLATAS_MY_TASKS_MOCK = new InjectionToken<ProjectsScenario>('COGLATAS_MY_TASKS_MOCK');
 export type MyTasksBuiltinFilter = 'running' | 'needsReview' | 'completed';
@@ -128,7 +128,7 @@ export class MyTasksFacade {
 
       // The backend open response is the only source that can select this
       // Workspace. Consume it even when this root facade was already created
-      // by another Project surface before the notification was opened.
+      // By another Project surface before the notification was opened.
       const selected = this.applyAuthorizedDigestWorkspace(digestWorkspaceId);
       this.notificationOpenContext.clear();
       if (selected && this.hasRequested && !this.scenario) {this.requestMyTasks();}
@@ -202,9 +202,9 @@ export class MyTasksFacade {
 
     const transitionRevision = this.workspaceSelection.transitionRevision();
     // Selection first neutralizes the old Workspace-scoped route so its
-    // component cannot survive under the new authorization context. This
-    // page-level scope control can then safely remount My Tasks for the newly
-    // selected Workspace. A canceled target navigation leaves the neutral
+    // Component cannot survive under the new authorization context. This
+    // Page-level scope control can then safely remount My Tasks for the newly
+    // Selected Workspace. A canceled target navigation leaves the neutral
     // Workspace dashboard in place rather than restoring stale route state.
     try {
       const navigated = await this.router.navigateByUrl('/tasks');
@@ -217,9 +217,9 @@ export class MyTasksFacade {
         this.workspaceSelection.transitionRevision() !== transitionRevision
       ) {
         // A newer authorization or Workspace transition superseded this
-        // page-owned continuation while navigation was in flight. Repair only
-        // the route this operation just landed; a newer, different route owns
-        // its own navigation outcome.
+        // Page-owned continuation while navigation was in flight. Repair only
+        // The route this operation just landed; a newer, different route owns
+        // Its own navigation outcome.
         if (this.router.url === '/tasks') {
           await this.router.navigateByUrl('/workspaces');
         }
@@ -231,8 +231,8 @@ export class MyTasksFacade {
 
   private applyAuthorizedDigestWorkspace(workspaceId: string): boolean {
     // RightPanel completes the neutralize -> activate transaction before
-    // publishing this one-shot digest context. My Tasks may consume that
-    // context, but must never perform a second synchronous scope switch.
+    // Publishing this one-shot digest context. My Tasks may consume that
+    // Context, but must never perform a second synchronous scope switch.
     if (this.workspaceSelection.selection().workspaceId !== workspaceId) {
       this.clearProtectedState();
       return false;
@@ -685,8 +685,8 @@ function toCounts(dto: MyTasksCountsDto): readonly MyTasksCount[] {
 }
 
 // Stories and static UI tests may still inject their pre-PR04 scenario object. This
-// adapter is deliberately confined to the optional test token; production HTTP state
-// is parsed only through mapMyTaskDtoToProjection.
+// Adapter is deliberately confined to the optional test token; production HTTP state
+// Is parsed only through mapMyTaskDtoToProjection.
 function scenarioTasks(scenario: ProjectsScenario): readonly MyTasksLiveTask[] {
   const tasks = scenario.myTasks ?? scenario.tasks;
   return tasks.map((task) => ({

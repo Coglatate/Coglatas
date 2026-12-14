@@ -1,4 +1,4 @@
-import { SurveyField } from './aq-api';
+import type { SurveyField } from './aq-api';
 import { validQuestionSettings } from './aq-question-settings';
 
 describe('AQ authoring question settings', () => {

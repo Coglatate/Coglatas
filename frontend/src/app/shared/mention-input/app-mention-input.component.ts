@@ -1,11 +1,11 @@
-import { I18nService, TranslationKey } from '../../core/i18n/i18n.service';
+import { I18nService, type TranslationKey } from '../../core/i18n/i18n.service';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, EventEmitter, Input, OnChanges, Output, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, type ElementRef, EventEmitter, Input, type OnChanges, Output, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, debounceTime, switchMap } from 'rxjs/operators';
-import { Observable, of, Subject } from 'rxjs';
+import { type Observable, Subject, of } from 'rxjs';
 
-import { TaskMentionCandidateDto } from '../../features/projects/projects.api';
+import type { TaskMentionCandidateDto } from '../../features/projects/projects.api';
 
 interface MentionToken { readonly userId: string; readonly displayName: string; readonly start: number; readonly end: number; }
 interface MentionRange { readonly start: number; readonly end: number; readonly selectionStart: number; readonly selectionEnd: number; readonly taskId: string; readonly generation: number; }
@@ -18,14 +18,14 @@ let mentionInputInstance = 0;
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-mention-input', standalone: true,
   template: `<label [for]="textareaId">{{ i18n.translate('mention.comment') }}</label>
-  <textarea #editor [id]="textareaId" [value]="displayValue()" [attr.maxlength]="maxLength ?? null" (input)="onInput($event)" (keydown)="onKeydown($event)" (click)="onCaretChange($event)" (keyup)="onCaretChange($event)"
-    [attr.aria-describedby]="statusId" aria-autocomplete="list" [attr.aria-expanded]="candidates().length > 0"
-    [attr.aria-controls]="listboxId" [attr.aria-activedescendant]="activeOptionId()"></textarea>
-  @if (candidates().length) { <ul [id]="listboxId" role="listbox" [attr.aria-label]="i18n.translate('mention.candidates')">
-    @for (candidate of candidates(); track candidate.userId; let i = $index) { <li [id]="optionId(i)" role="option" [attr.aria-selected]="i === selectedIndex()"><button type="button" (click)="select(candidate)">@{{ candidate.displayName }}</button></li> }
+  <textarea #editor aria-autocomplete="list" [id]="textareaId" [value]="displayValue()" [attr.maxlength]="maxLength ?? null" [attr.aria-describedby]="statusId" [attr.aria-expanded]="candidates().length > 0" [attr.aria-controls]="listboxId"
+    [attr.aria-activedescendant]="activeOptionId()" (input)="onInput($event)" (keydown)="onKeydown($event)"
+    (click)="onCaretChange($event)" (keyup)="onCaretChange($event)"></textarea>
+  @if (candidates().length) { <ul role="listbox" [id]="listboxId" [attr.aria-label]="i18n.translate('mention.candidates')">
+    @for (candidate of candidates(); track candidate.userId; let i = $index) { <li role="option" [id]="optionId(i)" [attr.aria-selected]="i === selectedIndex()"><button type="button" (click)="select(candidate)">@{{ candidate.displayName }}</button></li> }
   </ul> }
-  <p [id]="statusId" role="status" aria-live="polite">{{ status() }}</p>`,
-  styles: [':host{display:grid;gap:.5rem}textarea{min-height:5rem}ul{margin:0;padding:0;list-style:none}button{width:100%;text-align:left}'],
+  <p role="status" aria-live="polite" [id]="statusId">{{ status() }}</p>`,
+  styles: ':host{display:grid;gap:.5rem}textarea{min-height:5rem}ul{margin:0;padding:0;list-style:none}button{width:100%;text-align:left}',
 })
 export class AppMentionInputComponent implements OnChanges {
   readonly i18n = inject(I18nService);
@@ -35,7 +35,7 @@ export class AppMentionInputComponent implements OnChanges {
   @Input() maxLength: number | null = 12000;
   @Input() knownMentions: readonly { userId: string; displayName: string }[] = [];
   @Output() valueChange = new EventEmitter<string>();
-  @ViewChild('editor') private editor?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('editor') private readonly editor?: ElementRef<HTMLTextAreaElement>;
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly query = new Subject<MentionRange | null>();
@@ -149,6 +149,6 @@ export class AppMentionInputComponent implements OnChanges {
   }
 
   private emitCanonical(): void { const display = this.displayValue(); let cursor = 0; let canonical = ''; for (const token of this.tokens) { canonical += `${display.slice(cursor, token.start)  }@{${token.userId}}`; cursor = token.end; } canonical += display.slice(cursor); this.lastCanonical = canonical; this.valueChange.emit(canonical); }
-  private isRangeCurrent(range: MentionRange): boolean { const textarea = this.editor?.nativeElement; return range.taskId === this.taskId && range.generation === this.taskGeneration && this.queryRange === range && !!textarea && textarea.selectionStart === range.selectionStart && textarea.selectionEnd === range.selectionEnd; }
+  private isRangeCurrent(range: MentionRange): boolean { const textarea = this.editor?.nativeElement; return range.taskId === this.taskId && range.generation === this.taskGeneration && this.queryRange === range && Boolean(textarea) && textarea.selectionStart === range.selectionStart && textarea.selectionEnd === range.selectionEnd; }
   private closeCandidates(key: TranslationKey | '', parameters?: Readonly<Record<string, string | number>>): void { this.queryRange = null; this.candidates.set([]); if (key) {this.statusState.set({ key, parameters });} }
 }

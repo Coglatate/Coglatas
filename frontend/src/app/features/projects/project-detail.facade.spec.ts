@@ -1,4 +1,4 @@
-import { Component, WritableSignal, inject, signal } from '@angular/core';
+import { Component, type WritableSignal, inject, signal } from '@angular/core';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -8,18 +8,18 @@ import { Subject } from 'rxjs';
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import {
-  ProtectedStateClearReason,
-  RealtimeCatchUpContext,
+  type ProtectedStateClearReason,
+  type RealtimeCatchUpContext,
   RealtimeFacade
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
-import { CoglatasKanbanMoveRequest } from '../../shared/ui/contracts/coglatas-complex-adapter.contracts';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { CoglatasKanbanMoveRequest } from '../../shared/ui/contracts/coglatas-complex-adapter.contracts';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
-import { ProjectKanbanCard } from './project-kanban.models';
+import type { ProjectKanbanCard } from './project-kanban.models';
 import { snapshotDto } from './project-kanban.test-data';
 import { ganttSnapshotDto, viewerGanttSnapshotDto } from './project-detail-gantt.test-data';
 import { ProjectDetailFacade } from './project-detail.facade';
-import { ProjectDto, ProjectGanttItemDto, ProjectGanttSnapshotDto, TaskDto } from './projects.api';
+import type { ProjectDto, ProjectGanttItemDto, ProjectGanttSnapshotDto, TaskDto } from './projects.api';
 
 @Component({ standalone: true, template: '<p>{{ facade.view().kanban.feedback }}</p>' })
 class ProjectDetailFacadeFeedbackHost { readonly facade = inject(ProjectDetailFacade); }
@@ -75,8 +75,8 @@ describe('ProjectDetailFacade canonical Kanban', () => {
   afterEach(() => {
     window.localStorage.removeItem('coglatas.locale');
     // Existing Kanban/Gantt-focused cases are not concerned with the new
-    // authoritative Task-list reconciliation request. Dedicated cases below
-    // assert its exact coalescing and stale-response behavior.
+    // Authoritative Task-list reconciliation request. Dedicated cases below
+    // Assert its exact coalescing and stale-response behavior.
     for (const request of http.match((candidate) =>
       candidate.method === 'GET' && candidate.url === '/api/projects/project-1/tasks'))
       {request.flush({ items: [] });}

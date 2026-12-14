@@ -174,7 +174,7 @@ void test('fresh labeled resources and actual image proof precede private fixtur
     assert.equal(sqlCall.input, 'synthetic-private-sql');
     assert.equal(sqlCall.args.some(x => x.includes('private-sql')), false);
     await f.browser();
-    const args = f.calls.find(x => x.args[0] === 'exec' && x.args.includes('psql')).args;
+    const {args} = f.calls.find(x => x.args[0] === 'exec' && x.args.includes('psql'));
     assert.ok(!args.includes('synthetic-private-sql'));
     assert.equal((await f.control.cleanup(f.io, true)).exitCode, 0);
     assert.equal(f.receipt().outcome, 'PASS');
@@ -228,7 +228,7 @@ void test('cleanup failure and empty admission never retain PASS', async () => {
 void test('tag label or running-image mismatch cannot manufacture source binding', async () => {
   const f = setup();
   try {
-    const docker = f.io.docker;
+    const {docker} = f.io;
     f.io.docker = async (args, options) => args[0] === 'image'
       ? { exitCode: 0, output: JSON.stringify({ id: image, labels: { 'org.opencontainers.image.revision': 'e'.repeat(40) } }) }
       : docker(args, options);
@@ -526,7 +526,7 @@ void test('unavailable migration metadata preserves its finite capture phase wit
   const f = setup();
   try {
     await f.control.admit(f.io); f.resources();
-    const docker = f.io.docker;
+    const {docker} = f.io;
     f.io.docker = async (args, options) => args[0] === 'container' && args[1] === 'inspect' && args.at(-1) === '2'.repeat(64)
       ? { exitCode: 1, output: 'private-container-diagnostic', stderr: 'private-container-diagnostic' }
       : docker(args, options);
@@ -630,7 +630,7 @@ const privateComposeText = 'private-cookie-token-password-body-example.test';
 
 async function failedComposeFlow(f, operation, { overflow = false, captureFailure = false, unavailableObserver = false } = {}) {
   const errors = [], writes = [], actions = [];
-  let upAttempted = false, kills = 0;
+  let kills = 0, upAttempted = false;
   const source = smokeSource.replace(/^import[\s\S]*?;\r?\n/gmu, '')
     .replace('export async function runRealBackendSmokeCompose', 'async function runRealBackendSmokeCompose')
     .replaceAll('import.meta.url', 'runnerUrl');

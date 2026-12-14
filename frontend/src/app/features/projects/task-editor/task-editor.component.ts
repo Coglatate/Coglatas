@@ -1,35 +1,35 @@
 import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
-import { projectUiText, ProjectUiCopy } from '../projects.i18n';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { type ProjectUiCopy, projectUiText } from '../projects.i18n';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, type OnDestroy, type OnInit, Output, type SimpleChanges } from '@angular/core';
+import type { Subscription } from 'rxjs';
 import {
-  AbstractControl,
+  type AbstractControl,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
-  ValidationErrors,
-  ValidatorFn,
+  type ValidationErrors,
+  type ValidatorFn,
   Validators
 } from '@angular/forms';
 
 import {
-  BackendAuthoritativeTransitionNote,
-  ProjectCapability,
+  type BackendAuthoritativeTransitionNote,
+  type ProjectCapability,
   TASK_BRIEF_FIELD_MAX_LENGTH,
   TASK_STATUS_BACKEND_AUTHORITATIVE_NOTE,
-  TaskConflictReloadState,
-  TaskDetailState,
-  TaskEditorSaveRequest,
-  TaskMockRecord,
-  TaskMutationState,
-  TaskPriority,
-  TaskStatus
+  type TaskConflictReloadState,
+  type TaskDetailState,
+  type TaskEditorSaveRequest,
+  type TaskMockRecord,
+  type TaskMutationState,
+  type TaskPriority,
+  type TaskStatus
 } from '../projects.types';
 import { TaskBriefFieldsComponent } from '../task-brief-fields/task-brief-fields.component';
 
 export const integerRangeValidator = (min: number, max: number): ValidatorFn =>
   (control: AbstractControl): ValidationErrors | null => {
-    const value = control.value;
+    const {value} = control;
     if (value === null || value === '') {
       return null;
     }
@@ -49,11 +49,11 @@ export const integerRangeValidator = (min: number, max: number): ValidatorFn =>
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-task-editor',
-  standalone: true,
   imports: [ReactiveFormsModule, TaskBriefFieldsComponent],
+  standalone: true,
   template: `
     @if (task) {
-      <form class="task-editor" [formGroup]="form" (ngSubmit)="submit()" data-testid="task-editor">
+      <form class="task-editor" data-testid="task-editor" [formGroup]="form" (ngSubmit)="submit()">
         @if (state === 'rowVersionConflict') {
           <section class="task-editor__recoverable" data-testid="row-version-conflict">
             <h2>{{ t('Row version conflict') }}</h2>
@@ -260,8 +260,7 @@ export const integerRangeValidator = (min: number, max: number): ValidatorFn =>
       </form>
     }
   `,
-  styles: [
-    `
+  styles: `
       .task-editor {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -384,7 +383,6 @@ export const integerRangeValidator = (min: number, max: number): ValidatorFn =>
         }
       }
     `
-  ],
 })
 export class TaskEditorComponent implements OnChanges, OnInit, OnDestroy {
   readonly i18n = injectProjectsI18n();

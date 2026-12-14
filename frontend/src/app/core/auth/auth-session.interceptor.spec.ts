@@ -4,14 +4,14 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { FrontendApiError } from '../api/api-error.model';
+import type { FrontendApiError } from '../api/api-error.model';
 import {
-  HttpRequestDispatchSignal,
   HTTP_REQUEST_DISPATCH_SIGNAL,
+  HttpRequestDispatchSignal,
 } from '../api/http-request-dispatch.context';
 import {
-  COGLATAS_AUTH_SESSION_MOCK,
   AuthSessionFacade,
+  COGLATAS_AUTH_SESSION_MOCK,
   DEFAULT_AUTH_SESSION,
 } from './auth-session.facade';
 import { authSessionInterceptor } from './auth-session.interceptor';

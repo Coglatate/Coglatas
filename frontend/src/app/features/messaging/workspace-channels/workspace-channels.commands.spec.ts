@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { readChannelDirectory, WorkspaceChannelsApi } from './workspace-channels.api';
+import { WorkspaceChannelsApi, readChannelDirectory } from './workspace-channels.api';
 
 const workspaceId = '10000000-0000-4000-8000-000000000001';
 const channelId = '20000000-0000-4000-8000-000000000001';

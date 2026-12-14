@@ -7,7 +7,7 @@ export const mobileMvp0Device = Object.freeze({
 });
 
 export function assertMobileMvp0Profile(project, retry, enabled = process.env.COGLATAS_REAL_BACKEND_MVP0_MOBILE) {
-  const use = project.use;
+  const {use} = project;
   if (enabled !== '1' || retry !== 0 || project.name !== mobileMvp0Project || use.browserName !== 'chromium' ||
       use.viewport?.width !== 320 || use.viewport?.height !== 800 ||
       use.screen?.width !== 320 || use.screen?.height !== 800 ||
@@ -17,7 +17,7 @@ export function assertMobileMvp0Profile(project, retry, enabled = process.env.CO
 }
 
 export function validateMobileMvp0Actors(receipt) {
-  const actors = receipt.actors, required = ['manager', 'recipient', 'third', 'newcomer'];
+  const {actors} = receipt, required = ['manager', 'recipient', 'third', 'newcomer'];
   if (receipt.project !== mobileMvp0Project || receipt.retry !== 0 || !actors ||
       Object.keys(actors).length !== required.length || required.some(name => !Object.hasOwn(actors, name))) {
     throw new Error('MVP0 Mobile requires exactly four verified actor profiles.');
@@ -37,7 +37,7 @@ export function mobileMvp0FailureLocations(text) {
   for (const match of String(text).slice(0, 32768).matchAll(pattern)) {
     const key = match[1] + ':' + match[2];
     if (!seen.has(key)) { locations.push({ file: match[1], line: Number(match[2]) }); seen.add(key); }
-    if (locations.length === 8) break;
+    if (locations.length === 8) {break;}
   }
   return locations;
 }

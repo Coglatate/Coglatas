@@ -1,26 +1,26 @@
 import { A11yModule, InteractivityChecker } from '@angular/cdk/a11y';
 import { Component, signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { CoglatasDialogComponent } from './coglatas-dialog.component';
 
 @Component({
-  standalone: true,
   imports: [A11yModule, CoglatasDialogComponent],
+  standalone: true,
   template: `
     @if (showTrigger()) {
       <button data-testid="dialog-trigger" type="button" (click)="open.set(true)">Open dialog</button>
     }
     <main id="dialog-fallback" tabindex="-1">Dialog destination</main>
     <app-coglatas-dialog
-      [open]="open()"
       title="Create workspace"
-      [description]="description()"
       confirmLabel="Create workspace"
+      focusReturnFallbackId="dialog-fallback"
+      [open]="open()"
+      [description]="description()"
       [confirmForm]="confirmForm()"
       [confirmDisabled]="confirmDisabled()"
       [busy]="busy()"
-      focusReturnFallbackId="dialog-fallback"
       (confirm)="confirmCount += 1"
       (cancel)="handleCancel()"
       (closed)="closedCount += 1"

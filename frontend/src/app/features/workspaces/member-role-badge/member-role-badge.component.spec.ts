@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { WorkspaceMemberRole } from '../members.types';
+import type { WorkspaceMemberRole } from '../members.types';
 import { MemberRoleBadgeComponent } from './member-role-badge.component';
 
 describe('MemberRoleBadgeComponent canonical presentation', () => {

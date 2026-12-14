@@ -37,8 +37,8 @@
   @if (vm.status === 'loading') {
     <section
       class="workspace-dashboard__loading"
-      [attr.aria-label]="i18n.translate('shared.loading')"
       data-testid="workspace-loading"
+      [attr.aria-label]="i18n.translate('shared.loading')"
     >
       <span></span>
       <span></span>
@@ -65,9 +65,9 @@
     @if (vm.workspaces.length > 0) {
       <section
         class="workspace-dashboard__attention"
-        [class.workspace-dashboard__attention--empty]="needsAttentionItems().length === 0"
         aria-labelledby="workspace-needs-attention-title"
         data-testid="workspace-needs-attention"
+        [class.workspace-dashboard__attention--empty]="needsAttentionItems().length === 0"
       >
         <header class="workspace-dashboard__attention-header">
           <div>
@@ -91,8 +91,8 @@
               <li>
                 <a
                   class="workspace-dashboard__attention-link"
-                  [routerLink]="entry.item.targetRoute"
                   data-testid="workspace-needs-attention-link"
+                  [routerLink]="entry.item.targetRoute"
                 >
                   <span class="workspace-dashboard__attention-copy">
                     <strong>{{ entry.item.kind === 'ReviewRequired' ? i18n.translate('workspace.reviewRequired') : i18n.translate('workspace.researchFailed') }}</strong>
@@ -117,11 +117,11 @@
         <span>{{ i18n.translate('workspace.search') }}</span>
         <input
           type="search"
-          [ngModel]="searchValue()"
-          (ngModelChange)="updateSearch($event)"
-          [placeholder]="i18n.translate('workspace.searchPlaceholder')"
           autocomplete="off"
           data-testid="workspace-local-search"
+          [ngModel]="searchValue()"
+          [placeholder]="i18n.translate('workspace.searchPlaceholder')"
+          (ngModelChange)="updateSearch($event)"
         />
       </label>
     }

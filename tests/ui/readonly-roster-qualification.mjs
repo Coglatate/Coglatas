@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 
 /** Return a secondary qualification error; never replace an existing owner failure. */
 export async function finishRosterQualification({ ownerContext, evidence, testInfo, primaryFailure }) {
-  let cleanupFailed = false, attachmentFailed = false;
+  let attachmentFailed = false, cleanupFailed = false;
   if (ownerContext) {
     try { await ownerContext.close(); evidence.ownerContextClosed = true; }
     catch { cleanupFailed = true; evidence.ownerContextClosed = false; evidence.status = 'NOT_VERIFIED'; }
@@ -19,7 +19,7 @@ export async function finishRosterQualification({ ownerContext, evidence, testIn
   } catch { attachmentFailed = true; }
   if (cleanupFailed || attachmentFailed) {
     testInfo.annotations.push({ type: 'qualification', description: 'Roster cleanup or structural receipt capture failed.' });
-    if (!primaryFailure) return new Error('Roster cleanup or structural receipt capture failed.');
+    if (!primaryFailure) {return new Error('Roster cleanup or structural receipt capture failed.');}
   }
   return null;
 }

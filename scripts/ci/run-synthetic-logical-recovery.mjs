@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, chmodSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep, posix } from 'node:path';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { logicalTriggerCatalog, TRIGGER_CATALOG_SQL } from './synthetic-trigger-catalog.mjs';
+import { TRIGGER_CATALOG_SQL, logicalTriggerCatalog } from './synthetic-trigger-catalog.mjs';
 import { installRestoreList, planRestoreList } from './synthetic-restore-list.mjs';
 import { writeRecoveryReceipt } from './synthetic-logical-recovery-receipt.mjs';
 
@@ -17,10 +17,10 @@ const TARGET = 'infra/compose/test/logical-recovery-target.yml';
 const MAX_BYTES = 128 * 1024 * 1024;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const reject = code => { const error = new Error('Synthetic logical recovery failed.'); error.code = code; throw error; };
-const require = (condition, code) => { if (!condition) reject(code); };
+const require = (condition, code) => { if (!condition) {reject(code);} };
 const compareCodeUnits = (left, right) => {
-  if (left < right) return -1;
-  if (left > right) return 1;
+  if (left < right) {return -1;}
+  if (left > right) {return 1;}
   return 0;
 };
 
@@ -60,11 +60,11 @@ export function beneath(root, path) {
 export function validateComposition(config, { target, image, project }) {
   const services = config?.services;
   require(services && typeof services === 'object' && services.app && services.postgres, 'COMPOSE');
-  if (target) require(JSON.stringify(Object.keys(services).sort(compareCodeUnits)) === JSON.stringify(['app', 'postgres']), 'TARGET_SERVICES');
-  if (!target) require(JSON.stringify(Object.keys(services).sort(compareCodeUnits)) ===
-    JSON.stringify(['app', 'migrate', 'postgres']), 'SOURCE_SERVICES');
+  if (target) {require(JSON.stringify(Object.keys(services).sort(compareCodeUnits)) === JSON.stringify(['app', 'postgres']), 'TARGET_SERVICES');}
+  if (!target) {require(JSON.stringify(Object.keys(services).sort(compareCodeUnits)) ===
+    JSON.stringify(['app', 'migrate', 'postgres']), 'SOURCE_SERVICES');}
   // The inherited browser is explicitly profiled out and is never selected by
-  // this orchestrator. Only these three source services can execute.
+  // This orchestrator. Only these three source services can execute.
   for (const service of target ? Object.values(services) : ['app', 'postgres', 'migrate'].map(key => services[key])) {
     require(!service.ports?.length && !service.privileged && !service.network_mode && !service.pid && !service.ipc &&
       !service.container_name && !service.volumes_from && !service.devices?.length && !service.cap_add?.length, 'COMPOSE_SCOPE');
@@ -74,7 +74,7 @@ export function validateComposition(config, { target, image, project }) {
       network.internal === true && !network.external && !network.driver_opts && (!network.driver || network.driver === 'bridge')), 'COMPOSE_NETWORK');
   require(Object.entries(config.volumes ?? {}).every(([key, volume]) => volume?.name === project + '_' + key &&
     !volume.external && !volume.driver_opts && (!volume.driver || volume.driver === 'local')), 'COMPOSE_VOLUME');
-  const app = services.app, settings = app.environment ?? {};
+  const {app} = services, settings = app.environment ?? {};
   require(app.volumes?.length === 2 && app.volumes.every(mount => mount.type === 'volume') &&
     new Set(app.volumes.map(mount => mount.target)).size === 2 &&
     app.volumes.every(mount => ['/app/storage/uploads', '/app/data/protection-keys'].includes(mount.target)), 'APP_MOUNT');
@@ -84,7 +84,7 @@ export function validateComposition(config, { target, image, project }) {
     String(settings.Security__EnableCsrfProtection) === 'true', 'TEST_PROFILE');
   for (const key of ['Tenancy__SeedOnStartup', 'UiShell__SeedOnStartup', 'COGLATAS_SEED_ADMIN_ENABLED',
     'COGLATAS_BROWSER_SMOKE_SEED_ENABLED', 'COGLATAS_DEMO_DATASET_ENABLED'])
-    require(String(settings[key]) === 'false', 'SEED_PROFILE');
+    {require(String(settings[key]) === 'false', 'SEED_PROFILE');}
   require(!settings.COGLATAS_BOOTSTRAP_ADMIN_EMAIL && !settings.BootstrapAdmin__Email, 'SEED_PROFILE');
   if (target) {
     require(!app.build && !services.postgres.build && app.image === image &&
@@ -104,8 +104,8 @@ export function assertDisjoint(source, target) {
 
 export function assertSameSnapshot(expected, actual, code = 'STRICT_SNAPSHOT') {
   const exactNumbers = value => {
-    if (typeof value === 'number') require(Number.isSafeInteger(value), 'SNAPSHOT_NUMBER_PRECISION');
-    else if (value && typeof value === 'object') for (const child of Object.values(value)) exactNumbers(child);
+    if (typeof value === 'number') {require(Number.isSafeInteger(value), 'SNAPSHOT_NUMBER_PRECISION');}
+    else if (value && typeof value === 'object') {for (const child of Object.values(value)) {exactNumbers(child);}}
   };
   exactNumbers(expected); exactNumbers(actual);
   require(JSON.stringify(expected) === JSON.stringify(actual), code);
@@ -161,7 +161,7 @@ export function restoreDatabaseOnce({ compose, psql, names, receipt }, project, 
     assertTruncatedArchiveFailure(result);
     require(psql(project, 'SELECT 1;') === '1', 'FAULT_DB_UNAVAILABLE');
     receipt.corruptArchiveRejectedByPgRestore = true;
-  } else require(result.status === 0, 'RESTORE_OUTCOME');
+  } else {require(result.status === 0, 'RESTORE_OUTCOME');}
 }
 
 export function cleanupOwnedProjects(created, source, { docker, inspect, compose }) {
@@ -185,7 +185,7 @@ export function cleanupOwnedProjects(created, source, { docker, inspect, compose
 export async function awaitOutboxIdle(read, pause = () => new Promise(done => setTimeout(done, 1000))) {
   for (let sample = 0; sample < 30; sample++) {
     const count = read(); require(/^[0-9]+$/.test(count), 'OUTBOX_SCHEMA');
-    if (count === '0') return;
+    if (count === '0') {return;}
     await pause();
   }
   reject('OUTBOX_NOT_IDLE');
@@ -193,7 +193,7 @@ export async function awaitOutboxIdle(read, pause = () => new Promise(done => se
 
 export function validateTar(bytes) {
   require(Buffer.isBuffer(bytes) && bytes.length <= MAX_BYTES && bytes.length % 512 === 0, 'TAR');
-  const paths = new Set(); let position = 0, files = 0, expanded = 0;
+  const paths = new Set(); let expanded = 0, files = 0, position = 0;
   const text = part => part.toString('utf8').split('\0', 1)[0];
   const octal = part => { const value = text(part).trim(); require(/^[0-7]+$/.test(value), 'TAR'); return parseInt(value, 8); };
   while (position + 512 <= bytes.length) {
@@ -207,7 +207,7 @@ export function validateTar(bytes) {
     const name = (prefix ? prefix + '/' : '') + text(header.subarray(0, 100));
     const type = header[156], directory = type === 53;
     require([0, 48, 53].includes(type) && !posix.isAbsolute(name) && !name.includes('\\'), 'TAR_PATH');
-    let path = name.replace(/^\.\//, ''); if (directory) path = path.replace(/\/$/, '');
+    let path = name.replace(/^\.\//, ''); if (directory) {path = path.replace(/\/$/, '');}
     require((!path && directory) || path.split('/').every(part => part && part !== '.' && part !== '..'), 'TAR_PATH');
     require(!paths.has(path), 'TAR_PATH'); paths.add(path);
     const size = octal(header.subarray(124, 136));
@@ -323,7 +323,7 @@ export async function runRecovery() {
     COGLATAS_RECOVERY_PRIVATE: privateRoot, COGLATAS_RECOVERY_FIXTURE_PASSWORD: password,
     COGLATAS_RECOVERY_SOURCE_SEED: 'true', COGLATAS_APP_IMAGE: 'coglatas-logical-recovery:' + nonce,
     SYNCFUSION_LICENSE: 'not-used-without-build' };
-  const created = new Set(); let stage = 'source', sourceApp, sourceVolumes, sourceSnapshot;
+  const created = new Set(); let sourceApp, sourceSnapshot, sourceVolumes, stage = 'source';
   const receipt = { schemaVersion: 1, kind: 'SYNTHETIC_LOGICAL_RECOVERY_MECHANISM', ...identity,
     receiptNonce: nonce, admittedSourceTree: process.env.COGLATAS_RECOVERY_SOURCE_TREE,
     githubJob: process.env.GITHUB_JOB, jobIdReconciliation: 'REQUIRES_PROVIDER_METADATA', trustedAttestation: 'UNVERIFIED',
@@ -368,7 +368,7 @@ export async function runRecovery() {
       !docker(['network', 'ls', '-q', '--filter', 'label=com.docker.compose.project=' + project]).stdout.toString().trim(), 'PREEXISTING_PROJECT');
     const config = configuration(project);
     for (const volume of Object.values(config.volumes ?? {}))
-      require(docker(['volume', 'inspect', volume.name], { allowFailure: true }).status !== 0, 'PREEXISTING_VOLUME');
+      {require(docker(['volume', 'inspect', volume.name], { allowFailure: true }).status !== 0, 'PREEXISTING_VOLUME');}
     require(docker(['network', 'inspect', project + '_default'], { allowFailure: true }).status !== 0, 'PREEXISTING_NETWORK');
     created.add(project);
   };
@@ -440,7 +440,7 @@ export async function runRecovery() {
     for (let sample = 0; sample < 180; sample++) {
       const state = inspect(id).State;
       require(state.Running, 'APP_EXITED');
-      if (state.Health?.Status === 'healthy') return;
+      if (state.Health?.Status === 'healthy') {return;}
       await new Promise(done => setTimeout(done, 1000));
     }
     reject('APP_NOT_READY');
@@ -470,7 +470,7 @@ export async function runRecovery() {
     mkdirSync(join(privateRoot, 'tools'), { mode: 0o700 });
     mkdirSync(join(privateRoot, 'tools/home'), { mode: 0o700 });
     // Dependency preparation is separate from the subsequently internal-only
-    // runtime network. It uses the existing pinned SDK and no production DSN.
+    // Runtime network. It uses the existing pinned SDK and no production DSN.
     const bundleArguments = ['run', '--rm', ...helperLabels, '--user', `${process.getuid()}:${process.getgid()}`,
       '--mount', `type=bind,source=${ROOT},target=/src`, '--mount', `type=bind,source=${privateRoot}/tools,target=/tools`,
       '--workdir', '/src', '--env', 'HOME=/tools/home', '--env', 'DOTNET_CLI_HOME=/tools/home', '--env', 'NUGET_PACKAGES=/tools/packages',

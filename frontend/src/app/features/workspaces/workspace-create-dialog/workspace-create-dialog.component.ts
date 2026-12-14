@@ -3,30 +3,30 @@ import { A11yModule } from '@angular/cdk/a11y';
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   Injector,
   Input,
-  OnChanges,
+  type OnChanges,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
   afterNextRender,
   inject,
 } from '@angular/core';
 import {
-  AbstractControl,
+  type AbstractControl,
   FormControl,
   FormGroup,
   ReactiveFormsModule,
-  ValidationErrors,
+  type ValidationErrors,
   Validators,
 } from '@angular/forms';
 
 import { AppRequestIdComponent } from '../../../shared/error/app-request-id/app-request-id.component';
 import { AppFieldErrorComponent } from '../../../shared/form/app-field-error/app-field-error.component';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
-import {
+import type {
   WorkspaceCreateFieldError,
   WorkspaceCreateInput,
   WorkspaceCreateViewModel,
@@ -48,7 +48,6 @@ const ICON_OPTIONS = [
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-workspace-create-dialog',
-  standalone: true,
   imports: [
     A11yModule,
     ReactiveFormsModule,
@@ -56,8 +55,9 @@ const ICON_OPTIONS = [
     AppFieldErrorComponent,
     AppRequestIdComponent,
   ],
+  standalone: true,
   templateUrl: './workspace-create-dialog.component.html',
-  styleUrl: './workspace-create-dialog.component.scss',
+  styleUrl: './workspace-create-dialog.component.scss'
 })
 export class WorkspaceCreateDialogComponent implements OnChanges {
   readonly i18n = inject(I18nService);
@@ -69,7 +69,7 @@ export class WorkspaceCreateDialogComponent implements OnChanges {
   @Output() readonly retryActivation = new EventEmitter<void>();
   @Output() readonly cancelled = new EventEmitter<void>();
 
-  @ViewChild('errorSummary') private errorSummary?: ElementRef<HTMLElement>;
+  @ViewChild('errorSummary') private readonly errorSummary?: ElementRef<HTMLElement>;
 
   private readonly injector = inject(Injector);
 
@@ -101,7 +101,7 @@ export class WorkspaceCreateDialogComponent implements OnChanges {
   get activationPending(): boolean {
     return (
       this.createState.status === 'committedPendingActivation' ||
-      (this.createState.status === 'submitting' && !!this.createState.createdWorkspaceId)
+      (this.createState.status === 'submitting' && Boolean(this.createState.createdWorkspaceId))
     );
   }
 

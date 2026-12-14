@@ -1,8 +1,8 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { inject, Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 
-import {
+import type {
   AuditActionSummaryViewModel,
   AuditClaimReviewStatus,
   AuditClaimSupportStatus,

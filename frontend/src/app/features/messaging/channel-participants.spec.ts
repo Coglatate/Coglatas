@@ -8,7 +8,7 @@ import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/aut
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { ChannelMessagingPageComponent } from './channel-messaging-page/channel-messaging-page.component';
-import { ConversationDetailDto } from './messaging.api';
+import type { ConversationDetailDto } from './messaging.api';
 import { MessagingFacade } from './messaging.facade';
 import { mapConversationPage } from './messaging.mapper';
 
@@ -111,7 +111,7 @@ describe('Channel participant projection and retained-state boundaries', () => {
     http.expectOne('/api/conversations').flush({ items: [] });
     http.expectOne('/api/conversations/channel-a').flush({}, { status: 403, statusText: 'Forbidden' });
     const pendingMessages = http.match('/api/conversations/channel-a/messages');
-    for (const request of pendingMessages) if (!request.cancelled) request.flush({ items: [] });
+    for (const request of pendingMessages) {if (!request.cancelled) {request.flush({ items: [] });}}
     fixture.detectChanges();
     expect(root.querySelectorAll('[data-testid="channel-participant"]')).toHaveLength(0);
     expect(root.textContent).not.toContain('Council Colleague');

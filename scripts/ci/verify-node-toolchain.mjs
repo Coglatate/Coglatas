@@ -90,7 +90,7 @@ async function verifyPinnedDockerBase(filePath, pattern, label) {
 
 async function verifyPackageManager(filePath) {
   const packageJson = JSON.parse(await readFile(filePath, 'utf8'));
-  const packageManager = packageJson.packageManager;
+  const {packageManager} = packageJson;
   observations.push(`${filePath}: ${String(packageManager ?? '<missing packageManager>')}`);
   if (packageManager !== expectedPackageManager) {
     failures.push(`${filePath} packageManager is ${String(packageManager)}; expected ${expectedPackageManager}.`);

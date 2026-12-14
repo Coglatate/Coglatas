@@ -240,7 +240,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-@media (max-width: 860px), (pointer: coarse) {
+@media (width <= 860px), (pointer: coarse) {
   .feature-menu__item, .feature-menu__toggle, .feature-menu__section-toggle, .feature-menu__move { min-height: var(--coglatas-touch-target); }
   .feature-menu__toggle, .feature-menu__move { min-width: var(--coglatas-touch-target); }
   .feature-menu__pinned-row { grid-template-columns: minmax(0, 1fr); }

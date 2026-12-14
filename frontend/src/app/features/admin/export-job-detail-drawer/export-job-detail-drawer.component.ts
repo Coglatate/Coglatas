@@ -1,6 +1,6 @@
-import { AfterViewChecked, Component, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
+import { type AfterViewChecked, Component, type ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
 
-import { ExportJobGridRow } from '../admin.types';
+import type { ExportJobGridRow } from '../admin.types';
 
 @Component({
   selector: 'app-export-job-detail-drawer',

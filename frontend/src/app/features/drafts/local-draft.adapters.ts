@@ -1,9 +1,9 @@
 import { Injectable, InjectionToken } from '@angular/core';
-import { defer, Observable, of } from 'rxjs';
+import { type Observable, defer, of } from 'rxjs';
 
 import {
-  copyDraft, DraftLinkPreview, EMPTY_LOCAL_DRAFT, LocalCheckpointResult,
-  LocalDraftCheckpoint, LocalDraftContent, RemoteDraftAttempt
+  type DraftLinkPreview, EMPTY_LOCAL_DRAFT, type LocalCheckpointResult, type LocalDraftCheckpoint,
+  type LocalDraftContent, type RemoteDraftAttempt, copyDraft
 } from './local-draft.models';
 
 export interface LocalDraftRepository {

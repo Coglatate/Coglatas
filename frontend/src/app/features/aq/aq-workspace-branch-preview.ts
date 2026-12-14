@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, inject, input, linkedSignal, output } 
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
+import { type AnswerValue, AqApi, type SurveyField, aqSegment } from './aq-api';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { hasSurveyAnswer, surveyPages } from './aq-survey-pages';
 
@@ -15,8 +15,8 @@ type StringComparison = typeof stringComparisons[number];
 type PresenceComparison = 'isPresent' | 'isAbsent';
 type RuleConditionMode = 'compare' | PresenceComparison;
 
-type PresencePredicate = { comparison: PresenceComparison };
-type ScalarPredicate = { comparison: StringComparison | 'containsOption'; operand: boolean | string };
+interface PresencePredicate { comparison: PresenceComparison }
+interface ScalarPredicate { comparison: StringComparison | 'containsOption'; operand: boolean | string }
 type ReplacementPredicate = PresencePredicate | ScalarPredicate;
 type EditablePredicate = ReplacementPredicate | { comparison: NumericComparison; operand: number };
 
@@ -27,7 +27,7 @@ function samePredicate(left: ReplacementPredicate, right: ReplacementPredicate):
 
 function canCompareValue(field: SurveyField): boolean {
   return ['boolean', 'number', 'scale'].includes(field.type) ||
-    ((field.type === 'singleChoice' || field.type === 'multipleChoice') && !!field.options?.length);
+    ((field.type === 'singleChoice' || field.type === 'multipleChoice') && Boolean(field.options?.length));
 }
 
 function stringOperand(field: SurveyField | undefined, value: string): string | undefined {
@@ -175,7 +175,7 @@ const copy = {
         }
         <p>{{ labels().answers }}</p>
         @for (field of fields(); track field.fieldKey; let index = $index) {
-          <app-aq-survey-question [field]="field" [index]="index" identifierPrefix="aq-branch-preview"
+          <app-aq-survey-question identifierPrefix="aq-branch-preview" [field]="field" [index]="index"
             [disabled]="disabled() || loading()" [answer]="answers().get(field.fieldKey)"
             (answerChanged)="answer(field.fieldKey, $event)" />
         }
@@ -228,23 +228,23 @@ const copy = {
             </label>
           } @else if (selected.type === 'number' || selected.type === 'scale') {
             <label>{{ labels().comparison }}
-              <select [disabled]="disabled()" [value]="numericComparison()"
-                #comparisonSelect (change)="setNumericComparison(comparisonSelect.value)">
+              <select #comparisonSelect [disabled]="disabled()"
+                [value]="numericComparison()" (change)="setNumericComparison(comparisonSelect.value)">
                 @for (comparison of comparisons; track comparison) {
                   <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
                 }
               </select>
             </label>
             <label>{{ labels().threshold }}
-              <input type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()" [value]="threshold()"
-                #thresholdInput (input)="threshold.set(thresholdInput.value)"
-                [attr.aria-invalid]="invalidThreshold() || null">
+              <input #thresholdInput type="text" inputmode="decimal" maxlength="64" [disabled]="disabled()"
+                [value]="threshold()" [attr.aria-invalid]="invalidThreshold() || null"
+                (input)="threshold.set(thresholdInput.value)">
             </label>
             @if (invalidThreshold()) { <p role="status">{{ labels().invalidThreshold }}</p> }
           } @else if (selected.type === 'date' || selected.type === 'text') {
             <label>{{ labels().comparison }}
-              <select [disabled]="disabled()" [value]="stringComparison()"
-                #stringSelect (change)="setStringComparison(stringSelect.value)">
+              <select #stringSelect [disabled]="disabled()"
+                [value]="stringComparison()" (change)="setStringComparison(stringSelect.value)">
                 @for (comparison of stringOptions; track comparison) {
                   <option [value]="comparison">{{ labels().numeric[comparison] }}</option>
                 }
@@ -252,16 +252,16 @@ const copy = {
             </label>
             @if (selected.type === 'date') {
               <label>{{ labels().date }}
-                <input type="date" [disabled]="disabled()" [value]="comparisonDate()"
-                  [attr.min]="selected.constraints?.minimumDate" [attr.max]="selected.constraints?.maximumDate"
-                  #dateInput (input)="comparisonDate.set(dateInput.value)" [attr.aria-invalid]="invalidDate() || null">
+                <input #dateInput type="date" [disabled]="disabled()"
+                  [value]="comparisonDate()" [attr.min]="selected.constraints?.minimumDate"
+                  [attr.max]="selected.constraints?.maximumDate" [attr.aria-invalid]="invalidDate() || null" (input)="comparisonDate.set(dateInput.value)">
               </label>
               @if (invalidDate()) { <p role="status">{{ labels().invalidDate }}</p> }
             } @else {
               <label>{{ labels().comparisonText }}
-                <textarea rows="2" [disabled]="disabled()" [value]="comparisonText()"
-                  [attr.minlength]="selected.constraints?.minLength" [attr.maxlength]="textComparisonLimit()"
-                  #textInput (input)="comparisonText.set(textInput.value)" [attr.aria-invalid]="invalidText() || null"></textarea>
+                <textarea #textInput rows="2" [disabled]="disabled()"
+                  [value]="comparisonText()" [attr.minlength]="selected.constraints?.minLength"
+                  [attr.maxlength]="textComparisonLimit()" [attr.aria-invalid]="invalidText() || null" (input)="comparisonText.set(textInput.value)"></textarea>
               </label>
               @if (invalidText()) { <p role="status">{{ labels().invalidText }}</p> }
             }
@@ -317,17 +317,17 @@ const copy = {
             @let operand = 'operand' in edit.predicate ? edit.predicate.operand.toString() : '';
             @if (edit.original.field.type === 'date') {
               <label>{{ labels().date }}
-                <input type="date" [value]="operand" [attr.min]="edit.original.field.constraints?.minimumDate"
-                  [attr.max]="edit.original.field.constraints?.maximumDate" [attr.aria-invalid]="!validReplacement() || null"
-                  #editDate (input)="setReplacementOperand(editDate.value)">
+                <input #editDate type="date" [value]="operand"
+                  [attr.min]="edit.original.field.constraints?.minimumDate" [attr.max]="edit.original.field.constraints?.maximumDate"
+                  [attr.aria-invalid]="!validReplacement() || null" (input)="setReplacementOperand(editDate.value)">
               </label>
               @if (operand && !validReplacement()) { <p>{{ labels().invalidDate }}</p> }
             } @else {
               <label>{{ labels().comparisonText }}
-                <textarea rows="2" [value]="operand" [attr.minlength]="edit.original.field.constraints?.minLength"
+                <textarea #editText rows="2" [value]="operand"
+                  [attr.minlength]="edit.original.field.constraints?.minLength"
                   [attr.maxlength]="edit.original.field.constraints?.maxLength ?? textLimit"
-                  [attr.aria-invalid]="!validReplacement() || null"
-                  #editText (input)="setReplacementOperand(editText.value)"></textarea>
+                  [attr.aria-invalid]="!validReplacement() || null" (input)="setReplacementOperand(editText.value)"></textarea>
               </label>
               @if (operand && !validReplacement()) { <p>{{ labels().invalidText }}</p> }
             }
@@ -393,17 +393,17 @@ export class AqWorkspaceBranchPreview {
   protected readonly numericComparison = linkedSignal({ source: this.ruleSource, computation: (): NumericComparison => 'equal' });
   protected readonly threshold = linkedSignal({ source: this.ruleSource, computation: () => '' });
   private readonly thresholdOperand = computed(() => numericOperand(this.threshold()));
-  protected readonly invalidThreshold = computed(() => !!this.threshold() && this.thresholdOperand() === undefined);
+  protected readonly invalidThreshold = computed(() => Boolean(this.threshold()) && this.thresholdOperand() === undefined);
   protected readonly stringOptions = stringComparisons;
   protected readonly stringComparison = linkedSignal({ source: this.ruleSource, computation: (): StringComparison => 'equal' });
   protected readonly comparisonDate = linkedSignal({ source: this.ruleSource, computation: () => '' });
   private readonly dateOperand = computed(() => stringOperand(this.selectedSource(), this.comparisonDate()));
-  protected readonly invalidDate = computed(() => !!this.comparisonDate() && this.dateOperand() === undefined);
+  protected readonly invalidDate = computed(() => Boolean(this.comparisonDate()) && this.dateOperand() === undefined);
   protected readonly comparisonText = linkedSignal({ source: this.ruleSource, computation: () => '' });
   protected readonly textLimit = defaultTextComparisonLimit;
   protected readonly textComparisonLimit = computed(() => this.selectedSource()?.constraints?.maxLength ?? this.textLimit);
   private readonly textOperand = computed(() => stringOperand(this.selectedSource(), this.comparisonText()));
-  protected readonly invalidText = computed(() => !!this.comparisonText() && this.textOperand() === undefined);
+  protected readonly invalidText = computed(() => Boolean(this.comparisonText()) && this.textOperand() === undefined);
   protected readonly selectedPredicate = computed<EditablePredicate | undefined>(() => {
     const field = this.selectedSource();
     const mode = this.conditionMode();
@@ -450,7 +450,7 @@ export class AqWorkspaceBranchPreview {
     computation: (current, previous): RuleReplacement | null => {
       const edit = previous?.value;
       if (!edit || current.formId !== previous?.source.formId) return null;
-      const saved = current.saved;
+      const {saved} = current;
       if (edit.submitted && current.revision === edit.revision + 1 && saved && saved.field.fieldKey === edit.original.field.fieldKey &&
           samePredicate(saved.predicate, edit.predicate) && saved.destinationId === edit.destinationId) return null;
       return edit;
@@ -459,7 +459,7 @@ export class AqWorkspaceBranchPreview {
   protected readonly staleReplacement = computed(() => {
     const edit = this.replacement();
     const saved = this.savedSimpleRule();
-    return !!edit && (edit.revision !== this.revision() || !saved || saved.field.fieldKey !== edit.original.field.fieldKey ||
+    return Boolean(edit) && (edit.revision !== this.revision() || !saved || saved.field.fieldKey !== edit.original.field.fieldKey ||
       !samePredicate(saved.predicate, edit.original.predicate) ||
       saved.destinationId !== edit.original.destinationId);
   });
@@ -470,12 +470,12 @@ export class AqWorkspaceBranchPreview {
   });
   protected readonly replacementChanged = computed(() => {
     const edit = this.replacement();
-    return !!edit && (!samePredicate(edit.predicate, edit.original.predicate) ||
+    return Boolean(edit) && (!samePredicate(edit.predicate, edit.original.predicate) ||
       edit.destinationId !== edit.original.destinationId);
   });
   protected readonly validReplacement = computed(() => {
     const edit = this.replacement();
-    return !!edit && this.validReplacementPredicate(edit.original.field, edit.predicate);
+    return Boolean(edit) && this.validReplacementPredicate(edit.original.field, edit.predicate);
   });
   protected readonly confirmClear = linkedSignal({ source: this.context, computation: () => false });
   protected readonly answers = linkedSignal({ source: this.context, computation: () => new Map<string, AnswerValue>() });
@@ -572,7 +572,7 @@ export class AqWorkspaceBranchPreview {
     const presence = this.savedPresence(rule);
     if (presence) return presence === 'isAbsent' && field.required ? undefined : { comparison: presence };
 
-    const condition = rule.transitions[0].condition;
+    const {condition} = rule.transitions[0];
     if (!condition || typeof condition !== 'object' || !('kind' in condition) || condition.kind !== 'comparison' ||
         !('fieldKey' in condition) || condition.fieldKey !== field.fieldKey || !('comparison' in condition) ||
         !('operand' in condition) || Object.keys(condition).length !== 4) return undefined;
@@ -592,7 +592,7 @@ export class AqWorkspaceBranchPreview {
     }
     return (field.type === 'singleChoice' || field.type === 'multipleChoice') &&
       predicate.comparison === (field.type === 'multipleChoice' ? 'containsOption' : 'equal') &&
-      !!field.options?.some(option => option.optionKey === predicate.operand);
+      Boolean(field.options?.some(option => option.optionKey === predicate.operand));
   }
 
   protected setNumericComparison(value: string): void {

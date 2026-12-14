@@ -1,12 +1,12 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { COGLATAS_WORKSPACE_MEMBERS_MOCK, WorkspaceMembersFacade } from './members.facade';
 import {
-  isMemberSearchQuery, isWorkspaceMemberRole, MemberManagementStatus,
-  WorkspaceMemberCandidate, WorkspaceMemberEditor, WorkspaceMemberMutationOptions, WorkspaceMemberRoleValue,
+  type MemberManagementStatus, type WorkspaceMemberCandidate, type WorkspaceMemberEditor,
+  type WorkspaceMemberMutationOptions, type WorkspaceMemberRoleValue, isMemberSearchQuery, isWorkspaceMemberRole,
 } from './member-management.types';
 
 const OWNER = 'workspace-member-management';
@@ -57,9 +57,9 @@ export class WorkspaceMemberManagementFacade {
     if (mode !== 'add' && (!identity || !UUID.test(identity.userId) || !identity.displayName)) return;
     this.closeEditor();
     this.savedState.set(false);
-    const workspaceId = this.workspaceId;
-    const generation = this.generation;
-    const editorGeneration = this.editorGeneration;
+    const {workspaceId} = this;
+    const {generation} = this;
+    const {editorGeneration} = this;
     this.editorState.set({ workspaceId, mode, status: 'loading', identity: mode === 'add' ? null : identity,
       allowedRoles: [], role: null, identityConfirmed: false, query: '', searchStatus: 'idle', candidates: [], hasMore: false, nextAfterUserId: null });
     const params = identity && mode !== 'add' ? new HttpParams().set('userId', identity.userId) : undefined;
@@ -99,7 +99,7 @@ export class WorkspaceMemberManagementFacade {
     const editor = this.editor();
     if (!editor || editor.mode !== 'add' || editor.status !== 'ready' || !isMemberSearchQuery(editor.query) || editor.searchStatus === 'loading') return;
     if (more && (!editor.hasMore || !editor.nextAfterUserId)) return;
-    const generation = this.generation, editorGeneration = this.editorGeneration, searchGeneration = ++this.searchGeneration;
+    const {generation} = this, {editorGeneration} = this, searchGeneration = ++this.searchGeneration;
     const query = editor.query.trim();
     let params = new HttpParams().set('q', query).set('take', 20);
     if (more) params = params.set('afterUserId', editor.nextAfterUserId!);
@@ -144,14 +144,14 @@ export class WorkspaceMemberManagementFacade {
 
   canSubmit(): boolean {
     const editor = this.editor();
-    return !!editor && editor.workspaceId === this.workspaceId && editor.status === 'ready' && !!editor.identity && editor.identityConfirmed &&
+    return Boolean(editor) && editor.workspaceId === this.workspaceId && editor.status === 'ready' && Boolean(editor.identity) && editor.identityConfirmed &&
       (editor.mode === 'remove' || (editor.role !== null && editor.allowedRoles.includes(editor.role)));
   }
 
   submit(): void {
     if (!this.canSubmit()) return;
     const editor = this.editor()!;
-    const generation = this.generation, editorGeneration = this.editorGeneration;
+    const {generation} = this, {editorGeneration} = this;
     const url = this.base(editor.workspaceId);
     const write = editor.mode === 'add'
       ? this.http.post<unknown>(url, { userId: editor.identity!.userId, role: editor.role }, { withCredentials: true })
@@ -180,9 +180,9 @@ export class WorkspaceMemberManagementFacade {
   }
 
   private loadAccess(): void {
-    const workspaceId = this.workspaceId;
+    const {workspaceId} = this;
     if (!workspaceId || this.scenario) return;
-    const generation = this.generation;
+    const {generation} = this;
     this.cancel('access');
     this.accessState.set({ workspaceId, status: 'loading', canAddMember: false });
     this.replace('access', this.http.get<unknown>(this.base(workspaceId) + '/management/options', { withCredentials: true }).subscribe({
@@ -225,7 +225,7 @@ export class WorkspaceMemberManagementFacade {
 }
 
 function isDenied(error: unknown): boolean { return [401, 403, 404].includes(normalizeApiError(error).httpStatus); }
-function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
+function record(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value); }
 function roles(value: unknown): value is readonly WorkspaceMemberRoleValue[] { return Array.isArray(value) && value.every(isWorkspaceMemberRole) && new Set(value).size === value.length; }
 
 function parseOptions(body: unknown, workspaceId: string, userId: string | null): WorkspaceMemberMutationOptions | null {

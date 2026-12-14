@@ -1,4 +1,4 @@
-import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, type ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -8,11 +8,11 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createCryptographicUuid } from '../../core/security/client-id';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, Page, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, type Page, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { maximumAqDescriptionLength } from './aq-description';
 import { AqFormHistory } from './aq-form-history';
-import { AqWorkspaceDraftEditor, type AqDraftRecovery } from './aq-workspace-draft-editor';
+import { type AqDraftRecovery, AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 import { AqWorkspacePublication } from './aq-workspace-publication';
 
 interface CatalogueScope {
@@ -98,7 +98,6 @@ const copy = {
 
 @Component({
   imports: [RouterLink, AqWorkspaceDraftEditor, AqAppearanceSettings, AqFormHistory, AqWorkspacePublication],
-  styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" [attr.lang]="i18n.localeTag()">
       <a routerLink="/aq/manage">{{ labels().back }}</a>
@@ -136,7 +135,7 @@ const copy = {
                 </option>
               </optgroup>
               @if (selectedTemplate(); as selected) {
-                <option [value]="selected.versionId" selected>
+                <option selected [value]="selected.versionId">
                   {{ selected.versionNo ? labels().templateVersion(selected.title, selected.versionNo) : selected.title }}
                 </option>
               }
@@ -266,6 +265,7 @@ const copy = {
       }
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqWorkspaceSurveys {
   protected readonly i18n = inject(I18nService);
@@ -307,7 +307,7 @@ export class AqWorkspaceSurveys {
   private readonly catalogueFilters = signal<{ search: string; state: SurveyStateFilter }>({ search: '', state: '' });
   protected readonly catalogueFiltered = computed(() => {
     const { search, state } = this.catalogueFilters();
-    return !!(search || state);
+    return Boolean(search || state);
   });
   protected readonly title = signal('');
   protected readonly description = signal('');
@@ -657,7 +657,7 @@ export class AqWorkspaceSurveys {
     this.templateHistory.set(null);
     this.templateRetirement.set(null);
     this.templateFailed.set(false);
-    this.templateLoading.set(!!scopeId);
+    this.templateLoading.set(Boolean(scopeId));
     if (!cursor) this.templatePage.set(null);
     if (!scopeId) {
       this.templateFailed.set(true);

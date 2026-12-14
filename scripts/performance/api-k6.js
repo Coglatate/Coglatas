@@ -277,7 +277,7 @@ export default function measure() {
     scenarioMetrics.timeouts.add(Number(response.error_code === benchmark.timeoutCode));
     scenarioMetrics.latency.add(response.timings.duration);
     // Integer ticks sum exactly; convert once at export instead of accumulating
-    // rounded fractional seconds that can manufacture a budget-boundary failure.
+    // Rounded fractional seconds that can manufacture a budget-boundary failure.
     scenarioMetrics.microseconds.add(Math.max((Date.now() - beganAt) * benchmark.microsecondsPerMillisecond, benchmark.minimumDurationMicroseconds));
     // Retain original metric boundaries. Sidecar assembly follows every metric update.
     benchmark.recordDiagnostic(item, beganAt, response);

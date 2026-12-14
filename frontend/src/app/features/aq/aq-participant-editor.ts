@@ -1,6 +1,6 @@
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, input, OnInit, output, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, type ElementRef, type OnInit, afterNextRender, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AqApi, aqSegment } from './aq-api';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -51,7 +51,7 @@ export class AqParticipantEditor implements OnInit {
   });
   private readonly personLabels = computed(() => {
     const labelCounts = new Map<string, number>();
-    for (const person of this.people()) labelCounts.set(person.displayName, (labelCounts.get(person.displayName) ?? 0) + 1);
+    for (const person of this.people()) {labelCounts.set(person.displayName, (labelCounts.get(person.displayName) ?? 0) + 1);}
     return new Map(this.people().map(person => [person.userId, (labelCounts.get(person.displayName) ?? 0) > 1
       ? `${person.displayName} · ${person.userId}` : person.displayName]));
   });
@@ -65,7 +65,7 @@ export class AqParticipantEditor implements OnInit {
   }
 
   protected load(): void {
-    if (this.working()) return;
+    if (this.working()) {return;}
     this.working.set(true);
     this.failed.set(false);
     this.saved.set(false);
@@ -93,25 +93,25 @@ export class AqParticipantEditor implements OnInit {
     const settings = this.current();
     if (!settings || !this.matches().some(person => person.userId === personRef)
         || settings.assignments.some(item => item.personRef === personRef && item.role === role)
-        || settings.assignments.length + settings.pendingPresenters.length >= 100) return;
+        || settings.assignments.length + settings.pendingPresenters.length >= 100) {return;}
     this.update({ ...settings, assignments: [...settings.assignments, { role, personRef }] });
     this.selectedPerson.set('');
   }
 
   protected removeAssignment(assignment: Assignment): void {
     const settings = this.current();
-    if (settings) this.update({ ...settings, assignments: settings.assignments.filter(item => item !== assignment) });
+    if (settings) {this.update({ ...settings, assignments: settings.assignments.filter(item => item !== assignment) });}
   }
 
   protected removePending(reference: string): void {
     const settings = this.current();
-    if (settings) this.update({ ...settings, pendingPresenters: settings.pendingPresenters.filter(item => item.pendingRosterRef !== reference) });
+    if (settings) {this.update({ ...settings, pendingPresenters: settings.pendingPresenters.filter(item => item.pendingRosterRef !== reference) });}
   }
 
   protected save(event: Event): void {
     event.preventDefault();
     const settings = this.current();
-    if (!settings || this.working() || this.conflict() || !this.changed()) return;
+    if (!settings || this.working() || this.conflict() || !this.changed()) {return;}
     this.working.set(true);
     this.failed.set(false);
     this.saved.set(false);
@@ -167,7 +167,7 @@ export class AqParticipantEditor implements OnInit {
       this.current.set(null);
       this.people.set([]);
       queueMicrotask(() => {
-        if (!this.destroyRef.destroyed) this.accessLost.emit();
+        if (!this.destroyRef.destroyed) {this.accessLost.emit();}
       });
     }
   }

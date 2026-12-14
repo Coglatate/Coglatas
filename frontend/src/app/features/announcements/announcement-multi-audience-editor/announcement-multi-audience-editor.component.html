@@ -41,9 +41,9 @@
             @if (!$first && isEditable()) {
               <button
                 type="button"
-                (click)="removeAudience(audience.key)"
                 [attr.aria-label]="audience.displayName + ' を配信対象から外す'"
                 [attr.data-testid]="'announcement-remove-audience-' + audience.key"
+                (click)="removeAudience(audience.key)"
               >
                 Remove
               </button>
@@ -76,8 +76,8 @@
                 type="checkbox"
                 [checked]="isSelected(audience.key)"
                 [disabled]="additionalSelectionDisabled(audience)"
-                (change)="toggleAudience(audience.key, $any($event.target).checked)"
                 [attr.data-testid]="'announcement-audience-option-' + audience.key"
+                (change)="toggleAudience(audience.key, $any($event.target).checked)"
               />
               <span>
                 <strong>{{ audience.displayName }}</strong>
@@ -125,13 +125,13 @@
 }
 
 <app-coglatas-dialog
-  [open]="finalReviewOpen()"
   title="Confirm all delivery targets"
   description="Confirm every selected Group / Channel before this publication request is sent to the server."
-  [confirmLabel]="finalConfirmLabel()"
   cancelLabel="Back to targets"
-  [busy]="publishing"
   focusReturnFallbackId="announcement-publish-action"
+  [open]="finalReviewOpen()"
+  [confirmLabel]="finalConfirmLabel()"
+  [busy]="publishing"
   (confirm)="confirmFinalPublication()"
   (cancel)="closeFinalReview()"
 >

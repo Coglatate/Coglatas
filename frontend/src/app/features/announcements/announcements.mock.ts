@@ -1,4 +1,4 @@
-import { AnnouncementsPageViewModel, AnnouncementViewModel } from './announcements.types';
+import type { AnnouncementViewModel, AnnouncementsPageViewModel } from './announcements.types';
 
 export const LONG_ANNOUNCEMENT_BODY =
   'これは長い本文の表示確認用です。架空の学習予定、持ち物、提出期限をまとめています。'.repeat(12);

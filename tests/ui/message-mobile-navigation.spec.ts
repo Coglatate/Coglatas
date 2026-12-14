@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 
 const workspaceId = 'static-workspace-1';
 const currentUserId = 'mock-user-a';
@@ -248,7 +248,7 @@ async function installMessagingApi(page: Page): Promise<void> {
       return;
     }
 
-    const messageMatch = path.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+    const messageMatch = /^\/api\/conversations\/([^/]+)\/messages$/.exec(path);
     if (messageMatch && method === 'POST') {
       const conversationId = messageMatch[1];
       const payload = request.postDataJSON() as {
@@ -298,7 +298,7 @@ async function installMessagingApi(page: Page): Promise<void> {
       return;
     }
 
-    const readMatch = path.match(/^\/api\/conversations\/([^/]+)\/read$/);
+    const readMatch = /^\/api\/conversations\/([^/]+)\/read$/.exec(path);
     if (readMatch && method === 'POST') {
       await route.fulfill({
         status: 200,
@@ -308,7 +308,7 @@ async function installMessagingApi(page: Page): Promise<void> {
       return;
     }
 
-    const detailMatch = path.match(/^\/api\/conversations\/([^/]+)$/);
+    const detailMatch = /^\/api\/conversations\/([^/]+)$/.exec(path);
     if (detailMatch && method === 'GET') {
       const conversationId = detailMatch[1];
       const channel = conversationId.startsWith('mobile-channel');

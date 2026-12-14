@@ -1,11 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, map, of, switchMap } from 'rxjs';
+import { type Observable, catchError, map, of, switchMap } from 'rxjs';
 
 import { injectFilesI18n } from '../../core/i18n/providers/files-i18n';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
-import { fileErrorMessage, fileMessage, FileMessagePresentation } from './files-presentation';
-import { FileDownloadGrantDto } from './files.api';
+import { type FileMessagePresentation, fileErrorMessage, fileMessage } from './files-presentation';
+import type { FileDownloadGrantDto } from './files.api';
 
 export interface FilePreviewLoadResult extends FileMessagePresentation {
   readonly ok: boolean;

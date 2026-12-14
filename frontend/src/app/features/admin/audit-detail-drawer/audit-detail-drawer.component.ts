@@ -1,8 +1,8 @@
-import { AfterViewChecked, ChangeDetectionStrategy, Component, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
+import { type AfterViewChecked, ChangeDetectionStrategy, Component, type ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
 
 import { AuditResultBadgeComponent } from '../audit-result-badge/audit-result-badge.component';
 import { AuditSeverityBadgeComponent } from '../audit-severity-badge/audit-severity-badge.component';
-import {
+import type {
   AuditDetailStatus,
   AuditGridRow,
   AuditSensitiveMetadataViewModel,
@@ -11,10 +11,10 @@ import {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-detail-drawer',
-  standalone: true,
   imports: [AuditResultBadgeComponent, AuditSeverityBadgeComponent],
+  standalone: true,
   templateUrl: './audit-detail-drawer.component.html',
-  styleUrl: './audit-detail-drawer.component.scss',
+  styleUrl: './audit-detail-drawer.component.scss'
 })
 export class AuditDetailDrawerComponent implements AfterViewChecked {
   @Input() isOpen = false;

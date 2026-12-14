@@ -1,22 +1,22 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { A11yModule } from '@angular/cdk/a11y';
 import {
-  AfterViewChecked,
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
+  type ElementRef,
   EventEmitter,
   HostListener,
   Input,
-  OnChanges,
+  type OnChanges,
   Output,
   ViewChild, inject } from '@angular/core';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-confirm-dialog',
-  standalone: true,
   imports: [A11yModule],
+  standalone: true,
   template: `
     @if (open) {
       <div class="dialog-backdrop" role="presentation">
@@ -25,9 +25,9 @@ import {
           class="dialog"
           role="dialog"
           aria-modal="true"
+          tabindex="-1"
           [attr.aria-labelledby]="titleId"
           [attr.aria-describedby]="descriptionId"
-          tabindex="-1"
           [cdkTrapFocus]="open"
           [cdkTrapFocusAutoCapture]="open"
         >
@@ -41,8 +41,7 @@ import {
       </div>
     }
   `,
-  styles: [
-    `
+  styles: `
       .dialog-backdrop {
         position: fixed;
         inset: 0;
@@ -98,7 +97,6 @@ import {
         color: white;
       }
     `
-  ],
 })
 export class AppConfirmDialogComponent implements AfterViewChecked, OnChanges {
   readonly i18n = inject(I18nService);
@@ -131,7 +129,7 @@ export class AppConfirmDialogComponent implements AfterViewChecked, OnChanges {
 
   ngOnChanges(): void {
     if (this.open && !this.fallbackReturnFocus) {
-      const activeElement = document.activeElement;
+      const {activeElement} = document;
       this.fallbackReturnFocus = activeElement instanceof HTMLElement ? activeElement : null;
     }
 

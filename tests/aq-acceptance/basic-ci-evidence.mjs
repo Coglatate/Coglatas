@@ -82,7 +82,7 @@ export function verifyPlaywrightReport(suite, report) {
 
 
 // Only checked-in case/project identities, fixed status values and bounded
-// source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
+// Source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
 const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
@@ -133,7 +133,7 @@ function sourceLine(error, suite) {
   if (typeof error?.stack !== 'string') return null;
   for (const frame of error.stack.slice(0, 32768).split('\n')) {
     // Do not expose any portion of the stack or path. Only extract the
-    // numeric line on the checked-in AQ test source.
+    // Numeric line on the checked-in AQ test source.
     const match = /(?:^|[/\\])(survey-authoring|public-survey|protected-feedback)\.spec\.ts:(\d{1,5}):\d+(?:\)|\s|$)/.exec(frame);
     if (match && match[1] + '.spec.ts' === file) return boundedLine(Number(match[2]));
   }
@@ -158,7 +158,7 @@ export function browserFailureSummary(suite, report) {
       failures.push({ title: item.title, project: item.project, status: matches.length === 0 ? 'missing' : 'invalid-result' });
       continue;
     }
-    const test = matches[0].test;
+    const {test} = matches[0];
     const result = test.results?.[0];
     if (test.expectedStatus === 'passed' && test.status === 'expected' &&
         test.results?.length === 1 && result?.status === 'passed' && result.retry === 0) continue;
@@ -180,7 +180,7 @@ export function browserFailureSummary(suite, report) {
 }
 
 // The host treats private result JSON as untrusted and reconstructs every
-// field before it emits diagnostic output. This does not qualify a run.
+// Field before it emits diagnostic output. This does not qualify a run.
 export function validatedBrowserFailureSummary(value, profile) {
   if (!value || !suitesForProfile(profile).includes(value.suite) ||
       !['report-unavailable', 'runner-error', 'case-failure'].includes(value.reason) ||

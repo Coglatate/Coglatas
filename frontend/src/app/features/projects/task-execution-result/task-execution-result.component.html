@@ -85,8 +85,8 @@
               <button
                 type="button"
                 class="task-execution-result__danger-button"
-                [disabled]="intervening() !== null"
                 data-testid="task-execution-stop-confirm"
+                [disabled]="intervening() !== null"
                 (click)="stopExecution()"
               >{{ i18n.translate(intervening() === 'stop' ? 'projectExecution.result.stopping' : 'projectExecution.result.confirmStop') }}</button>
               <button type="button" [disabled]="intervening() !== null" (click)="cancelStopConfirmation()">{{ i18n.translate('common.cancel') }}</button>

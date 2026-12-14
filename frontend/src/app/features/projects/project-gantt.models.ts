@@ -1,4 +1,4 @@
-import {
+import type {
   CoglatasGanttCalendar,
   CoglatasGanttDependency,
   CoglatasGanttDependencyType,
@@ -10,7 +10,7 @@ import {
   CoglatasGanttWarning,
   CoglatasGanttWarningSeverity
 } from '../../shared/ui/contracts/coglatas-complex-adapter.contracts';
-import {
+import type {
   ProjectGanttCommandResponseDto,
   ProjectGanttSnapshotDto
 } from './projects.api';

@@ -120,7 +120,7 @@ export function projectFeedbackView<T>(i18n: I18nService, raw: T): T {
 
 function isText(value: unknown): value is ProjectFeedbackText {
   return (
-    !!value && typeof value === 'object' && (value as ProjectFeedbackText)[tokenIdentity] === true
+    Boolean(value) && typeof value === 'object' && (value as ProjectFeedbackText)[tokenIdentity] === true
   );
 }
 

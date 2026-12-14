@@ -1,12 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../../core/realtime/realtime.facade';
 import { DmPageComponent } from '../dm-page/dm-page.component';
 import { MessagingFacade } from '../messaging.facade';
 import { GroupRosterFocusIntent } from './group-member-panel.component';
@@ -25,7 +25,7 @@ describe('Group viewport handoff through real facade HTTP reauthorization', () =
     initialSettled.set(true);
     scroll = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scroll });
-    // jsdom does not implement the enclosing scrollport API used by Home/End.
+    // Jsdom does not implement the enclosing scrollport API used by Home/End.
     Object.defineProperty(HTMLElement.prototype, 'scrollBy', { configurable: true, writable: true, value: vi.fn() });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 420));
     params.next(convertToParamMap({ conversationId: 'group-a' }));
@@ -92,7 +92,7 @@ describe('Group viewport handoff through real facade HTTP reauthorization', () =
     // The handoff reads the mounted layout synchronously, before @if detach.
     const completion = catchUp(); fixture.detectChanges(); assertCleared();
     expect(old.isConnected).toBe(false);
-    if (phase === 'during') expect(summary()).toBeNull();
+    if (phase === 'during') {expect(summary()).toBeNull();}
     const scroll = await finish(completion);
     expect(summary()).not.toBe(old);
     expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center', inline: 'nearest', behavior: 'instant' });
@@ -162,7 +162,7 @@ describe('Group viewport handoff through real facade HTTP reauthorization', () =
     expect(detail.cancelled).toBe(false);
     detail.flush({}, { status: 403, statusText: 'Denied' });
     // The first list request is still pending: a newer HTTP result cannot be
-    // credited while that earlier protected lifecycle remains unsettled.
+    // Credited while that earlier protected lifecycle remains unsettled.
     TestBed.inject(MessagingFacade).loadConversation('group-b', 'dm');
     flush('group-b'); await Promise.all([first, second]); fixture.detectChanges();
     await Promise.resolve(); expect(scroll).not.toHaveBeenCalled();
@@ -186,9 +186,9 @@ describe('Group viewport handoff through real facade HTTP reauthorization', () =
       list.focus();
       list.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
       const completion = catchUp();
-      if (cancellation === 'clear-before-removal') fixture.debugElement.injector.get(GroupRosterFocusIntent).clear();
+      if (cancellation === 'clear-before-removal') {fixture.debugElement.injector.get(GroupRosterFocusIntent).clear();}
       fixture.detectChanges(); assertCleared();
-      if (cancellation !== 'clear-before-removal') document.body.dispatchEvent(new Event('wheel', { bubbles: true }));
+      if (cancellation !== 'clear-before-removal') {document.body.dispatchEvent(new Event('wheel', { bubbles: true }));}
       expect(await finish(completion)).not.toHaveBeenCalled();
       expect(boundaryScroll).not.toHaveBeenCalled();
     });
@@ -232,8 +232,8 @@ describe('Group viewport handoff through real facade HTTP reauthorization', () =
       expect(oldDetail.cancelled).toBe(true);
       fixture.detectChanges(); assertCleared();
       await completion;
-      if (reason === 'authorization') TestBed.inject(MessagingFacade).manualRefresh();
-      else TestBed.inject(MessagingFacade).loadConversation('group-a', 'dm');
+      if (reason === 'authorization') {TestBed.inject(MessagingFacade).manualRefresh();}
+      else {TestBed.inject(MessagingFacade).loadConversation('group-a', 'dm');}
       scroll.mockClear(); flush(); fixture.detectChanges();
       await Promise.resolve(); expect(scroll).not.toHaveBeenCalled();
       expect(document.activeElement).not.toBe(summary());

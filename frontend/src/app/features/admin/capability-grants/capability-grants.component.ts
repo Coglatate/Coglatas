@@ -123,7 +123,7 @@ export class CapabilityGrantsComponent {
     } : null;
   }, { equal: (a, b) => a?.key === b?.key });
   private readonly load = toSignal(toObservable(this.scope).pipe(switchMap(scope => {
-    if (!scope) return of(null);
+    if (!scope) {return of(null);}
     return forkJoin({
       grants: this.http.get<unknown>(endpoint).pipe(map(value => readGrants(value, scope.tenantId))),
       subjects: this.http.get<unknown>('/api/tenant/users').pipe(map(value => readSubjects(value, scope.tenantId))),
@@ -161,7 +161,7 @@ export class CapabilityGrantsComponent {
   }
 
   protected status(grant: Grant): 'active' | 'revoked' | 'expired' {
-    if (grant.revokedAt) return 'revoked';
+    if (grant.revokedAt) {return 'revoked';}
     return grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now() ? 'expired' : 'active';
   }
 
@@ -174,7 +174,7 @@ export class CapabilityGrantsComponent {
     event.preventDefault();
     const scope = this.scope();
     const view = this.view();
-    if (!scope || view?.status !== 'ready' || this.pending()) return;
+    if (!scope || view?.status !== 'ready' || this.pending()) {return;}
     const allowed = capabilities.find(row => row.key === capabilityKey);
     const scopeType = selected === 'tenant' ? 0 : 1;
     const instant = expiry ? Date.parse(expiry) : null;
@@ -209,7 +209,7 @@ export class CapabilityGrantsComponent {
   protected confirm(): void {
     const scope = this.scope();
     const command = this.proposal();
-    if (!scope || !command || this.pending()) return;
+    if (!scope || !command || this.pending()) {return;}
     this.pending.set(true);
     this.proposed.set(null);
     const write = command.kind === 'grant' ? this.http.post<unknown>(endpoint, command.request) :
@@ -221,15 +221,15 @@ export class CapabilityGrantsComponent {
           ? sameSlot(grant, command.request) && !grant.revokedAt &&
             (grant.expiresAt ? Date.parse(grant.expiresAt) : null) ===
             (command.request.expiresAt ? Date.parse(command.request.expiresAt) : null)
-          : grant.id === command.grant.id && sameSlot(grant, command.grant) && !!grant.revokedAt;
-        if (!valid) throw new Error('The grant response did not match the requested change.');
+          : grant.id === command.grant.id && sameSlot(grant, command.grant) && Boolean(grant.revokedAt);
+        if (!valid) {throw new Error('The grant response did not match the requested change.');}
       }),
       takeUntilDestroyed(this.destroy),
       finalize(() => this.pending.set(false)),
     ).subscribe({
-      next: () => { if (this.scope()?.key === scope.key) this.reload(); },
+      next: () => { if (this.scope()?.key === scope.key) {this.reload();} },
       error: () => {
-        if (this.scope()?.key !== scope.key) return;
+        if (this.scope()?.key !== scope.key) {return;}
         this.reload();
         this.requestError.set(this.copy().uncertain);
       },
@@ -257,7 +257,7 @@ function timestamp(value: unknown): value is string | null {
 
 function readGrant(value: unknown, tenantId: string): Grant {
   const row = record(value);
-  if (!row) throw new Error('Invalid capability grant.');
+  if (!row) {throw new Error('Invalid capability grant.');}
   const { id: grantId, subjectUserId, capabilityKey, scopeId, expiresAt, revokedAt } = row;
   const scopeType = row['scopeType'] === 'Tenant' ? 0 : row['scopeType'] === 'Workspace' ? 1 : row['scopeType'];
   if (row['tenantId'] !== tenantId || !id(grantId) || !id(subjectUserId) || !id(scopeId) ||
@@ -270,12 +270,12 @@ function readGrant(value: unknown, tenantId: string): Grant {
 
 function readGrants(response: unknown, tenantId: string): Grant[] {
   const rows = record(response)?.['data'];
-  if (!Array.isArray(rows)) throw new Error('Invalid capability grant list.');
+  if (!Array.isArray(rows)) {throw new Error('Invalid capability grant list.');}
   return rows.map(row => readGrant(row, tenantId));
 }
 
 function readSubjects(response: unknown, tenantId: string): Subject[] {
-  if (!Array.isArray(response)) throw new Error('Invalid grantee list.');
+  if (!Array.isArray(response)) {throw new Error('Invalid grantee list.');}
   return response.map(value => {
     const row = record(value);
     if (!row || row['tenantId'] !== tenantId || !id(row['userId']) || typeof row['displayName'] !== 'string') {

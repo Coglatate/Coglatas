@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, ViewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, type OnChanges, Output, type SimpleChanges, ViewChild } from '@angular/core';
 import {
   FilterService,
-  GridComponent,
+  type GridComponent,
   GridModule,
   PageService,
   SelectionService,
@@ -13,22 +13,22 @@ import { SYNCFUSION_JAPANESE_LOCALE } from '../../../../core/i18n/i18n.service';
 import {
   APP_DATA_GRID_DEFAULT_PAGE_SIZE,
   APP_DATA_GRID_MAXIMUM_PAGE_SIZE,
-  AppDataGridActionEvent,
-  AppDataGridColumnDef,
-  AppDataGridFilterChange,
-  AppDataGridPageChange,
-  AppDataGridRowActivationEvent,
-  AppDataGridSelectionChange,
-  AppDataGridSelectionMode,
-  AppDataGridSortChange,
+  type AppDataGridActionEvent,
+  type AppDataGridColumnDef,
+  type AppDataGridFilterChange,
+  type AppDataGridPageChange,
+  type AppDataGridRowActivationEvent,
+  type AppDataGridSelectionChange,
+  type AppDataGridSelectionMode,
+  type AppDataGridSortChange,
   clampAppDataGridPageSize
 } from '../../../grid/app-data-grid/app-data-grid.types';
 
 // This adapter is lazy-loaded. Register Japanese strings with the vendor when
-// its chunk is loaded, then let the grid instance select its locale via input.
+// Its chunk is loaded, then let the grid instance select its locale via input.
 L10n.load(SYNCFUSION_JAPANESE_LOCALE);
 
-type SyncfusionGridEvent<TData> = {
+interface SyncfusionGridEvent<TData> {
   readonly rowData?: TData;
   readonly data?: TData | readonly TData[];
   readonly target?: EventTarget | null;
@@ -38,19 +38,19 @@ type SyncfusionGridEvent<TData> = {
   readonly direction?: string;
   readonly currentPage?: number;
   readonly currentFilterObject?: { readonly field?: string; readonly value?: unknown };
-};
+}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-syncfusion-data-grid',
-  standalone: true,
   imports: [GridModule],
-  providers: [PageService, SortService, FilterService, SelectionService],
+  standalone: true,
   templateUrl: './syncfusion-data-grid.component.html',
   styleUrl: './syncfusion-data-grid.component.scss',
+  providers: [PageService, SortService, FilterService, SelectionService]
 })
 export class SyncfusionDataGridComponent<TData extends object> implements OnChanges {
-  @ViewChild('grid') private grid?: GridComponent;
+  @ViewChild('grid') private readonly grid?: GridComponent;
 
   @Input() rows: readonly TData[] = [];
   @Input() columns: readonly AppDataGridColumnDef<TData>[] = [];
@@ -145,7 +145,7 @@ export class SyncfusionDataGridComponent<TData extends object> implements OnChan
 
   handleActionKeydown(actionId: string, row: TData, event: KeyboardEvent): void {
     // Syncfusion handles grid key events at its host. Keep native button activation
-    // local so Enter and Space cannot be consumed before the adapter emits its intent.
+    // Local so Enter and Space cannot be consumed before the adapter emits its intent.
     event.preventDefault();
     this.invokeAction(actionId, row, event);
   }

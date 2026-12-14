@@ -1,6 +1,6 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { type Observable, map } from 'rxjs';
 
 import { createCryptographicUuid } from '../../core/security/client-id';
 

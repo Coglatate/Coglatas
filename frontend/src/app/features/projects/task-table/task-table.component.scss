@@ -117,7 +117,7 @@
   color: var(--coglatas-color-text-secondary);
 }
 
-@media (max-width: 40rem) {
+@media (width <= 40rem) {
   .task-state-list__grid {
     display: none;
   }
@@ -127,7 +127,7 @@
   }
 }
 
-@media (max-width: 20rem) {
+@media (width <= 20rem) {
   .task-state-card {
     padding: 0.8rem;
   }

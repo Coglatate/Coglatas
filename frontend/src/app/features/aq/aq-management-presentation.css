@@ -1,4 +1,5 @@
 .aq-presentation-view { margin-block-start: 1rem; }
+
 .aq-page .aq-presentation-view button[aria-pressed='true'] {
   border-color: var(--coglatas-color-action-primary);
   background: var(--coglatas-color-bg-surface-subtle);

@@ -1,9 +1,9 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { map, switchMap, type Observable } from 'rxjs';
+import { type Observable, map, switchMap } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, aqSegment } from './aq-api';
-import { aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqSurveyTheme } from './aq-survey-theme';
+import { type AqSurveyTheme, AqSurveyThemeStyle, aqThemeFonts, aqThemeRadii, aqThemeSpacing } from './aq-survey-theme';
 
 const settings = ['background', 'text', 'actionBackground', 'actionText', 'mode', 'font', 'radius', 'spacing'] as const;
 type Setting = typeof settings[number];
@@ -61,16 +61,6 @@ const copy = {
 @Component({
   selector: 'app-aq-appearance-settings',
   imports: [AqSurveyThemeStyle],
-  styles: `
-    .appearance-sample { padding: .75rem; }
-    .appearance-sample button {
-      background: var(--coglatas-color-action-primary-fill);
-      border-radius: var(--aq-theme-radius);
-      color: var(--coglatas-color-action-primary-text);
-      font: inherit;
-      padding: var(--aq-theme-spacing);
-    }
-  `,
   template: `
     <details>
       <summary>{{ workspaceId() ? labels.workspaceTitle : labels.title }}</summary>
@@ -93,16 +83,16 @@ const copy = {
         @for (setting of settings; track setting; let index = $index) {
           @if (options[setting]; as values) {
             <label>{{ labels.fields[index] }}
-              <select [disabled]="busy() || failed()" [value]="draft()[setting] ?? ''"
-                #selection (change)="edit(setting, selection.value)">
+              <select #selection [disabled]="busy() || failed()"
+                [value]="draft()[setting] ?? ''" (change)="edit(setting, selection.value)">
                 <option value="">{{ labels.inherit }}</option>
                 @for (value of values; track value) { <option [value]="value">{{ value }}</option> }
               </select>
             </label>
           } @else {
             <label>{{ labels.fields[index] }}
-              <input [disabled]="busy() || failed()" [value]="draft()[setting] ?? ''"
-                [placeholder]="labels.inherit" maxlength="7" #color
+              <input #color maxlength="7"
+                [disabled]="busy() || failed()" [value]="draft()[setting] ?? ''" [placeholder]="labels.inherit"
                 (input)="edit(setting, color.value)">
             </label>
           }
@@ -112,6 +102,16 @@ const copy = {
       }
     </details>
   `,
+  styles: `
+    .appearance-sample { padding: .75rem; }
+    .appearance-sample button {
+      background: var(--coglatas-color-action-primary-fill);
+      border-radius: var(--aq-theme-radius);
+      color: var(--coglatas-color-action-primary-text);
+      font: inherit;
+      padding: var(--aq-theme-spacing);
+    }
+  `
 })
 export class AqAppearanceSettings {
   readonly workspaceId = input<string>();
@@ -132,8 +132,8 @@ export class AqAppearanceSettings {
 
   protected edit(setting: Setting, value: string): void {
     const next = { ...this.draft() };
-    if (value) next[setting] = value;
-    else delete next[setting];
+    if (value) {next[setting] = value;}
+    else {delete next[setting];}
     this.draft.set(next);
   }
 
@@ -143,18 +143,18 @@ export class AqAppearanceSettings {
   }
 
   protected load(): void {
-    if (this.busy()) return;
+    if (this.busy()) {return;}
     const workspace = this.workspaceId();
-    if (workspace) this.readWorkspace(this.api.read<WorkspaceAppearance>(this.workspacePath(workspace)));
-    else if (this.eventId()) this.readTogether(this.api.read<EventAppearance>(this.eventPath()));
+    if (workspace) {this.readWorkspace(this.api.read<WorkspaceAppearance>(this.workspacePath(workspace)));}
+    else if (this.eventId()) {this.readTogether(this.api.read<EventAppearance>(this.eventPath()));}
   }
 
   protected save(): void {
-    if (this.busy() || this.failed() || !this.valid() || !this.appearance()) return;
+    if (this.busy() || this.failed() || !this.valid() || !this.appearance()) {return;}
     const request = { expectedRevision: this.revision, overrides: this.draft() };
     const workspace = this.workspaceId();
-    if (workspace) this.readWorkspace(this.api.command<WorkspaceAppearance>('PUT', this.workspacePath(workspace), request));
-    else if (this.eventId()) this.readTogether(this.api.command<EventAppearance>('PUT', this.eventPath(), request));
+    if (workspace) {this.readWorkspace(this.api.command<WorkspaceAppearance>('PUT', this.workspacePath(workspace), request));}
+    else if (this.eventId()) {this.readTogether(this.api.command<EventAppearance>('PUT', this.eventPath(), request));}
   }
 
   private eventPath(): string {
@@ -176,7 +176,7 @@ export class AqAppearanceSettings {
         { expectedVersionNo: String(this.targetVersionNo()) },
       ).pipe(map(appearance => {
         if (event.revision !== appearance.eventAppearanceRevision || appearance.targetVersionNo !== this.targetVersionNo())
-          throw new Error('Stale Event appearance');
+          {throw new Error('Stale Event appearance');}
         return { settings: event, appearance };
       }))),
     );

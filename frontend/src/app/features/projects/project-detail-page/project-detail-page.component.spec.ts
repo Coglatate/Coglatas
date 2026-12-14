@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -13,9 +13,9 @@ import { mapProjectGanttSnapshot } from '../project-gantt.models';
 import { ganttSnapshotDto, viewerGanttSnapshotDto } from '../project-detail-gantt.test-data';
 import {
   ProjectDetailFacade,
-  ProjectDetailViewModel,
-  ProjectKanbanViewModel,
-  ProjectScheduleViewModel
+  type ProjectDetailViewModel,
+  type ProjectKanbanViewModel,
+  type ProjectScheduleViewModel
 } from '../project-detail.facade';
 import { ProjectDetailPageComponent } from './project-detail-page.component';
 
@@ -571,7 +571,7 @@ async function render(
           paramMap: routeParams.asObservable(),
           // RouterLink builds a real UrlTree from an ActivatedRouteSnapshot.
           // Preserve the test-only reactive Project parameter stream while
-          // using Router's proper snapshot for the absolute breadcrumb link.
+          // Using Router's proper snapshot for the absolute breadcrumb link.
           snapshot: router.routerState.root.snapshot,
         }),
         deps: [Router]

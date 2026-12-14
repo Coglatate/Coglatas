@@ -3,7 +3,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
-import {
+import type {
   CoglatasGanttContract,
   CoglatasGanttEditIntent,
   CoglatasGanttItem,
@@ -13,9 +13,9 @@ import {
 import { CoglatasDataGridComponent, CoglatasGanttComponent, CoglatasKanbanComponent } from './coglatas-adapter-shells.components';
 
 @Component({
-  standalone: true,
   imports: [CoglatasDataGridComponent],
-  template: '<coglatas-data-grid [contract]="contract" presentation="narrow" state="degraded" />'
+  standalone: true,
+  template: '<coglatas-data-grid presentation="narrow" state="degraded" [contract]="contract" />'
 })
 class AdapterShellHostComponent {
   readonly contract = {

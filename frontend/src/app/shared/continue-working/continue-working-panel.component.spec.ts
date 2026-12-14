@@ -1,9 +1,9 @@
 import { signal } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { ContinueWorkingPanelComponent } from './continue-working-panel.component';
-import { ContinueWorkingFacade, ContinueWorkingViewModel } from './continue-working.facade';
+import { ContinueWorkingFacade, type ContinueWorkingViewModel } from './continue-working.facade';
 
 const WORKSPACE_ID = '33333333-3333-4333-8333-333333333333';
 const PROJECT_ID = '44444444-4444-4444-8444-444444444444';

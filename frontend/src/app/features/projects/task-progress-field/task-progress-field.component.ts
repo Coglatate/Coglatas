@@ -8,11 +8,10 @@ import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
   template: `
     <div class="task-progress-field" data-testid="task-progress-field">
       <span>{{ i18n.formatNumber(value / 100, { style: 'percent', maximumFractionDigits: 2 }) }}</span>
-      <meter [attr.aria-label]="i18n.translate('projectExecution.progressAria')" min="0" max="100" [value]="value">{{ i18n.formatNumber(value / 100, { style: 'percent', maximumFractionDigits: 2 }) }}</meter>
+      <meter min="0" max="100" [attr.aria-label]="i18n.translate('projectExecution.progressAria')" [value]="value">{{ i18n.formatNumber(value / 100, { style: 'percent', maximumFractionDigits: 2 }) }}</meter>
     </div>
   `,
-  styles: [
-    `
+  styles: `
       .task-progress-field {
         display: grid;
         gap: 0.25rem;
@@ -27,7 +26,6 @@ import { injectProjectsI18n } from '../../../core/i18n/providers/projects-i18n';
         width: 100%;
       }
     `
-  ]
 })
 export class TaskProgressFieldComponent {
   readonly i18n = injectProjectsI18n();

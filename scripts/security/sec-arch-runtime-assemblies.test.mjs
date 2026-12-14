@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { captureRuntimeAssemblyBinding, unverifiedRuntimeAssemblyBinding, runtimeAssemblyNames } from './sec-arch-runtime-assemblies.mjs';
+import { captureRuntimeAssemblyBinding, runtimeAssemblyNames, unverifiedRuntimeAssemblyBinding } from './sec-arch-runtime-assemblies.mjs';
 
 const names = ['Coglatas.Tests', 'Coglatas.Web', 'Coglatas.Application', 'Coglatas.Infrastructure',
   'Coglatas.Domain', 'Coglatas.SecurityArchitecture'];
@@ -38,7 +38,7 @@ test('Local runtime binding emits V2 with all six actual canonical and copied id
     assert.deepEqual(Object.keys(report.assemblyDigests), names);
     assert.deepEqual(runtimeAssemblyNames, names);
     for (const name of names)
-      assert.equal(report.assemblyDigests[name], createHash('sha256').update('synthetic compiled ' + name).digest('hex'));
+      {assert.equal(report.assemblyDigests[name], createHash('sha256').update('synthetic compiled ' + name).digest('hex'));}
     assert.equal(report.fullDependencyQualification, 'SIX_ASSEMBLY_LOCAL_BYTES_RECONCILED');
     assert.equal(report.ownerApproval, undefined);
   });

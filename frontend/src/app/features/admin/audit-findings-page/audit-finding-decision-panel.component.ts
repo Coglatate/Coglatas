@@ -65,7 +65,7 @@ export class AuditFindingDecisionPanelComponent {
   readonly mutationError = signal<string | null>(null);
 
   readonly selectedOption = computed(() => {
-    const response = this.state().response;
+    const {response} = this.state();
     const selected = this.selectedDecision();
     return response?.options.find((option) => option.decision === selected) ?? null;
   });
@@ -114,7 +114,7 @@ export class AuditFindingDecisionPanelComponent {
     this.mutationError.set(null);
     this.saveAnnouncement.set('Saving structured decision.');
     this.saving.set(true);
-    const requestVersion = this.requestVersion;
+    const {requestVersion} = this;
     this.http
       .put<AuditFindingDecisionResponseDto>(
         `/api/admin/audit/findings/${encodeURIComponent(this.findingId())}/decision`,
@@ -159,7 +159,7 @@ export class AuditFindingDecisionPanelComponent {
       return 'None';
     }
 
-    const response = this.state().response;
+    const {response} = this.state();
     return response?.options.find((option) => option.decision === decision)?.label ?? fallbackLabel(decision);
   }
 

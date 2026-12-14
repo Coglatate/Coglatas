@@ -50,8 +50,8 @@
       <button
         #optionsRetry
         type="button"
-        (click)="retryOptions()"
         data-testid="project-create-options-retry"
+        (click)="retryOptions()"
       >
         {{ t('Retry') }}
       </button>
@@ -67,13 +67,13 @@
       </p>
     }
     <form
-      [id]="formId"
       class="project-create__form"
+      novalidate
+      data-testid="project-create-form"
+      [id]="formId"
       [formGroup]="form"
       [hidden]="optionsState.status === 'loading' || optionsState.status === 'idle'"
-      novalidate
       (ngSubmit)="submit()"
-      data-testid="project-create-form"
     >
       @if (summaryErrors.length > 0 || createState.message) {
         <section
@@ -150,13 +150,13 @@
         autocomplete="off"
         maxlength="200"
         required
+        data-testid="project-create-title"
         [attr.aria-invalid]="fieldInvalid('title')"
         [attr.aria-describedby]="
           fieldInvalid('title')
             ? 'project-create-title-help project-create-title-errors'
             : 'project-create-title-help'
         "
-        data-testid="project-create-title"
       />
       <div id="project-create-title-errors">
         <app-field-error [messages]="fieldErrors('title')" />
@@ -171,13 +171,13 @@
         formControlName="description"
         maxlength="4000"
         rows="4"
+        data-testid="project-create-description"
         [attr.aria-invalid]="fieldInvalid('description')"
         [attr.aria-describedby]="
           fieldInvalid('description')
             ? 'project-create-description-help project-create-description-errors'
             : 'project-create-description-help'
         "
-        data-testid="project-create-description"
       ></textarea>
       <div id="project-create-description-errors">
         <app-field-error [messages]="fieldErrors('description')" />
@@ -190,8 +190,8 @@
           type="search"
           formControlName="groupSearch"
           autocomplete="off"
-          [placeholder]="t('Search by Group name')"
           data-testid="project-create-group-search"
+          [placeholder]="t('Search by Group name')"
         />
 
         <label for="project-create-group">
@@ -208,6 +208,7 @@
         <select
           id="project-create-group"
           formControlName="groupId"
+          data-testid="project-create-group"
           [required]="groupRequired"
           [attr.aria-invalid]="fieldInvalid('groupId')"
           [attr.aria-describedby]="
@@ -215,7 +216,6 @@
               ? 'project-create-group-help project-create-group-errors'
               : 'project-create-group-help'
           "
-          data-testid="project-create-group"
         >
           @if (options?.canCreateUngrouped) {
             <option value="">{{ t('No Group (Workspace root)') }}</option>
@@ -242,13 +242,13 @@
       <select
         id="project-create-visibility"
         formControlName="visibility"
+        data-testid="project-create-visibility"
         [attr.aria-invalid]="fieldInvalid('visibility')"
         [attr.aria-describedby]="
           fieldInvalid('visibility')
             ? 'project-create-visibility-help project-create-visibility-errors'
             : 'project-create-visibility-help'
         "
-        data-testid="project-create-visibility"
       >
         @for (visibility of visibilityOptions; track visibility.value) {
           <option [ngValue]="visibility.value">{{ visibility.label }}</option>
@@ -265,11 +265,11 @@
             id="project-create-startDate"
             type="date"
             formControlName="startDate"
+            data-testid="project-create-start-date"
             [attr.aria-invalid]="fieldInvalid('startDate')"
             [attr.aria-describedby]="
               fieldInvalid('startDate') ? 'project-create-startDate-errors' : null
             "
-            data-testid="project-create-start-date"
           />
           <div id="project-create-startDate-errors">
             <app-field-error [messages]="fieldErrors('startDate')" />
@@ -281,11 +281,11 @@
             id="project-create-endDate"
             type="date"
             formControlName="endDate"
+            data-testid="project-create-end-date"
             [attr.aria-invalid]="fieldInvalid('endDate')"
             [attr.aria-describedby]="
               fieldInvalid('endDate') ? 'project-create-endDate-errors' : null
             "
-            data-testid="project-create-end-date"
           />
           <div id="project-create-endDate-errors">
             <app-field-error [messages]="fieldErrors('endDate')" />

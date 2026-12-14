@@ -1,6 +1,6 @@
-import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, moduleMetadata } from '@storybook/angular';
 
-import { FrontendApiError } from '../core/api/api-error.model';
+import type { FrontendApiError } from '../core/api/api-error.model';
 import { AppAuditReasonDialogComponent } from './dialog/app-audit-reason-dialog/app-audit-reason-dialog.component';
 import { AppConfirmDialogComponent } from './dialog/app-confirm-dialog/app-confirm-dialog.component';
 import { AppEmptyStateComponent } from './empty-state/app-empty-state/app-empty-state.component';
@@ -11,7 +11,7 @@ import { AppFormActionsComponent } from './form/app-form-actions/app-form-action
 import { AppInlineLoadingComponent } from './loading/app-inline-loading/app-inline-loading.component';
 import { AppSkeletonComponent } from './loading/app-skeleton/app-skeleton.component';
 import { AppBreadcrumbsComponent } from './navigation/app-breadcrumbs/app-breadcrumbs.component';
-import { AppPageLocalSearchComponent, PageLocalSearchRow } from './navigation/app-page-local-search/app-page-local-search.component';
+import { AppPageLocalSearchComponent, type PageLocalSearchRow } from './navigation/app-page-local-search/app-page-local-search.component';
 import { AppPermissionDeniedComponent } from './permission/app-permission-denied/app-permission-denied.component';
 import { AppPreviewDisabledComponent } from './permission/app-preview-disabled/app-preview-disabled.component';
 import { AppSafeNotFoundComponent } from './permission/app-safe-not-found/app-safe-not-found.component';

@@ -1,22 +1,22 @@
 import { injectProjectsI18n } from '../../../../core/i18n/providers/projects-i18n';
-import { PROJECTS_ENGLISH_MESSAGES } from '../../../../core/i18n/messages/projects.messages';
+import type { PROJECTS_ENGLISH_MESSAGES } from '../../../../core/i18n/messages/projects.messages';
 import { A11yModule } from '@angular/cdk/a11y';
 import { NgTemplateOutlet } from '@angular/common';
 import {
-  AfterRenderRef,
-  AfterViewChecked,
+  type AfterRenderRef,
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
-  ComponentRef,
+  type ComponentRef,
   Directive,
   ElementRef,
   EventEmitter,
-  Input,
   Injector,
-  OnChanges,
-  OnDestroy,
+  Input,
+  type OnChanges,
+  type OnDestroy,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   ViewChild,
   ViewContainerRef,
   afterNextRender,
@@ -24,7 +24,7 @@ import {
   signal
 } from '@angular/core';
 
-import {
+import type {
   CoglatasAdapterPresentation,
   CoglatasAdapterState,
   CoglatasDataGridContract,
@@ -50,23 +50,50 @@ abstract class CoglatasAdapterShellInput {
   @Input() state: CoglatasAdapterState = 'ready';
 }
 
-@Component({ selector: 'coglatas-data-grid', standalone: true, imports: [CoglatasAdapterShellComponent], template: '<coglatas-adapter-shell adapter="data-grid" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" label="Data grid fallback" />', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({
+changeDetection: ChangeDetectionStrategy.OnPush,
+selector: 'coglatas-data-grid',
+imports: [CoglatasAdapterShellComponent],
+standalone: true,
+template: '<coglatas-adapter-shell adapter="data-grid" label="Data grid fallback" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" />'
+})
 export class CoglatasDataGridComponent extends CoglatasAdapterShellInput { @Input({ required: true }) contract!: CoglatasDataGridContract<object>; }
 
-@Component({ selector: 'coglatas-dialog', standalone: true, imports: [CoglatasAdapterShellComponent], template: '<coglatas-adapter-shell adapter="dialog" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" label="Dialog fallback" />', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({
+changeDetection: ChangeDetectionStrategy.OnPush,
+selector: 'coglatas-dialog',
+imports: [CoglatasAdapterShellComponent],
+standalone: true,
+template: '<coglatas-adapter-shell adapter="dialog" label="Dialog fallback" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" />'
+})
 export class CoglatasDialogComponent extends CoglatasAdapterShellInput { @Input({ required: true }) contract!: CoglatasDialogContract; }
 
-@Component({ selector: 'coglatas-file-uploader', standalone: true, imports: [CoglatasAdapterShellComponent], template: '<coglatas-adapter-shell adapter="file-uploader" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" label="File uploader fallback" />', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({
+changeDetection: ChangeDetectionStrategy.OnPush,
+selector: 'coglatas-file-uploader',
+imports: [CoglatasAdapterShellComponent],
+standalone: true,
+template: '<coglatas-adapter-shell adapter="file-uploader" label="File uploader fallback" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" />'
+})
 export class CoglatasFileUploaderComponent extends CoglatasAdapterShellInput { @Input({ required: true }) contract!: CoglatasFileUploaderContract; }
 
-@Component({ selector: 'coglatas-date-time-picker', standalone: true, imports: [CoglatasAdapterShellComponent], template: '<coglatas-adapter-shell adapter="date-time-picker" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" label="Date and time picker fallback" />', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({
+changeDetection: ChangeDetectionStrategy.OnPush,
+selector: 'coglatas-date-time-picker',
+imports: [CoglatasAdapterShellComponent],
+standalone: true,
+template: '<coglatas-adapter-shell adapter="date-time-picker" label="Date and time picker fallback" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" />'
+})
 export class CoglatasDateTimePickerComponent extends CoglatasAdapterShellInput { @Input({ required: true }) contract!: CoglatasDateTimePickerContract; }
 
 @Component({
-  selector: 'coglatas-kanban', standalone: true, imports: [CoglatasAdapterShellComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'coglatas-kanban',
+  imports: [CoglatasAdapterShellComponent],
+  standalone: true,
   template: `<coglatas-adapter-shell adapter="kanban" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" [label]="i18n.translate('projects.copy.kanban')">
     <p class="coglatas-kanban__feedback" aria-live="polite" role="status">{{ contract.feedback }}</p>
-    <div class="coglatas-kanban" [class.coglatas-kanban--narrow]="presentation === 'narrow'" data-testid="coglatas-kanban-board">
+    <div class="coglatas-kanban" data-testid="coglatas-kanban-board" [class.coglatas-kanban--narrow]="presentation === 'narrow'">
       @for (column of contract.columns; track column.id) {
         <section class="coglatas-kanban__column" [attr.aria-label]="i18n.translate('projects.copy.stageCountCards', {stage: column.label, count: i18n.formatNumber(column.cardCount)})" (dragover)="allowDrop($event)" (drop)="dropAtEnd(column.id, $event)">
           <header><h3>{{ column.label }}</h3><span>{{ i18n.translate('projects.copy.countCards', {count: i18n.formatNumber(column.cardCount)}) }}</span></header>
@@ -136,7 +163,7 @@ export class CoglatasDateTimePickerComponent extends CoglatasAdapterShellInput {
         </section>
       }
     </div></coglatas-adapter-shell>`,
-  styleUrl: './coglatas-adapter-shell.component.scss', changeDetection: ChangeDetectionStrategy.OnPush
+  styleUrl: './coglatas-adapter-shell.component.scss'
 })
 export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implements AfterViewChecked, OnChanges {
   readonly i18n = injectProjectsI18n();
@@ -183,10 +210,10 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
   dropAtEnd(status: string, event: DragEvent): void {
     event.preventDefault();
     event.stopPropagation();
-    const draggedItem = this.draggedItem;
+    const {draggedItem} = this;
     if (draggedItem && this.contract.canRequestTransition(draggedItem, status)) {
       // An empty neighbor pair is the canonical "end of Stage" intent. It
-      // remains correct when a swimlane changes visual grouping order.
+      // Remains correct when a swimlane changes visual grouping order.
       if (this.requiresReason(status)) {
         this.beginMove(draggedItem, status, 'end', 'drag');
       } else {
@@ -198,7 +225,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
   dropBefore(neighbor: object, status: string, event: DragEvent): void {
     event.preventDefault();
     event.stopPropagation();
-    const draggedItem = this.draggedItem;
+    const {draggedItem} = this;
     if (draggedItem && this.contract.itemIdentity(draggedItem) !== this.contract.itemIdentity(neighbor) && this.contract.canRequestTransition(draggedItem, status)) {
       const beforeItemId = this.contract.itemIdentity(neighbor);
       if (this.requiresReason(status)) {
@@ -233,7 +260,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
     const candidates = this.positionItems(item);
     const before = this.movePosition.startsWith('before:') ? this.movePosition.slice('before:'.length) : this.movePosition === 'start' ? (candidates[0] ? this.contract.itemIdentity(candidates[0]) : null) : null;
     // End of Stage is represented by the empty neighbor pair even when the
-    // bounded board snapshot does not contain every card in the target Stage.
+    // Bounded board snapshot does not contain every card in the target Stage.
     this.emit(item, this.moveTargetStatus, before, null, this.moveReason.trim() || null, this.moveSource);
     this.closeMove();
   }
@@ -303,9 +330,10 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
 }
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'coglatas-gantt',
-  standalone: true,
   imports: [A11yModule, CoglatasAdapterShellComponent, NgTemplateOutlet],
+  standalone: true,
   template: `
     <coglatas-adapter-shell
       adapter="gantt"
@@ -315,8 +343,8 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
       [label]="i18n.translate('projects.copy.projectSchedule')">
       <section
         class="coglatas-gantt"
-        [class.coglatas-gantt--narrow]="presentation === 'narrow'"
-        data-testid="coglatas-gantt-projection">
+        data-testid="coglatas-gantt-projection"
+        [class.coglatas-gantt--narrow]="presentation === 'narrow'">
         <p class="coglatas-gantt__feedback" aria-live="polite" role="status">{{ contract.feedback }}</p>
         @if (vendorLoadError(); as loadError) {
           <p class="coglatas-gantt__warning" role="alert" data-testid="coglatas-gantt-vendor-error">{{ i18n.translate(loadError) }}</p>
@@ -353,7 +381,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
             @if (scheduledTasks.length) {
               <ol class="coglatas-gantt__items">
                 @for (item of scheduledTasks; track item.taskId) {
-                  <li><ng-container [ngTemplateOutlet]="canonicalItem" [ngTemplateOutletContext]="{ $implicit: item }"></ng-container></li>
+                  <li><ng-container [ngTemplateOutlet]="canonicalItem" [ngTemplateOutletContext]="{ $implicit: item }" /></li>
                 }
               </ol>
             } @else {
@@ -366,7 +394,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
             @if (canonicalMilestones.length) {
               <ol class="coglatas-gantt__items">
                 @for (item of canonicalMilestones; track item.taskId) {
-                  <li><ng-container [ngTemplateOutlet]="canonicalItem" [ngTemplateOutletContext]="{ $implicit: item }"></ng-container></li>
+                  <li><ng-container [ngTemplateOutlet]="canonicalItem" [ngTemplateOutletContext]="{ $implicit: item }" /></li>
                 }
               </ol>
             } @else {
@@ -379,7 +407,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
             @if (unscheduledItems.length) {
               <ol class="coglatas-gantt__items">
                 @for (item of unscheduledItems; track item.taskId) {
-                  <li><ng-container [ngTemplateOutlet]="canonicalItem" [ngTemplateOutletContext]="{ $implicit: item }"></ng-container></li>
+                  <li><ng-container [ngTemplateOutlet]="canonicalItem" [ngTemplateOutletContext]="{ $implicit: item }" /></li>
                 }
               </ol>
             } @else {
@@ -451,9 +479,9 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
       <ng-template #canonicalItem let-item>
         <article
           class="coglatas-gantt__item"
+          tabindex="-1"
           [class.coglatas-gantt__item--blocked]="item.isBlocked"
           [class.coglatas-gantt__item--derived]="isDerivedParent(item)"
-          tabindex="-1"
           [attr.data-gantt-item-id]="item.taskId"
           [attr.aria-busy]="isBusy(item)">
           <header>
@@ -609,7 +637,7 @@ export class CoglatasKanbanComponent extends CoglatasAdapterShellInput implement
       }
     </coglatas-adapter-shell>
   `,
-  styleUrl: './coglatas-gantt.component.scss', changeDetection: ChangeDetectionStrategy.OnPush
+  styleUrl: './coglatas-gantt.component.scss'
 })
 export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements OnChanges, OnDestroy {
   readonly i18n = injectProjectsI18n();
@@ -1120,8 +1148,20 @@ export class CoglatasGanttComponent extends CoglatasAdapterShellInput implements
   }
 }
 
-@Component({ selector: 'coglatas-tree-grid', standalone: true, imports: [CoglatasAdapterShellComponent], template: '<coglatas-adapter-shell adapter="tree-grid" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" label="Tree grid fallback" />', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({
+changeDetection: ChangeDetectionStrategy.OnPush,
+selector: 'coglatas-tree-grid',
+imports: [CoglatasAdapterShellComponent],
+standalone: true,
+template: '<coglatas-adapter-shell adapter="tree-grid" label="Tree grid fallback" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" />'
+})
 export class CoglatasTreeGridComponent extends CoglatasAdapterShellInput { @Input({ required: true }) contract!: CoglatasTreeGridContract<object>; }
 
-@Component({ selector: 'coglatas-scheduler', standalone: true, imports: [CoglatasAdapterShellComponent], template: '<coglatas-adapter-shell adapter="scheduler" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" label="Scheduler fallback" />', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({
+changeDetection: ChangeDetectionStrategy.OnPush,
+selector: 'coglatas-scheduler',
+imports: [CoglatasAdapterShellComponent],
+standalone: true,
+template: '<coglatas-adapter-shell adapter="scheduler" label="Scheduler fallback" [ariaLabel]="contract.ariaLabel" [presentation]="presentation" [state]="state" />'
+})
 export class CoglatasSchedulerComponent extends CoglatasAdapterShellInput { @Input({ required: true }) contract!: CoglatasSchedulerContract<object>; }

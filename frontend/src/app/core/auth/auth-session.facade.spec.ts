@@ -2,10 +2,10 @@ import { Component } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
-import { COGLATAS_AUTH_SESSION_MOCK, AuthSessionFacade, AuthSessionSnapshot, DEFAULT_AUTH_SESSION } from './auth-session.facade';
+import { AuthSessionFacade, type AuthSessionSnapshot, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from './auth-session.facade';
 import { CsrfTokenService } from './csrf-token.service';
 
 @Component({
@@ -209,7 +209,7 @@ describe('AuthSessionFacade logout', () => {
       expect(authSession.isAuthenticated()).toBe(true);
       expect(authSession.currentTenant()).toBeNull();
       // WorkspaceSelectionFacade owns activation after the authorized
-      // dashboard reconciles; auth hydration must not bypass its boundary.
+      // Dashboard reconciles; auth hydration must not bypass its boundary.
       expect(activeWorkspace.activeWorkspace()).toBeNull();
 
       httpMock.expectOne('/api/tenants/current').flush(

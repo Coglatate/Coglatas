@@ -1,15 +1,15 @@
-import { WorkStatus, workStatusLabel } from '../../shared/ui/work-status/work-status';
-import { MyTaskDto, ProjectDto, TaskDto } from './projects.api';
-import {
-  ProjectCapability,
+import { type WorkStatus, workStatusLabel } from '../../shared/ui/work-status/work-status';
+import type { MyTaskDto, ProjectDto, TaskDto } from './projects.api';
+import type {
+  MyTasksLiveTask,
   ProjectActivationState,
+  ProjectCapability,
   ProjectMockRecord,
   ProjectStatus,
   ProjectVisibility,
-  TaskMockRecord,
   TaskBriefFieldViewModel,
   TaskBriefViewModel,
-  MyTasksLiveTask,
+  TaskMockRecord,
   TaskPriority,
   TaskStageCategory,
   TaskStatus
@@ -27,8 +27,8 @@ export function mapProjectDtoToRecord(project: ProjectDto): ProjectMockRecord {
     visibility !== 'unknown' &&
     hasCanonicalDraftProvenance;
   // Canonical creation introduces one explicit non-operational shape. Existing
-  // readable Projects (including Review and migrated LegacyUnknown records)
-  // retain their established projections until the backend says otherwise.
+  // Readable Projects (including Review and migrated LegacyUnknown records)
+  // Retain their established projections until the backend says otherwise.
   const isOperational = !hasCanonicalDraftLifecycle;
 
   return {
@@ -101,10 +101,10 @@ export function mapTaskDtoToRecord(
   _projects: readonly ProjectMockRecord[]
 ): TaskMockRecord {
   // Project Task lists retain the legacy `status` field and serialize the
-  // additive category as a string.  The older canonical Task-detail contract
-  // has no `status` field and still serializes the category ordinal.  Keep the
-  // two numeric vocabularies separate so Review (canonical 3) can never be
-  // mistaken for legacy Blocked (legacy 3).
+  // Additive category as a string.  The older canonical Task-detail contract
+  // Has no `status` field and still serializes the category ordinal.  Keep the
+  // Two numeric vocabularies separate so Review (canonical 3) can never be
+  // Mistaken for legacy Blocked (legacy 3).
   const canonicalStageCategory = mapTaskStageCategory(
     task.stageCategory,
     task.status === undefined || task.status === null
@@ -227,7 +227,7 @@ export function mapMyTaskDtoToProjection(task: MyTaskDto): MyTasksLiveTask {
     primaryAssignee: personName(task.primaryAssignee),
     targetGroup: groupName(task.targetGroup),
     reviewer: personName(task.reviewer),
-    labels: Array.isArray(task.labels) ? task.labels.map((label) => stringValue(label.name)).filter((name): name is string => !!name) : [],
+    labels: Array.isArray(task.labels) ? task.labels.map((label) => stringValue(label.name)).filter((name): name is string => Boolean(name)) : [],
     checklistCompletedCount: numberValue(task.checklistCompletedCount) ?? 0,
     checklistTotalCount: numberValue(task.checklistTotalCount) ?? 0,
     canClaim: permissions?.['canClaim'] === true,

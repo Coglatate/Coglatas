@@ -1,12 +1,12 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Subject, of, throwError } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { InMemoryLocalDraftRepository, LOCAL_DRAFT_REPOSITORY, REMOTE_DRAFT_ADAPTER } from './local-draft.adapters';
-import { LocalCheckpointResult, RemoteDraftAttempt } from './local-draft.models';
+import type { LocalCheckpointResult, RemoteDraftAttempt } from './local-draft.models';
 import { LocalDraftStore } from './local-draft.store';
 
 describe('LocalDraftStore local-only boundary', () => {
@@ -222,7 +222,7 @@ describe('LocalDraftStore local-only boundary', () => {
   });
 
   it('discards text and checkpoints while retaining only the current scope', () => {
-    const scope = store.view().scope;
+    const {scope} = store.view();
     store.edit('body', 'private'); store.saveCheckpoint(); store.discard();
     expect(store.view().scope).toBe(scope);
     expect(store.hasContent()).toBe(false);

@@ -133,7 +133,7 @@ describe('Workspace channel directory state ownership', () => {
     expect(facade.dialogOpen()).toBe(true);
 
     // A late protected-state invalidation can legitimately close a dialog
-    // even after a previous current-authority directory allowed creation.
+    // Even after a previous current-authority directory allowed creation.
     clear();
     expect(facade.dialogOpen()).toBe(false);
     expect(facade.name()).toBe('');

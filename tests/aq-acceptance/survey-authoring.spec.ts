@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response } from '@playwright/test';
+import { type APIRequestContext, type Browser, type ElementHandle, type Locator, type Page, type Response, expect, test } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -17,13 +17,13 @@ test.use({ extraHTTPHeaders: tenantHeaders('SYNTHETIC') });
 
 function fixture(key: string): string {
   const value = process.env[`COGLATAS_AQ_${key}`];
-  if (!value) throw new Error(`Missing AQ authoring fixture setting COGLATAS_AQ_${key}.`);
+  if (!value) {throw new Error(`Missing AQ authoring fixture setting COGLATAS_AQ_${key}.`);}
   return value;
 }
 
 function credentials(actor: 'SYNTHETIC' | 'FOREIGN') {
   const email = fixture(`${actor}_EMAIL`);
-  if (!email.toLowerCase().endsWith('@example.test')) throw new Error('AQ authoring requires synthetic accounts.');
+  if (!email.toLowerCase().endsWith('@example.test')) {throw new Error('AQ authoring requires synthetic accounts.');}
   return { email, password: fixture(`${actor}_PASSWORD`) };
 }
 
@@ -48,7 +48,7 @@ async function readData<T>(response: Response, status: number): Promise<T> {
 }
 
 async function readSavedWorkspaceDraft(page: Page, formId: string, waitForSaveMessage = true) {
-  if (waitForSaveMessage) await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();
+  if (waitForSaveMessage) {await expect(page.getByText('下書きを保存しました。', { exact: true })).toBeVisible();}
   const response = await page.request.get(`${formPath}/${formId}/question-draft`);
   expect(response.status()).toBe(200);
   const { data } = await response.json() as { data: {
@@ -111,7 +111,7 @@ test('authors and publishes a generic survey and Event common survey through the
   test.setTimeout(90_000);
   const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   // The disposable backend fixture grants the operator authoring and publication
-  // within this Workspace and Event. The foreign actor belongs to a separate Tenant.
+  // Within this Workspace and Event. The foreign actor belongs to a separate Tenant.
   const workspaceId = encodeURIComponent(fixture('WORKSPACE_ID'));
   const eventId = encodeURIComponent(fixture('EVENT_ID'));
   const projectId = fixture('EVENT_PROJECT_ID');
@@ -147,7 +147,7 @@ test('authors and publishes a generic survey and Event common survey through the
   const readWorkspaceSave = async (stage: string, editor: ElementHandle) => {
     checkpoint(stage);
     const saved = await readSavedWorkspaceDraft(page, workspaceForm.id).catch(async (error: unknown) => {
-      if (await editor.evaluate(node => node.isConnected)) throw error;
+      if (await editor.evaluate(node => node.isConnected)) {throw error;}
       checkpoint('workspace-editor-reset');
       await expect(workspaceEditor.getByRole('heading', { name: workspaceTitle, exact: true })).toBeVisible();
       return readSavedWorkspaceDraft(page, workspaceForm.id, false);
@@ -487,7 +487,7 @@ test('renders pinned public sections and distributes the authorized target QR', 
     const poster = await downloading;
     expect(poster.suggestedFilename()).toBe('presentation-qr-poster-a4.pdf');
     const chunks: Buffer[] = [];
-    for await (const chunk of await poster.createReadStream()) chunks.push(Buffer.from(chunk));
+    for await (const chunk of await poster.createReadStream()) {chunks.push(Buffer.from(chunk));}
     const bytes = Buffer.concat(chunks);
     const pdf = bytes.toString('latin1');
     expect(pdf.startsWith('%PDF-')).toBe(true);
@@ -495,7 +495,7 @@ test('renders pinned public sections and distributes the authorized target QR', 
 
     // Read the poster generator's single lossless RGB image and sample the logo center.
     const image = /5 0 obj\n<< \/Type \/XObject \/Subtype \/Image \/Width 1654 \/Height 2339 \/ColorSpace \/DeviceRGB \/BitsPerComponent 8 \/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/.exec(pdf);
-    if (!image) throw new Error('The poster is missing its expected lossless image.');
+    if (!image) {throw new Error('The poster is missing its expected lossless image.');}
     const start = image.index + image[0].length;
     const rgb = inflateSync(bytes.subarray(start, start + Number(image[1])), { maxOutputLength: 1654 * 2339 * 3 });
     expect(rgb.length).toBe(1654 * 2339 * 3);
@@ -543,7 +543,7 @@ test('authors and publishes all seven Workspace survey question types', async ({
     // The other browser retains coverage for the separately provisioned operator.
     const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
     const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
-    if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+    if (!email?.endsWith('@example.test') || !password) {throw new Error('Missing synthetic bootstrap owner credentials.');}
     await page.goto('/app/login');
     await page.getByTestId('login-email').fill(email);
     await page.getByTestId('login-password').fill(password);
@@ -574,10 +574,10 @@ test('authors and publishes all seven Workspace survey question types', async ({
     for (const capability of ['survey.questions.edit', 'survey.manage']) {
       const grant = page.getByTestId('aq-grant-' + capability);
       await expect(grant).toBeEnabled();
-      if (capability === 'survey.questions.edit') await expect(catalogue).toHaveCount(0);
+      if (capability === 'survey.questions.edit') {await expect(catalogue).toHaveCount(0);}
       const granting = observe(page, 'POST', '/api/tenant/capability-grants');
       // Each self-grant publishes an authorization invalidation. Finish the
-      // normal reconnect and scope recheck before making the next decision.
+      // Normal reconnect and scope recheck before making the next decision.
       const reconnecting = observe(page, 'POST', '/hubs/app/negotiate');
       await grant.click();
       const [response, reconnected] = await Promise.all([granting, reconnecting]);
@@ -837,7 +837,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
-  if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+  if (!email?.endsWith('@example.test') || !password) {throw new Error('Missing synthetic bootstrap owner credentials.');}
 
   const admin = await browser.newPage({ locale: 'ja-JP', viewport: page.viewportSize() });
   const audience = await browser.newPage({ locale: 'ja-JP' });
@@ -1173,7 +1173,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
 test('issues and revokes Workspace survey access through Tenant grant administration', async ({ page }) => {
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
-  if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
+  if (!email?.endsWith('@example.test') || !password) {throw new Error('Missing synthetic bootstrap owner credentials.');}
 
   await page.goto('/app/login');
   await page.getByTestId('login-email').fill(email);
