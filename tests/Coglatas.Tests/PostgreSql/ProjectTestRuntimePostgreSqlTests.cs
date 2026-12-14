@@ -265,6 +265,78 @@ public sealed class ProjectTestRuntimePostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task NewTerminalWritesRejectRewrittenTimestampsAndPreservePendingJobs() =>
+        WithFixtureAsync(async fixture =>
+        {
+            fixture.Policy.Allowed.UnionWith([ProjectTestRuntime.StartOperation, ProjectTestRuntime.ReadOperation,
+                ProjectTestRuntime.ExportOperation, ProjectTestRuntime.CancelOperation]);
+            await using var context = fixture.Open();
+            var runtime = fixture.Runtime(context);
+            var store = new ProjectTestJobStore(context);
+            var cancelRequest = fixture.Request with { JobId = Guid.NewGuid() };
+            var cancelKey = new ProjectTestJobKey(cancelRequest.Context.Branch, cancelRequest.JobId);
+            Assert.NotNull(await runtime.StartAsync(fixture.Request));
+            Assert.NotNull(await runtime.StartAsync(cancelRequest));
+            var original = Assert.IsType<ProjectTestJob>(await store.FindAsync(fixture.Key, default));
+            var originalCancel = Assert.IsType<ProjectTestJob>(await store.FindAsync(cancelKey, default));
+
+            // Inject an unexpected timestamp transformation after the normal lineage
+            // guard in the disposable fixture, without changing the production schema.
+            await context.Database.ExecuteSqlRawAsync("""
+                CREATE FUNCTION projectide_development.test_rewrite_terminal_timestamps()
+                RETURNS trigger LANGUAGE plpgsql AS $test$
+                BEGIN
+                    IF NEW.state = 1 THEN
+                        NEW.terminal_at := NEW.terminal_at + interval '1 second';
+                    ELSIF NEW.state = 2 THEN
+                        NEW.created_at := NEW.created_at - interval '1 second';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $test$;
+                CREATE TRIGGER zz_test_rewrite_terminal_timestamps
+                    BEFORE UPDATE ON projectide_development.project_ide_test_jobs
+                    FOR EACH ROW EXECUTE FUNCTION projectide_development.test_rewrite_terminal_timestamps();
+                """);
+
+            Assert.Null(await runtime.ExecuteAsync(fixture.Key));
+            Assert.Null(await runtime.CancelAsync(cancelKey));
+            foreach (var expected in new[] { original, originalCancel })
+            {
+                var pending = Assert.IsType<ProjectTestJob>(await store.FindAsync(expected.Key, default));
+                Assert.Equal(ProjectTestJobState.Pending, pending.State);
+                Assert.Equal(expected.CreatedAtUtc, pending.CreatedAtUtc);
+                Assert.Equal(expected.Binding, pending.Binding);
+                Assert.Null(pending.TerminalAtUtc);
+                Assert.Null(pending.Result);
+                Assert.Equal(ProjectTestRetainedResultState.Unavailable, pending.RetainedResultState);
+                Assert.Null(await runtime.ExportAsync(expected.Key));
+            }
+
+            await context.Database.ExecuteSqlRawAsync("""
+                DROP TRIGGER zz_test_rewrite_terminal_timestamps ON projectide_development.project_ide_test_jobs;
+                DROP FUNCTION projectide_development.test_rewrite_terminal_timestamps();
+                """);
+
+            // The existing fixture clock supplies sub-microsecond ticks. Normal
+            // PostgreSQL timestamp conversion must not prevent legitimate retries.
+            Assert.Equal(ProjectTestJobState.Completed,
+                Assert.IsType<ProjectTestJobView>(await runtime.ExecuteAsync(fixture.Key)).State);
+            Assert.Equal(ProjectTestJobState.Cancelled,
+                Assert.IsType<ProjectTestJobView>(await runtime.CancelAsync(cancelKey)).State);
+            var completed = Assert.IsType<ProjectTestJob>(await store.FindAsync(fixture.Key, default));
+            var cancelled = Assert.IsType<ProjectTestJob>(await store.FindAsync(cancelKey, default));
+            Assert.Equal(original.CreatedAtUtc, completed.CreatedAtUtc);
+            Assert.Equal(originalCancel.CreatedAtUtc, cancelled.CreatedAtUtc);
+            Assert.NotNull(completed.TerminalAtUtc);
+            Assert.NotNull(cancelled.TerminalAtUtc);
+            Assert.Equal(ProjectTestRetainedResultState.Available, completed.RetainedResultState);
+            Assert.Equal(ProjectTestRetainedResultState.Unavailable, cancelled.RetainedResultState);
+            Assert.Equal(fixture.Evaluate().Data.ToCanonicalBytes(), completed.RetainedResult!.RecoverCanonicalBytes());
+            Assert.Null(cancelled.Result);
+        });
+
+    [PostgreSqlFact]
     public Task SummaryOnlyHistoricalCompletionStaysUnavailableAfterExplicitSchemaUpgradeAndTerminalRetry() =>
         WithFixtureAsync(async fixture =>
         {
