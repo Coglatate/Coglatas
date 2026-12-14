@@ -171,6 +171,48 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
+  it.each([503, 404])('handles an archived Survey catalogue pagination error %s', async status => {
+    const request = new Subject<{ items: Array<{ id: string; title: string }>; nextCursor?: string }>();
+    const next = vi.fn().mockReturnValueOnce(request)
+      .mockReturnValueOnce(of({ items: [{ id: 'archived', title: 'Archived research' }, { id: 'later', title: 'Later archive' }] }));
+    read.mockImplementation((path, params) => {
+      if (path !== 'forms' || params?.['state'] !== 'archived') return readDefault(path);
+      if (params['cursor']) return next(params['cursor']);
+      return of({ items: [{ id: 'archived', title: 'Archived research' }], nextCursor: 'next' });
+    });
+    TestBed.inject(I18nService).setLocale('en');
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Presentation Event' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const details = harness.routeNativeElement!.querySelector<HTMLDetailsElement>('app-aq-project-form-lifecycle details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+
+    const more = Array.from(details.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Load more')!;
+    more.focus();
+    more.click();
+    harness.detectChanges();
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    more.click();
+    expect(next).toHaveBeenCalledTimes(1);
+    request.error(new HttpErrorResponse({ status }));
+    harness.detectChanges();
+    expect(details.querySelector('[role=alert]')?.textContent).toContain('Could not load archived Surveys.');
+    if (status === 404) {
+      expect(details.textContent).not.toContain('Archived research');
+      return;
+    }
+    expect(details.textContent).toContain('Archived research');
+    expect(document.activeElement).toBe(more);
+    expect(more.textContent?.trim()).toBe('Retry');
+    more.click();
+    harness.detectChanges();
+    expect(next.mock.calls).toEqual([['next'], ['next']]);
+    expect(details.querySelectorAll('li')).toHaveLength(2);
+    expect(details.textContent).toContain('Later archive');
+    expect(details.querySelector('[role=alert]')).toBeNull();
+  });
+
   it('loads and pages archived Event history only after opening it', async () => {
     const recordedAtUtc = '2026-12-01T12:00:00Z';
     read.mockImplementation((path, params) => {

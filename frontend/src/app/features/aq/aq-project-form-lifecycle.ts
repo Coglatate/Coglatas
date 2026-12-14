@@ -1,5 +1,6 @@
 import { ChangeDetectorRef, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
@@ -58,9 +59,10 @@ const copy = {
       @if (readState() === 'loading') { <p role="status">{{ labels().loading }}</p> }
       @if (readState() === 'failed') {
         <p role="alert">{{ labels().failed }}</p>
-        <button type="button" (click)="readArchives()">{{ labels().retry }}</button>
-      } @else if (cursor() && readState() === 'ready') {
-        <button type="button" (click)="readArchives()">{{ labels().more }}</button>
+      }
+      @if (cursor() || readState() === 'failed') {
+        <button type="button" [attr.aria-disabled]="readState() === 'loading' ? 'true' : null"
+          (click)="readArchives()">{{ readState() === 'failed' ? labels().retry : labels().more }}</button>
       }
     </details>
     <dialog #reviewDialog [attr.aria-labelledby]="titleId" [attr.aria-describedby]="noticeId"
@@ -130,14 +132,21 @@ export class AqProjectFormLifecycle {
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: page => {
           if (generation !== this.generation || id !== this.eventId()) return;
-          this.rows.update(rows => [...rows, ...page.items]);
-          this.cursor.set(page.nextCursor);
+          this.rows.update(rows => {
+            const byId = new Map(rows.map(row => [row.id, row]));
+            for (const row of page.items) byId.set(row.id, row);
+            return [...byId.values()];
+          });
+          this.cursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
           this.readState.set('ready');
         },
-        error: () => {
+        error: error => {
           if (generation !== this.generation || id !== this.eventId()) return;
-          this.resetArchivePage();
-          this.closeReview();
+          const status = normalizeApiError(error).httpStatus ?? 0;
+          if (!cursor || (status !== 0 && status !== 408 && status !== 429 && status < 500)) {
+            this.resetArchivePage();
+            this.closeReview();
+          }
           this.readState.set('failed');
         },
       });
