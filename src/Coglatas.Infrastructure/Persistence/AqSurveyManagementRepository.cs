@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -186,6 +187,31 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                          join answer in Rows<FormSubmissionValue>() on decision.FormSubmissionValueId equals answer.Id
                          join submission in submissions on answer.FormSubmissionId equals submission.Id
                          select new { decision.Id, submission.PresentationId };
+        var requests = Rows<SurveyFeedbackExportRequest>().Where(request =>
+            ((actions.AggregateExport && request.Mode == "aggregate") || (actions.DetailExport && request.Mode == "detail")) &&
+            presentations.Any(presentation => presentation.Id == request.PresentationId));
+        var audits = Rows<AuditLog>();
+        var delivery = audits.Where(row => row.EntityType == "SurveyFeedbackCsv" &&
+            (row.Action == "SurveyFeedbackCsvDeliveryAuthorized" || row.Action == "SurveyFeedbackJsonDeliveryAuthorized" ||
+             row.Action == "SurveyFeedbackXlsxDeliveryAuthorized" || row.Action == "SurveyFeedbackPdfDeliveryAuthorized"));
+
+        var requestAudits = from row in audits
+                            where row.EntityType == "SurveyFeedbackCsv" &&
+                                (row.Action == "SurveyFeedbackCsvRequested" || row.Action == IFeedbackExportEnrollment.AuditAction ||
+                                 row.Action == IFeedbackExportStoredMutationBoundary.CancellationAuditAction)
+                            join request in requests on row.EntityId equals request.Id
+                            select new { AuditId = row.Id, request.PresentationId };
+        var legacyGrantAudits = from row in delivery.Concat(audits.Where(row => row.EntityType == "SurveyFeedbackCsv" &&
+                                    row.Action == "SurveyFeedbackCsvGrantIssued"))
+                                join grant in Rows<SurveyFeedbackExportGrant>() on row.EntityId equals grant.Id
+                                join request in requests on grant.ExportRequestId equals request.Id
+                                select new { AuditId = row.Id, request.PresentationId };
+        var storedGrantAudits = from row in delivery.Concat(audits.Where(row => row.EntityType == nameof(SurveyFeedbackExportStoredGrant) &&
+                                    row.Action == IFeedbackExportStoredGrantBoundary.IssuanceAuditAction))
+                                join grant in Rows<SurveyFeedbackExportStoredGrant>() on row.EntityId equals grant.Id
+                                join request in requests on grant.ExportRequestId equals request.Id
+                                select new { AuditId = row.Id, request.PresentationId };
+        var exportAudits = requestAudits.Concat(legacyGrantAudits).Concat(storedGrantAudits);
         var rows = Rows<AuditLog>().Where(entry =>
             (entry.EntityId == eventId && entry.EntityType == nameof(ActivityEvent) &&
                 (Enumerable.Contains(actions.LegacyEvent, entry.Action) || entry.Action == actions.QrGeneration)) ||
@@ -204,11 +230,13 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             (actions.Visibility && entry.EntityType == nameof(AnswerVisibilityDecision) && entry.Action == "Feedback.VisibilityChanged" &&
                 visibility.Any(row => row.Id == entry.EntityId)) ||
             (actions.VoidSubmission && entry.EntityType == nameof(FormSubmission) && entry.Action == "Feedback.SubmissionVoided" &&
-                submissions.Any(row => row.Id == entry.EntityId)));
+                submissions.Any(row => row.Id == entry.EntityId)) ||
+            exportAudits.Any(row => row.AuditId == entry.Id));
         return await PageAuditRows(rows, after, take)
             .Select(row => new AqEventHistoryAudit(row.Id, row.CreatedAt, row.Action,
                 row.EntityType == nameof(FeedbackViewerGrant) || row.EntityType == nameof(FeedbackReportCase) ||
-                row.EntityType == nameof(AnswerVisibilityDecision) || row.EntityType == nameof(FormSubmission) ? null : row.ActorUserId,
+                row.EntityType == nameof(AnswerVisibilityDecision) || row.EntityType == nameof(FormSubmission) ||
+                row.EntityType == "SurveyFeedbackCsv" || row.EntityType == nameof(SurveyFeedbackExportStoredGrant) ? null : row.ActorUserId,
                 row.EntityType == nameof(FeedbackViewerGrant)
                     ? invitations.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
                     : row.EntityType == nameof(FeedbackReportCase)
@@ -217,7 +245,9 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                             ? visibility.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
                             : row.EntityType == nameof(FormSubmission)
                                 ? submissions.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
-                                : row.EntityId))
+                                : row.EntityType == "SurveyFeedbackCsv" || row.EntityType == nameof(SurveyFeedbackExportStoredGrant)
+                                    ? exportAudits.Where(item => item.AuditId == row.Id).Select(item => item.PresentationId).FirstOrDefault()
+                                    : row.EntityId))
             .ToListAsync(cancellationToken);
     }
 

@@ -163,6 +163,7 @@ describe('AqManagement workspace navigation', () => {
           ? of({ items: [
             { id: '1', kind: 'qr-generated', recordedAtUtc, targetRef: 'campaign-id' },
             { id: '3', kind: 'feedback-access-revoked', recordedAtUtc, targetRef: 'presentation-id' },
+            { id: '4', kind: 'feedback-export-delivery-authorized', recordedAtUtc, targetRef: 'presentation-id' },
           ] })
           : of({ items: [{ id: '2', kind: 'archived', recordedAtUtc, actorRef: 'operator-id' }], nextCursor: 'older' });
       }
@@ -184,7 +185,8 @@ describe('AqManagement workspace navigation', () => {
     expect(details.textContent).toContain('campaign-id');
     expect(details.textContent).toContain('Feedback access revoked');
     expect(details.textContent).toContain('presentation-id');
-    expect(details.querySelectorAll('li')).toHaveLength(3);
+    expect(details.textContent).toContain('Feedback export delivery authorized');
+    expect(details.querySelectorAll('li')).toHaveLength(4);
   });
 
   it.each([false, true])('rechecks a pending Event archive review after catch-up (new revision: %s)', async changedRevision => {

@@ -1511,6 +1511,8 @@ Feedback invitation lifecycle actions appear in Event history only when the mana
 
 Event managers with current managed-feedback read authority can see moderation activity in Event history when they also hold the Workspace moderation grant. Submission void history requires the Workspace submission-void grant. These entries identify the affected presentation and omit actor identities, private report and submission references, reasons and answer contents. Pagination is scoped to the current grants.
 
+Event export history records requests, download grant issuance, authorized delivery, and durable export cancellation for Event presentations. Current managed-feedback read authority and the separate aggregate or detail export capability for the original request gate each row and its cursor scope. The history shows the affected presentation and outcome time. It omits export requests, download grants, recipients, policy inputs, and exported data. Viewing history does not grant access to artifacts.
+
 ## Protected survey form history
 
 `GET /api/v1/core/forms/{formId}/history` returns a bounded page of canonical
