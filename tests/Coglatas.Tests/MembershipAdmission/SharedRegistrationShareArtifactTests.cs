@@ -20,6 +20,19 @@ public sealed class SharedRegistrationShareArtifactTests
         Assert.Equal(nameof(SharedRegistrationShareArtifact), share.ToString());
     }
 
+    [Fact]
+    public void SessionTenantHintIsIncludedInTheExactQrFragment()
+    {
+        var tenantId = Guid.NewGuid();
+        var origin = new Uri("https://portal.example.test/");
+        var token = new string('a', 64);
+        var share = Assert.IsType<SharedRegistrationShareArtifact>(
+            SharedRegistrationShareArtifact.TryCreate(origin, "portal.example.test", token, tenantId));
+        Assert.Equal("#shared=" + token + "&tenant=" + tenantId.ToString("D"), new Uri(share.Url).Fragment);
+        Assert.True(Convert.FromBase64String(share.PngBase64).SequenceEqual(AqQrDocuments.Png(share.Url)));
+        Assert.Null(SharedRegistrationShareArtifact.TryCreate(origin, "portal.example.test", token, Guid.Empty));
+    }
+
     [Theory]
     [InlineData("https://foreign.example.test/", "portal.example.test")]
     [InlineData("https://foreign.example.test/", "*")]

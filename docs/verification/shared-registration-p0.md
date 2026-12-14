@@ -107,3 +107,20 @@ register distinct accounts from the same URL, capacity denial, versioned setting
 edit, revocation and no-credential listing. The test does not write credentials,
 traces, screenshots or browser storage state to evidence. Hosted execution is
 pending. No OIDC/external verification work was added.
+
+## Session-selection Tenant bootstrap
+
+New Session-resolution links carry a non-secret Tenant ID as a canonical second
+fragment field. Startup removes both fields before routing; submission sends the
+hint only in JSON. Host/configured-default/subdomain/header resolution cannot be
+overridden. In Session mode only an anonymous registration request can select the
+explicit active Tenant. The repository still requires the exact token hash in that
+Tenant and performs all membership and capacity writes in its scoped transaction.
+Neither a wrong hint nor a failed registration emits a Tenant selection cookie.
+Successful enrollment sets the server-owned Tenant slug and the auth cookie after
+commit. Existing signed-in actors cannot be replaced by the registration flow.
+
+The old token-only fragment remains accepted when a Tenant is already resolved.
+Added real session-mode fresh-cookie, foreign-hint, signed-in actor and scoped
+membership tests, plus QR and client parser cases. Removed the exact redundant
+using reported by #3125 InspectCode SARIF. Hosted checks pending.

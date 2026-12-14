@@ -23,7 +23,8 @@ export class SharedRegistrationPageComponent implements OnDestroy {
   private readonly auth = inject(AuthSessionFacade);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private token = takeSharedRegistrationEntry()?.token ?? null;
+  private entry = takeSharedRegistrationEntry();
+  private token = this.entry?.token ?? null;
   private alive = true;
 
   readonly state = signal<RegistrationState>(this.token ? 'checking' : 'denied');
@@ -41,21 +42,22 @@ export class SharedRegistrationPageComponent implements OnDestroy {
     if (!this.token) return;
     this.auth.bootstrap().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(snapshot => {
       this.state.set(snapshot.isAuthenticated ? 'signedIn' : 'ready');
-      if (snapshot.isAuthenticated) this.token = null;
+      if (snapshot.isAuthenticated) { this.token = null; this.entry = null; }
     });
   }
 
   submit(): void {
     if (!this.token || !this.canSubmit()) return;
     const model = { token: this.token, displayName: this.displayName().trim(),
-      email: this.email().trim(), password: this.password() };
+      email: this.email().trim(), password: this.password(),
+      ...(this.entry?.tenantId ? { tenantId: this.entry.tenantId } : {}) };
     this.state.set('submitting');
     this.password.set('');
     this.passwordAgain.set('');
     this.auth.registerBySharedLink(model, () => this.alive && this.state() === 'submitting')
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: session => {
-          this.token = null;
+          this.token = null; this.entry = null;
           if (session) {
             // Only the fresh cookie-backed session may enter the authenticated shell.
             this.state.set('created');
@@ -69,7 +71,7 @@ export class SharedRegistrationPageComponent implements OnDestroy {
             this.state.set(this.auth.isAuthenticated() ? 'signedIn' : 'ready');
             this.feedback.set(true);
           } else {
-            this.token = null;
+            this.token = null; this.entry = null;
             this.state.set('uncertain');
           }
         }
@@ -80,7 +82,7 @@ export class SharedRegistrationPageComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.alive = false;
-    this.token = null;
+    this.token = null; this.entry = null;
     this.password.set('');
     this.passwordAgain.set('');
     this.email.set('');

@@ -23,6 +23,21 @@ describe('shared registration landing', () => {
     expect(consumeSharedRegistrationEntry({ pathname: '/app/login', search: '', hash: '#shared=' + token }, history)).toBeNull();
   });
 
+  it('carries a non-secret canonical Tenant routing hint only in the scrubbed fragment', () => {
+    const history = { replaceState: vi.fn() };
+    const tenantId = '00000000-0000-4000-8000-000000000001';
+    const hash = '#shared=' + token + '&tenant=' + tenantId;
+    expect(consumeSharedRegistrationEntry({ pathname: path, search: '', hash }, history)).toEqual({ token, tenantId });
+    expect(history.replaceState).toHaveBeenCalledWith(null, '', path);
+    expect(sharedRegistrationUrl('https://portal.example.test', token, tenantId))
+      .toBe('https://portal.example.test' + path + hash);
+    for (const invalid of [hash + '&tenant=' + tenantId, hash + '&extra=1',
+      '#shared=' + token + '&tenant=00000000-0000-0000-0000-000000000000',
+      '#shared=' + token + '&tenant=bad']) {
+      expect(consumeSharedRegistrationEntry({ pathname: path, search: '', hash: invalid }, history)).toEqual({ token: null });
+    }
+  });
+
   it('fails closed when URL replacement fails and creates only a same-origin fragment URL', () => {
     const history = { replaceState: vi.fn(() => { throw new Error('blocked'); }) };
     expect(consumeSharedRegistrationEntry({ pathname: path, search: '', hash: '#shared=' + token }, history))

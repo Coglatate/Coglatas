@@ -237,7 +237,7 @@ export class AuthSessionFacade {
     });
   }
   /** Anonymous-only credential exchange. No automatic replay after an uncertain response. */
-  registerBySharedLink(model: { token: string; displayName: string; email: string; password: string },
+  registerBySharedLink(model: { token: string; displayName: string; email: string; password: string; tenantId?: string },
     isCurrent: () => boolean): Observable<AuthSessionSnapshot | null> {
     return defer(() => {
       const http = this.createBackendHttpClient();
@@ -262,7 +262,8 @@ export class AuthSessionFacade {
           this.clearSessionState('anonymous');
           return this.bootstrap().pipe(map(result => isCurrent() && result.isAuthenticated &&
             result.currentUser?.userId === userId && result.currentUser.workspaces.length > 0 &&
-            result.currentTenant?.isAvailable === true && !result.currentTenant.isPlatformScope
+            result.currentTenant?.isAvailable === true && !result.currentTenant.isPlatformScope &&
+            (!model.tenantId || result.currentTenant.tenantId === model.tenantId)
               ? result : null));
         })
       );

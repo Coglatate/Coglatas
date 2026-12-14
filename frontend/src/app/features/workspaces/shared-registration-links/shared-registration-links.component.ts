@@ -78,7 +78,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.status.set('mutating');
     this.clearPage();
     this.send('POST', '', { registrationLimit: limit, validForDays: days }, response => {
-      const url = parseIssuedRegistrationUrl(response, workspaceId, limit, globalThis.location.origin);
+      const url = parseIssuedRegistrationUrl(response, workspaceId, limit, globalThis.location.origin, this.auth.currentTenant()?.tenantId);
       if (!url) { this.unavailable(); return; }
       this.shareUrl.set(url);
       this.shareQr.set(parseIssuedRegistrationQr(response, url));

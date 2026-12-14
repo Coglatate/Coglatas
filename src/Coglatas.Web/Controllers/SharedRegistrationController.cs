@@ -1,11 +1,15 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Coglatas.Application.Auth;
+using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Common.Tenancy;
+using Coglatas.Domain.Enums;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace Coglatas.Web.Controllers;
 
@@ -23,6 +27,9 @@ public sealed class SharedRegistrationInput
 
     [Required, StringLength(1024, MinimumLength = 8)]
     public string Password { get; init; } = string.Empty;
+
+    // A non-secret routing hint, never membership or invitation authority.
+    public Guid? TenantId { get; init; }
 
     public override string ToString() => nameof(SharedRegistrationInput);
 }
@@ -46,7 +53,9 @@ public sealed record SharedRegistrationRevokeInput(long ExpectedVersionNo);
 [WorkspaceAdmissionAntiforgery]
 [WorkspaceAdmissionInputBoundary]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class SharedRegistrationController(ISharedRegistrationService registration) : ControllerBase
+public sealed class SharedRegistrationController(ISharedRegistrationService registration,
+    ITenantRepository tenants, ICurrentTenantAccessor currentTenant, IOptions<TenancyOptions> tenancyOptions,
+    IOptions<SecurityOptions> securityOptions) : ControllerBase
 {
     [HttpPost("register-by-shared-link")]
     [AllowAnonymous]
@@ -57,18 +66,60 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Register(SharedRegistrationInput input, CancellationToken cancellationToken)
     {
-        if (Request.QueryString.HasValue || User.Identity?.IsAuthenticated == true)
+        if (Request.QueryString.HasValue || User.Identity?.IsAuthenticated == true ||
+            currentTenant.IsPlatformScope || input.TenantId == Guid.Empty)
             return Unavailable();
 
-        var result = await registration.RegisterBySharedLinkAsync(
-            new SharedRegistrationRequest(input.Token, input.DisplayName, input.Email, input.Password),
-            cancellationToken);
-        if (!result.IsSuccess || result.Value is null)
+        var sessionResolution = SharedRegistrationTenantRouting.UsesSessionSelection(tenancyOptions.Value);
+        var previousId = currentTenant.TenantId;
+        var previousSlug = currentTenant.IsAvailable ? currentTenant.TenantSlug : null;
+
+        // For host, configured-default, subdomain and development-header resolution,
+        // the deployment-owned Tenant is authoritative. A supplied hint cannot override it.
+        if (!sessionResolution && input.TenantId is { } fixedHint &&
+            (!currentTenant.IsAvailable || currentTenant.TenantId != fixedHint))
             return Unavailable();
 
-        // The service returns success only after its transaction commits.
-        await AuthenticationCookieSignIn.SignInAsync(HttpContext, result.Value);
-        return Ok(result.Value);
+        // In session-selection mode a fresh anonymous browser need not have a
+        // Tenant cookie. The hint selects only the scope of this request; the
+        // repository still locks and checks the hashed link inside that exact Tenant.
+        try
+        {
+            if (sessionResolution && input.TenantId is { } tenantId)
+            {
+                var tenant = await tenants.GetTenantAsync(tenantId, cancellationToken);
+                if (tenant is null || tenant.DeletedAt.HasValue || tenant.Status != TenantStatus.Active ||
+                    string.IsNullOrWhiteSpace(tenant.Slug))
+                    return Unavailable();
+
+                currentTenant.SetTenant(tenant.Id, tenant.Slug);
+            }
+
+            if (!currentTenant.IsAvailable || currentTenant.TenantId == Guid.Empty)
+                return Unavailable();
+
+            var result = await registration.RegisterBySharedLinkAsync(
+                new SharedRegistrationRequest(input.Token, input.DisplayName, input.Email, input.Password),
+                cancellationToken);
+            if (!result.IsSuccess || result.Value is null)
+                return Unavailable();
+
+            // Both cookies are emitted only after committed enrollment. The Tenant
+            // cookie uses the server-resolved slug, not any untrusted request string.
+            if (sessionResolution && currentTenant.TenantSlug is { } slug)
+                Response.Cookies.Append(tenancyOptions.Value.TenantCookieName, slug,
+                    TenantCookiePolicy.Build(HttpContext, securityOptions.Value));
+
+            await AuthenticationCookieSignIn.SignInAsync(HttpContext, result.Value);
+            return Ok(result.Value);
+        }
+        finally
+        {
+            if (previousSlug is not null)
+                currentTenant.SetTenant(previousId, previousSlug);
+            else
+                currentTenant.Clear();
+        }
     }
 
     private IActionResult Unavailable() => NotFound(ApiEnvelope.Error(HttpContext, StatusCodes.Status404NotFound,
@@ -82,7 +133,8 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
 [WorkspaceAdmissionInputBoundary]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [EnableRateLimiting(HttpSecurityPolicy.AdminRateLimitPolicy)]
-public sealed class SharedRegistrationLinksController(SharedRegistrationLinkManager manager, IConfiguration configuration) : ControllerBase
+public sealed class SharedRegistrationLinksController(SharedRegistrationLinkManager manager, IConfiguration configuration,
+    ICurrentTenant currentTenant, IOptions<TenancyOptions> tenancyOptions) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkPage>), StatusCodes.Status200OK)]
@@ -104,6 +156,12 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
         if (Request.QueryString.HasValue)
             return Unavailable();
 
+        // Use the same captured scope as the authorized issuance command.
+        var tenantId = SharedRegistrationTenantRouting.UsesSessionSelection(tenancyOptions.Value)
+            ? currentTenant.TenantId : (Guid?)null;
+        if (tenantId == Guid.Empty)
+            return Unavailable();
+
         var result = await manager.IssueAsync(workspaceId, input.RegistrationLimit, input.ValidForDays, cancellationToken);
         if (!result.IsSuccess || result.Value is null)
             return Unavailable();
@@ -111,9 +169,9 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
         // Never render a QR for an arbitrary submitted URL or unapproved Host.
         // A missing approved HTTPS/loopback origin does not discard a committed issuance.
         Uri.TryCreate($"{Request.Scheme}://{Request.Host.ToUriComponent()}", UriKind.Absolute, out var origin);
-        var share = SharedRegistrationShareArtifact.TryCreate(origin, configuration["AllowedHosts"], result.Value.Token);
+        var share = SharedRegistrationShareArtifact.TryCreate(origin, configuration["AllowedHosts"], result.Value.Token, tenantId);
         return StatusCode(StatusCodes.Status201Created, ApiEnvelope.Success(HttpContext,
-            new SharedRegistrationIssuedResponse(result.Value, share)));
+            new SharedRegistrationIssuedResponse(result.Value, share, tenantId)));
     }
 
     [HttpPatch("{linkId:guid}")]
