@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, timer } from 'rxjs';
+import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -73,9 +73,18 @@ interface ExportRequest { exportRequestId: string; execution?: 'durable' }
 type ExportFormat = 'csv' | 'json' | 'xlsx' | 'pdf';
 type ExportMode = 'aggregate' | 'detail';
 interface PreparedExport { id: string; mode: ExportMode; execution?: 'durable' }
+interface PendingExportCreation {
+  readonly presentationId: string;
+  readonly mode: ExportMode;
+  readonly columns: readonly string[];
+  readonly key: string;
+}
 interface ExportStatus {
   state: 'queued' | 'building' | 'ready' | 'failed' | 'cancelled' | 'expired' | 'revoked';
   attemptCount?: number;
+}
+interface ExportStatusReceipt extends ExportStatus {
+  exportRequestId: string;
 }
 function isExportPending(state: ExportStatus['state']): boolean {
   return state === 'queued' || state === 'building';
@@ -468,11 +477,19 @@ export class AqFeedbackHome {
         @if (capabilities()?.exportAggregate || capabilities()?.exportDetail) {
           <div [attr.lang]="i18n.localeTag()">
             <h2>{{ exportCopy.title }}</h2>
-            @if (capabilities()?.exportAggregate) {
-              <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
-            }
-            @if (capabilities()?.exportDetail) {
-              <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
+            @if (exportCreationPending()) {
+              @if (!actionBusy()) {
+                <p role="status">{{ exportCopy.creationUnconfirmed }}</p>
+              }
+              <button type="button" [disabled]="actionBusy()" (click)="retryExportCreation()">{{ exportCopy.retryCreation }}</button>
+              <button type="button" [disabled]="actionBusy()" (click)="stopCheckingExportCreation()">{{ exportCopy.stopCheckingCreation }}</button>
+            } @else {
+              @if (capabilities()?.exportAggregate) {
+                <button type="button" [disabled]="actionBusy()" (click)="requestExport('aggregate')">{{ exportCopy.prepareAggregate }}</button>
+              }
+              @if (capabilities()?.exportDetail) {
+                <button type="button" [disabled]="actionBusy()" (click)="requestExport('detail')">{{ exportCopy.prepareDetail }}</button>
+              }
             }
             @if (exportId() && durableStatus(); as status) {
               <p role="status">
@@ -566,6 +583,11 @@ export class AqFeedbackDetail {
     return { text, language };
   });
   private readonly preparedExport = signal<PreparedExport | null>(null);
+  private readonly pendingExportCreation = signal<PendingExportCreation | null>(null);
+  protected readonly exportCreationPending = computed(() => {
+    const pending = this.pendingExportCreation();
+    return pending !== null && pending.presentationId === this.id && this.canExport(pending.mode);
+  });
   protected readonly durableStatus = signal<ExportStatus | null>(null);
   protected readonly confirmExportCancel = signal(false);
   protected readonly exportPending = computed(() => {
@@ -574,6 +596,7 @@ export class AqFeedbackDetail {
   });
   private exportPoll?: Subscription;
   private pendingDurableGrantKey?: string;
+  private saveInFlight = false;
   protected readonly exportId = computed(() => {
     const prepared = this.preparedExport();
     return prepared && this.canExport(prepared.mode) ? prepared.id : '';
@@ -802,32 +825,74 @@ export class AqFeedbackDetail {
   }
 
   protected requestExport(mode: ExportMode): void {
-    if (this.actionBusy() || !this.canExport(mode)) return;
+    if (this.actionBusy() || !this.canExport(mode) || this.pendingExportCreation()) return;
     this.clearExport();
     const columns = mode === 'aggregate' ? ['questionLabel', 'choiceCount'] : ['questionLabel', 'answerValue'];
     if (mode === 'aggregate' && this.summary()?.questions.some(question => question.statistics)) {
       columns.push('eligibleDenominator', 'numericMean', 'numericMedian', 'numericModes',
         'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
     }
-    this.perform(this.api.command<ExportRequest>('POST', this.presentationPath() + '/feedback-export', {
-      mode, columns,
-    }, createCryptographicUuid()), { exportStatus: 'requested' }, result => {
-      this.preparedExport.set({ id: result.exportRequestId, mode, execution: result.execution });
+    const pending: PendingExportCreation = {
+      presentationId: this.id, mode, columns, key: createCryptographicUuid(),
+    };
+    this.pendingExportCreation.set(pending);
+    this.sendExportCreation(pending);
+  }
+
+  protected retryExportCreation(): void {
+    const pending = this.pendingExportCreation();
+    if (!pending || this.actionBusy() || pending.presentationId !== this.id || !this.canExport(pending.mode)) return;
+    this.sendExportCreation(pending);
+  }
+
+  protected stopCheckingExportCreation(): void {
+    if (!this.actionBusy() && this.exportCreationPending()) this.clearExport();
+  }
+
+  private sendExportCreation(pending: PendingExportCreation): void {
+    // Preserve the exact original columns, mode and key even if the
+    // authorized summary changes while an earlier response is unconfirmed.
+    const create = this.api.command<ExportRequest>('POST',
+      'presentations/' + aqSegment(pending.presentationId) + '/feedback-export',
+      { mode: pending.mode, columns: pending.columns }, pending.key).pipe(
+      throwIfEmpty(() => new Error('Missing AQ export creation receipt')),
+      map(result => {
+        if (typeof result?.exportRequestId !== 'string' || !result.exportRequestId.trim() ||
+            (result.execution !== undefined && result.execution !== 'durable')) {
+          throw new Error('Invalid AQ export creation receipt');
+        }
+        return result;
+      }),
+    );
+    this.perform(create, { exportStatus: 'requested' }, result => {
+      if (this.pendingExportCreation() !== pending || !this.canExport(pending.mode)) return;
+      this.pendingExportCreation.set(null);
+      this.preparedExport.set({ id: result.exportRequestId, mode: pending.mode, execution: result.execution });
       if (result.execution === 'durable') {
         this.durableStatus.set({ state: 'queued', attemptCount: 0 });
         this.checkDurableExport();
       }
+    }, error => {
+      if (this.pendingExportCreation() !== pending) return;
+      const { httpStatus, code } = normalizeApiError(error);
+      // Transport, timeout, invalid success response, throttling and server
+      // failures may leave an accepted request with an unconfirmed receipt.
+      // Reuse the key only on explicit retry; never submit automatically.
+      if (httpStatus === 0 || httpStatus === 408 || httpStatus === 429 ||
+          (httpStatus >= 200 && httpStatus < 300) || httpStatus >= 500 ||
+          (httpStatus === 409 && code === 'ConcurrentModification')) return;
+      this.clearExport();
     });
   }
 
   protected checkDurableExport(): void {
     const prepared = this.preparedExport();
     if (prepared?.execution !== 'durable' || !this.exportId()) return;
-    const path = this.exportPath(prepared.id);
     this.exportPoll?.unsubscribe();
-    this.exportPoll = this.api.read<ExportStatus>(path).pipe(
+    this.actionFailed.set(false);
+    this.exportPoll = this.readExportStatus(prepared.id).pipe(
       expand(status => isExportPending(status.state)
-        ? timer(2000).pipe(switchMap(() => this.api.read<ExportStatus>(path)))
+        ? timer(2000).pipe(switchMap(() => this.readExportStatus(prepared.id)))
         : EMPTY),
       take(12),
       takeUntilDestroyed(this.destroyRef),
@@ -848,23 +913,47 @@ export class AqFeedbackDetail {
   protected cancelDurableExport(): void {
     const id = this.exportId();
     if (!id || !this.exportPending() || !this.confirmExportCancel() || this.actionBusy()) return;
-    this.perform(this.api.command('POST', this.exportPath(id) + '/cancel', {}),
-      { exportStatus: 'cancelled' }, () => {
-        this.exportPoll?.unsubscribe();
-        this.confirmExportCancel.set(false);
-        this.durableStatus.update(status => ({ ...status, state: 'cancelled' }));
-      }, this.handleExportError);
+    const cancel = this.api.command<ExportStatusReceipt>('POST', this.exportPath(id) + '/cancel', {}).pipe(
+      throwIfEmpty(() => new Error('Missing AQ export cancellation receipt')),
+      map(receipt => {
+        const status = this.validateExportStatusReceipt(receipt, id);
+        if (status.state !== 'cancelled') throw new Error('Invalid AQ export cancellation receipt');
+        return status;
+      }),
+    );
+    this.perform(cancel, { exportStatus: 'cancelled' }, status => {
+      this.exportPoll?.unsubscribe();
+      this.confirmExportCancel.set(false);
+      this.durableStatus.set(status);
+    }, this.handleExportError);
   }
 
   private exportPath(id: string): string {
     return 'presentation-feedback-exports/' + aqSegment(id);
   }
 
+  private validateExportStatusReceipt(status: ExportStatusReceipt, id: string): ExportStatus {
+    if (!status || status.exportRequestId !== id ||
+        !['queued', 'building', 'ready', 'failed', 'cancelled', 'expired', 'revoked'].includes(status.state) ||
+        (status.attemptCount !== undefined &&
+          (!Number.isSafeInteger(status.attemptCount) || status.attemptCount < 0))) {
+      throw new Error('Invalid AQ export status receipt');
+    }
+    return status;
+  }
+
+  private readExportStatus(id: string): Observable<ExportStatus> {
+    return this.api.read<ExportStatusReceipt>(this.exportPath(id)).pipe(
+      throwIfEmpty(() => new Error('Missing AQ export status receipt')),
+      map(status => this.validateExportStatusReceipt(status, id)),
+    );
+  }
+
   protected receiveExport(format: ExportFormat): void {
     const exportId = this.exportId();
     if (!exportId || this.actionBusy()) return;
     const path = this.exportPath(exportId);
-    this.perform(this.api.read<ExportStatus>(path), { exportStatus: 'checked' }, result => {
+    this.perform(this.readExportStatus(exportId), { exportStatus: 'checked' }, result => {
       if (result.state !== 'ready') {
         const preparing = isExportPending(result.state);
         if (this.durableStatus()) this.durableStatus.set(result);
@@ -875,22 +964,45 @@ export class AqFeedbackDetail {
       const durable = this.durableStatus() !== null;
       const grantKey = durable ? this.pendingDurableGrantKey ??= createCryptographicUuid() : createCryptographicUuid();
       this.perform(this.api.command<{ grantId: string; expiresAt?: string }>(
-        'POST', path + '/download-grants', {}, grantKey),
+        'POST', path + '/download-grants', {}, grantKey).pipe(
+        throwIfEmpty(() => new Error('Missing AQ export download grant receipt')),
+        map(grant => {
+          if (typeof grant?.grantId !== 'string' || !grant.grantId.trim() ||
+              (grant.expiresAt !== undefined &&
+                (typeof grant.expiresAt !== 'string' || !Number.isFinite(Date.parse(grant.expiresAt))))) {
+            throw new Error('Invalid AQ export download grant receipt');
+          }
+          return grant;
+        }),
+      ),
         { exportStatus: 'saveReady' }, grant => {
           this.pendingDurableGrantKey = undefined;
           if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) {
             this.actionResult.set({ exportStatus: 'grantExpired' });
             return;
           }
-          this.perform(this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content', { format }),
-            { exportStatus: 'saved' }, blob => {
-              const url = URL.createObjectURL(blob);
+          const content = this.api.download(path + '/download-grants/' + aqSegment(grant.grantId) + '/content', { format }).pipe(
+            filter(blob => blob != null && blob.size > 0),
+            throwIfEmpty(() => new Error('The export did not return any file content.')),
+          );
+          this.perform(content, { exportStatus: 'saved' }, blob => {
+            let url: string | undefined;
+            try {
+              url = URL.createObjectURL(blob);
               const link = document.createElement('a');
               link.href = url;
               link.download = 'presentation-feedback.' + format;
               link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }, this.handleExportError);
+            } catch {
+              // The HTTP response alone does not mean browser handoff succeeded.
+              this.actionResult.set(null);
+              this.actionFailed.set(true);
+              if (url !== undefined) URL.revokeObjectURL(url);
+              return;
+            }
+            const downloadUrl = url;
+            setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          }, this.handleExportError);
         }, this.handleExportError);
     }, this.handleExportError);
   }
@@ -901,11 +1013,13 @@ export class AqFeedbackDetail {
   }
 
   private clearExport(): void {
+    this.saveInFlight = false;
     this.exportPoll?.unsubscribe();
     this.exportPoll = undefined;
     this.durableStatus.set(null);
     this.confirmExportCancel.set(false);
     this.pendingDurableGrantKey = undefined;
+    this.pendingExportCreation.set(null);
     this.preparedExport.set(null);
     const result = this.actionResult();
     if (result && 'exportStatus' in result) this.actionResult.set(null);
@@ -924,17 +1038,21 @@ export class AqFeedbackDetail {
     onError?: (error: unknown) => void): void {
     if (this.actionBusy()) return;
     const generation = this.generation;
+    this.saveInFlight = 'exportStatus' in message &&
+      (message.exportStatus === 'checked' || message.exportStatus === 'saveReady' || message.exportStatus === 'saved');
     this.actionBusy.set(true);
     this.actionFailed.set(false);
     operation.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: data => {
         if (generation !== this.generation) return;
+        this.saveInFlight = false;
         this.actionBusy.set(false);
         this.actionResult.set(message);
         done(data);
       },
       error: error => {
         if (generation !== this.generation) return;
+        this.saveInFlight = false;
         this.actionBusy.set(false);
         this.actionFailed.set(true);
         onError?.(error);
@@ -952,7 +1070,9 @@ export class AqFeedbackDetail {
       if (this.generation !== generation || this.failed()) return;
       const capabilities = page.items.find(item => item.presentation.id === this.id)?.capabilities;
       this.capabilities.set(capabilities);
-      if (this.preparedExport() && !this.exportId()) this.clearExport();
+      const pending = this.pendingExportCreation();
+      if ((this.preparedExport() && !this.exportId()) ||
+          (pending && (pending.presentationId !== this.id || !this.canExport(pending.mode)))) this.clearExport();
       this.noteKind.set(capabilities?.privateNote ? 'private-notes' : 'shared-feedback');
       if (capabilities?.invite) {
         this.api.read<Page<Recipient>>(this.presentationPath() + '/feedback-invitation-recipients')
@@ -1006,6 +1126,13 @@ export class AqFeedbackDetail {
   }
 
   private clear(keepSummary = false): void {
+    // A refresh advances the action generation. Late status, grant and
+    // content responses remain discarded; do not silently lose an in-flight
+    // save while retaining an otherwise authorized prepared export.
+    if (this.saveInFlight && this.preparedExport()) {
+      this.actionResult.set({ exportStatus: 'saveInterrupted' });
+    }
+    this.saveInFlight = false;
     this.capabilities.set(undefined);
     this.recipients.set([]);
     this.privateNotes.set([]);

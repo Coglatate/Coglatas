@@ -144,29 +144,50 @@ test('authors and publishes a generic survey and Event common survey through the
   const workspaceEditor = page.locator('app-aq-workspace-draft-editor');
   const workspaceRow = workspaceEditor.locator('app-aq-common-question-row');
   let previousDraftRevision = 0;
-  const readWorkspaceSave = async (stage: string, editor: ElementHandle) => {
+  type WorkspaceSaveStage = 'workspace-first-save' | 'workspace-second-save' | 'workspace-reorder-save';
+  let workspaceSaveStage: WorkspaceSaveStage | undefined;
+  // Observe only fixed scoped GET routes, never bodies, headers or identifiers.
+  // Retain the latest response for each route and stage even if reauthorization
+  // began before the old editor's save-message wait noticed its removal.
+  page.on('response', response => {
+    if (!workspaceSaveStage || response.request().method() !== 'GET') return;
+    const path = new URL(response.url()).pathname;
+    const route = path === `${core}/workspaces/${workspaceId}/survey-forms` ? 'catalogue'
+      : path === `${formPath}/${workspaceForm.id}/question-draft` ? 'draft' : undefined;
+    if (route) testInfo.annotations.push({
+      type: `aq-workspace-recovery-${route}-http-status`,
+      description: `${workspaceSaveStage}:${response.status()}`,
+    });
+  });
+  const beginWorkspaceSave = async (stage: WorkspaceSaveStage) => {
+    workspaceSaveStage = stage;
+    return workspaceEditor.elementHandle();
+  };
+  const readWorkspaceSave = async (stage: WorkspaceSaveStage, editor: ElementHandle) => {
     checkpoint(stage);
     const saved = await readSavedWorkspaceDraft(page, workspaceForm.id).catch(async (error: unknown) => {
       if (await editor.evaluate(node => node.isConnected)) throw error;
-      checkpoint('workspace-editor-reset');
+      checkpoint(`${stage}-reset-await-editor`);
       await expect(workspaceEditor.getByRole('heading', { name: workspaceTitle, exact: true })).toBeVisible();
+      checkpoint(`${stage}-reset-readback`);
       return readSavedWorkspaceDraft(page, workspaceForm.id, false);
     });
     expect(saved.revision).toBeGreaterThan(previousDraftRevision);
     previousDraftRevision = saved.revision;
+    workspaceSaveStage = undefined;
     return saved;
   };
-  const firstEditor = await workspaceEditor.elementHandle();
+  const firstEditor = await beginWorkspaceSave('workspace-first-save');
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await editWithKeyboard(workspaceRow, 'Workspace common review');
   const firstSave = await readWorkspaceSave('workspace-first-save', firstEditor);
   expect(firstSave.questions[0].field).toMatchObject({ label: 'Workspace common review', constraints: { minLength: 3 } });
-  const secondEditor = await workspaceEditor.elementHandle();
+  const secondEditor = await beginWorkspaceSave('workspace-second-save');
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
   await workspaceRow.nth(1).getByRole('textbox', { name: '設問 2', exact: true }).fill('First after reorder');
   const beforeMove = await readWorkspaceSave('workspace-second-save', secondEditor);
   expect(beforeMove.questions[1].field.label).toBe('First after reorder');
-  const reorderEditor = await workspaceEditor.elementHandle();
+  const reorderEditor = await beginWorkspaceSave('workspace-reorder-save');
   await page.getByRole('button', { name: '設問 2 上へ移動', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: '設問 1 下へ移動', exact: true })).toBeFocused();
   const workspaceDraft = await readWorkspaceSave('workspace-reorder-save', reorderEditor);
