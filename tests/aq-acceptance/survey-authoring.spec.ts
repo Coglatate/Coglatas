@@ -303,6 +303,7 @@ test('authors and publishes a generic survey and Event common survey through the
   }
 
   checkpoint('event-publish');
+  await page.getByTestId('aq-event-editor').getByRole('button', { name: '公開管理', exact: true }).click();
   const commonVersionId = await readPublication(page, eventForm.id, [{ label: 'Event common review', constraints: { minLength: 3 } }], eventDraft.revision, () =>
     page.getByTestId('aq-publish-common').click());
 
@@ -385,6 +386,7 @@ test('authors and publishes a generic survey and Event common survey through the
   const targetSave = observe(page, 'PUT', targetPath + '/question-draft');
   await page.getByTestId('aq-save-question-draft').press('Enter');
   const supplementalDraft = await readData<{ revision: number }>(await targetSave, 200);
+  await page.getByTestId('aq-event-editor').getByRole('button', { name: '公開管理', exact: true }).click();
   const supplementalPublish = observe(page, 'POST', targetPath + '/question-set-versions');
   await page.getByTestId('aq-publish-target').press('Enter');
   const supplementalResponse = await supplementalPublish;
@@ -755,6 +757,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
   await page.getByTestId('aq-campaign').selectOption(campaign.id);
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').click();
+  await page.getByTestId('aq-event-editor').getByRole('button', { name: '分岐', exact: true }).click();
   const review = page.getByTestId('aq-target-branch-review');
   await review.locator('summary').click();
   await review.getByRole('button', { name: '関連付け済みの分岐グラフを読み込む', exact: true }).click();
@@ -772,6 +775,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
 
   await page.getByTestId('aq-target').selectOption(target.id);
   await page.getByTestId('aq-edit-target-questions').click();
+  await page.getByTestId('aq-event-editor').getByRole('button', { name: 'デザイン', exact: true }).click();
   const picker = page.locator('app-aq-design-image-picker');
   await picker.locator('summary').click();
   const uploaded = observe(page, 'POST', '/api/files');

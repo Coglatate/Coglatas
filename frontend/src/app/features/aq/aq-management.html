@@ -516,6 +516,17 @@
         @if (editingKind() === 'target') {
           <button type="button" [disabled]="busy()" (click)="editQuestions('common')">{{ controls.backToCommon }}</button>
         }
+        <div class="aq-editor-shell" data-testid="aq-event-editor">
+        <app-aq-draft-editor-navigation [views]="eventEditorViews()" [activeView]="eventEditorActiveView()"
+          (viewSelected)="eventEditorView.set($event)" />
+        @if (catalogueWorkspace(); as presenceWorkspace) {
+          @if (editingKind() === 'common' && formId() && questionDraftStatus() !== 'loading') {
+            @let activity = questionDraftStatus();
+            <app-aq-workspace-draft-presence [workspaceId]="presenceWorkspace" [formId]="formId()" [questions]="fields()"
+              [questionKey]="eventEditorActiveView() === 'questions' && (activity === 'saving' || activity === 'unsaved') ? eventActiveQuestion()?.field?.fieldKey : undefined"
+              [saveState]="activity === 'saving' ? 'saving' : activity === 'unsaved' || activity === 'conflict' ? 'editing' : 'idle'" />
+          }
+        }
         @if (versions.items().length && editingKind() === 'common') {
           <label>{{ controls.loadVersion }}
             <select data-testid="aq-form-version" [disabled]="busy()" (change)="loadVersion($any($event.target).value)">
@@ -570,6 +581,7 @@
           </div>
         }
         @if (editingKind() === 'target') {
+          <section [hidden]="eventEditorActiveView() !== 'design'" [attr.aria-label]="eventEditorCopy().design">
           <app-aq-target-appearance-designer [preset]="draftThemePreset()" [custom]="draftCustomTheme()"
             [draftStatus]="draftThemeStatus()" [preview]="draftThemePreview()" [pinned]="pinnedAppearance()" [disabled]="busy()"
             [showAssets]="designImageTargets().length > 0"
@@ -591,6 +603,7 @@
               <app-aq-appearance-settings [eventId]="id" [targetId]="target.id" [targetVersionNo]="target.versionNo" />
             }
           </app-aq-target-appearance-designer>
+          </section>
         }
         <div class="aq-actions">
           <button type="button" data-testid="aq-save-question-draft" [disabled]="busy()"
@@ -640,6 +653,31 @@
                   <dd>{{ targetThemeCopy[draftThemePreset() || 'carry'] }}</dd>
                 </dl>
               }
+              @if (conflictingEventSections(); as conflicting) {
+                <h4>{{ eventEditorCopy().section }}</h4>
+                <dl>
+                  <dt>{{ eventEditorCopy().latest }}</dt>
+                  <dd>
+                    <ol>
+                      @for (section of conflicting.saved; track section.sectionKey) {
+                        <li>{{ section.label || eventEditorCopy().section }}</li>
+                      } @empty {
+                        <li>{{ eventEditorCopy().unsectioned }}</li>
+                      }
+                    </ol>
+                  </dd>
+                  <dt>{{ eventEditorCopy().proposed }}</dt>
+                  <dd>
+                    <ol>
+                      @for (section of conflicting.proposed; track section.sectionKey) {
+                        <li>{{ section.label || eventEditorCopy().section }}</li>
+                      } @empty {
+                        <li>{{ eventEditorCopy().unsectioned }}</li>
+                      }
+                    </ol>
+                  </dd>
+                </dl>
+              }
               @for (change of conflictChanges(); track change.key) {
                 <dl>
                   <dt>{{ copy.savedDraftQuestion }}</dt>
@@ -648,59 +686,74 @@
                   <dd>{{ change.proposed ?? copy.absentDraftQuestion }}</dd>
                 </dl>
               } @empty {
-                <p>{{ copy.noDraftConflicts }}</p>
+                @if (!conflictingEventSections()) { <p>{{ copy.noDraftConflicts }}</p> }
               }
             </div>
           }
         }
+        <section [hidden]="eventEditorActiveView() !== 'questions'" [attr.aria-label]="eventEditorCopy().questions">
         <div class="aq-question-order">
           <button type="button" data-testid="aq-undo-question-edit" [disabled]="busy() || !questionUndo().length"
             (click)="undoQuestionEdit()">{{ copy.undoQuestionEdit }}</button>
           <button type="button" data-testid="aq-redo-question-edit" [disabled]="busy() || !questionRedo().length"
             (click)="redoQuestionEdit()">{{ copy.redoQuestionEdit }}</button>
         </div>
-        @if (catalogueWorkspace(); as presenceWorkspace) {
-          @if (editingKind() === 'common' && formId() && questionDraftStatus() !== 'loading') {
-            @let activity = questionDraftStatus();
-            <app-aq-workspace-draft-presence [workspaceId]="presenceWorkspace" [formId]="formId()" [questions]="fields()"
-              [questionKey]="activity === 'saving' || activity === 'unsaved' ? eventActiveQuestion()?.field?.fieldKey : undefined"
-              [saveState]="activity === 'saving' ? 'saving' : activity === 'unsaved' || activity === 'conflict' ? 'editing' : 'idle'" />
-          }
-        }
-        <div class="aq-editor-shell" data-testid="aq-event-editor">
-          <div class="aq-authoring-layout" [class.aq-properties-open]="eventPropertiesOpen()"
+          <div class="aq-authoring-layout" [class.aq-properties-open]="eventPropertiesOpen() && (eventActiveQuestion() || eventActiveSection())"
             (keydown.escape)="dismissEventProperties($event)">
             <app-aq-workspace-draft-outline [fields]="fields()" [sections]="eventSections()"
               [activeQuestion]="eventActiveQuestion()?.field?.fieldKey"
               [activeSection]="eventActiveSection()?.sectionKey"
-              (questionSelected)="focusEventQuestion($event)" (sectionSelected)="openEventSection($event)" />
+              (questionSelected)="focusEventQuestion($event)" (sectionSelected)="focusEventSection($event)" />
             <div class="aq-form-canvas">
-              <fieldset class="aq-event-question-fieldset" [disabled]="busy()">
+              <fieldset class="aq-event-question-fieldset" [attr.aria-label]="eventEditorCopy().questions" [disabled]="busy()">
+                <button #eventAddSectionButton type="button" data-testid="aq-event-add-section"
+                  [disabled]="eventSections().length >= 200" (click)="addEventSection()">{{ eventEditorCopy().addSection }}</button>
+                @if (eventSectionsIncomplete()) { <p role="status">{{ eventEditorCopy().sectionIncomplete }}</p> }
                 <ul class="aq-list" cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="busy()"
+                  [cdkDropListSortPredicate]="canSortEventQuestion"
                   data-testid="aq-question-drop-list" (cdkDropListDropped)="dropField($event)">
-                  @for (field of fields(); track field.fieldKey; let i = $index) {
-                    <li cdkDrag [cdkDragData]="field.fieldKey">
-                      <app-aq-draft-question-card [field]="field" [position]="i + 1" [total]="fields().length"
-                        [selected]="eventActiveQuestion()?.field?.fieldKey === field.fieldKey" [editingBlocked]="busy()"
-                        [canMoveUp]="i > 0" [canMoveDown]="i < fields().length - 1" [removableOption]="canRemoveOption(field)"
-                        (selectedByFocus)="selectEventQuestion(field.fieldKey)" (propertiesOpened)="openEventProperties(field.fieldKey)"
-                        (questionMoved)="moveField(field.fieldKey, $event.offset, $event.trigger, $event.opposite)"
-                        (inserted)="insertEventQuestionAfter(field.fieldKey, eventQuestionLabel)"
-                        (duplicated)="duplicateField(field.fieldKey)" (removed)="removeField(field.fieldKey)"
-                        (renamed)="renameField(field.fieldKey, $event)" (translated)="translateField(field.fieldKey, $event.language, $event.label)"
-                        (optionAdded)="addOption(field.fieldKey)" (optionDropped)="dropOption(field.fieldKey, $event)"
-                        (optionRenamed)="renameOption(field.fieldKey, $event.key, $event.label)"
-                        (optionMoved)="moveOption(field.fieldKey, $event.key, $event.offset, $event.trigger, $event.opposite)"
-                        (optionRemoved)="removeOption(field.fieldKey, $event)"
-                        (optionTranslated)="translateOption(field.fieldKey, $event.key, $event.language, $event.label)">
-                        <label aq-question-options>
-                          <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
-                            (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
-                          {{ copy.shuffleChoices }}
-                        </label>
-                      </app-aq-draft-question-card>
-                    </li>
-                  } @empty { <li>{{ controls.noQuestions }}</li> }
+                  @for (row of eventCanvasRows(); track row.key) {
+                    @if (row.kind === 'section') {
+                      @let section = row.section;
+                      <li>
+                        <app-aq-draft-section-card [section]="section" [position]="row.index + 1"
+                          [first]="row.index === 0" [last]="row.index === eventSections().length - 1"
+                          [used]="eventSectionKeysInUse().has(section.sectionKey)"
+                          [pendingDeletion]="eventSectionHasPendingDeletion(section.sectionKey)"
+                          [selected]="eventActiveSection()?.sectionKey === section.sectionKey"
+                          (propertiesOpened)="openEventSection(section.sectionKey)" (selectedByFocus)="selectEventSection(section.sectionKey)"
+                          (renamed)="renameEventSection(section, $event)" (translated)="translateEventSection(section, $event.language, $event.label)"
+                          (moved)="moveEventSection(row.index, $event)" (removed)="removeEventSection(section.sectionKey)" />
+                      </li>
+                    } @else {
+                      @let field = row.field;
+                      @let i = row.index;
+                      <li cdkDrag [cdkDragData]="field.fieldKey">
+                        <app-aq-draft-question-card [field]="field" [position]="i + 1" [total]="fields().length"
+                          [selected]="eventActiveQuestion()?.field?.fieldKey === field.fieldKey" [editingBlocked]="busy()"
+                          [canMoveUp]="canMoveEventQuestion(i, i - 1)" [canMoveDown]="canMoveEventQuestion(i, i + 1)"
+                          [questionLimitReached]="eventQuestionLimitReached()" [referenced]="eventReferencedQuestions().has(field.fieldKey)"
+                          [removableOption]="canRemoveOption(field)"
+                          (selectedByFocus)="selectEventQuestion(field.fieldKey)" (propertiesOpened)="openEventProperties(field.fieldKey)"
+                          (questionMoved)="moveField(field.fieldKey, $event.offset, $event.trigger, $event.opposite)"
+                          (inserted)="insertEventQuestionAfter(field.fieldKey, eventQuestionLabel)"
+                          (duplicated)="duplicateField(field.fieldKey)" (removed)="removeField(field.fieldKey)"
+                          (renamed)="renameField(field.fieldKey, $event)" (translated)="translateField(field.fieldKey, $event.language, $event.label)"
+                          (optionAdded)="addOption(field.fieldKey)" (optionDropped)="dropOption(field.fieldKey, $event)"
+                          (optionRenamed)="renameOption(field.fieldKey, $event.key, $event.label)"
+                          (optionMoved)="moveOption(field.fieldKey, $event.key, $event.offset, $event.trigger, $event.opposite)"
+                          (optionRemoved)="removeOption(field.fieldKey, $event)"
+                          (optionTranslated)="translateOption(field.fieldKey, $event.key, $event.language, $event.label)">
+                          <label aq-question-options>
+                            <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
+                              (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
+                            {{ copy.shuffleChoices }}
+                          </label>
+                        </app-aq-draft-question-card>
+                      </li>
+                    }
+                  }
+                  @if (!fields().length) { <li>{{ controls.noQuestions }}</li> }
                 </ul>
               </fieldset>
               <form [attr.lang]="i18n.localeTag()" (submit)="addField($event)">
@@ -724,20 +777,29 @@
                   <p class="aq-meta">{{ eventInsertCopy().after(position) }}</p>
                   <button type="button" (click)="eventInsertionAfter.set(undefined)">{{ eventInsertCopy().end }}</button>
                 }
-                <button type="submit" [disabled]="busy()">{{ questionCreationCopy().add }}</button>
+                <button type="submit" [disabled]="busy() || eventQuestionLimitReached()">{{ questionCreationCopy().add }}</button>
               </form>
             </div>
             <app-aq-draft-inspector [question]="eventActiveQuestion()" [section]="eventActiveSection()"
               [sections]="eventSections()" [sectionQuestionCount]="eventSectionQuestionCount()" [editingBlocked]="busy()"
               (settingsChanged)="setQuestionSetting($event.key, $event.change)"
               (sectionAssigned)="assignEventQuestionSection($event.field, $event.sectionKey)"
-              (questionFocused)="returnFromEventProperties($event)" (sectionFocused)="returnFromEventProperties()" />
+              (questionFocused)="returnFromEventProperties('question', $event)" (sectionFocused)="returnFromEventProperties('section', $event)" />
           </div>
-        </div>
-        @if (editingKind() === 'common' && formId()) {
-          <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()"
-            [persistedDescription]="selectedFormDescription()" [fields]="fields()" />
-        }
+        </section>
+        <section [hidden]="eventEditorActiveView() !== 'preview'" [attr.aria-label]="eventEditorCopy().preview">
+          <app-aq-design-preview [formId]="eventEditorScope()" [title]="editingKind() === 'common'
+              ? selectedFormTitle() : presentationTitle(selectedTarget()?.presentationId ?? '')"
+            [persistedDescription]="editingKind() === 'common' ? selectedFormDescription() : null"
+            [fields]="fields()" [inheritedTheme]="eventPreviewTheme() ?? null"
+            [appearance]="eventPreviewTheme() ? targetPreviewAppearance : undefined" [publishedStylePreview]="!!eventPreviewTheme()">
+            @if (eventEditorActiveView() === 'preview' && savedEventHeader(); as saved) {
+              <app-aq-draft-header-preview aqDraftHeader [targetId]="targetId()" [header]="saved.image" />
+            }
+          </app-aq-design-preview>
+        </section>
+        @if (eventEditorViews().includes('branching')) {
+        <section [hidden]="eventEditorActiveView() !== 'branching'" [attr.aria-label]="eventEditorCopy().branching">
         @for (form of branchReviewForms(); track form.id + '/' + (selectedCommonGraphVersion()?.id ?? '')) {
           <app-aq-branch-review-history [formId]="form.id" [selectedCommonVersion]="selectedCommonGraphVersion()"
             [freezeRevision]="canEditCommonBranchDraft() && commonBranchDraft()?.rules?.length
@@ -753,6 +815,9 @@
             (save)="saveCommonBranchRules($event)" (accessLost)="handleCommonBranchFailure($event)" />
           @if (draft.rules.length) { <p role="status" [attr.lang]="i18n.localeTag()">{{ branchPublicationNotice() }}</p> }
         }
+        </section>
+        }
+        <section [hidden]="eventEditorActiveView() !== 'publication'" [attr.aria-label]="eventEditorCopy().publication">
         <label>{{ copy.versionReason }}
           <input type="text" data-testid="aq-version-reason" [value]="versionReason()"
             (input)="versionReason.set($any($event.target).value); incompatibleTargetPublication.set(false)">
@@ -824,13 +889,15 @@
         <div class="aq-actions">
           @if (editingKind() === 'common') {
             <button type="button" data-testid="aq-publish-common"
-              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending() || !!commonBranchDraft()?.rules?.length" (click)="publishQuestions('common')">{{ controls.publishCommon }}</button>
+              [disabled]="busy() || !fields().length || invalidQuestionLabels() || invalidQuestionSettings() || eventSectionsIncomplete() || invalidCorrection() || draftReviewPending() || !!commonBranchDraft()?.rules?.length" (click)="publishQuestions('common')">{{ controls.publishCommon }}</button>
           } @else {
-            <button type="button" data-testid="aq-publish-target" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">{{ controls.publishSupplemental }}</button>
+            <button type="button" data-testid="aq-publish-target" [disabled]="busy() || !targetId() || invalidQuestionLabels() || invalidQuestionSettings() || eventSectionsIncomplete() || invalidCorrection() || draftReviewPending()" (click)="publishQuestions('target')">{{ controls.publishSupplemental }}</button>
           }
           @if (editingKind() === 'common' && formId()) {
             <button type="button" [disabled]="busy()" (click)="createCampaign()">{{ controls.createSurvey }}</button>
           }
+        </div>
+        </section>
         </div>
       }
     </section>
