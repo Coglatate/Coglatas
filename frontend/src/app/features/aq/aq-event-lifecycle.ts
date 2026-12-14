@@ -39,14 +39,17 @@ const copy = {
         <h2>{{ item.title }}</h2>
         <p><a [routerLink]="['/aq/manage', eventId(), 'analytics']">{{ labels().analytics }}</a></p>
       }
-      @if (review(); as reviewed) {
+      @let reviewed = review();
+      @if (reviewed) {
         <p id="aq-event-lifecycle-confirmation">{{ restoring ? labels().restoreNotice : labels().archiveNotice }}</p>
-        <button type="button" [disabled]="busy()" aria-describedby="aq-event-lifecycle-confirmation" (click)="apply(reviewed)">
-          {{ restoring ? labels().restore : labels().archive }}
-        </button>
-        <button type="button" [disabled]="busy()" (click)="review.set(null)">{{ labels().cancel }}</button>
-      } @else {
-        <button type="button" (click)="review.set(item)">{{ restoring ? labels().restore : labels().archive }}</button>
+      }
+      <button #action type="button" [disabled]="busy()"
+        [attr.aria-describedby]="reviewed ? 'aq-event-lifecycle-confirmation' : null"
+        (click)="reviewed ? apply(reviewed) : review.set(item)">
+        {{ restoring ? labels().restore : labels().archive }}
+      </button>
+      @if (reviewed) {
+        <button type="button" [disabled]="busy()" (click)="review.set(null); action.focus()">{{ labels().cancel }}</button>
       }
     }
   `,
