@@ -113,8 +113,8 @@ export class AppAuditReasonDialogComponent {
   @Input() title = '';
   @Input() titleId = 'app-audit-reason-dialog-title';
   @Input() hintId = 'app-audit-reason-dialog-hint';
-  @Output() reasonSubmit = new EventEmitter<string>();
-  @Output() cancel = new EventEmitter<void>();
+  @Output() readonly reasonSubmit = new EventEmitter<string>();
+  @Output() readonly cancel = new EventEmitter<void>();
 
   reason = '';
 

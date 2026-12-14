@@ -11,7 +11,7 @@ import type { ExportJobGridRow } from '../admin.types';
 export class ExportJobDetailDrawerComponent implements AfterViewChecked {
   @Input() job: ExportJobGridRow | null = null;
   @Input() returnFocusTo: HTMLElement | null = null;
-  @Output() close = new EventEmitter<void>();
+  @Output() readonly close = new EventEmitter<void>();
   @ViewChild('closeButton') closeButton?: ElementRef<HTMLButtonElement>;
 
   private focusedJobId: string | null = null;

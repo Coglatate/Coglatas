@@ -29,8 +29,8 @@ export class AuditDetailDrawerComponent implements AfterViewChecked {
     formattedJson: '',
     redactionApplied: false,
   };
-  @Output() close = new EventEmitter<void>();
-  @Output() sensitiveMetadataToggle = new EventEmitter<void>();
+  @Output() readonly close = new EventEmitter<void>();
+  @Output() readonly sensitiveMetadataToggle = new EventEmitter<void>();
   @ViewChild('closeButton') closeButton?: ElementRef<HTMLButtonElement>;
 
   private focusedAuditId: string | null = null;

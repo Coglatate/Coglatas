@@ -215,7 +215,7 @@ export function validateTar(bytes) {
     expanded += size; require(expanded <= 64 * 1024 * 1024, 'TAR');
     position += 512 + Math.ceil(size / 512) * 512; require(position <= bytes.length, 'TAR');
   }
-  reject('TAR');
+  return reject('TAR');
 }
 
 const ROWS_SQL = String.raw`

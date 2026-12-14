@@ -58,8 +58,8 @@ class StubAuditDataGridComponent {
   @Input() stickyHeader = false;
   @Input() rowIdField = 'id';
   @Input() ariaLabel = '';
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<AuditGridRow>>();
-  @Output() rowActivated = new EventEmitter<AppDataGridRowActivationEvent<AuditGridRow>>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<AuditGridRow>>();
+  @Output() readonly rowActivated = new EventEmitter<AppDataGridRowActivationEvent<AuditGridRow>>();
 
   valueFor(row: AuditGridRow, field: (keyof AuditGridRow & string) | undefined): unknown {
     return field ? row[field] : '';
@@ -101,7 +101,7 @@ class StubExportDataGridComponent {
   @Input() maximumPageSize = 0;
   @Input() rowIdField = 'id';
   @Input() ariaLabel = '';
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<ExportJobGridRow>>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<ExportJobGridRow>>();
 
   valueFor(row: ExportJobGridRow, field: (keyof ExportJobGridRow & string) | undefined): unknown {
     return field ? row[field] : '';

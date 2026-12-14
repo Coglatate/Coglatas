@@ -81,12 +81,12 @@ export class AppDataGridComponent<TData extends object> implements OnInit, After
   @Input() error: string | null = null;
   @Input() emptyState: string | null = null;
   @Input() permissionDenied = false;
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<TData>>();
-  @Output() rowActivated = new EventEmitter<AppDataGridRowActivationEvent<TData>>();
-  @Output() selectionChanged = new EventEmitter<AppDataGridSelectionChange<TData>>();
-  @Output() pageChanged = new EventEmitter<AppDataGridPageChange>();
-  @Output() sortChanged = new EventEmitter<AppDataGridSortChange>();
-  @Output() filterChanged = new EventEmitter<AppDataGridFilterChange>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<TData>>();
+  @Output() readonly rowActivated = new EventEmitter<AppDataGridRowActivationEvent<TData>>();
+  @Output() readonly selectionChanged = new EventEmitter<AppDataGridSelectionChange<TData>>();
+  @Output() readonly pageChanged = new EventEmitter<AppDataGridPageChange>();
+  @Output() readonly sortChanged = new EventEmitter<AppDataGridSortChange>();
+  @Output() readonly filterChanged = new EventEmitter<AppDataGridFilterChange>();
 
   readonly syncfusionRequested = signal(false);
   readonly syncfusionLoadError = signal(false);

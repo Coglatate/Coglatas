@@ -109,8 +109,8 @@ export class AppConfirmDialogComponent implements AfterViewChecked, OnChanges {
   @Input() descriptionId = 'app-confirm-dialog-description';
   @Input() closeOnEscape = true;
   @Input() returnFocusTo: HTMLElement | null = null;
-  @Output() confirm = new EventEmitter<void>();
-  @Output() cancel = new EventEmitter<void>();
+  @Output() readonly confirm = new EventEmitter<void>();
+  @Output() readonly cancel = new EventEmitter<void>();
   @ViewChild('dialogPanel') dialogPanel?: ElementRef<HTMLElement>;
   @ViewChild('cancelButton') cancelButton?: ElementRef<HTMLButtonElement>;
 

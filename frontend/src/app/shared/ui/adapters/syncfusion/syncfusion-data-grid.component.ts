@@ -71,12 +71,12 @@ export class SyncfusionDataGridComponent<TData extends object> implements OnChan
   @Input({ required: true }) loadingLabel = '';
   @Input({ required: true }) permissionDeniedLabel = '';
   @Input({ required: true }) emptyLabel = '';
-  @Output() actionInvoked = new EventEmitter<AppDataGridActionEvent<TData>>();
-  @Output() rowActivated = new EventEmitter<AppDataGridRowActivationEvent<TData>>();
-  @Output() selectionChanged = new EventEmitter<AppDataGridSelectionChange<TData>>();
-  @Output() pageChanged = new EventEmitter<AppDataGridPageChange>();
-  @Output() sortChanged = new EventEmitter<AppDataGridSortChange>();
-  @Output() filterChanged = new EventEmitter<AppDataGridFilterChange>();
+  @Output() readonly actionInvoked = new EventEmitter<AppDataGridActionEvent<TData>>();
+  @Output() readonly rowActivated = new EventEmitter<AppDataGridRowActivationEvent<TData>>();
+  @Output() readonly selectionChanged = new EventEmitter<AppDataGridSelectionChange<TData>>();
+  @Output() readonly pageChanged = new EventEmitter<AppDataGridPageChange>();
+  @Output() readonly sortChanged = new EventEmitter<AppDataGridSortChange>();
+  @Output() readonly filterChanged = new EventEmitter<AppDataGridFilterChange>();
 
   pageSettings = this.createPageSettings();
   selectionSettings = this.createSelectionSettings();
