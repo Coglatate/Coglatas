@@ -1,40 +1,50 @@
-<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-event-analytics-title">
-  <div class="aq-actions">
+<section class="aq-page aq-event-analytics" [attr.lang]="localeTag()" aria-labelledby="aq-event-analytics-title">
+  <nav class="aq-actions aq-analytics-navigation" [attr.aria-label]="labels().navigation">
     <a [routerLink]="['/aq/manage', eventId()]">{{ labels().back }}</a>
     @if (event()) {
       <a [routerLink]="['/aq/manage', eventId(), 'feedback']">{{ labels().eventFeedback }}</a>
       <a [routerLink]="['/aq/manage', eventId(), 'exports']">{{ labels().exports }}</a>
     }
-  </div>
-  <h1 id="aq-event-analytics-title">{{ labels().title }}</h1>
-  @if (event()?.title; as title) { <p>{{ title }}</p> }
+  </nav>
+  <header class="aq-analytics-header">
+    <h1 id="aq-event-analytics-title">{{ labels().title }}</h1>
+    @if (event()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
+  </header>
   @if (catalogState() === 'loading') { <p role="status">{{ labels().loading }}</p> }
   @if (catalogState() === 'unavailable') {
     <p role="alert">{{ labels().unavailable }}</p>
-    <button type="button" (click)="load()">{{ labels().reload }}</button>
+    <button type="button" class="coglatas-button coglatas-button--secondary" (click)="load()">{{ labels().reload }}</button>
   }
-  @if (presentations().length) {
-    <label for="aq-analytics-presentation">{{ labels().selector }}</label>
-    <select id="aq-analytics-presentation" #presentation [value]="selected()?.id ?? ''" (change)="select(presentation.value)">
-      <option value="">{{ labels().choose }}</option>
-      @for (row of presentations(); track row.id) { <option [value]="row.id">{{ row.title }}</option> }
-    </select>
-    @if (summaryState() === 'unavailable') {
-      <p role="alert">{{ labels().summaryUnavailable }}</p>
-      <button type="button" (click)="presentation.focus(); select(presentation.value)">{{ labels().retrySummary }}</button>
-    }
-  } @else if (catalogState() === 'ready' && !cursor()) {
-    <p role="status">{{ labels().empty }}</p>
-  }
-  @if (cursor(); as next) {
-    <button type="button" [disabled]="catalogState() === 'loading'" (click)="load(next)">{{ labels().more }}</button>
+  @if (presentations().length || cursor()) {
+    <div class="aq-panel aq-analytics-filter">
+      @if (presentations().length) {
+        <label for="aq-analytics-presentation">{{ labels().selector }}</label>
+        <select id="aq-analytics-presentation" #presentation [value]="selected()?.id ?? ''" (change)="select(presentation.value)">
+          <option value="">{{ labels().choose }}</option>
+          @for (row of presentations(); track row.id) { <option [value]="row.id">{{ row.title }}</option> }
+        </select>
+        @if (summaryState() === 'unavailable') {
+          <p role="alert">{{ labels().summaryUnavailable }}</p>
+          <button type="button" class="coglatas-button coglatas-button--secondary" (click)="presentation.focus(); select(presentation.value)">{{ labels().retrySummary }}</button>
+        }
+      }
+      @if (cursor(); as next) {
+        <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="catalogState() === 'loading'" (click)="load(next)">{{ labels().more }}</button>
+      }
+    </div>
+  } @else if (catalogState() === 'ready') {
+    <p class="aq-notice" role="status">{{ labels().empty }}</p>
   }
   @if (summaryState() === 'loading') { <p role="status">{{ labels().loadingSummary }}</p> }
   @if (summary(); as current) {
-    <section class="aq-panel aq-analytics-results" aria-labelledby="aq-event-analytics-presentation-heading">
-      <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>
-      <p role="status">{{ labels().responses }} {{ current.responses }}</p>
-      <a [routerLink]="['/aq/feedback', selected()?.id]">{{ labels().feedback }}</a>
+    <section class="aq-analytics-results" aria-labelledby="aq-event-analytics-presentation-heading">
+      <header class="aq-panel aq-analytics-summary">
+        <div class="aq-analytics-context">
+          <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>
+          <a [routerLink]="['/aq/feedback', selected()?.id]">{{ labels().feedback }}</a>
+        </div>
+        <p class="aq-analytics-count" role="status">{{ labels().responses }} <strong>{{ current.responses }}</strong></p>
+      </header>
       @if (current.questions.length) {
         <ul class="aq-list aq-feedback-summary-list" role="list">
           @for (question of current.questions; track question.fieldKey) {
@@ -42,7 +52,7 @@
           }
         </ul>
       } @else {
-        <p>{{ labels().noQuestions }}</p>
+        <p class="aq-notice">{{ labels().noQuestions }}</p>
       }
     </section>
   }

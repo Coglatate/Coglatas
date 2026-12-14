@@ -1,0 +1,77 @@
+.aq-event-analytics {
+  max-inline-size: 68rem;
+}
+
+.aq-analytics-navigation a,
+.aq-analytics-context a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  overflow-wrap: anywhere;
+}
+
+.aq-analytics-header {
+  margin-block: .75rem 1.5rem;
+}
+
+.aq-analytics-header h1,
+.aq-analytics-header p {
+  margin-block: 0 .25rem;
+  overflow-wrap: anywhere;
+}
+
+.aq-analytics-filter {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+}
+
+.aq-analytics-filter label {
+  font-weight: 650;
+}
+
+.aq-analytics-filter select {
+  max-inline-size: 34rem;
+  min-inline-size: 0;
+}
+
+.aq-analytics-results {
+  margin-block-start: 1rem;
+}
+
+.aq-analytics-summary {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+}
+
+.aq-analytics-context {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+}
+
+.aq-analytics-context h2 {
+  margin-block: .25rem;
+}
+
+.aq-analytics-summary .aq-analytics-count {
+  display: grid;
+  margin: 0;
+  padding: .5rem .875rem;
+  border-radius: var(--coglatas-radius-md);
+  background: var(--coglatas-color-bg-surface-subtle);
+  color: var(--coglatas-color-text-secondary);
+  font-size: .875rem;
+}
+
+.aq-analytics-count strong {
+  color: var(--coglatas-color-text-heading);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.aq-analytics-results .aq-feedback-summary-list {
+  margin-block-start: .75rem;
+}
