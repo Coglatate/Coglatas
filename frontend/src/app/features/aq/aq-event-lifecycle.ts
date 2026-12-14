@@ -1,6 +1,7 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
@@ -129,9 +130,10 @@ const copy = {
         @if (historyState() === 'loading') { <p role="status">{{ labels().loadingHistory }}</p> }
         @if (historyState() === 'failed') {
           <p role="alert">{{ labels().historyFailed }}</p>
-          <button type="button" (click)="loadHistory()">{{ labels().retry }}</button>
-        } @else if (historyState() === 'ready' && historyCursor()) {
-          <button type="button" (click)="loadHistory()">{{ labels().more }}</button>
+        }
+        @if (historyCursor() || historyState() === 'failed') {
+          <button type="button" [attr.aria-disabled]="historyState() === 'loading' ? 'true' : null"
+            (click)="loadHistory()">{{ historyState() === 'failed' ? labels().retry : labels().more }}</button>
         }
       </details>
     }
@@ -273,13 +275,19 @@ export class AqEventLifecycleControls {
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: page => {
           if (generation !== this.historyGeneration || id !== this.eventId()) return;
-          this.history.update(items => [...items, ...page.items]);
-          this.historyCursor.set(page.nextCursor);
+          this.history.update(items => {
+            const byId = new Map(items.map(item => [item.id, item]));
+            for (const entry of page.items) byId.set(entry.id, entry);
+            return [...byId.values()];
+          });
+          this.historyCursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
           this.historyState.set('ready');
         },
-        error: () => {
+        error: error => {
           if (generation !== this.historyGeneration || id !== this.eventId()) return;
-          this.clearHistory();
+          const status = normalizeApiError(error).httpStatus ?? 0;
+          const transient = status === 0 || status === 408 || status === 429 || status >= 500;
+          if (!cursor || !transient) this.clearHistory();
           this.historyState.set('failed');
         },
       });
