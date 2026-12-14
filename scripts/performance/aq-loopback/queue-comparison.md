@@ -51,16 +51,38 @@ is a call to the candidate queue, even if rejected or cancelled. Do not
 derive these counts from HTTP success counts or invent an observation.
 The collector and its overhead must be identical in all arms. Retain the
 underlying evidence and verify its provenance and window independently.
-No collector is introduced by this change; real evidence is not yet available.
+The candidate includes a guarded complete-process route capture and an offline
+collector; see [registration and route capture](queue-registration-preflight.md).
+These are implementation and regression controls, not qualified real evidence.
+
+After an authorized arm and a clean stop of its dedicated Test host, retain
+the original NDJSON measurement, independent runtime JSON, and completed
+route sidecar. Use the frozen plan and its reviewed digest to build the
+observation, with the planned flag state for that arm:
+
+```sh
+python collect-queue-observation.py --plan "$plan" --plan-sha256 "$reviewed_plan_sha256" \
+  --measurement "$receipt" --runtime "$runtime_record" --route "$route_sidecar" \
+  --queue-state "$planned_queue_state" > "$observation"
+```
+
+The collector rejects unclosed or inconsistent evidence, missing startup
+registration, incorrect route selection, and activity on or outside the
+timed boundary. It does not replace independent runtime identity, clock,
+resource, isolation or reconciliation evidence. Retain the raw inputs and
+use the observation only after the collector exits successfully.
 
 The checker requires the expected effective flag and registration in each
 arm, one exclusive active route with positive observed count, at least the
 successful submissions and no more than started offers (the driver does
 not retry). Missing evidence, contradictory counts, reused observation
 digests, mismatched binary/configuration and invalid original workload or
-reconciliation receipts are rejected. This checks consistency of supplied
-evidence, not the truth of declarations or the contents of the separately
-retained runtime and route evidence.
+reconciliation receipts are rejected. The comparison CLI also requires all
+original runtime and route files, reconstructs every observation from their
+exact bytes, and checks equality with the retained observation, including
+both evidence digests. A missing, changed, swapped or malformed underlying
+record cannot produce a comparison report. This checks consistency of
+supplied evidence, not the truth of declarations or external provenance.
 
 ## Offline evaluation
 
@@ -68,11 +90,14 @@ retained runtime and route evidence.
 python verify-comparison.py
 python compare-queue-receipts.py --plan "$plan" --plan-sha256 "$reviewed_plan_sha256" \
   --observations "$obs1" "$obs2" "$obs3" "$obs4" \
+  --runtime-records "$runtime1" "$runtime2" "$runtime3" "$runtime4" \
+  --route-sidecars "$route1" "$route2" "$route3" "$route4" \
   --receipts "$aa1" "$aa2" "$aa3" "$aa4"
 ```
 
-For an authorized full comparison, supply all eight observation and receipt
-paths in frozen order. The existing repeatability, strict improvement,
+For an authorized full comparison, supply all eight paths in each of the
+four evidence groups in frozen order. A successful report includes
+retainedEvidenceConsistency: PASS; this does not attest external provenance. The existing repeatability, strict improvement,
 secondary stream and completion-loss calculations are unchanged. Original
 2,000/3,000 ms p95 limits and all 10,000/2,000 successful outcomes are
 evaluated independently. Exit zero means consistency and arithmetic only.

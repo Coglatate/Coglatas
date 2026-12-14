@@ -14,6 +14,7 @@ using Coglatas.Web.SurveyFeedback;
 using Coglatas.Web.Extensions;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
+using Coglatas.Web.Testing;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -111,8 +112,11 @@ public sealed class ConversationAdmissionHostedHttpTests
             Action<WebApplication>? configureFixture = null,
             FeedbackExportCreationMode feedbackExportCreationMode = FeedbackExportCreationMode.Durable,
             IFeedbackExportRequestObservations? feedbackExportObservations = null,
-            string? sharedDurableFixtureRoot = null)
+            string? sharedDurableFixtureRoot = null,
+            bool enableAqSyntheticQueueFixture = false)
         {
+            if (enableAqSyntheticQueueFixture && !string.Equals(environmentName, "Test", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("The synthetic AQ queue fixture requires the Test environment.", nameof(environmentName));
             if (feedbackExportObservations is not null && !enableDurableFeedbackExports)
                 throw new ArgumentException("Export observation requires the guarded durable fixture.", nameof(feedbackExportObservations));
             if (sharedDurableFixtureRoot is not null &&
@@ -150,6 +154,9 @@ public sealed class ConversationAdmissionHostedHttpTests
             if (configurationOverrides is not null) builder.Configuration.AddInMemoryCollection(configurationOverrides);
             builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keyPath));
             builder.Services.AddApplication().AddInfrastructure(builder.Configuration).AddWebServices(builder.Configuration);
+            if (enableAqSyntheticQueueFixture)
+                AqSyntheticSubmissionQueueHosting.AddIfEnabled(builder.Services, builder.Environment.EnvironmentName,
+                    browserSmokeSeedEnabled: true, builder.Configuration);
             if (clock is not null)
                 builder.Services.AddSingleton(clock);
             if (enableDurableFeedbackExports)
@@ -175,6 +182,9 @@ public sealed class ConversationAdmissionHostedHttpTests
                 builder.Services.AddRateLimiter(configureRateLimiting ?? HttpSecurityPolicy.ConfigureRateLimiting);
             }
             var app = builder.Build();
+            if (enableAqSyntheticQueueFixture)
+                AqSyntheticSubmissionQueueHosting.ObserveRegistration(app.Services, app.Environment.EnvironmentName,
+                    browserSmokeSeedEnabled: true, app.Configuration);
             app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseMiddleware<WorkspaceMemberManagementReadLoggingMiddleware>();

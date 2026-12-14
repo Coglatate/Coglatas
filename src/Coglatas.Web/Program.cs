@@ -51,6 +51,8 @@ if (browserSmokeResponseGateEnabled)
 {
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();
 }
+AqSyntheticSubmissionQueueHosting.AddIfEnabled(builder.Services, builder.Environment.EnvironmentName,
+    browserSmokeSeedEnabled, builder.Configuration);
 
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
@@ -97,6 +99,9 @@ if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(builder.Configurat
 }
 
 var app = builder.Build();
+
+AqSyntheticSubmissionQueueHosting.ObserveRegistration(app.Services, app.Environment.EnvironmentName,
+    browserSmokeSeedEnabled, app.Configuration);
 
 if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(app.Configuration))
 {

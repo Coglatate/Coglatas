@@ -11,6 +11,8 @@ internal sealed class StartupHook
     private static EfPhaseMetrics? _efPhases;
     private static IDisposable? _efSubscription;
     private static TextWriter? _output;
+    private static TextWriter? _routeOutput;
+    private static AqRouteCapture? _routeCapture;
     private static long _lastFlush;
     private static int _flushing;
     private static bool _finished;
@@ -31,10 +33,26 @@ internal sealed class StartupHook
             return;
 
         _output = new StreamWriter(File.Open(path, FileMode.CreateNew, FileAccess.Write));
+        var routePath = Environment.GetEnvironmentVariable("AQ_DIAGNOSTIC_ROUTE_RECEIPT");
+        if (!string.IsNullOrWhiteSpace(routePath))
+        {
+            // This sidecar is only for a dedicated Test process. The product
+            // separately gates the actual route meter on the synthetic fixture.
+            var aspnet = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+            var dotnet = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+            if (aspnet != "Test" || (!string.IsNullOrEmpty(dotnet) && dotnet != "Test")
+                || !Path.IsPathFullyQualified(routePath))
+                throw new InvalidOperationException("Route evidence requires an explicit Test process and an absolute output path.");
+            _routeOutput = new StreamWriter(File.Open(routePath, FileMode.CreateNew, FileAccess.Write));
+            _routeCapture = new AqRouteCapture(DateTimeOffset.UtcNow);
+        }
         _lastFlush = Stopwatch.GetTimestamp();
         Listener.InstrumentPublished = (instrument, listener) =>
         {
             if (instrument.Meter.Name == "Coglatas.Aq" && instrument.Name == "coglatas.aq.admission.duration"
+                || instrument.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" && instrument.Name is
+                    "coglatas.aq.synthetic_submission.direct" or "coglatas.aq.synthetic_submission.queue_acquisition" or
+                    "coglatas.aq.synthetic_submission.registration.enabled" or "coglatas.aq.synthetic_submission.registration.disabled"
                 || instrument.Meter.Name == "Microsoft.AspNetCore.Hosting" && instrument.Name == "http.server.request.duration"
                 || instrument.Meter.Name == "Npgsql" && instrument.Name is
                     "db.client.connection.count" or "db.client.connection.max" or
@@ -66,11 +84,25 @@ internal sealed class StartupHook
             Flush(true);
             Listener.Dispose();
             _output?.Dispose();
+            _routeOutput?.Dispose();
         };
     }
 
     private static void Record(Instrument metric, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags, object? state)
     {
+        // The startup marker is captured separately from timed route counts
+        // and the existing windowed performance-metric contract.
+        if (metric.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" && metric.Name is
+            "coglatas.aq.synthetic_submission.registration.enabled" or "coglatas.aq.synthetic_submission.registration.disabled")
+        {
+            lock (Gate)
+            {
+                if (!_finished)
+                    _routeCapture?.RecordRegistration(metric.Name, value, tags.Length, DateTimeOffset.UtcNow);
+            }
+            return;
+        }
+
         string suffix = "";
         if (metric.Meter.Name == "Coglatas.Aq")
         {
@@ -93,16 +125,19 @@ internal sealed class StartupHook
             suffix = connection is "idle" or "used" ? "." + connection : ".other";
         }
 
-        RecordValue(metric.Name + suffix, value, metric.Name.EndsWith(".duration", StringComparison.Ordinal));
+        RecordValue(metric.Name + suffix, value, metric.Name.EndsWith(".duration", StringComparison.Ordinal),
+            metric.Meter.Name == "Coglatas.Aq.SyntheticSubmissionRoute" ? tags.Length : null);
     }
 
-    private static void RecordValue(string name, double value, bool duration)
+    private static void RecordValue(string name, double value, bool duration, int? routeTagCount = null)
     {
-        if (!double.IsFinite(value) || value < 0)
-            return;
         lock (Gate)
         {
             if (_finished)
+                return;
+            if (routeTagCount is { } tagCount)
+                _routeCapture?.Record(name, value, tagCount, DateTimeOffset.UtcNow);
+            if (!double.IsFinite(value) || value < 0)
                 return;
             if (!Window.TryGetValue(name, out var bucket))
             {
@@ -152,6 +187,11 @@ internal sealed class StartupHook
                 _output?.Flush();
                 Window.Clear();
                 _lastFlush = now;
+                if (finish && _routeCapture is { } capture && _routeOutput is { } routeOutput)
+                {
+                    routeOutput.WriteLine(JsonSerializer.Serialize(capture.Complete(DateTimeOffset.UtcNow)));
+                    routeOutput.Flush();
+                }
             }
         }
         finally

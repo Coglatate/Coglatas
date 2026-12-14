@@ -36,6 +36,10 @@ TIMINGS = {
     *(f"ef.aq.transaction.{phase}.{value}" for phase in ("end", "occupied") for value in TRANSACTION_ENDS),
     *(f"ef.aq.lock.{kind}.held_until_end.{value}" for kind in ("campaign", "target") for value in TRANSACTION_ENDS),
 }
+ROUTE_COUNTERS = {
+    "coglatas.aq.synthetic_submission.direct",
+    "coglatas.aq.synthetic_submission.queue_acquisition",
+}
 GAUGES = {
     *(f"db.client.connection.count.{value}" for value in ("idle", "used", "other")),
     "db.client.connection.max",
@@ -48,25 +52,49 @@ def numeric(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate diagnostic JSON field")
+        result[key] = value
+    return result
+
+
+def reject_constant(_):
+    raise ValueError("Non-finite diagnostic JSON number")
+
+
+def decode_window(raw):
+    return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
+
+
 def validate(window):
-    if set(window) != {"at", "elapsedMs", "durationBucketUpperSeconds", "metrics"}:
+    if type(window) is not dict or set(window) != {"at", "elapsedMs", "durationBucketUpperSeconds", "metrics"}:
         raise ValueError("Unexpected diagnostic window fields")
-    if datetime.fromisoformat(window["at"]).utcoffset() is None:
+    if type(window["at"]) is not str or datetime.fromisoformat(window["at"]).utcoffset() is None:
         raise ValueError("Missing diagnostic timestamp offset")
-    if not numeric(window["elapsedMs"]) or window["durationBucketUpperSeconds"] != BUCKETS:
+    bounds = window["durationBucketUpperSeconds"]
+    if (not numeric(window["elapsedMs"]) or type(bounds) is not list
+            or any(not numeric(value) for value in bounds) or bounds != BUCKETS):
         raise ValueError("Invalid diagnostic duration bounds")
+    if type(window["metrics"]) is not dict:
+        raise ValueError("Invalid diagnostic metrics object")
     counts = {}
     for name, row in window["metrics"].items():
-        if name not in TIMINGS and name not in GAUGES:
+        if name not in TIMINGS and name not in GAUGES and name not in ROUTE_COUNTERS:
             raise ValueError("Unexpected diagnostic metric name")
-        if set(row) != {"Count", "Sum", "Max", "DurationBuckets"}:
+        if type(row) is not dict or set(row) != {"Count", "Sum", "Max", "DurationBuckets"}:
             raise ValueError("Unexpected diagnostic metric fields")
         if type(row["Count"]) is not int or row["Count"] < 1 or not numeric(row["Sum"]) or not numeric(row["Max"]):
             raise ValueError("Invalid aggregate metric")
         histogram = row["DurationBuckets"]
-        if (len(histogram) != len(BUCKETS) + 1 or any(type(value) is not int or value < 0 for value in histogram)
+        if (type(histogram) is not list or len(histogram) != len(BUCKETS) + 1
+                or any(type(value) is not int or value < 0 for value in histogram)
                 or sum(histogram) != (row["Count"] if name in TIMINGS else 0)):
             raise ValueError("Invalid diagnostic metric histogram")
+        if name in ROUTE_COUNTERS and (row["Sum"] != row["Count"] or row["Max"] != 1):
+            raise ValueError("Invalid route invocation counter")
         counts[name] = row["Count"]
     return counts
 
@@ -76,6 +104,14 @@ def offline_contract():
     fixture = {"at": "2026-01-01T00:00:00+00:00", "elapsedMs": 2000, "durationBucketUpperSeconds": BUCKETS,
                "metrics": {metric: {"Count": 2, "Sum": .002, "Max": .001, "DurationBuckets": [2] + [0] * len(BUCKETS)}}}
     assert validate(fixture) == {metric: 2}
+    for name in ROUTE_COUNTERS:
+        route = deepcopy(fixture)
+        route["metrics"] = {name: {"Count": 2, "Sum": 2, "Max": 1, "DurationBuckets": [0] * (len(BUCKETS) + 1)}}
+        assert validate(route) == {name: 2}
+        for key, value in (("Sum", 1), ("Max", 2), ("Count", True), ("DurationBuckets", [1] + [0] * len(BUCKETS))):
+            invalid = deepcopy(route)
+            invalid["metrics"][name][key] = value
+            reject(invalid)
     for name in ("SELECT * FROM synthetic_private", "synthetic-tenant", "postgres://synthetic-secret", "ef.raw.command"):
         invalid = deepcopy(fixture)
         invalid["metrics"][name] = invalid["metrics"].pop(metric)
@@ -105,7 +141,7 @@ def main():
     counts = Counter()
     with args.two_write_smoke_receipt.open(encoding="utf-8") as receipt:
         for window in receipt:
-            counts.update(validate(json.loads(window)))
+            counts.update(validate(decode_window(window)))
     if not counts["ef.connection.open.success"] or any(counts[phase] != 2 for phase in REQUIRED_FOR_TWO_WRITES):
         raise ValueError("The disposable two-write smoke did not emit the expected phase observations")
     print(json.dumps({"qualifiedDiagnosticSmoke": True, "phaseCounts": {key: counts[key] for key in REQUIRED_FOR_TWO_WRITES}}))

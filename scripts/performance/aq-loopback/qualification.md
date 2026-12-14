@@ -166,9 +166,12 @@ must be established first.
 The additive [queue comparison contract](queue-comparison.md) provides an
 offline evaluator for this distinct treatment. It preserves the original
 workload and arithmetic and requires explicit per-arm flag and independently
-collected route evidence. It does not implement the evidence collector,
-authorize timed execution, or make a qualification decision. The existing
-three-treatment evaluator still rejects #2435.
+collected route evidence. The #2435 candidate also provides the guarded
+complete-process capture and offline collection step documented in
+[queue registration preflight](queue-registration-preflight.md) and
+[queue comparison](queue-comparison.md). These do not establish real
+environment evidence, authorize timed execution, or make a qualification
+decision. The existing three-treatment evaluator still rejects #2435.
 
 [bounded]: https://github.com/Coglatate/Coglatas/pull/2637#issuecomment-7454821479
 [2394]: https://github.com/Coglatate/Coglatas/pull/2394
