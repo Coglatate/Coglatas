@@ -22,16 +22,7 @@ public sealed class WorkspaceAdmissionShareArtifact
 
     public static WorkspaceAdmissionShareArtifact Create(Uri trustedOrigin, string token)
     {
-        ArgumentNullException.ThrowIfNull(trustedOrigin);
-        if (!trustedOrigin.IsAbsoluteUri ||
-            (trustedOrigin.Scheme != Uri.UriSchemeHttps &&
-             !(trustedOrigin.Scheme == Uri.UriSchemeHttp && trustedOrigin.IsLoopback)) ||
-            string.IsNullOrEmpty(trustedOrigin.Host) || trustedOrigin.UserInfo.Length != 0 ||
-            trustedOrigin.AbsolutePath != "/" || trustedOrigin.Query.Length != 0 ||
-            trustedOrigin.Fragment.Length != 0 || trustedOrigin.AbsoluteUri.Length > 256)
-        {
-            throw new ArgumentException("A trusted admission origin is required.");
-        }
+        ValidateTrustedOrigin(trustedOrigin);
 
         // Provisional wire format, independent of the credential implementation PR.
         if (token is not { Length: 64 } || !token.All(character =>
@@ -47,5 +38,19 @@ public sealed class WorkspaceAdmissionShareArtifact
         var png = QrCode.EncodeText(url, QrCode.Ecc.Medium)
             .ToPngBitmap(4, 8, QrCode.RgbColor(0, 0, 0), QrCode.RgbColor(255, 255, 255));
         return new WorkspaceAdmissionShareArtifact(url, Convert.ToBase64String(png));
+    }
+
+    public static void ValidateTrustedOrigin(Uri trustedOrigin)
+    {
+        ArgumentNullException.ThrowIfNull(trustedOrigin);
+        if (!trustedOrigin.IsAbsoluteUri ||
+            (trustedOrigin.Scheme != Uri.UriSchemeHttps &&
+             !(trustedOrigin.Scheme == Uri.UriSchemeHttp && trustedOrigin.IsLoopback)) ||
+            string.IsNullOrEmpty(trustedOrigin.Host) || trustedOrigin.UserInfo.Length != 0 ||
+            trustedOrigin.AbsolutePath != "/" || trustedOrigin.Query.Length != 0 ||
+            trustedOrigin.Fragment.Length != 0 || trustedOrigin.AbsoluteUri.Length > 256)
+        {
+            throw new ArgumentException("A trusted admission origin is required.");
+        }
     }
 }
