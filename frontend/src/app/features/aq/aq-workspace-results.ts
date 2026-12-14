@@ -285,6 +285,13 @@ export class AqWorkspaceResults {
     this.detailError.set(false);
   }
 
+  protected retryDetail(): void {
+    const entry = this.catalogue()?.items[this.detailIndex()];
+    if (!entry || this.detailBusy() || !this.detailError()) return;
+    this.detailHeading()?.nativeElement.focus();
+    this.openDetail(entry);
+  }
+
   protected openDetail(entry: Entry, trigger?: HTMLButtonElement): void {
     const formId = this.formId();
     const generation = ++this.detailGeneration;

@@ -88,7 +88,10 @@
         <section class="detail" [attr.aria-label]="text().detail">
           <h4 #detailHeading tabindex="-1">{{ text().detail }}</h4>
           @if (detailBusy()) { <p role="status">{{ text().loading }}</p> }
-          @if (detailError()) { <p role="alert">{{ text().error }}</p> }
+          @if (detailError()) {
+            <p role="alert">{{ text().error }}</p>
+            <button type="button" (click)="retryDetail()">{{ text().retry }}</button>
+          }
           @if (detail(); as response) {
             <dl class="response-metadata">
               <div><dt>{{ text().identity }}</dt><dd><code>{{ response.id }}</code></dd></div>

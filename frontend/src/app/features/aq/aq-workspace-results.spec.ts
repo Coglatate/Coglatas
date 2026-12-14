@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, Subject } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AQ_FEEDBACK_DETAIL_COPY } from './aq-feedback-detail-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
@@ -79,6 +80,40 @@ describe('Workspace Survey results workspaces', () => {
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith(rootPath + 'response-catalogue', { pageSize: '25', cursor: 'cursor' });
     expect(root.textContent).not.toContain('Original option');
+  });
+
+  it('retries the same response detail with stable keyboard focus and no stale answers', async () => {
+    const pending = new Subject();
+    const detailRead = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(pending);
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
+      if (path.endsWith('/responses/first')) return detailRead();
+      return of({ items: [entry], total: 1, matchingTotal: 1 });
+    });
+    const { fixture, root, button } = render('responses', read);
+    const trigger = button('View response');
+    trigger.focus();
+    trigger.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(root.querySelector('.detail [role=alert]')?.textContent).toContain('Results could not be loaded.');
+    expect(root.querySelector('.response-metadata')).toBeNull();
+    const retry = button('Try again');
+    retry.focus();
+    retry.click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(rootPath + 'responses/first');
+    expect(detailRead).toHaveBeenCalledTimes(2);
+    expect(root.ownerDocument.activeElement).toBe(root.querySelector('.detail h4'));
+    expect(root.querySelector('.detail [role=status]')?.textContent).toContain('Loading');
+    expect(root.querySelector('.response-metadata')).toBeNull();
+    pending.next({ ...entry, answers: [] });
+    fixture.detectChanges();
+    expect(root.querySelector('.response-metadata code')?.textContent).toBe('first');
+    button('Close details').click();
+    fixture.detectChanges();
+    expect(root.ownerDocument.activeElement).toBe(trigger);
   });
 
   it('ignores an earlier summary when the question version changes', () => {
