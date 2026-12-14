@@ -8,8 +8,11 @@ import { AqApi, aqSegment } from './aq-api';
 
 interface EventLifecycle { title: string; state: string; revision: string; workspaceId: string }
 type HistoryKind = 'created' | 'edited' | 'archived' | 'restored' | 'published' | 'settings-updated' |
-  'appearance-updated' | 'program-link-issued' | 'program-link-revoked';
-interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string }
+  'appearance-updated' | 'program-link-issued' | 'program-link-revoked' |
+  'presentation-created' | 'presentation-edited' | 'presentation-assignments-updated' | 'presentation-results-settings-updated' |
+  'campaign-created' | 'campaign-updated' | 'target-created' | 'target-updated' |
+  'survey-link-issued' | 'survey-link-revoked' | 'qr-generated' | 'survey-link-copied';
+interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string; targetRef?: string }
 interface HistoryPage { items: HistoryEntry[]; nextCursor?: string }
 
 const copy = {
@@ -20,11 +23,18 @@ const copy = {
     analytics: 'View archived Event analytics',
     history: 'Event management history', emptyHistory: 'No Event management activity recorded.',
     historyFailed: 'Could not load Event management history.', loadingHistory: 'Loading history…', retry: 'Retry', more: 'Load more',
-    actor: 'Actor ID',
+    actor: 'Actor ID', target: 'Record ID',
     actions: {
       created: 'Event created', edited: 'Event edited', archived: 'Event archived', restored: 'Event restored',
       published: 'Event published', 'settings-updated': 'Feedback settings updated', 'appearance-updated': 'Appearance updated',
       'program-link-issued': 'Program link issued', 'program-link-revoked': 'Program link revoked',
+      'presentation-created': 'Presentation created', 'presentation-edited': 'Presentation edited',
+      'presentation-assignments-updated': 'Presentation assignments updated',
+      'presentation-results-settings-updated': 'Presentation results settings updated',
+      'campaign-created': 'Survey campaign created', 'campaign-updated': 'Survey campaign settings updated',
+      'target-created': 'Survey target created', 'target-updated': 'Survey target settings updated',
+      'survey-link-issued': 'Survey link issued', 'survey-link-revoked': 'Survey link revoked',
+      'qr-generated': 'QR code generated', 'survey-link-copied': 'Survey link copy reported',
     },
     archived: 'Event archived.', restored: 'Event restored as a draft.',
     failed: 'The Event lifecycle could not be changed. Review the refreshed state and try again.',
@@ -36,11 +46,17 @@ const copy = {
     analytics: 'アーカイブ済みイベントの分析を表示',
     history: 'イベントの管理履歴', emptyHistory: 'イベントの管理履歴はありません。',
     historyFailed: 'イベントの管理履歴を読み込めませんでした。', loadingHistory: '履歴を読み込み中…', retry: '再試行', more: 'さらに読み込む',
-    actor: '実行者ID',
+    actor: '実行者ID', target: 'レコードID',
     actions: {
       created: 'イベントを作成', edited: 'イベントを編集', archived: 'イベントをアーカイブ', restored: 'イベントを復元',
       published: 'イベントを公開', 'settings-updated': 'フィードバックの設定を更新', 'appearance-updated': '外観を更新',
       'program-link-issued': 'プログラムのリンクを発行', 'program-link-revoked': 'プログラムのリンクを無効化',
+      'presentation-created': '発表を作成', 'presentation-edited': '発表を編集',
+      'presentation-assignments-updated': '発表の担当者を更新', 'presentation-results-settings-updated': '発表結果の設定を更新',
+      'campaign-created': 'アンケートキャンペーンを作成', 'campaign-updated': 'アンケートキャンペーンの設定を更新',
+      'target-created': 'アンケートの割り当てを作成', 'target-updated': 'アンケートの割り当て設定を更新',
+      'survey-link-issued': 'アンケートのリンクを発行', 'survey-link-revoked': 'アンケートのリンクを無効化',
+      'qr-generated': 'QRコードを生成', 'survey-link-copied': 'アンケートリンクのコピーを記録',
     },
     archived: 'イベントをアーカイブしました。', restored: 'イベントを下書きとして復元しました。',
     failed: 'イベントの状態を変更できませんでした。更新後の状態を確認して再試行してください。',
@@ -79,7 +95,8 @@ const copy = {
               <li>
                 {{ labels().actions[entry.kind] }}
                 <time [attr.datetime]="entry.recordedAtUtc">{{ formatHistoryTime(entry.recordedAtUtc) }}</time>
-                @if (entry.actorRef) { <span>{{ labels().actor }} {{ entry.actorRef }}</span> }
+                @if (entry.actorRef) { <div>{{ labels().actor }} {{ entry.actorRef }}</div> }
+                @if (entry.targetRef) { <div>{{ labels().target }} {{ entry.targetRef }}</div> }
               </li>
             }
           </ul>
