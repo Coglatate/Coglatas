@@ -1,9 +1,9 @@
 <section class="aq-page aq-event-analytics" [attr.lang]="localeTag()" aria-labelledby="aq-event-analytics-title">
   <nav class="aq-actions aq-analytics-navigation" [attr.aria-label]="labels().navigation">
-    <a [routerLink]="['/aq/manage', eventId()]">{{ labels().back }}</a>
+    <a class="coglatas-button coglatas-button--secondary" [routerLink]="['/aq/manage', eventId()]">{{ labels().back }}</a>
     @if (event()) {
-      <a [routerLink]="['/aq/manage', eventId(), 'feedback']">{{ labels().eventFeedback }}</a>
-      <a [routerLink]="['/aq/manage', eventId(), 'exports']">{{ labels().exports }}</a>
+      <a class="coglatas-button coglatas-button--secondary" [routerLink]="['/aq/manage', eventId(), 'feedback']">{{ labels().eventFeedback }}</a>
+      <a class="coglatas-button coglatas-button--secondary" [routerLink]="['/aq/manage', eventId(), 'exports']">{{ labels().exports }}</a>
     }
   </nav>
   <header class="aq-analytics-header">
