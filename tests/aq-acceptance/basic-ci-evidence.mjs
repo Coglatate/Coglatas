@@ -131,10 +131,18 @@ const eventAgendaCheckpoints = Object.freeze([
   'agenda-presentation-detail', 'agenda-participants', 'agenda-catalogue-search', 'agenda-catalogue-create',
 ]);
 
+const workspaceGrantCase = 'issues and revokes Workspace survey access through Tenant grant administration';
+const workspaceGrantCheckpoints = Object.freeze([
+  'workspace-grant-login', 'workspace-grant-create-workspace', 'workspace-grant-initial-denial',
+  'workspace-grant-issue', 'workspace-grant-issue-reconnect', 'workspace-grant-catalogue-access',
+  'workspace-grant-revoke', 'workspace-grant-revoke-reconnect', 'workspace-grant-revoked-denial',
+]);
+
 function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
   const known = suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
   if (suite !== 'authoring') return known;
+  if (title === workspaceGrantCase) return workspaceGrantCheckpoints.includes(checkpoint);
   if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
   return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
 }

@@ -218,3 +218,20 @@ test('reports the Event agenda checkpoint only for the agenda case', () => {
   summary.failures[0].title = r.suites[0].specs[0].title;
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
+
+test('reports bounded grant diagnostics only for the Workspace grant case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('issues and revokes Workspace survey access'));
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'timedOut', retry: 0,
+    annotations: [{ type: 'aq-journey-checkpoint', description: 'workspace-grant-revoke-reconnect', extra: 'PRIVATE_PATH' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'workspace-grant-revoke-reconnect',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs.find(spec => spec.title !== item.title).title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});

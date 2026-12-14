@@ -1953,7 +1953,9 @@ test('publishes an Event Survey, exports its results and closes reception throug
   }
 });
 
-test('issues and revokes Workspace survey access through Tenant grant administration', async ({ page }) => {
+test('issues and revokes Workspace survey access through Tenant grant administration', async ({ page }, testInfo) => {
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  checkpoint('workspace-grant-login');
   const email = process.env.COGLATAS_SEED_ADMIN_EMAIL;
   const password = process.env.COGLATAS_SEED_ADMIN_PASSWORD;
   if (!email?.endsWith('@example.test') || !password) throw new Error('Missing synthetic bootstrap owner credentials.');
@@ -1968,6 +1970,7 @@ test('issues and revokes Workspace survey access through Tenant grant administra
   const { userId } = await signedIn.json() as { userId: string };
   expect(userId).toMatch(/^[0-9a-f-]{36}$/i);
 
+  checkpoint('workspace-grant-create-workspace');
   const workspaceName = `AQ grant administration ${randomUUID()}`;
   await page.getByTestId('create-workspace-action').click();
   await page.getByTestId('workspace-create-name').fill(workspaceName);
@@ -1985,6 +1988,7 @@ test('issues and revokes Workspace survey access through Tenant grant administra
     await cataloguePage.goto(catalogueUrl);
     expect((await catalogue).status()).toBe(status);
   }
+  checkpoint('workspace-grant-initial-denial');
   await expectCatalogue(404);
 
   async function openGrantAdministration() {
@@ -2001,30 +2005,36 @@ test('issues and revokes Workspace survey access through Tenant grant administra
   await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspace.id);
   await page.getByRole('button', { name: '付与内容を確認' }).click();
   const endpoint = '/api/tenant/capability-grants';
+  checkpoint('workspace-grant-issue');
   const issuance = observe(page, 'POST', endpoint);
   const grantReconnect = observe(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('button', { name: '権限を付与', exact: true }).click();
   const grant = await readData<{ id: string; subjectUserId: string; scopeId: string; capabilityKey: string }>(
     await issuance, 200);
   expect(grant).toMatchObject({ subjectUserId: userId, scopeId: workspace.id, capabilityKey });
+  checkpoint('workspace-grant-issue-reconnect');
   expect((await grantReconnect).status()).toBe(200);
   await expect(realtime).toHaveText('Realtime updates connected.');
   const grantRow = () => page.getByRole('listitem').filter({ hasText: capabilityKey })
     .filter({ hasText: workspaceName });
   await expect(grantRow().getByRole('button', { name: '権限を取り消す' })).toBeVisible();
+  checkpoint('workspace-grant-catalogue-access');
   await expectCatalogue(200);
 
   await page.bringToFront();
   await grantRow().getByRole('button', { name: '権限を取り消す' }).click();
   const revocation = observe(page, 'POST', `${endpoint}/${grant.id}/revoke`);
+  checkpoint('workspace-grant-revoke');
   const revokeReconnect = observe(page, 'POST', '/hubs/app/negotiate');
   await page.getByRole('button', { name: '取り消しを確定' }).click();
   const revoked = await readData<{ id: string; revokedAt: string }>(await revocation, 200);
   expect(revoked.id).toBe(grant.id);
   expect(Number.isFinite(Date.parse(revoked.revokedAt))).toBe(true);
+  checkpoint('workspace-grant-revoke-reconnect');
   expect((await revokeReconnect).status()).toBe(200);
   await expect(realtime).toHaveText('Realtime updates connected.');
   await expect(grantRow()).toContainText('取り消し済み');
+  checkpoint('workspace-grant-revoked-denial');
   await expectCatalogue(404);
   await cataloguePage.close();
 });
