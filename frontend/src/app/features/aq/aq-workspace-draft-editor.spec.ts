@@ -25,7 +25,7 @@ describe('Workspace survey draft editor', () => {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(), provideHttpClientTesting(),
-        { provide: RealtimeFacade, useValue: { registerCatchUp: (_: string, callback: RealtimeCatchUpCallback) => {
+        { provide: RealtimeFacade, useValue: { registerSubscription: () => () => {}, isSynchronized: () => false, authorizationRevision: () => 0, workspaceEditorPresenceBinding: () => null, registerCatchUp: (_: string, callback: RealtimeCatchUpCallback) => {
           catchUp = callback;
           return () => {};
         } } },

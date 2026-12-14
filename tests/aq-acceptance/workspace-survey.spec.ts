@@ -664,6 +664,11 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     await editor.goto(editorUrl, { waitUntil: 'domcontentloaded' });
     await expect(question(editor, 1)).toHaveValue('Initial question one');
 
+    const ownerPresence = page.getByRole('region', { name: '共同編集者' });
+    const editorPresence = editor.getByRole('region', { name: '共同編集者' });
+    await expect(ownerPresence.getByRole('listitem')).toContainText('Synthetic Workspace Editor', { timeout: 25_000 });
+    await expect(editorPresence.getByRole('listitem')).toHaveCount(1, { timeout: 25_000 });
+
     checkpoint('collaboration-independent');
     const patchPath = draftPath + '/questions';
     const savingFirst = responseFor(page, 'PATCH', patchPath);

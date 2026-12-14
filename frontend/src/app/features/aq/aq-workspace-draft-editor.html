@@ -3,6 +3,13 @@
     <button type="button" [disabled]="busy()" (click)="closed.emit()">{{ hasUnsavedChanges() ? copy().discard : copy().close }}</button>
     @if (status() !== 'unavailable') { <h2>{{ title() }}</h2> }
   </header>
+  @if (workspaceId(); as editorWorkspace) {
+    @if (status() !== 'unavailable' && status() !== 'loading') {
+      <app-aq-workspace-draft-presence [workspaceId]="editorWorkspace" [formId]="formId()" [questions]="fields()"
+        [questionKey]="activeView() === 'questions' && (changed() || status() === 'saving') ? activeQuestion()?.field.fieldKey : undefined"
+        [saveState]="status() === 'saving' ? 'saving' : changed() ? 'editing' : 'idle'" />
+    }
+  }
   @if (reviewInvalidated()) { <p role="status">{{ copy().reviewInvalidated }}</p> }
   @if (status() === 'loading') { <p role="status">{{ copy().loading }}</p> }
   @if (status() === 'conflict') {

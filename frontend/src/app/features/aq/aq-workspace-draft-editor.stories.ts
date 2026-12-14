@@ -37,7 +37,10 @@ const meta: Meta<AqWorkspaceDraftEditor> = {
   decorators: [applicationConfig({
     providers: [
       { provide: I18nService, useValue: { locale: signal('en'), localeTag: signal('en') } },
-      { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {} } },
+      { provide: RealtimeFacade, useValue: {
+        registerCatchUp: () => () => {}, registerSubscription: () => () => {}, isSynchronized: () => false,
+        authorizationRevision: () => 0, workspaceEditorPresenceBinding: () => null,
+      } },
     ],
   })],
   args: {
