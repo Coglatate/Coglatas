@@ -88,6 +88,13 @@
   overflow-wrap: anywhere;
 }
 
+.response-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--coglatas-space-3);
+}
+.response-metadata dd { margin-block-end: 0; }
+
 .detail h4:focus {
   outline: 2px solid var(--coglatas-color-focus);
   outline-offset: 2px;
