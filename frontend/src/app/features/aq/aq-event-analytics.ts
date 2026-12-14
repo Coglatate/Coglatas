@@ -10,10 +10,22 @@ import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 
 type Presentation = AqFeedbackWorkspaceRef['presentation'];
 interface Summary { responses: number; questions: QuestionSummary[] }
+interface CapacityScope { unreconciledCount: number; exhaustedCount: number }
+interface EventCapacity {
+  cumulativeAcceptedCount: string | null;
+  capacityTotalsAgree: boolean | null;
+  campaigns: CapacityScope;
+  targets: CapacityScope;
+}
 
 const copy = {
   en: {
     title: 'Event analytics', navigation: 'Event navigation', back: 'Event management', exports: 'Event exports', eventFeedback: 'Event feedback',
+    operations: 'Event response capacity', loadingCapacity: 'Loading event response capacity…',
+    capacityUnavailable: 'Event response capacity is unavailable.', capacityPending: 'The lifetime acceptance count is pending reconciliation.',
+    capacityMismatch: 'Campaign and target acceptance counts disagree.',
+    campaignHistoryPending: 'Campaigns with unreconciled history', targetHistoryPending: 'Targets with unreconciled history',
+    accepted: 'Lifetime acceptances', exhaustedCampaigns: 'Campaigns at capacity', exhaustedTargets: 'Targets at capacity',
     selector: 'Presentation', choose: 'Select a presentation', more: 'Show more presentations',
     loading: 'Loading event analytics…', unavailable: 'Event analytics are unavailable.',
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
@@ -22,6 +34,11 @@ const copy = {
   },
   ja: {
     title: 'イベント分析', navigation: 'イベントナビゲーション', back: 'イベント管理', exports: 'イベントのエクスポート', eventFeedback: 'イベントのフィードバック',
+    operations: 'イベントの回答受付枠', loadingCapacity: 'イベントの回答受付枠を読み込んでいます…',
+    capacityUnavailable: 'イベントの回答受付枠を取得できません。', capacityPending: '累計受付件数は照合が完了していません。',
+    capacityMismatch: 'キャンペーンと受付対象の件数が一致しません。',
+    campaignHistoryPending: '受付履歴が未照合のキャンペーン', targetHistoryPending: '受付履歴が未照合の受付対象',
+    accepted: '累計受付件数', exhaustedCampaigns: '上限に達したキャンペーン', exhaustedTargets: '上限に達した受付対象',
     selector: '発表', choose: '発表を選択', more: '他の発表を表示',
     loading: 'イベント分析を読み込んでいます…', unavailable: 'イベント分析を取得できません。',
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',
@@ -42,6 +59,7 @@ export class AqEventAnalytics {
   private readonly i18n = inject(I18nService);
   private catalogueRequest?: Subscription;
   private summaryRequest?: Subscription;
+  private capacityRequest?: Subscription;
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly localeTag = this.i18n.localeTag;
   protected readonly eventId = signal('');
@@ -50,6 +68,14 @@ export class AqEventAnalytics {
   protected readonly cursor = signal<string | undefined>(undefined);
   protected readonly selected = signal<Presentation | null>(null);
   protected readonly summary = signal<Summary | null>(null);
+  protected readonly capacity = signal<EventCapacity | null>(null);
+  protected readonly capacityState = signal<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
+  protected readonly acceptedCount = computed(() => {
+    const capacity = this.capacity();
+    const count = capacity?.cumulativeAcceptedCount;
+    return capacity?.capacityTotalsAgree === true && count && /^\d+$/.test(count)
+      ? new Intl.NumberFormat(this.localeTag()).format(BigInt(count)) : null;
+  });
   protected readonly catalogState = signal<'loading' | 'ready' | 'unavailable'>('loading');
   protected readonly summaryState = signal<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
 
@@ -93,6 +119,7 @@ export class AqEventAnalytics {
         this.presentations.set([...byId.values()]);
         this.cursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
         this.catalogState.set('ready');
+        if (!cursor) this.loadCapacity(id);
       },
       error: () => this.fail(),
     });
@@ -115,7 +142,22 @@ export class AqEventAnalytics {
       });
   }
 
+  private loadCapacity(eventId: string): void {
+    this.capacityState.set('loading');
+    this.capacityRequest = this.api.read<EventCapacity>('events/' + aqSegment(eventId) + '/survey-capacity-health')
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: capacity => {
+          this.capacity.set(capacity);
+          this.capacityState.set('ready');
+        },
+        error: () => this.capacityState.set('unavailable'),
+      });
+  }
+
   private clear(): void {
+    this.capacityRequest?.unsubscribe();
+    this.capacity.set(null);
+    this.capacityState.set('idle');
     this.catalogueRequest?.unsubscribe();
     this.event.set(null);
     this.presentations.set([]);
