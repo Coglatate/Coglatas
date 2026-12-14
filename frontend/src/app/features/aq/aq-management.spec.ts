@@ -143,14 +143,19 @@ describe('AqManagement workspace navigation', () => {
     expect(details.textContent).toContain('Research form');
     const restore = Array.from(details.querySelectorAll('button')).find(button => button.textContent?.includes('Restore Survey'))!;
     const dialog = control.querySelector('dialog')!;
-    dialog.showModal = () => { dialog.open = true; };
+    dialog.showModal = () => {
+      expect(control.querySelector('#' + dialog.getAttribute('aria-labelledby'))?.textContent)
+        .toContain('Restore Survey · Research form');
+      expect(control.querySelector('#' + dialog.getAttribute('aria-describedby'))?.textContent)
+        .toContain('Its campaigns will stay closed.');
+      dialog.open = true;
+    };
     dialog.close = () => { dialog.open = false; };
     restore.click();
     harness.detectChanges();
     expect(command).not.toHaveBeenCalled();
     const [cancel, confirm] = dialog.querySelectorAll('button');
     expect(dialog.open).toBe(true);
-    expect(control.querySelector('#' + dialog.getAttribute('aria-labelledby'))?.textContent).toContain('Restore');
     expect(document.activeElement).toBe(cancel);
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     harness.detectChanges();
