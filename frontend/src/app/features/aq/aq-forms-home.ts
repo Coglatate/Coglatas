@@ -53,7 +53,7 @@ const emptyFilters: Filters = { search: '', state: '', createdByMe: false, recep
 const copy = {
   en: {
     archive: 'Archive form', restore: 'Restore form', cancel: 'Cancel',
-    archivePrompt: 'Archiving removes this form from the active catalogue and closes response reception.',
+    archivePrompt: 'Archiving removes this form from the active catalogue and closes response reception, including any linked Event campaigns.',
     restorePrompt: 'Restoring returns this form to the active catalogue with response reception closed.',
     archiveDone: 'Form archived.', restoreDone: 'Form restored.',
     lifecycleFailed: 'The form could not be updated. Refresh the catalogue before trying again.',
@@ -81,7 +81,7 @@ const copy = {
   },
   ja: {
     archive: 'フォームをアーカイブ', restore: 'フォームを復元', cancel: 'キャンセル',
-    archivePrompt: 'フォームを通常の一覧から除外し、回答受付を停止します。',
+    archivePrompt: 'フォームを通常の一覧から除外し、関連するイベントキャンペーンを含めて回答受付を停止します。',
     restorePrompt: 'フォームを通常の一覧に戻します。回答受付は停止したままです。',
     archiveDone: 'フォームをアーカイブしました。', restoreDone: 'フォームを復元しました。',
     lifecycleFailed: 'フォームを更新できませんでした。一覧を読み込み直してから再試行してください。',

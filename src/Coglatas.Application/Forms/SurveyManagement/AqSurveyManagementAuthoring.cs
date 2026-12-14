@@ -186,18 +186,24 @@ public sealed partial class AqSurveyManagementService
             return Invalid<AqManagementPage<AqFormSummary>>("The form catalogue state is invalid.");
 
         var (actor, _, project) = result.Value!;
-        var canManageProjectForms = await forms.CanCreateForm(actor, null, null, project.Id, cancellationToken) &&
-            await HasAsync(actor, project.WorkspaceId, EditQuestions, cancellationToken);
-        if (archived && !canManageProjectForms)
+        var canEditQuestions = await HasAsync(actor, project.WorkspaceId, EditQuestions, cancellationToken);
+        var canManageProjectForms = canEditQuestions &&
+            await forms.CanCreateForm(actor, null, null, project.Id, cancellationToken);
+        var canManageGroupForms = canEditQuestions && project.GroupId is { } groupId &&
+            await forms.CanCreateForm(actor, null, groupId, null, cancellationToken);
+        if (archived && !canManageProjectForms && !canManageGroupForms)
             return NotFound<AqManagementPage<AqFormSummary>>();
         return await PageAsync<FormDefinition, AqFormSummary>(
             form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
-                (archived ? form.Status == FormStatus.Archived && form.ProjectId == project.Id :
+                (archived ? form.Status == FormStatus.Archived &&
+                    ((canManageProjectForms && form.ProjectId == project.Id) ||
+                     (canManageGroupForms && form.GroupId == project.GroupId)) :
                     form.Status != FormStatus.Archived && (form.ProjectId == project.Id ||
                         form.WorkspaceId == project.WorkspaceId || project.GroupId != null && form.GroupId == project.GroupId)),
             eventId, cursor, pageSize, form => ToFormSummary(form) with
             {
-                LifecycleRevision = canManageProjectForms && form.ProjectId == project.Id ? FormLifecycleRevision(form) : null,
+                LifecycleRevision = (canManageProjectForms && form.ProjectId == project.Id) ||
+                    (canManageGroupForms && form.GroupId == project.GroupId) ? FormLifecycleRevision(form) : null,
             }, cancellationToken, archived ? "event-archived-forms" : "");
     }
 

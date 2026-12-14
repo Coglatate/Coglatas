@@ -412,7 +412,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     private static async Task<SeededSurvey> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity, bool presenterFeedbackFixture = false,
         SurveyField? additionalQuestion = null, Guid? existingSettingsId = null, Guid? existingCampaignId = null,
-        Guid? existingPresentationId = null)
+        Guid? existingPresentationId = null, Guid? sharedFormId = null)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var settings = existingSettingsId is { } settingsId
@@ -427,10 +427,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var campaign = existingCampaignId is { } campaignId
             ? await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == campaignId && row.EventId == activity.Id)
             : null;
-        var definition = campaign is null
-            ? FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
-                project.Id, FormPurpose.Survey, "Synthetic audience feedback")
-            : await db.Set<FormDefinition>().SingleAsync(row => row.Id == campaign.FormDefinitionId);
+        var definitionId = campaign?.FormDefinitionId ?? sharedFormId;
+        var definition = definitionId is { } formId
+            ? await db.Set<FormDefinition>().SingleAsync(row => row.Id == formId)
+            : FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
+                project.Id, FormPurpose.Survey, "Synthetic audience feedback");
         var presentation = existingPresentationId is { } presentationId
             ? await db.Set<Presentation>().SingleAsync(row => row.Id == presentationId && row.EventId == activity.Id)
             : Presentation.Create(activity, "Synthetic presentation", "Unselected room", activity.StartsAt, activity.EndsAt);
@@ -444,7 +445,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var publishedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
         var questions = new List<SurveyField> { new(FieldKey, "Comment", SurveyFieldType.Text, true, []) };
         if (presenterFeedbackFixture) questions.Add(new SurveyField("score", "Score", SurveyFieldType.Number, false, []));
-        var common = existingCampaignId is null
+        var common = definitionId is null
             ? FormVersion.Publish(definition, 1, questions, publishedAt)
             : await db.Set<FormVersion>().Include(row => row.Fields)
                 .SingleAsync(row => row.FormDefinitionId == definition.Id);
@@ -455,8 +456,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
         var publicTarget = SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(targetCode), codec.ProtectEntry(targetCode));
 
+        if (definitionId is null)
+            db.AddRange(definition, common);
         if (existingCampaignId is null)
-            db.AddRange(definition, campaign, common);
+            db.Add(campaign);
         db.AddRange(target, extra);
         if (existingPresentationId is null)
             db.Add(presentation);

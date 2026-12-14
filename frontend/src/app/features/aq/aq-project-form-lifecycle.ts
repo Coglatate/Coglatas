@@ -11,20 +11,20 @@ interface ArchivedPage { items: FormRow[]; nextCursor?: string }
 
 const copy = {
   en: {
-    archive: 'Archive Survey', restore: 'Restore Survey', cancel: 'Cancel', archived: 'Archived Project Surveys',
-    archiveNotice: 'Archive this Survey and close its campaigns across the Project?',
+    archive: 'Archive Survey', restore: 'Restore Survey', cancel: 'Cancel', archived: 'Archived Project and Group Surveys',
+    archiveNotice: 'Archive this Survey and close its campaigns across its owning Project or Group?',
     restoreNotice: 'Restore this Survey? Its campaigns will stay closed.',
     done: 'Survey lifecycle updated.', error: 'Could not update the Survey. Review its current state before trying again.',
-    empty: 'No archived Project Surveys.', loading: 'Loading archived Surveys…', more: 'Load more',
-    failed: 'Could not load archived Project Surveys.', retry: 'Retry',
+    empty: 'No archived Surveys.', loading: 'Loading archived Surveys…', more: 'Load more',
+    failed: 'Could not load archived Surveys.', retry: 'Retry',
   },
   ja: {
-    archive: 'アンケートをアーカイブ', restore: 'アンケートを復元', cancel: 'キャンセル', archived: 'アーカイブ済みプロジェクトアンケート',
-    archiveNotice: 'このアンケートをアーカイブし、プロジェクト内のキャンペーンを停止しますか？',
+    archive: 'アンケートをアーカイブ', restore: 'アンケートを復元', cancel: 'キャンセル', archived: 'アーカイブ済みプロジェクト・グループアンケート',
+    archiveNotice: 'このアンケートをアーカイブし、所属するプロジェクトまたはグループ内のキャンペーンを停止しますか？',
     restoreNotice: 'このアンケートを復元しますか？キャンペーンは停止したままです。',
     done: 'アンケートの状態を更新しました。', error: 'アンケートを更新できませんでした。現在の状態を確認してから再試行してください。',
-    empty: 'アーカイブ済みプロジェクトアンケートはありません。', loading: 'アーカイブ済みアンケートを読み込み中…', more: 'さらに読み込む',
-    failed: 'アーカイブ済みプロジェクトアンケートを読み込めませんでした。', retry: '再試行',
+    empty: 'アーカイブ済みアンケートはありません。', loading: 'アーカイブ済みアンケートを読み込み中…', more: 'さらに読み込む',
+    failed: 'アーカイブ済みアンケートを読み込めませんでした。', retry: '再試行',
   },
 } as const;
 

@@ -27,9 +27,7 @@ public sealed partial class AqSurveyManagementService
                 form.Status != (archive ? FormStatus.Draft : FormStatus.Archived))
                 return Conflict<bool>("Reload the form catalogue before changing the lifecycle.");
 
-            // Event campaigns have an independent reception and publication lifecycle.
-            if (await store.AnyAsync<SurveyCampaign>(campaign => campaign.FormDefinitionId == formId, token))
-                return Conflict<bool>("An Event campaign uses this survey. Manage its lifecycle from the Event.");
+            await store.CloseFormCampaignDistributionAsync(formId, clock.UtcNow, token);
 
             var publication = await FindWorkspacePublicationAsync(formId, token);
             if (publication is { IsReceptionOpen: true })
