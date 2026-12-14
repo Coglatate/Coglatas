@@ -4,7 +4,7 @@ import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, i
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
-import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap, tap } from 'rxjs';
 import { AqEventLifecycleControls } from './aq-event-lifecycle';
 import { AqProjectFormLifecycle } from './aq-project-form-lifecycle';
 import { AqEventOverview } from './aq-event-overview';
@@ -254,6 +254,8 @@ interface CommonRolloutReview {
     currentCommonVersionId: string; currentCommonVersionNo: number }[];
 }
 interface FormSummary { id: string; title: string; versionNo: number; description?: string; lifecycleRevision?: string }
+interface EventFormOwner { scopeType: 'project' | 'group'; scopeId: string }
+interface EventFormCatalogue extends Page<FormSummary> { createOwners?: EventFormOwner[] }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 
@@ -548,6 +550,11 @@ export class AqManagement {
     return !!this.data() && !!scope?.projectId && scope.id === this.id &&
       (scope.status === 0 || scope.status === 'Draft' || scope.status === 'draft');
   });
+  protected readonly formCreateScope = signal<'project' | 'group'>('project');
+  protected readonly formCreateOwners = signal<EventFormOwner[]>([]);
+  protected readonly formOwnerCopy = computed(() => this.i18n.locale() === 'ja'
+    ? { label: '所有範囲', project: 'プロジェクト', group: 'グループ' }
+    : { label: 'Owning scope', project: 'Project', group: 'Group' });
   protected readonly formTitle = signal('');
   protected readonly formDescription = signal('');
   protected readonly formDescriptionLimit = maximumAqDescriptionLength;
@@ -944,12 +951,15 @@ export class AqManagement {
       },
     });
     if (this.workspace === 'publication') return;
-    this.api.read<Page<FormSummary>>('forms', { eventId: this.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.readFormCatalogue().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (generation === this.generation) this.forms.replace(page);
       },
       error: () => {
-        if (generation === this.generation) this.forms.reset();
+        if (generation === this.generation) {
+          this.forms.reset();
+          this.formCreateOwners.set([]);
+        }
       },
     });
     if (this.workspace === 'evaluation') return;
@@ -978,8 +988,23 @@ export class AqManagement {
     if (!this.id || !this.catalogueWorkspace()) return;
     this.surveyCatalogueRevision.update(revision => revision + 1);
     if (this.workspace === 'publication' || this.archivedLifecycle()) return;
-    this.forms.loadFirst(this.api.read<Page<FormSummary>>('forms', { eventId: this.id }), this.destroyRef, () => {});
+    this.formCreateOwners.set([]);
+    this.forms.loadFirst(this.readFormCatalogue(), this.destroyRef, () => {});
     void this.refreshOpenedQuestionDraft();
+  }
+
+  private readFormCatalogue(): Observable<Page<FormSummary>> {
+    const generation = this.generation;
+    const eventId = this.id;
+    const catalogue = this.api.read<EventFormCatalogue>('forms', { eventId });
+    return catalogue.pipe(tap<EventFormCatalogue>(page => {
+      if (generation !== this.generation || eventId !== this.id) return;
+      const owners = page.createOwners ?? [];
+      this.formCreateOwners.set(owners);
+      if (!owners.some(owner => owner.scopeType === this.formCreateScope())) {
+        this.formCreateScope.set(owners[0]?.scopeType ?? 'project');
+      }
+    }));
   }
 
   protected loadMoreForms(): void {
@@ -1034,6 +1059,7 @@ export class AqManagement {
     this.campaigns.reset();
     this.approvals.reset();
     this.forms.reset();
+    this.formCreateOwners.set([]);
     this.targets.reset();
     ++this.targetGeneration;
   }
@@ -1052,6 +1078,8 @@ export class AqManagement {
     this.eventPublicationUncertain.set(false);
     this.busy.set(false);
     this.projectId.set('');
+    this.formCreateOwners.set([]);
+    this.formCreateScope.set('project');
     this.formTitle.set('');
     this.formDescription.set('');
     this.standardTemplateVersion.set('');
@@ -1737,11 +1765,11 @@ export class AqManagement {
   protected createForm(event: Event): void {
     event.preventDefault();
     const title = this.formTitle().trim();
-    const scopeId = this.projectId();
+    const owner = this.formCreateOwners().find(item => item.scopeType === this.formCreateScope()) ?? this.formCreateOwners()[0];
     const template = this.standardTemplateVersion();
     const description = this.formDescription().trim();
-    if (!title || !scopeId || description.length > this.formDescriptionLimit) return;
-    const request = surveyFormCreateBody('project', scopeId, title, template, description);
+    if (!title || !owner || description.length > this.formDescriptionLimit) return;
+    const request = surveyFormCreateBody(owner.scopeType, owner.scopeId, title, template, description);
     this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', request), this.controls.commonFormAdded, created => {
       this.formTitle.set('');
       this.formDescription.set('');

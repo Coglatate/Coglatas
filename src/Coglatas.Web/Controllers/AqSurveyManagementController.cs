@@ -170,7 +170,7 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         Respond(await service.UpdatePresentationResultsAsync(presentationId, request, ct));
 
     [HttpGet("forms")]
-    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventFormCatalogue>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null,
         int pageSize = 25, string? state = null) => Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct, state));
 

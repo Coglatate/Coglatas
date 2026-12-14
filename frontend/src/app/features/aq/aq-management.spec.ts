@@ -55,7 +55,10 @@ describe('AqManagement workspace navigation', () => {
       case 'survey-campaigns/campaign/qr-share':
         return share();
       case 'forms':
-        return of({ items: [{ id: 'form', title: 'Form', versionNo: 1 }] });
+        return of({
+          items: [{ id: 'form', title: 'Form', versionNo: 1 }],
+          createOwners: [{ scopeType: 'project', scopeId: 'project' }],
+        });
       case 'forms/form/versions':
         return of({ items: [{ id: 'version', versionNo: 1, state: 'published' }] });
       case 'forms/form/versions/version':
@@ -121,6 +124,37 @@ describe('AqManagement workspace navigation', () => {
     durableEvents$.next({ ...hint, aggregateId: 'workspace' });
     harness.detectChanges();
     expect(read).toHaveBeenCalledWith('forms', { eventId: 'event' });
+  });
+
+  it('creates an Event Survey with the selected authorized Group owner', async () => {
+    read.mockImplementation(path => path === 'forms' ? of({
+      items: [],
+      createOwners: [{ scopeType: 'project', scopeId: 'project' }, { scopeType: 'group', scopeId: 'group' }],
+    }) : readDefault(path));
+    command.mockReturnValue(of({ id: 'group-survey', versionNo: 1 }));
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const root = harness.routeNativeElement!;
+    const owners = root.querySelector<HTMLSelectElement>('[data-testid="aq-form-create-owner"]')!;
+    expect(Array.from(owners.options, option => option.value)).toEqual(['project', 'group']);
+    owners.value = 'group';
+    owners.dispatchEvent(new Event('change'));
+    const form = owners.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = 'Group research';
+    title.dispatchEvent(new Event('input'));
+    form.requestSubmit();
+    expect(command).toHaveBeenCalledWith('POST', 'forms', {
+      owner: { scopeType: 'group', scopeId: 'group' }, purpose: 'survey', title: 'Group research',
+    });
+  });
+
+  it('does not offer Event Survey creation when the catalogue grants no owning scope', async () => {
+    read.mockImplementation(path => path === 'forms' ? of({ items: [], createOwners: [] }) : readDefault(path));
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    expect(harness.routeNativeElement!.querySelector('[data-testid="aq-standard-template"]')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('discovers a Project Survey archive and confirms restoration with its catalogue revision', async () => {

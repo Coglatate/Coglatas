@@ -175,15 +175,15 @@ public sealed partial class AqSurveyManagementService
         return Success(ToWorkspaceFormSummary(form, actor, canManage));
     }
 
-    public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
+    public async Task<Result<AqEventFormCatalogue>> ListFormsAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? state = null)
     {
         var archived = state == "archived";
         var result = await RequireEventAsync(eventId, Manage, cancellationToken, includeArchived: archived);
         if (!result.IsSuccess)
-            return Failure<AqManagementPage<AqFormSummary>>(result.ErrorDetail!);
+            return Failure<AqEventFormCatalogue>(result.ErrorDetail!);
         if (state is not (null or "active" or "archived"))
-            return Invalid<AqManagementPage<AqFormSummary>>("The form catalogue state is invalid.");
+            return Invalid<AqEventFormCatalogue>("The form catalogue state is invalid.");
 
         var (actor, _, project) = result.Value!;
         var canEditQuestions = await HasAsync(actor, project.WorkspaceId, EditQuestions, cancellationToken);
@@ -192,8 +192,8 @@ public sealed partial class AqSurveyManagementService
         var canManageGroupForms = canEditQuestions && project.GroupId is { } groupId &&
             await forms.CanCreateForm(actor, null, groupId, null, cancellationToken);
         if (archived && !canManageProjectForms && !canManageGroupForms)
-            return NotFound<AqManagementPage<AqFormSummary>>();
-        return await PageAsync<FormDefinition, AqFormSummary>(
+            return NotFound<AqEventFormCatalogue>();
+        var page = await PageAsync<FormDefinition, AqFormSummary>(
             form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
                 (archived ? form.Status == FormStatus.Archived &&
                     ((canManageProjectForms && form.ProjectId == project.Id) ||
@@ -205,6 +205,19 @@ public sealed partial class AqSurveyManagementService
                 LifecycleRevision = (canManageProjectForms && form.ProjectId == project.Id) ||
                     (canManageGroupForms && form.GroupId == project.GroupId) ? FormLifecycleRevision(form) : null,
             }, cancellationToken, archived ? "event-archived-forms" : "");
+        if (!page.IsSuccess)
+            return Failure<AqEventFormCatalogue>(page.ErrorDetail!);
+
+        List<AqFormOwnerRequest> owners = [];
+        if (!archived)
+        {
+            if (canManageProjectForms)
+                owners.Add(new("project", project.Id));
+            if (canManageGroupForms && project.GroupId is { } createGroupId)
+                owners.Add(new("group", createGroupId));
+        }
+        var catalogue = page.Value!;
+        return Success(new AqEventFormCatalogue(catalogue.Items, catalogue.NextCursor, owners));
     }
 
     public Task<Result<AqFormSummary>> UpdateWorkspaceSurveyMetadataAsync(
