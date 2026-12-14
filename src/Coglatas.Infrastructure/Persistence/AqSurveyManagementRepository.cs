@@ -120,7 +120,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
     public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> ReadWorkspaceFormLastEditsAsync(
         Guid[] formIds, CancellationToken cancellationToken) =>
         await WorkspaceFormEditAuditRows()
-            .Where(edit => edit.EntityId != null && formIds.Contains(edit.EntityId.Value))
+            .Where(edit => edit.EntityId != null && Enumerable.Contains(formIds, edit.EntityId.Value))
             .GroupBy(edit => edit.EntityId!.Value)
             .Select(group => new { FormId = group.Key, LastEdit = group.Max(edit => edit.CreatedAt) })
             .ToDictionaryAsync(row => row.FormId, row => row.LastEdit, cancellationToken);
@@ -135,7 +135,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var codes = Rows<SurveyPublicCode>().Where(code => code.RevokedAtUtc == null);
-        var rows = await Rows<WorkspaceSurveyPublication>().Where(row => formIds.Contains(row.FormDefinitionId))
+        var rows = await Rows<WorkspaceSurveyPublication>().Where(row => Enumerable.Contains(formIds, row.FormDefinitionId))
             .Select(row => new
             {
                 Publication = row,
@@ -150,7 +150,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         Guid workspaceId, Guid[] formIds, CancellationToken cancellationToken)
     {
         var scopedForms = Rows<FormDefinition>().Where(form => form.WorkspaceId == workspaceId &&
-            form.DeletedAt == null && formIds.Contains(form.Id));
+            form.DeletedAt == null && Enumerable.Contains(formIds, form.Id));
         var publications = Rows<WorkspaceSurveyPublication>().Where(publication =>
             scopedForms.Any(form => form.Id == publication.FormDefinitionId));
         var submitted = Rows<FormSubmission>().Where(submission => submission.Status == FormSubmissionStatus.Submitted);
