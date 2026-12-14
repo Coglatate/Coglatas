@@ -27,7 +27,7 @@ export function parseAqDescription(source: string): readonly DescriptionBlock[] 
     const marker = /^\s*(`{3,}|~{3,})/u.exec(line)?.[1];
     if (fence || marker) {
       if (!fence) fence = marker;
-      else if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+      else if (marker && marker.startsWith(fence.charAt(0)) && marker.length >= fence.length) fence = undefined;
       if (kind !== 'paragraph') flush();
       kind = 'paragraph';
       lines.push([{ kind: 'text', text: line }]);

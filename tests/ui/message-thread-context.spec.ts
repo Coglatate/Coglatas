@@ -441,7 +441,7 @@ test.describe('Student council Approved Dark channel and thread diagnostics', ()
       await installThreadApi(page, channelId, 'WorkspaceChannel');
       const posts: string[] = [];
       page.on('request', (request) => {
-        if (request.method() === 'POST' && /\/messages$/.test(new URL(request.url()).pathname)) {
+        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) {
           posts.push(request.url());
         }
       });
@@ -500,7 +500,7 @@ test.describe('Student council Approved Dark DM diagnostics', () => {
       await installThreadApi(page);
       const posts: string[] = [];
       page.on('request', (request) => {
-        if (request.method() === 'POST' && /\/messages$/.test(new URL(request.url()).pathname)) posts.push(request.url());
+        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) posts.push(request.url());
       });
       await page.goto(`/app/dm/${conversationId}`);
       await expect(page.getByTestId('dm-conversation-surface')).toBeVisible();

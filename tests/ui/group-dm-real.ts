@@ -285,7 +285,7 @@ export async function exerciseGroupDm(manager: Page, fixture: Fixture) {
     await expect(recipient.getByTestId('group-members-panel')).toHaveCount(0);
     await expect(recipient.getByTestId('message-draft')).toHaveCount(0);
     expect(pageErrors).toEqual([]);
-    expect(consoleErrors.filter(message => !/^Failed to load resource: the server responded with a status of 400/.test(message))).toEqual([]);
+    expect(consoleErrors.filter(message => !message.startsWith('Failed to load resource: the server responded with a status of 400'))).toEqual([]);
     expect(failedResponses.every(response => response.expectedRemovalDenial), 'only the precise current-removal GET denials are expected').toBe(true);
     expect(consoleErrors.length, '400 console noise is bounded by observed expected denial responses')
       .toBeLessThanOrEqual(failedResponses.filter(response => response.expectedRemovalDenial).length);

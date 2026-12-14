@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "status": "NOTICE_INVENTORY_AND_NATIVE_LINT_VERIFIED_TARGETED_REPAIR_HOSTED_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "5f04e198a506f2b9aa063de68dc1a2bc3770efab",
+  "treeSha": "e7546cf38068d48b39790a269ce7dfb226027d50",
+  "mainSha": "d7a6f4fe83de9d4585b1456d17a5ea93c365dd11",
+  "noticeInventory": {
+    "runId": 49221767771,
+    "attempt": 1,
+    "jobId": 151424785020,
+    "artifactId": 16721780136,
+    "archiveSha256": "b4a11b29693b380a2bb8980aee9f9aee86ad929b68e8886943ecad46cefa5e75",
+    "archiveDigestRecomputed": true,
+    "lockBlobSha1": "e9e5469b1c53efa7fa24a8a2a2b1f157fcc66cfe",
+    "packages": [
+      {
+        "name": "svg-tags",
+        "version": "1.0.0",
+        "declaredLegacyLicense": "MIT",
+        "sourceNoticeMatched": true,
+        "noticeSha256": "4fa26a349d96c6bf268296011d84a70d18a1e85dfbef9a3c3f785c97e28d1f5d"
+      },
+      {
+        "name": "jschardet",
+        "version": "3.1.4",
+        "declaredLicense": "LGPL-2.1+",
+        "sourceNoticeMatched": true,
+        "noticeSha256": "9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9"
+      }
+    ],
+    "receiptInspection": "ZIP digest, source SHA, tree SHA, run, attempt and reported source-notice matches checked. Upstream tarball bytes were not independently downloaded again.",
+    "licenseApproval": "NOT_EVALUATED",
+    "installed": false,
+    "executed": false
+  },
+  "lint": {
+    "candidate": {
+      "runId": 49221768012,
+      "artifactId": 16720867719,
+      "archiveSha256": "4373f9cda195911752dc4d343c121a3498d6e629447bdeb8d1ad0b3a4515dfc2",
+      "eslint": 97635,
+      "stylelint": 3026,
+      "overCeilingRules": 132
+    },
+    "main": {
+      "runId": 49221767771,
+      "artifactId": 16720807455,
+      "archiveSha256": "d06ba7b37bcbb59663c1bc17c619a85b5210566c909a409ba575538535b4be02",
+      "eslint": 97744,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "archiveDigestsRecomputed": true,
+    "nativeRuleCountsRecomputed": true,
+    "increasedRules": 0,
+    "sharedRuleBaselineMismatches": 0,
+    "absoluteStatus": "FAIL"
+  },
+  "repairs": {
+    "status": "HOSTED_PENDING",
+    "targetRules": [
+      "@typescript-eslint/prefer-string-starts-ends-with",
+      "@typescript-eslint/no-unnecessary-template-expression"
+    ],
+    "targetDiagnostics": 6,
+    "paths": [
+      "frontend/src/app/features/aq/aq-description.ts",
+      "tests/ui/workspace-channel-directory-real.ts",
+      "tests/ui/message-thread-context.spec.ts",
+      "tests/ui/group-dm-real.ts"
+    ],
+    "localExpressionEquivalence": {
+      "runtime": "Node.js v22.16.0",
+      "assertionsPassed": 412,
+      "scope": "Finite string-domain checks only, not repository lint or product/browser execution."
+    }
+  },
+  "constraints": {
+    "releaseAdmission": "RELEASE_NO_GO",
+    "thresholdsChanged": false,
+    "pythonProductCoverageTarget": false,
+    "mainWrite": false,
+    "licenseApproval": "NOT_EVALUATED"
+  }
+}

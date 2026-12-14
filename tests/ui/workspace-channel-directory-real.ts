@@ -180,10 +180,8 @@ export async function exerciseNamedWorkspaceChannel(
   return { channelId: String(channelId), name, persisted: true };
 }
 
-// Match default UTF-16 code-unit ordering, including native string coercion.
+// Both call sites supply strings; preserve default UTF-16 code-unit ordering.
 function compareCodeUnits(left: string, right: string): number {
-  const leftString = `${left}`;
-  const rightString = `${right}`;
-  if (leftString === rightString) return 0;
-  return leftString < rightString ? -1 : 1;
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
 }
