@@ -346,6 +346,10 @@ export class AqPublicSurvey {
     const survey = this.survey();
     if (!survey || survey.receptionState !== 'open' || this.marked() ||
         (this.state() !== 'ready' && this.state() !== 'rejected')) return;
+    if (this.readMarker(survey.localMarkerKey)) {
+      this.markCurrentResponseAsDuplicate();
+      return;
+    }
 
     const values = this.answers();
     const nextPage = this.nextPage();
@@ -448,7 +452,7 @@ export class AqPublicSurvey {
             return;
           }
           if (this.marked()) {
-            this.state.set('ready');
+            this.markCurrentResponseAsDuplicate();
             return;
           }
           this.startAttempt(body);
@@ -605,6 +609,15 @@ export class AqPublicSurvey {
     } catch {
       return false;
     }
+  }
+
+  private markCurrentResponseAsDuplicate(): void {
+    this.answers.set(new Map());
+    this.setDisplayName('');
+    this.consent.set(false);
+    this.formChanged.set(false);
+    this.marked.set(true);
+    this.showOutcome('ready');
   }
 
   private writeMarker(key: string): void {

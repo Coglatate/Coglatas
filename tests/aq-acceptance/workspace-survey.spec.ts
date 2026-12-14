@@ -336,6 +336,7 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
   const url = new URL(`/app/aq/surveys/${entryRef}`, page.url());
   const submissionPath = `/api/v1/public/surveys/${entryRef}/submissions`;
   const long = await browser.newPage({ locale: 'ja-JP' });
+  const duplicate = await long.context().newPage();
   const changed = await browser.newPage({ locale: 'ja-JP' });
   const next = (guest: Page) => guest.getByRole('button', { name: '次のページ', exact: true }).click();
   const previous = (guest: Page) => guest.getByRole('button', { name: '前のページ', exact: true }).click();
@@ -361,7 +362,24 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
     await required.fill('Details on the active branch');
     await next(long);
     await long.getByRole('textbox', { name: 'Final note', exact: true }).fill('Completed long route');
+
+    checkpoint('prepare-same-browser-tab');
+    await duplicate.goto(url.href, { waitUntil: 'domcontentloaded' });
+    await duplicate.getByRole('radio', { name: 'Short route', exact: true }).check();
+    await next(duplicate);
+    await duplicate.getByRole('textbox', { name: 'Final note', exact: true }).fill('Duplicate browser response');
     await submit(long, ['path', 'detail', 'final']);
+    await expect(long.getByText('視聴者向けフォームの回答を受け付けました', { exact: false })).toBeVisible();
+
+    checkpoint('suppress-duplicate-from-open-tab');
+    const duplicateSubmissions: string[] = [];
+    duplicate.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === submissionPath)
+        duplicateSubmissions.push(request.url());
+    });
+    await duplicate.getByRole('button', { name: '送信', exact: true }).click();
+    await expect(duplicate.getByText('このブラウザーでは、このアンケートの回答を送信済みです。', { exact: true })).toBeFocused();
+    expect(duplicateSubmissions).toEqual([]);
 
     checkpoint('change-path-and-complete-short-branch');
     await changed.goto(url.href, { waitUntil: 'domcontentloaded' });

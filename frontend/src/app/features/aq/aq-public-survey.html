@@ -93,7 +93,7 @@
         <p role="alert">{{ copy.surveyError }}</p>
         <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
       } @else if (marked()) {
-        <p role="status">{{ copy.alreadyAccepted }}</p>
+        <p #outcome tabindex="-1" role="status">{{ copy.alreadyAccepted }}</p>
       } @else {
         @if (form.fields.length && !branching()) {
           <div class="aq-progress">

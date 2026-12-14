@@ -93,7 +93,8 @@ const suiteCheckpoints = Object.freeze({
     'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
     'save-metadata', 'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception',
-    'publish-branch-version', 'complete-long-branch', 'change-path-and-complete-short-branch',
+    'publish-branch-version', 'complete-long-branch', 'prepare-same-browser-tab', 'suppress-duplicate-from-open-tab',
+    'change-path-and-complete-short-branch',
     'review-header-draft', 'publish-header', 'render-header', 'revoke-header',
   ],
   authoring: [
