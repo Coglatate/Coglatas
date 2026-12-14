@@ -84,13 +84,15 @@ export function parseAdmissionLinks(envelope: unknown, workspaceId: string):
   AdmissionManagerPage<AdmissionLinkRow, AdmissionLinkCursor> | null {
   return page<AdmissionLinkRow, AdmissionLinkCursor>(envelope, workspaceId, value => {
     const row = obj(value);
+    const rawRevokedAtUtc = row?.['revokedAtUtc'];
+    const revokedAtUtc = utc(rawRevokedAtUtc) ? rawRevokedAtUtc : null;
     if (!row || !admissionId(row['linkId']) || !utc(row['issuedAtUtc']) ||
         !utc(row['expiresAtUtc']) || Date.parse(row['expiresAtUtc']) <= Date.parse(row['issuedAtUtc']) ||
-        !(row['revokedAtUtc'] === null || utc(row['revokedAtUtc'])) ||
+        (rawRevokedAtUtc !== null && revokedAtUtc === null) ||
         !bounded(row['requestLimit'], 1, 500) ||
         !bounded(row['submittedRequestCount'], 0, row['requestLimit']) || !version(row['versionNo'])) return null;
     return { linkId: row['linkId'], issuedAtUtc: row['issuedAtUtc'], expiresAtUtc: row['expiresAtUtc'],
-      revokedAtUtc: row['revokedAtUtc'], requestLimit: row['requestLimit'],
+      revokedAtUtc, requestLimit: row['requestLimit'],
       submittedRequestCount: row['submittedRequestCount'], versionNo: row['versionNo'] };
   }, linkCursor, row => row.linkId,
   (cursor, last) => cursor.linkId === last.linkId && cursor.issuedAtUtc === last.issuedAtUtc);
