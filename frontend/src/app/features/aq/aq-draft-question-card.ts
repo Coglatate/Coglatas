@@ -16,7 +16,7 @@ export interface AqDraftMove {
   selector: 'app-aq-draft-question-card',
   imports: [AqCommonQuestionRow, CdkDrag, CdkDragHandle, CdkDropList, LucideArrowDown, LucideArrowUp, LucideCopy, LucideGripVertical, LucideTrash2],
   templateUrl: './aq-draft-question-card.html',
-  styleUrls: ['./aq-page.css', './aq-draft-card.css'],
+  styleUrls: ['./aq-page.css', './aq-draft-card.css', './aq-draft-question-card.css'],
 })
 export class AqDraftQuestionCard {
   readonly field = input.required<SurveyField>();
