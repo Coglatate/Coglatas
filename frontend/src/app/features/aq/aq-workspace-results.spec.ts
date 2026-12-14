@@ -85,6 +85,63 @@ describe('Workspace Survey results workspaces', () => {
     expect(root.textContent).not.toContain('Original option');
   });
 
+  it('retries an older version page without losing the selected version or keyboard focus', () => {
+    const pending = new Subject();
+    const initial = { id: 'old', versionNo: 1 };
+    const versions = vi.fn().mockReturnValueOnce(of({ items: [initial], nextCursor: 'version-page' }))
+      .mockReturnValueOnce(pending)
+      .mockReturnValueOnce(of({ items: [initial, { id: 'older', versionNo: 0 }], nextCursor: 'version-page' }));
+    const read = vi.fn((path: string, params?: { cursor?: string }) => {
+      if (path.endsWith('/versions')) return versions(params);
+      if (path.endsWith('/versions/old')) return of({ fields: [] });
+      return of({ items: [entry], total: 1, matchingTotal: 1 });
+    });
+    const { fixture, root, button } = render('responses', read);
+    const picker = root.querySelector('select')!;
+    picker.value = 'old';
+    picker.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const more = button('Load more versions');
+    more.focus();
+    more.click();
+    fixture.detectChanges();
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    more.click();
+    expect(versions).toHaveBeenCalledTimes(2);
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    fixture.detectChanges();
+    expect(root.ownerDocument.activeElement).toBe(more);
+    expect(picker.value).toBe('old');
+    expect(more.textContent?.trim()).toBe('Try again');
+    more.click();
+    fixture.detectChanges();
+    expect(versions).toHaveBeenLastCalledWith({ cursor: 'version-page' });
+    expect(Array.from(picker.options, option => option.value)).toEqual(['', 'old', 'older']);
+    expect(picker.value).toBe('old');
+    expect(root.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('clears selected Workspace results when paging versions is denied', () => {
+    const initial = { id: 'old', versionNo: 1 };
+    const read = vi.fn((path: string, params?: { cursor?: string }) => {
+      if (path.endsWith('/versions')) return params?.cursor
+        ? throwError(() => new HttpErrorResponse({ status: 403 }))
+        : of({ items: [initial], nextCursor: 'version-page' });
+      return of({ items: [entry], total: 1, matchingTotal: 1 });
+    });
+    const { fixture, root, button } = render('responses', read);
+    expect(root.querySelector('.entries')).not.toBeNull();
+    button('Load more versions').click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('select')[0].options).toHaveLength(1);
+    expect(root.querySelector('.entries')).toBeNull();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('Results are unavailable.');
+    button('Try again').click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(rootPath + 'response-catalogue', { pageSize: '25' });
+    expect(root.querySelector('.entries')).not.toBeNull();
+  });
+
   it('keeps focus on the results heading when a failed page is retried', () => {
     const retryPage = new Subject();
     const pages = vi.fn().mockReturnValueOnce(of({
