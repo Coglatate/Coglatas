@@ -321,6 +321,19 @@ export class AuthSessionFacade {
       );
     });
   }
+  /**
+   * Capture a non-secret, conservative client request boundary. A same-user
+   * login, logout or any replacement session/tenant snapshot invalidates it.
+   * The server still owns actual session and membership authority.
+   */
+  captureCurrentRequestGuard(): () => boolean {
+    const boundary = this.sessionBoundary;
+    const snapshot = this.sessionState();
+    return () => boundary === this.sessionBoundary && snapshot === this.sessionState() &&
+      snapshot.isAuthenticated && snapshot.currentTenant?.isAvailable === true &&
+      !snapshot.currentTenant.isPlatformScope;
+  }
+
   csrfCacheKey(): string {
     const tenant = this.sessionState().currentTenant;
     return tenant?.tenantId ?? tenant?.tenantSlug ?? 'tenant-unresolved';
