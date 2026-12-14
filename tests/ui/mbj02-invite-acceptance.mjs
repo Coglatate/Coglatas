@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { request } from '@playwright/test';
 
@@ -105,6 +106,19 @@ try {
     const currentUser = await readJson(me, 'accepted session current-user response');
     requireEqual(currentUser.userId, inviteeUserId, 'accepted session user id');
     requireEqual(currentUser.email, inviteeEmail, 'accepted session email');
+
+    const memberCsrf = await getCsrf(invited, 'bulk-member-denial-csrf');
+    const memberBulk = await invited.post('/api/admin/invites/bulk', {
+      data: {
+        workspaceId,
+        emails: [`mbj02-bulk-denied-${randomUUID()}@example.test`],
+        role: workspaceRoleMember,
+        expiresAt: null
+      },
+      headers: { [memberCsrf.headerName]: memberCsrf.token }
+    });
+    record('bulk-member-denied', 'POST', '/api/admin/invites/bulk', memberBulk.status());
+    requireStatus(memberBulk, 403, 'ordinary member bulk creation denial');
 
     evidence.accepted = {
       inviteId: acceptedInviteId,
@@ -283,6 +297,8 @@ try {
     await crossTenantAnonymous.dispose();
   }
 
+  await verifyBulkInvites(admin, createCsrf, workspaceId);
+
   evidence.administratorUserId = adminUserId;
   evidence.crossTenantWorkspaceId = crossTenantWorkspaceId;
 
@@ -315,6 +331,93 @@ async function getCsrf(api, name) {
     token: requiredString(body, 'token', `${name} response`),
     headerName: requiredString(body, 'headerName', `${name} response`)
   };
+}
+
+async function verifyBulkInvites(api, csrf, workspaceId) {
+  const firstEmail = `mbj02-bulk-${randomUUID()}@example.test`;
+  const secondEmail = `mbj02-bulk-${randomUUID()}@example.test`;
+  const invalidBatchEmail = `mbj02-bulk-invalid-${randomUUID()}@example.test`;
+  const headers = { [csrf.headerName]: csrf.token };
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const bulkData = { workspaceId, role: workspaceRoleMember, expiresAt };
+
+  const invalid = await api.post('/api/admin/invites/bulk', {
+    data: { ...bulkData, emails: [invalidBatchEmail, 'not-an-email'] }, headers
+  });
+  record('bulk-invalid-batch-rejected', 'POST', '/api/admin/invites/bulk', invalid.status());
+  requireStatus(invalid, 400, 'invalid bulk batch');
+
+  const response = await api.post('/api/admin/invites/bulk', {
+    data: { ...bulkData, emails: [firstEmail, secondEmail, firstEmail.toUpperCase()] }, headers
+  });
+  record('bulk-create', 'POST', '/api/admin/invites/bulk', response.status(), '[invite tokens redacted]');
+  requireStatus(response, 200, 'bulk invitation creation');
+  const created = await readJson(response, 'bulk creation response');
+  requireArray(created, 'bulk creation response');
+  requireEqual(created.length, 2, 'bulk distinct invite count');
+
+  const first = created.find((invite) => invite?.email === firstEmail);
+  const second = created.find((invite) => invite?.email === secondEmail);
+  if (!first || !second) {
+    throw new Error('Bulk response did not preserve recipient identity.');
+  }
+  const firstId = requiredString(first, 'id', 'first bulk invite');
+  const secondId = requiredString(second, 'id', 'second bulk invite');
+  const firstToken = extractInviteToken(first, 'first bulk invite');
+  const secondToken = extractInviteToken(second, 'second bulk invite');
+  if (firstId === secondId || firstToken === secondToken) {
+    throw new Error('Bulk response did not issue distinct invite identities and credentials.');
+  }
+  for (const invite of [first, second]) {
+    requireEqual(invite.workspaceId, workspaceId, 'bulk Workspace');
+    requireEqual(invite.role, 'Member', 'bulk role');
+    requireEqual(Date.parse(invite.expiresAt), Date.parse(expiresAt), 'bulk expiration');
+  }
+
+  const list = await api.get('/api/admin/invites?page=1&pageSize=100');
+  record('bulk-list-no-credentials', 'GET', '/api/admin/invites', list.status());
+  requireStatus(list, 200, 'bulk invitation list');
+  const page = await readJson(list, 'bulk invitation list');
+  requireArray(page.items, 'bulk invitation list items');
+  const listedIds = new Set(page.items.map((invite) => invite?.id));
+  if (!listedIds.has(firstId) || !listedIds.has(secondId)) {
+    throw new Error('Bulk invitations were not present in the isolated invitation list.');
+  }
+  if (page.items.some((invite) => invite?.email === invalidBatchEmail)) {
+    throw new Error('Rejected bulk batch left a partial invitation.');
+  }
+  if (page.items.some((invite) => invite?.inviteToken || invite?.inviteUrl)) {
+    throw new Error('Invitation listing unexpectedly exposed a creation credential.');
+  }
+
+  const anonymous = await newApiContext();
+  try {
+    for (const [token, email] of [[firstToken, firstEmail], [secondToken, secondEmail]]) {
+      const validation = await anonymous.get(`/api/invites/validate?token=${encodeURIComponent(token)}`);
+      record('bulk-recipient-validate', 'GET', '/api/invites/validate?token=[redacted]', validation.status());
+      requireStatus(validation, 200, 'bulk recipient validation');
+      const body = await readJson(validation, 'bulk recipient validation');
+      if (body.valid !== true || body.email !== email || body.role !== 'Member') {
+        throw new Error('Bulk validation did not preserve the correct recipient and role.');
+      }
+    }
+
+    const revoke = await api.post(`/api/admin/invites/${firstId}/revoke`, { headers });
+    record('bulk-first-revoke', 'POST', '/api/admin/invites/{id}/revoke', revoke.status());
+    requireStatus(revoke, 200, 'bulk first invite revoke');
+    const denied = await anonymous.get(`/api/invites/validate?token=${encodeURIComponent(firstToken)}`);
+    record('bulk-revoked-validation-denied', 'GET', '/api/invites/validate?token=[redacted]', denied.status());
+    requireStatus(denied, 404, 'revoked bulk invite validation');
+    const retained = await anonymous.get(`/api/invites/validate?token=${encodeURIComponent(secondToken)}`);
+    record('bulk-other-invite-retained', 'GET', '/api/invites/validate?token=[redacted]', retained.status());
+    requireStatus(retained, 200, 'other bulk invite remains valid');
+  } finally {
+    await anonymous.dispose();
+  }
+
+  const cleanup = await api.post(`/api/admin/invites/${secondId}/revoke`, { headers });
+  record('bulk-second-revoke', 'POST', '/api/admin/invites/{id}/revoke', cleanup.status());
+  requireStatus(cleanup, 200, 'bulk second invite cleanup');
 }
 
 async function createInvite(api, csrf, data, stepName) {
