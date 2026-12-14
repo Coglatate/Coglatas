@@ -57,6 +57,8 @@ public sealed class AqCsrfResponseContractTests
         var presence = $"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms";
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/{Guid.NewGuid():D}/editor-presence");
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/malformed-resource-id/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{presence}/{Guid.NewGuid():D}/lifecycle");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{presence}/malformed-resource-id/lifecycle");
 
         using var unrelated = await client.PostAsync("/api/v1/core/forms/unmarked-probe", content: null);
         Assert.Equal(HttpStatusCode.Forbidden, unrelated.StatusCode);

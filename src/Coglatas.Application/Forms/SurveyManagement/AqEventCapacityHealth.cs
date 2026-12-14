@@ -11,8 +11,10 @@ public sealed record AqEventCapacityCounters(bool IsTarget, long ScopeCount, lon
 public sealed record AqCapacityHealth(long ScopeCount, long UnreconciledCount, long ExhaustedCount);
 
 public sealed record AqEventCapacityHealth(bool Archived, string? CumulativeAcceptedCount, bool? CapacityTotalsAgree,
-    AqCapacityHealth Campaigns, AqCapacityHealth Targets,
+    AqCapacityHealth Campaigns, AqCapacityHealth Targets, AqEventAssignmentCounts Assignments,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqEventFeedbackCounts? Feedback = null);
+
+public sealed record AqEventAssignmentCounts(long Presentations, long WithoutPresenter, long WithoutReviewer, long PendingRoster);
 
 public sealed record AqEventFeedbackCounts(string Responses, string RespondingPresentations, bool Partial);
 public sealed record AqEventFeedbackCountSnapshot(long Responses, long RespondingPresentations, bool Partial);
@@ -31,6 +33,7 @@ public sealed partial class AqSurveyManagementService
         var feedback = await HasAsync(scope.Value.Actor, workspaceId, readManagedFeedback, token)
             ? await store.ReadEventFeedbackCountsAsync(eventId, scope.Value.Project.Id, token)
             : null;
+        var assignments = await store.ReadEventAssignmentCountsAsync(eventId, scope.Value.Project.Id, workspaceId, token);
         var current = await RequireEventAsync(eventId, Manage, token, includeArchived: true);
         if (!current.IsSuccess)
             return Failure<AqEventCapacityHealth>(current.ErrorDetail!);
@@ -47,7 +50,7 @@ public sealed partial class AqSurveyManagementService
         bool? totalsAgree = accepted is null || targets is { UnreconciledCount: > 0 }
             ? null : campaignAccepted == (targets?.AcceptedCount ?? 0);
         return Success(new AqEventCapacityHealth(current.Value.Event.Status == EventStatus.Archived,
-            accepted, totalsAgree, ToHealth(campaigns), ToHealth(targets),
+            accepted, totalsAgree, ToHealth(campaigns), ToHealth(targets), assignments,
             feedback is not null && await HasAsync(current.Value.Actor, workspaceId, readManagedFeedback, token)
                 ? new AqEventFeedbackCounts(feedback.Responses.ToString(CultureInfo.InvariantCulture),
                     feedback.RespondingPresentations.ToString(CultureInfo.InvariantCulture), feedback.Partial)

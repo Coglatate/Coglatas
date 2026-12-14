@@ -16,6 +16,7 @@ interface EventCapacity {
   capacityTotalsAgree: boolean | null;
   campaigns: CapacityScope;
   targets: CapacityScope;
+  assignments?: { presentations: number; withoutPresenter: number; withoutReviewer: number; pendingRoster: number };
   feedback?: { responses: string; respondingPresentations: string; partial: boolean };
 }
 
@@ -32,6 +33,9 @@ const copy = {
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
     loadingSummary: 'Loading the presentation summary…', summaryUnavailable: 'The presentation summary is unavailable.', retrySummary: 'Retry presentation summary',
     eventResponses: 'Current Event responses', respondingPresentations: 'Presentations with responses',
+    assignments: 'Presentation assignments', presentationTotal: 'Event presentations',
+    withoutPresenter: 'Without an active presenter', withoutReviewer: 'Without an active reviewer',
+    pendingRoster: 'With a pending roster assignment',
     partialFeedback: 'Results access is stopped for part or all of this Event. These totals cover available results.',
     responses: 'Responses', noQuestions: 'No question summaries are available.', feedback: 'Open presentation feedback',
   },
@@ -47,6 +51,9 @@ const copy = {
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',
     loadingSummary: '発表の集計を読み込んでいます…', summaryUnavailable: '発表の集計を取得できません。', retrySummary: '発表の集計を再読み込み',
     eventResponses: '現在のイベント回答数', respondingPresentations: '回答がある発表数',
+    assignments: '発表の担当者割り当て', presentationTotal: 'イベントの発表数',
+    withoutPresenter: '有効な発表者が未割り当て', withoutReviewer: '有効なレビュアーが未割り当て',
+    pendingRoster: '名簿からの割り当てが保留中',
     partialFeedback: '一部またはすべての結果の閲覧が停止されています。表示中の件数は閲覧可能な結果を集計しています。',
     responses: '回答数', noQuestions: '設問ごとの集計はありません。', feedback: '発表のフィードバックを開く',
   },

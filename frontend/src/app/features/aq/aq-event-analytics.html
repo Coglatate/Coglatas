@@ -53,6 +53,17 @@
       }
     </section>
   }
+  @if (capacity()?.assignments; as assignments) {
+    <section class="aq-panel aq-analytics-capacity" aria-labelledby="aq-event-assignments-title">
+      <h2 id="aq-event-assignments-title">{{ labels().assignments }}</h2>
+      <dl>
+        <div><dt>{{ labels().presentationTotal }}</dt><dd>{{ assignments.presentations }}</dd></div>
+        <div><dt>{{ labels().withoutPresenter }}</dt><dd>{{ assignments.withoutPresenter }}</dd></div>
+        <div><dt>{{ labels().withoutReviewer }}</dt><dd>{{ assignments.withoutReviewer }}</dd></div>
+        <div><dt>{{ labels().pendingRoster }}</dt><dd>{{ assignments.pendingRoster }}</dd></div>
+      </dl>
+    </section>
+  }
   @if (presentations().length || cursor()) {
     <div class="aq-panel aq-analytics-filter">
       @if (presentations().length) {

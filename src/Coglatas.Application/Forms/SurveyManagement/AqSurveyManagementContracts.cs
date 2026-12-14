@@ -51,6 +51,7 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlySet<Guid>> ReadSchemasWithQuestionsAsync(Guid[] schemaIds, CancellationToken cancellationToken);
     Task<IReadOnlyList<AqEventCapacityCounters>> ReadEventCapacityAsync(Guid eventId, CancellationToken cancellationToken);
     Task<AqEventFeedbackCountSnapshot> ReadEventFeedbackCountsAsync(Guid eventId, Guid projectId, CancellationToken cancellationToken);
+    Task<AqEventAssignmentCounts> ReadEventAssignmentCountsAsync(Guid eventId, Guid projectId, Guid workspaceId, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);

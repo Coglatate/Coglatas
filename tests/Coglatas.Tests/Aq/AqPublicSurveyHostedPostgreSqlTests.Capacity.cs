@@ -71,6 +71,14 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var campaignPath = $"/api/v1/core/survey-campaigns/{campaign.Id:D}";
             var targetPath = $"/api/v1/core/survey-targets/{first.TargetId:D}";
             var healthPath = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
+            var member = await db.Set<WorkspaceMember>().SingleAsync(row =>
+                row.WorkspaceId == project.WorkspaceId && row.UserId == host.Recipient.Id);
+            var presented = await db.Set<Presentation>().SingleAsync(row => row.Id == first.PresentationId);
+            var pending = await db.Set<Presentation>().SingleAsync(row => row.Id == second.PresentationId);
+            db.Add(PresentationParticipant.Assign(presented, project, member, PresentationParticipantRole.Presenter));
+            db.Add(PresentationParticipant.Assign(pending, project, member, PresentationParticipantRole.Reviewer));
+            db.Add(PresentationParticipant.PendingPresenter(pending, "synthetic-pending"));
+            await db.SaveChangesAsync();
             using (var unscoped = await host.Client.GetAsync(targetPath))
                 Assert.Equal(HttpStatusCode.NotFound, unscoped.StatusCode);
             using (var unscoped = await host.Client.GetAsync(healthPath))
@@ -79,7 +87,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var health = await GetDataAsync(host.Client, healthPath))
             {
                 var rollup = health.RootElement.GetProperty("data");
-                Assert.Equal(["archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets"],
+                Assert.Equal(["archived", "assignments", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets"],
                     rollup.EnumerateObject().Select(property => property.Name).Order());
                 Assert.False(rollup.GetProperty("archived").GetBoolean());
                 Assert.Equal("2", rollup.GetProperty("cumulativeAcceptedCount").GetString());
@@ -89,6 +97,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 var typedHealth = Assert.IsType<AqEventCapacityHealth>(
                     rollup.Deserialize<AqEventCapacityHealth>(JsonSerializerOptions.Web));
                 Assert.False(typedHealth.Archived);
+                Assert.Equal(new AqEventAssignmentCounts(2, 1, 1, 1), typedHealth.Assignments);
                 Assert.Equal("2", typedHealth.CumulativeAcceptedCount);
                 Assert.True(typedHealth.CapacityTotalsAgree);
                 Assert.Equal(1L, typedHealth.Campaigns.ScopeCount);
@@ -99,6 +108,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal((firstTarget.AcceptedResponseCount >= 2 ? 1L : 0L) +
                     (secondTarget.AcceptedResponseCount >= 2 ? 1L : 0L), typedHealth.Targets.ExhaustedCount);
                 Assert.DoesNotContain(first.TargetId.ToString(), rollup.GetRawText(), StringComparison.Ordinal);
+            }
+            await host.SuspendRecipientTenantMembershipAsync();
+            using (var healthAfterSuspension = await GetDataAsync(host.Client, healthPath))
+            {
+                Assert.Equal(new AqEventAssignmentCounts(2, 2, 2, 1), healthAfterSuspension.RootElement.GetProperty("data")
+                    .GetProperty("assignments").Deserialize<AqEventAssignmentCounts>(JsonSerializerOptions.Web));
             }
             db.Add(new CapabilityGrant
             {
