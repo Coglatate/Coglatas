@@ -15,7 +15,8 @@ type HistoryKind = 'created' | 'edited' | 'archived' | 'restored' | 'published' 
   'feedback-access-invited' | 'feedback-access-approved' | 'feedback-access-accepted' |
   'feedback-access-declined' | 'feedback-access-revoked' | 'feedback-access-expired' |
   'feedback-access-eligibility-ended' | 'feedback-report-opened' | 'feedback-report-disposed' |
-  'feedback-report-follow-up-created' | 'feedback-visibility-changed' | 'feedback-submission-voided';
+  'feedback-report-follow-up-created' | 'feedback-visibility-changed' | 'feedback-submission-voided' |
+  'feedback-export-requested' | 'feedback-export-grant-issued' | 'feedback-export-delivery-authorized' | 'feedback-export-cancelled';
 interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string; targetRef?: string }
 interface HistoryPage { items: HistoryEntry[]; nextCursor?: string }
 
@@ -46,6 +47,8 @@ const copy = {
       'feedback-report-opened': 'Feedback report opened', 'feedback-report-disposed': 'Feedback report closed',
       'feedback-report-follow-up-created': 'Feedback report follow-up created',
       'feedback-visibility-changed': 'Feedback answer visibility changed', 'feedback-submission-voided': 'Feedback submission voided',
+      'feedback-export-requested': 'Feedback export requested', 'feedback-export-grant-issued': 'Feedback export grant issued',
+      'feedback-export-delivery-authorized': 'Feedback export delivery authorized', 'feedback-export-cancelled': 'Feedback export canceled',
     },
     archived: 'Event archived.', restored: 'Event restored as a draft.',
     failed: 'The Event lifecycle could not be changed. Review the refreshed state and try again.',
@@ -75,6 +78,8 @@ const copy = {
       'feedback-report-opened': 'フィードバックの報告を受理', 'feedback-report-disposed': 'フィードバックの報告を終了',
       'feedback-report-follow-up-created': 'フィードバック報告の対応タスクを作成',
       'feedback-visibility-changed': 'フィードバック回答の表示状態を変更', 'feedback-submission-voided': 'フィードバックの回答を無効化',
+      'feedback-export-requested': 'フィードバックの書き出しを申請', 'feedback-export-grant-issued': 'フィードバックの書き出し権限を発行',
+      'feedback-export-delivery-authorized': 'フィードバックの書き出しデータの提供を承認', 'feedback-export-cancelled': 'フィードバックの書き出しをキャンセル',
     },
     archived: 'イベントをアーカイブしました。', restored: 'イベントを下書きとして復元しました。',
     failed: 'イベントの状態を変更できませんでした。更新後の状態を確認して再試行してください。',
