@@ -47,8 +47,9 @@ public sealed class PresentationFeedbackController(SurveyFeedbackService feedbac
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackSummary>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status400BadRequest, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
-    public async Task<IActionResult> GetSummary(Guid id, string? fieldKey, string? versionRef, CancellationToken cancellationToken) =>
-        ToResponse(await feedback.SummaryAsync(id, fieldKey, QueryFilter(versionRef, nameof(versionRef)), cancellationToken));
+    public async Task<IActionResult> GetSummary(Guid id, string? fieldKey, string? versionRef, CancellationToken cancellationToken,
+        bool includeVersions = false) =>
+        ToResponse(await feedback.SummaryAsync(id, fieldKey, QueryFilter(versionRef, nameof(versionRef)), cancellationToken, includeVersions));
 
     [HttpGet("presentations/{id:guid}/feedback")]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackPage<FeedbackRow>>>(StatusCodes.Status200OK, "application/json")]

@@ -204,10 +204,11 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
     }
 
     public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        string? versionRef, CancellationToken cancellationToken)
+        string? versionRef, CancellationToken cancellationToken, bool includeVersions = false)
     {
         var submissions = Submissions(tenantId, presentationId, versionRef);
-        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, fieldKey), cancellationToken);
+        var versionSource = includeVersions ? Submissions(tenantId, presentationId, null) : null;
+        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, fieldKey), versionSource, tenantId, cancellationToken);
     }
 
     public async Task<WorkspaceSurveySummaryInput> ReadWorkspaceSummaryAsync(
@@ -241,7 +242,8 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
     }
 
     private async Task<FeedbackSummaryInput> ReadSummarySnapshotAsync(IQueryable<FormSubmission> submissions,
-        IQueryable<AnswerProjection> query, CancellationToken cancellationToken)
+        IQueryable<AnswerProjection> query, IQueryable<FormSubmission>? versionSource, Guid tenantId,
+        CancellationToken cancellationToken)
     {
         // The count and question cells must describe the same admitted responses
         // even if a guest submit, void or visibility decision commits mid-read.
@@ -252,10 +254,26 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         var values = snapshot is null
             ? (await query.ToListAsync(cancellationToken)).Select(ToValue).ToArray()
             : await ReadSummaryValuesAsync(query, cancellationToken);
+        var versions = versionSource is null ? null : await ReadSummaryVersionsAsync(versionSource, tenantId, cancellationToken);
         if (snapshot is not null)
             await snapshot.CommitAsync(cancellationToken);
 
-        return new FeedbackSummaryInput(total, values);
+        return new FeedbackSummaryInput(total, values, versions);
+    }
+
+    private async Task<FeedbackSummaryVersions> ReadSummaryVersionsAsync(IQueryable<FormSubmission> submissions,
+        Guid tenantId, CancellationToken cancellationToken)
+    {
+        const int limit = 100;
+        var versions = await dbContext.Set<PublishedSurveySchema>().AsNoTracking()
+            .Where(schema => schema.TenantId == tenantId && submissions.Any(submission =>
+                submission.SurveyTargetId == schema.SurveyTargetId && submission.PublishedSurveySchemaId == schema.Id))
+            .GroupBy(schema => schema.VersionRef)
+            .Select(group => new { VersionRef = group.Key, PublishedAtUtc = group.Max(schema => schema.PublishedAtUtc) })
+            .OrderByDescending(version => version.PublishedAtUtc).ThenBy(version => version.VersionRef)
+            .Take(limit + 1).Select(version => new FeedbackSummaryVersion(version.VersionRef, version.PublishedAtUtc))
+            .ToArrayAsync(cancellationToken);
+        return new FeedbackSummaryVersions(versions.Take(limit).ToArray(), versions.Length > limit);
     }
 
     private IQueryable<FormSubmission> WorkspaceSubmissions(Guid tenantId, Guid publicationId, Guid? versionId) =>

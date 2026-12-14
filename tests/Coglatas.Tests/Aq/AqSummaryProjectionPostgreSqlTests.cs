@@ -102,6 +102,7 @@ public sealed class AqSummaryProjectionPostgreSqlTests
 
             var input = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null, CancellationToken.None);
             Assert.Equal(3L, input.Count);
+            Assert.Null(input.PublicationVersions);
             Assert.Equal(24, input.Values.Count);
             // Replay the actual provider query against the unchanged fixture and inspect its result columns.
             // This proves payload projection, not latency or throughput qualification.
@@ -133,7 +134,12 @@ public sealed class AqSummaryProjectionPostgreSqlTests
 
             foreach (var schema in new[] { oldSchema, newSchema })
             {
-                var versioned = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, schema.VersionRef, CancellationToken.None);
+                var versioned = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, schema.VersionRef,
+                    CancellationToken.None, includeVersions: true);
+                var versions = Assert.IsType<FeedbackSummaryVersions>(versioned.PublicationVersions);
+                Assert.False(versions.HasMore);
+                Assert.Equal(new[] { oldSchema.VersionRef, newSchema.VersionRef }.Order(StringComparer.Ordinal),
+                    versions.Items.Select(item => item.VersionRef).Order(StringComparer.Ordinal));
                 var versionedDetail = await repository.ReadAsync(host.Tenant.Id, presentation.Id, null, "all", null, 10,
                     schema.VersionRef, CancellationToken.None);
                 Assert.Equal(schema == oldSchema ? 1L : 2L, versioned.Count);
@@ -147,7 +153,10 @@ public sealed class AqSummaryProjectionPostgreSqlTests
             Assert.Equal("true", Assert.Single(filtered.Values).ValueJson);
             Assert.Equal(common.Fields.Single(field => field.FieldKey == "text").Id.ToString("D"), filtered.Values[0].CompatibilityStamp);
             AssertEmpty(await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, "absent-version", CancellationToken.None));
-            AssertEmpty(await repository.ReadSummaryAsync(Guid.NewGuid(), presentation.Id, null, null, CancellationToken.None));
+            var foreign = await repository.ReadSummaryAsync(Guid.NewGuid(), presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true);
+            AssertEmpty(foreign);
+            Assert.Empty(Assert.IsType<FeedbackSummaryVersions>(foreign.PublicationVersions).Items);
 
             var comparison = new EfSurveyFeedbackComparisonRepository(reader);
             var visible = await comparison.ReadAvailableCohortAsync(host.Tenant.Id, activity.Id, [presentation.Id],

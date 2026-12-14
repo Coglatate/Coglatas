@@ -98,7 +98,7 @@
         </select>
         @if (summaryState() === 'unavailable') {
           <p role="alert">{{ labels().summaryUnavailable }}</p>
-          <button type="button" class="coglatas-button coglatas-button--secondary" (click)="presentation.focus(); select(presentation.value)">{{ labels().retrySummary }}</button>
+          <button type="button" class="coglatas-button coglatas-button--secondary" (click)="presentation.focus(); loadSummary()">{{ labels().retrySummary }}</button>
         }
       }
       @if (cursor(); as next) {
@@ -107,6 +107,23 @@
     </div>
   } @else if (catalogState() === 'ready') {
     <p class="aq-notice" role="status">{{ labels().empty }}</p>
+  }
+  @if (publicationVersions(); as versions) {
+    @if (versions.items.length || versionRef()) {
+      <div class="aq-panel aq-analytics-filter">
+        <label for="aq-analytics-version">{{ labels().publicationVersion }}</label>
+        <select id="aq-analytics-version" #version [value]="versionRef()" (change)="selectVersion(version.value)">
+          <option value="">{{ labels().allVersions }}</option>
+          @if (versionRef() && !selectedVersionIsListed()) {
+            <option [value]="versionRef()">{{ versionRef() }}</option>
+          }
+          @for (publication of versions.items; track publication.versionRef) {
+            <option [value]="publication.versionRef">{{ publicationLabel(publication) }}</option>
+          }
+        </select>
+        @if (versions.hasMore) { <p>{{ labels().recentVersions }}</p> }
+      </div>
+    }
   }
   @if (summaryState() === 'loading') { <p role="status">{{ labels().loadingSummary }}</p> }
   @if (summary(); as current) {

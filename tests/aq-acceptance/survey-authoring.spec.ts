@@ -1684,7 +1684,20 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('heading', { name: 'イベント分析', exact: true })).toBeVisible();
     const analyticsRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
-    expect(await readData<{ responses: number }>(await analyticsRead, 200)).toMatchObject({ responses: 1 });
+    const analytics = await readData<{
+      responses: number;
+      publicationVersions: { items: { versionRef: string }[]; hasMore: boolean };
+    }>(await analyticsRead, 200);
+    expect(analytics.responses).toBe(1);
+    expect(analytics.publicationVersions.items).toHaveLength(1);
+    const [{ versionRef }] = analytics.publicationVersions.items;
+    const readingVersion = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === feedbackPath + '/feedback-summary'
+        && url.searchParams.get('versionRef') === versionRef;
+    });
+    await page.getByRole('combobox', { name: '公開版', exact: true }).selectOption(versionRef);
+    expect(await readData(await readingVersion, 200)).toMatchObject({ responses: 1 });
     await expect(page.getByRole('status').filter({ hasText: '回答数 1' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Choose a workshop', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'イベントのエクスポート', exact: true })).toBeVisible();

@@ -9,7 +9,9 @@ import { AQ_FEEDBACK_WORKSPACES_PAGE_SIZE, AqApi, AqEventScope, AqFeedbackWorksp
 import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 
 type Presentation = AqFeedbackWorkspaceRef['presentation'];
-interface Summary { responses: number; questions: QuestionSummary[] }
+interface PublicationVersion { versionRef: string; publishedAtUtc: string }
+interface PublicationVersions { items: PublicationVersion[]; hasMore: boolean }
+interface Summary { responses: number; questions: QuestionSummary[]; publicationVersions?: PublicationVersions }
 interface CapacityScope { unreconciledCount: number; exhaustedCount: number }
 type ReceptionState = 'open' | 'deactivated' | 'manualStop' | 'windowExpired' | 'notStarted' | 'unconfigured';
 interface EventReception {
@@ -52,6 +54,8 @@ const copy = {
     withoutPresenter: 'Without an active presenter', withoutReviewer: 'Without an active reviewer',
     pendingRoster: 'With a pending roster assignment',
     partialFeedback: 'Results access is stopped for part or all of this Event. These totals cover available results.',
+    publicationVersion: 'Publication version', allVersions: 'All publication versions',
+    recentVersions: 'Showing the latest 100 versions with responses.',
     responses: 'Responses', noQuestions: 'No question summaries are available.', feedback: 'Open presentation feedback',
   },
   ja: {
@@ -75,6 +79,8 @@ const copy = {
     withoutPresenter: '有効な発表者が未割り当て', withoutReviewer: '有効なレビュアーが未割り当て',
     pendingRoster: '名簿からの割り当てが保留中',
     partialFeedback: '一部またはすべての結果の閲覧が停止されています。表示中の件数は閲覧可能な結果を集計しています。',
+    publicationVersion: '公開版', allVersions: 'すべての公開版',
+    recentVersions: '回答がある最新100件の公開版を表示しています。',
     responses: '回答数', noQuestions: '設問ごとの集計はありません。', feedback: '発表のフィードバックを開く',
   },
 } as const;
@@ -100,6 +106,10 @@ export class AqEventAnalytics {
   protected readonly cursor = signal<string | undefined>(undefined);
   protected readonly selected = signal<Presentation | null>(null);
   protected readonly summary = signal<Summary | null>(null);
+  protected readonly publicationVersions = signal<PublicationVersions | null>(null);
+  protected readonly versionRef = signal('');
+  protected readonly selectedVersionIsListed = computed(() =>
+    this.publicationVersions()?.items.some(version => version.versionRef === this.versionRef()) === true);
   protected readonly capacity = signal<EventCapacity | null>(null);
   protected readonly capacityState = signal<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
   protected readonly acceptedCount = computed(() => {
@@ -183,19 +193,45 @@ export class AqEventAnalytics {
   }
 
   protected select(id: string): void {
-    this.summaryRequest?.unsubscribe();
-    this.summary.set(null);
     const presentation = this.presentations().find(row => row.id === id);
     this.selected.set(presentation ?? null);
+    this.publicationVersions.set(null);
+    this.versionRef.set('');
+    this.loadSummary();
+  }
+
+  protected selectVersion(versionRef: string): void {
+    if (versionRef && !this.publicationVersions()?.items.some(version => version.versionRef === versionRef)) return;
+    this.versionRef.set(versionRef);
+    this.loadSummary();
+  }
+
+  protected publicationLabel(version: PublicationVersion): string {
+    const published = new Intl.DateTimeFormat(this.localeTag(), { dateStyle: 'medium', timeStyle: 'short' })
+      .format(Date.parse(version.publishedAtUtc));
+    return published + ' · ' + version.versionRef;
+  }
+
+  protected loadSummary(): void {
+    this.summaryRequest?.unsubscribe();
+    this.summary.set(null);
+    const presentation = this.selected();
     this.summaryState.set(presentation ? 'loading' : 'idle');
     if (!presentation) return;
-    this.summaryRequest = this.api.read<Summary>('presentations/' + aqSegment(presentation.id) + '/feedback-summary')
+    const versionRef = this.versionRef();
+    this.summaryRequest = this.api.read<Summary>('presentations/' + aqSegment(presentation.id) + '/feedback-summary', {
+      includeVersions: 'true', ...(versionRef ? { versionRef } : {}),
+    })
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: summary => {
+          this.publicationVersions.set(summary.publicationVersions ?? null);
           this.summary.set(summary);
           this.summaryState.set('ready');
         },
-        error: () => this.summaryState.set('unavailable'),
+        error: () => {
+          this.publicationVersions.set(null);
+          this.summaryState.set('unavailable');
+        },
       });
   }
 

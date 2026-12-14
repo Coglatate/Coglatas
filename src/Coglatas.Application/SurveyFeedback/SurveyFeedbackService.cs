@@ -53,7 +53,7 @@ public sealed class SurveyFeedbackService(
     }
 
     public async Task<Result<FeedbackSummary>> SummaryAsync(
-        Guid presentationId, string? fieldKey, string? versionRef, CancellationToken cancellationToken)
+        Guid presentationId, string? fieldKey, string? versionRef, CancellationToken cancellationToken, bool includeVersions = false)
     {
         var actor = await authorization.ReadActorAsync(cancellationToken);
         if (actor is null)
@@ -72,8 +72,14 @@ public sealed class SurveyFeedbackService(
             return Invalid<FeedbackSummary>();
         }
 
-        var input = await repository.ReadSummaryAsync(actor.TenantId, presentationId, fieldKey, versionRef, cancellationToken);
-        return Result<FeedbackSummary>.Success(SurveyFeedbackAggregation.Summarize(input));
+        var input = await repository.ReadSummaryAsync(actor.TenantId, presentationId, fieldKey, versionRef, cancellationToken, includeVersions);
+        if (includeVersions && (await authorization.ReadActorAsync(cancellationToken) != actor ||
+            await authorization.ReadAccessAsync(actor, presentationId, cancellationToken) is not { CanRead: true }))
+            return NotFound<FeedbackSummary>();
+        return Result<FeedbackSummary>.Success(SurveyFeedbackAggregation.Summarize(input) with
+        {
+            PublicationVersions = input.PublicationVersions,
+        });
     }
 
     public async Task<Result<FeedbackPage<FeedbackRow>>> FeedbackAsync(Guid presentationId, string? cursor,
