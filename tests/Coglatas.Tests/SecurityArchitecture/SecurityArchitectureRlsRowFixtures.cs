@@ -77,6 +77,11 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             "SELECT to_regclass('public.survey_feedback_export_artifact_reservations') IS NOT NULL");
         var hasStoredGrants = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
             "SELECT to_regclass('public.survey_feedback_export_stored_grants') IS NOT NULL");
+        var hasExportPublicationVersionRef = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'survey_feedback_export_requests'
+                  AND column_name = 'PublicationVersionRef')
+            """);
         var hasWorkspaceContentLocalization = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
             SELECT EXISTS (SELECT 1 FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'form_versions'
@@ -126,7 +131,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
                 try
                 {
                     await InsertAsync(database, InsertCommand(type, rows[type], historicalForms, mainSurveyBaseline: mainSurveyBaseline,
-                        hasWorkspaceContentLocalization: hasWorkspaceContentLocalization));
+                        hasWorkspaceContentLocalization: hasWorkspaceContentLocalization,
+                        hasExportPublicationVersionRef: hasExportPublicationVersionRef));
                     saved.Add(type);
                     if (survey is not null && rows[type] is PublishedSurveySchema)
                         await PublishSurveyTargetAsync(database, survey);
@@ -168,7 +174,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             byTable["workspace_survey_publications"] = publication;
             if (mainSurveyBaseline)
             {
-                await SeedWorkspaceSurveyHistoryAsync(database, db.Model, workspace, publication, version, actor.Id, now);
+                await SeedWorkspaceSurveyHistoryAsync(database, db.Model, workspace, publication, version, actor.Id, now,
+                    hasExportPublicationVersionRef);
                 await SeedCommonBranchHistoryAsync(database, db.Model, (Project)byTable["projects"], actor.Id, now);
             }
             if (await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
@@ -178,12 +185,14 @@ internal static partial class SecurityArchitectureRlsRowFixtures
 
         var insert = target is null
             ? await SeedSqlAdaptersAsync(database, byTable, tenant, insertTarget)
-            : InsertCommand(target, rows[target], historicalForms, hasWorkspaceContentLocalization: hasWorkspaceContentLocalization);
+            : InsertCommand(target, rows[target], historicalForms, hasWorkspaceContentLocalization: hasWorkspaceContentLocalization,
+                hasExportPublicationVersionRef: hasExportPublicationVersionRef);
         return new Seed(tenant, byTable, insert);
     }
 
     private static async Task SeedWorkspaceSurveyHistoryAsync(string database, IModel model, Workspace workspace,
-        WorkspaceSurveyPublication publication, FormVersion version, Guid actor, DateTimeOffset now)
+        WorkspaceSurveyPublication publication, FormVersion version, Guid actor, DateTimeOffset now,
+        bool hasExportPublicationVersionRef)
     {
         var submission = FormSubmission.SubmitWorkspaceSurvey(publication, version,
             new Dictionary<string, JsonElement> { ["feedback"] = JsonSerializer.SerializeToElement("Synthetic Workspace answer") }, now);
@@ -195,7 +204,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         foreach (var row in new AuditableEntity[] { submission, submission.Values.Single(), receipt, code, export })
         {
             row.CreatedAt = now;
-            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row, historicalForms: false));
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row, historicalForms: false,
+                hasExportPublicationVersionRef: hasExportPublicationVersionRef));
         }
 
         var template = SurveyTemplate.Create(publication.TenantId, SurveyTemplateScope.Workspace, workspace.Id);
@@ -356,7 +366,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
 
     private static RowSql InsertCommand(IEntityType type, object row, bool historicalForms,
         bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false, bool hasWorkspaceSubmissionReview = true,
-        bool hasWorkspaceContentLocalization = true)
+        bool hasWorkspaceContentLocalization = true, bool hasExportPublicationVersionRef = true)
     {
         var table = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
@@ -376,6 +386,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
                 (PublishedSurveySchema, nameof(PublishedSurveySchema.PublicBranchGraphVersionId)) or
                 (WorkspaceSurveyPublication, nameof(WorkspaceSurveyPublication.ReceptionOpensAtUtc)
                     or nameof(WorkspaceSurveyPublication.ReceptionClosesAtUtc)))
+            && !(!hasExportPublicationVersionRef && row is SurveyFeedbackExportRequest &&
+                property.Name == nameof(SurveyFeedbackExportRequest.PublicationVersionRef))
             && !(historicalForms && (row, property.Name) is
                 (FormResponse, nameof(FormResponse.MaskRespondent)) or
                 (User, nameof(User.SessionGeneration)) or
