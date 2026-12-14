@@ -811,9 +811,12 @@ test('preserves independent Workspace edits, resolves competing changes and rech
 
     checkpoint('collaboration-reconnect');
     const publisherContext = page.context();
+    const presenceStatus = page.locator('app-aq-workspace-draft-presence').getByRole('status');
     await publisherContext.setOffline(true);
     try {
       await expect(page.getByTestId('realtime-connection-state')).toHaveText('Offline. Core requests may be unavailable.');
+      await expect(presenceStatus).toHaveText('共同編集者の状況を表示できません。');
+      await expect(ownerPresence).toHaveCount(0);
       const missedSave = responseFor(editor, 'PATCH', patchPath);
       await question(editor, 2).fill('Remote edit while publisher was offline');
       expect((await missedSave).status()).toBe(200);
@@ -821,6 +824,8 @@ test('preserves independent Workspace edits, resolves competing changes and rech
       await publisherContext.setOffline(false);
     }
     await expect(question(page, 2)).toHaveValue('Remote edit while publisher was offline', { timeout: 25_000 });
+    await expect(ownerPresence.getByRole('listitem')).toContainText('Synthetic Workspace Editor', { timeout: 25_000 });
+    await expect(presenceStatus).toHaveText('');
     await expect(page.getByRole('button', { name: '保存した設問を公開', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
     const published = responseFor(page, 'POST', versionsPath);
