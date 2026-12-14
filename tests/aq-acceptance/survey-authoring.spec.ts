@@ -883,7 +883,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       const audience = await guest.newPage();
       const loading = observe(audience, 'GET', publicPath);
       const delivery = observe(audience, 'GET', headerPath);
-      await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
+      await audience.goto('/app/aq/surveys/' + target.surveyEntryRef, { waitUntil: 'domcontentloaded' });
       const loaded = await readData<{ schemaDigest: string; branchSnapshot: { version: number } }>(await loading, 200);
       expect(loaded.schemaDigest).toBe(published.schemaDigest);
       expect(loaded.branchSnapshot.version).toBe(1);
@@ -976,7 +976,12 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     if (!await review.locator('details').evaluate(element => (element as HTMLDetailsElement).open)) {
       await review.locator('summary').click();
     }
-    await review.getByRole('button', { name: '設問の版を読み込む · 共通設問の版を選択', exact: true }).click();
+    const [commonVersionsResponse] = await Promise.all([
+      observe(page, 'GET', route + '/versions'),
+      review.getByRole('button', { name: '設問の版を読み込む · 共通設問の版を選択', exact: true }).click(),
+    ]);
+    const commonVersions = await readData<{ items: { id: string }[] }>(commonVersionsResponse, 200);
+    expect(commonVersions.items).toContainEqual(expect.objectContaining({ id: nextCommon.id }));
     const commonVersion = review.getByRole('combobox', { name: '共通設問の版を選択', exact: true });
     await expect(commonVersion).toBeEnabled();
     const loadSupplemental = observe(page, 'GET', targetPath + '/question-set-versions');
@@ -1006,7 +1011,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
 
     const audience = await replacementGuest.newPage();
     const loading = observe(audience, 'GET', publicPath);
-    await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
+    await audience.goto('/app/aq/surveys/' + target.surveyEntryRef, { waitUntil: 'domcontentloaded' });
     const replacementForm = await readData<{ schemaDigest: string; headerImage?: unknown }>(await loading, 200);
     expect(replacementForm.schemaDigest).toBe(repinned.schemaDigest);
     expect(replacementForm.headerImage).toBeUndefined();
