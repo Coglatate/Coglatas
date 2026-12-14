@@ -84,6 +84,15 @@ describe('WorkspaceAdmissionManagerApi and state', () => {
     expect(parseAdmissionRequests(envelope([{ ...row, requestVersion: 0 }]), workspaceId, 'Unknown')).toBeNull();
   });
 
+  it('projects explicit null and valid UTC revocation timestamps and rejects malformed values', () => {
+    expect(parseAdmissionLinks(envelope([link]), workspaceId)?.items[0].revokedAtUtc).toBeNull();
+    expect(parseAdmissionLinks(envelope([{ ...link, revokedAtUtc: now }]), workspaceId)?.items[0].revokedAtUtc)
+      .toBe(now);
+    for (const revokedAtUtc of [undefined, '', 'invalid', '2026-12-14T00:00:00+09:00', 0, false, {}]) {
+      expect(parseAdmissionLinks(envelope([{ ...link, revokedAtUtc }]), workspaceId)).toBeNull();
+    }
+  });
+
   it('keeps manager actions closed until both current authorized reads succeed', () => {
     state.refresh();
     http.expectOne(path + '/links?take=50').flush(envelope([link]));
