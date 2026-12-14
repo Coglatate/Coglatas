@@ -5,7 +5,6 @@ using System.Security.Claims;
 using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.MembershipAdmission;
-using Coglatas.Domain.Enums;
 using Coglatas.Domain.MembershipAdmission;
 using Coglatas.Infrastructure.MembershipAdmission;
 using Coglatas.Infrastructure.Persistence;
@@ -78,7 +77,7 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             Assert.StartsWith("#token=", url.Fragment, StringComparison.Ordinal);
             var token = url.Fragment[7..];
             Assert.True(WorkspaceAdmissionCredentials.IsCanonicalToken(token));
-            Assert.StartsWith("iVBORw0KGgo", issued.GetProperty("pngBase64").GetString(), StringComparison.Ordinal);
+            Assert.StartsWith("iVBORw0KGgo", issued.GetProperty("pngBase64").GetString()!, StringComparison.Ordinal);
             Assert.False(issued.TryGetProperty("token", out _));
 
             using (var denied = await applicant.GetAsync(host.Path + "/links"))
