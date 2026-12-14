@@ -187,7 +187,7 @@ public sealed partial class AqSurveyManagementService
 
         var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaign.Id && x.PublishedSchemaId != null
             && (!targetId.HasValue || x.Id == targetId) && (selectedTargetIds == null ||
-                x.TenantId == campaign.TenantId && x.EventId == campaign.EventId && selectedTargetIds.Contains(x.Id)),
+                x.TenantId == campaign.TenantId && x.EventId == campaign.EventId && Enumerable.Contains(selectedTargetIds, x.Id)),
             null, AssignmentLimit + 1, cancellationToken);
         if (items.Count > AssignmentLimit)
             return Failure<IReadOnlyList<AqPresentationQrEntry>>(new("ExportTooLarge", "The selected QR batch exceeds the supported size."));
@@ -197,7 +197,7 @@ public sealed partial class AqSurveyManagementService
         var targetIds = items.Select(x => x.Id).ToArray();
         var presentationIds = items.Select(x => x.PresentationId).ToArray();
         var codes = await store.PageAsync<SurveyPublicCode>(
-            x => x.SurveyTargetId.HasValue && targetIds.Contains(x.SurveyTargetId.Value) && x.RevokedAtUtc == null,
+            x => x.SurveyTargetId.HasValue && Enumerable.Contains(targetIds, x.SurveyTargetId.Value) && x.RevokedAtUtc == null,
             null, AssignmentLimit, cancellationToken);
         var presentations = await store.PageAsync<Presentation>(x => Enumerable.Contains(presentationIds, x.Id), null, AssignmentLimit, cancellationToken);
         var codesByTarget = codes.ToDictionary(x => x.SurveyTargetId!.Value);
