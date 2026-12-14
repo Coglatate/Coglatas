@@ -36,11 +36,14 @@ public sealed class WorkspaceAdmissionLink
     public const int MaximumRequestCount = 500;
     public static TimeSpan MaximumLifetime => TimeSpan.FromDays(30);
 
+    private WorkspaceAdmissionLink() { }
+
     private WorkspaceAdmissionLink(Guid id, WorkspaceAdmissionScope scope, Guid issuerUserId,
         int requestLimit, DateTimeOffset issuedAtUtc, DateTimeOffset expiresAtUtc)
     {
         Id = id;
-        Scope = scope;
+        TenantId = scope.TenantId;
+        WorkspaceId = scope.WorkspaceId;
         IssuerUserId = issuerUserId;
         RequestLimit = requestLimit;
         IssuedAtUtc = issuedAtUtc.ToUniversalTime();
@@ -48,14 +51,16 @@ public sealed class WorkspaceAdmissionLink
         ChangedAtUtc = IssuedAtUtc;
     }
 
-    public Guid Id { get; }
-    public WorkspaceAdmissionScope Scope { get; }
-    public Guid IssuerUserId { get; }
-    public int RequestLimit { get; }
+    public Guid Id { get; private init; }
+    public Guid TenantId { get; private init; }
+    public Guid WorkspaceId { get; private init; }
+    public WorkspaceAdmissionScope Scope => new(TenantId, WorkspaceId);
+    public Guid IssuerUserId { get; private init; }
+    public int RequestLimit { get; private init; }
     public int SubmittedRequestCount { get; private set; }
     public long VersionNo { get; private set; } = 1;
-    public DateTimeOffset IssuedAtUtc { get; }
-    public DateTimeOffset ExpiresAtUtc { get; }
+    public DateTimeOffset IssuedAtUtc { get; private init; }
+    public DateTimeOffset ExpiresAtUtc { get; private init; }
     public DateTimeOffset ChangedAtUtc { get; private set; }
     public DateTimeOffset? RevokedAtUtc { get; private set; }
     public Guid? RevokedByUserId { get; private set; }
@@ -133,21 +138,26 @@ public sealed class WorkspaceAdmissionLink
 /// <summary>A review record, never a membership or an authorization grant.</summary>
 public sealed class WorkspaceAdmissionRequest
 {
+    private WorkspaceAdmissionRequest() { }
+
     internal WorkspaceAdmissionRequest(Guid id, WorkspaceAdmissionLink link,
         Guid applicantUserId, DateTimeOffset requestedAtUtc)
     {
         Id = id;
-        Scope = link.Scope;
+        TenantId = link.TenantId;
+        WorkspaceId = link.WorkspaceId;
         LinkId = link.Id;
         ApplicantUserId = applicantUserId;
         RequestedAtUtc = requestedAtUtc.ToUniversalTime();
     }
 
-    public Guid Id { get; }
-    public WorkspaceAdmissionScope Scope { get; }
-    public Guid LinkId { get; }
-    public Guid ApplicantUserId { get; }
-    public DateTimeOffset RequestedAtUtc { get; }
+    public Guid Id { get; private init; }
+    public Guid TenantId { get; private init; }
+    public Guid WorkspaceId { get; private init; }
+    public WorkspaceAdmissionScope Scope => new(TenantId, WorkspaceId);
+    public Guid LinkId { get; private init; }
+    public Guid ApplicantUserId { get; private init; }
+    public DateTimeOffset RequestedAtUtc { get; private init; }
     public WorkspaceAdmissionRequestStatus Status { get; private set; } = WorkspaceAdmissionRequestStatus.Pending;
     public long VersionNo { get; private set; } = 1;
     public Guid? ReviewedByUserId { get; private set; }

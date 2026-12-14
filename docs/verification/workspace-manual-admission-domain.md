@@ -6,8 +6,9 @@ The member-onboarding program preserves the existing recipient-bound, one-time
 Invite workflow. A separate reusable link is proposed for collecting requests
 for one Workspace. QR codes will represent the same link, not a grant or an
 alternative authentication mechanism. This candidate introduces no routes,
-database mappings, credentials, sessions, membership writes or feature
-activation.
+production database mappings, credentials, sessions, membership writes or feature
+activation. The explicitly configured EF Core candidate model is used only by
+the isolated PostgreSQL verification context.
 
 ## Candidate rules
 
@@ -65,3 +66,28 @@ The isolated domain tests qualify local state transitions only after execution.
 Existing invitation and CSV work remains independently tracked in #3003,
 #3019 and #3024. Neither the candidate code nor passing domain tests authorize
 public admission or a release.
+
+## Isolated persistence candidate
+
+The new model is opt-in; it is not discovered by AppDbContext's configuration
+scan. Scoped composite keys and the composite request-to-link foreign key
+prevent mismatched link identity, while a unique scoped link/applicant index
+and check constraints enforce local record invariants. The production
+Tenant/Workspace/User foreign keys, credential hashes, query filters, RLS
+inventory and migration/snapshot remain unimplemented.
+
+The PostgreSQL store uses a fresh context and one read-committed transaction
+per write. Submission, review and revocation acquire the same scoped link
+row lock. Submission checks duplicate request/applicant identity, calls the
+domain transition and commits the capacity increment and pending record
+together. Domain refusals return no success; provider/save exceptions
+propagate and transaction disposal rolls back. The clock is read only after
+the lock and required reads. Review records no membership grant.
+This candidate is not an authorization boundary and must not be registered
+in runtime DI or exposed to user-controlled requests.
+
+Provider tests create their own empty temporary database and explicit EF model,
+not the production AppDbContext. They must observe real PostgreSQL execution
+before any claim about concurrency/rollback; passing does not qualify a
+production migration, current-actor authority, identity verification, or
+admission activation.
