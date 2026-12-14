@@ -11,11 +11,21 @@ function row(id: string, title: string, eventId = 'event') {
   return { presentation: { id, title, eventId } };
 }
 
-async function open(read: ReturnType<typeof vi.fn>) {
+const scope = { scopeCount: 1, exhaustedCount: 0, unreconciledCount: 0 };
+
+async function open(read: (path: string, params?: unknown) => unknown, capacity = vi.fn().mockReturnValue(of({
+  cumulativeAcceptedCount: '0', capacityTotalsAgree: true, campaigns: scope, targets: scope,
+}))) {
   let clearProtected = () => {};
   TestBed.configureTestingModule({ providers: [
     provideRouter([{ path: 'manage/:eventId/analytics', component: AqEventAnalytics }]),
-    { provide: AqApi, useValue: { read, eventScope: (id: string) => of({ id, projectId: 'project', title: 'Spring Event' }) } },
+    { provide: AqApi, useValue: {
+      read: (path: string, params?: unknown) => {
+        if (path.endsWith('/survey-capacity-health')) return capacity(path);
+        return params === undefined ? read(path) : read(path, params);
+      },
+      eventScope: (id: string) => of({ id, projectId: 'project', title: 'Spring Event' }),
+    } },
     { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en-US' } },
     { provide: RealtimeFacade, useValue: {
       registerProtectedStateClearer: (_key: string, clear: () => void) => { clearProtected = clear; return () => {}; },
@@ -56,7 +66,7 @@ it('preserves catalogue cursors and clears a late summary when protected state i
   const read = vi.fn().mockReturnValueOnce(of({ items: [], nextCursor: 'next' }))
     .mockReturnValueOnce(of({ items: [row('first', 'Protected title')] })).mockReturnValueOnce(delayed);
   const { root, select, harness, clearProtected } = await open(read);
-  root.querySelector('button')!.click();
+  root.querySelector<HTMLButtonElement>('.aq-analytics-filter button')!.click();
   harness.detectChanges();
   expect(read).toHaveBeenLastCalledWith('me/presentation-feedback', { pageSize: '100', cursor: 'next' });
   select('first');
@@ -92,4 +102,51 @@ it('retries the same authorized presentation after a summary error and restores 
   expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary');
   expect(root.querySelector('[role=status]')?.textContent).toContain('Responses 12');
   expect(document.activeElement).toBe(root.querySelector('select'));
+});
+
+it('shows the exact authoritative lifetime count independently of the presentation catalogue', async () => {
+  const read = vi.fn().mockReturnValue(of({ items: [], nextCursor: 'next' }));
+  const capacity = vi.fn().mockReturnValue(of({
+    cumulativeAcceptedCount: '9007199254740993', capacityTotalsAgree: true,
+    campaigns: scope, targets: { ...scope, exhaustedCount: 1 },
+  }));
+  const { root } = await open(read, capacity);
+  expect(capacity).toHaveBeenCalledExactlyOnceWith('events/event/survey-capacity-health');
+  expect(root.querySelector('.aq-analytics-capacity')?.textContent).toContain('9,007,199,254,740,993');
+  expect(read).toHaveBeenCalledExactlyOnceWith('me/presentation-feedback', { pageSize: '100' });
+});
+
+it.each([
+  [null, 'The lifetime acceptance count is pending reconciliation.'],
+  [false, 'Campaign and target acceptance counts disagree.'],
+])('withholds the lifetime count when reconciliation status is %s', async (capacityTotalsAgree, message) => {
+  const read = vi.fn().mockReturnValue(of({ items: [] }));
+  const capacity = vi.fn().mockReturnValue(of({
+    cumulativeAcceptedCount: '117', capacityTotalsAgree, campaigns: scope, targets: scope,
+  }));
+  const { root } = await open(read, capacity);
+  const operations = root.querySelector('.aq-analytics-capacity')!;
+  expect(operations.querySelector('[role=status]')?.textContent).toBe(message);
+  expect(operations.textContent).not.toContain('117');
+});
+
+it('discards an outstanding capacity projection when protected state is cleared', async () => {
+  const pending = new Subject();
+  const read = vi.fn().mockReturnValue(of({ items: [row('first', 'Design')] }));
+  const { root, harness, clearProtected } = await open(read, vi.fn().mockReturnValue(pending));
+  expect(root.querySelector('.aq-analytics-capacity [role=status]')?.textContent)
+    .toBe('Loading event response capacity…');
+  clearProtected();
+  pending.next({ cumulativeAcceptedCount: '12', capacityTotalsAgree: true, campaigns: scope, targets: scope });
+  harness.detectChanges();
+  expect(root.querySelector('.aq-analytics-capacity')).toBeNull();
+});
+
+it('keeps authorized presentation options available when capacity is denied', async () => {
+  const read = vi.fn().mockReturnValue(of({ items: [row('first', 'Design')] }));
+  const capacity = vi.fn().mockReturnValue(throwError(() => new Error('denied')));
+  const { root } = await open(read, capacity);
+  expect(root.querySelector('.aq-analytics-capacity [role=status]')?.textContent)
+    .toBe('Event response capacity is unavailable.');
+  expect(root.querySelector('option[value="first"]')?.textContent).toBe('Design');
 });
