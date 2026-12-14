@@ -102,7 +102,10 @@
         }
       }
       @if (cursor(); as next) {
-        <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="catalogState() === 'loading'" (click)="load(next)">{{ labels().more }}</button>
+        <button type="button" class="coglatas-button coglatas-button--secondary"
+                [attr.aria-disabled]="catalogState() === 'loading' ? 'true' : null"
+                (click)="load(next)">{{ labels().more }}</button>
+        @if (catalogState() === 'page-unavailable') { <p role="alert">{{ labels().moreUnavailable }}</p> }
       }
     </div>
   } @else if (catalogState() === 'ready') {
