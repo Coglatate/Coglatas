@@ -121,7 +121,8 @@ const eventFirstUseCheckpoints = Object.freeze([
   'event-csv-grant', 'event-csv-content', 'event-csv-browser-save',
   'event-first-use-close', 'event-first-use-revocation',
   'event-first-use-revoke-command', 'event-first-use-revoke-denial',
-  'event-first-use-archive', 'event-first-use-restore',
+  'event-first-use-archive', 'event-first-use-archive-command', 'event-first-use-archived-link',
+  'event-first-use-restore', 'event-first-use-restore-command', 'event-first-use-restored-link',
 ]);
 
 const eventAgendaCheckpoints = Object.freeze([

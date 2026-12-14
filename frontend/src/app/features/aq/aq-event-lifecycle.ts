@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -63,9 +63,9 @@ const copy = {
       @if (reviewed) {
         <p id="aq-event-lifecycle-confirmation">{{ restoring ? labels().restoreNotice : labels().archiveNotice }}</p>
       }
-      <button #action type="button" [disabled]="busy()"
+      <button #action type="button" [disabled]="busy()" [attr.aria-disabled]="revalidating() ? 'true' : null"
         [attr.aria-describedby]="reviewed ? 'aq-event-lifecycle-confirmation' : null"
-        (click)="reviewed ? apply(reviewed) : review.set(item)">
+        (click)="!revalidating() && (reviewed ? apply(reviewed) : review.set(item))">
         {{ restoring ? labels().restore : labels().archive }}
       </button>
       @if (reviewed) {
@@ -108,12 +108,15 @@ export class AqEventLifecycleControls {
   private readonly i18n = inject(I18nService);
   private readonly refresh = signal(0);
   private generation = 0;
+  private historyGeneration = 0;
   private loadedEventId = '';
+  private historyOpen = false;
   protected readonly language = this.i18n.localeTag;
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly lifecycle = signal<EventLifecycle | null>(null);
   protected readonly review = signal<EventLifecycle | null>(null);
   protected readonly busy = signal(false);
+  protected readonly revalidating = signal(false);
   protected readonly history = signal<HistoryEntry[]>([]);
   protected readonly historyState = signal<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   protected readonly historyCursor = signal<string | undefined>(undefined);
@@ -127,7 +130,9 @@ export class AqEventLifecycleControls {
       this.lifecycle.set(null);
       this.review.set(null);
       this.busy.set(false);
+      this.revalidating.set(false);
       this.message.set(null);
+      this.historyOpen = false;
       this.clearHistory();
       this.workspace.emit('');
       this.archived.emit(false);
@@ -139,25 +144,41 @@ export class AqEventLifecycleControls {
       this.refresh();
       if (id !== this.loadedEventId) {
         this.loadedEventId = id;
+        this.lifecycle.set(null);
+        this.review.set(null);
+        this.busy.set(false);
+        this.revalidating.set(false);
+        this.historyOpen = false;
+        this.clearHistory();
         this.message.set(null);
         this.workspace.emit('');
         this.archived.emit(false);
+      } else if (untracked(this.busy)) {
+        return;
       }
-      const generation = ++this.generation;
-      this.lifecycle.set(null);
-      this.review.set(null);
-      this.busy.set(false);
-      this.clearHistory();
+
       if (!id) return;
+      const generation = ++this.generation;
+      this.revalidating.set(true);
       const request = this.api.read<EventLifecycle>(this.path(id)).subscribe({
         next: item => {
           if (generation !== this.generation) return;
+          const previous = untracked(this.lifecycle);
+          if (previous?.revision !== item.revision || previous?.state !== item.state) this.clearHistory();
+          this.review.update(reviewed => reviewed && reviewed.revision === item.revision && reviewed.state === item.state ? item : null);
           this.lifecycle.set(item);
+          this.revalidating.set(false);
           this.workspace.emit(item.workspaceId ?? '');
           this.archived.emit(item.state === 'archived');
+          if (this.historyOpen && untracked(this.historyState) === 'idle') untracked(() => this.loadHistory());
         },
         error: () => {
           if (generation !== this.generation) return;
+          this.lifecycle.set(null);
+          this.review.set(null);
+          this.revalidating.set(false);
+          this.historyOpen = false;
+          this.clearHistory();
           this.workspace.emit('');
           this.archived.emit(false);
         },
@@ -167,7 +188,7 @@ export class AqEventLifecycleControls {
   }
 
   protected apply(reviewed: EventLifecycle): void {
-    if (this.busy() || this.lifecycle() !== reviewed) return;
+    if (this.busy() || this.revalidating() || this.lifecycle() !== reviewed) return;
     const id = this.eventId();
     const generation = this.generation;
     const restoring = reviewed.state === 'archived';
@@ -179,12 +200,18 @@ export class AqEventLifecycleControls {
       next: () => {
         if (generation !== this.generation || id !== this.eventId()) return;
         this.archived.emit(!restoring);
+        this.busy.set(false);
+        this.revalidating.set(true);
+        this.review.set(null);
         this.message.set(restoring ? 'restored' : 'archived');
         this.refresh.update(value => value + 1);
         this.changed.emit();
       },
       error: () => {
         if (generation !== this.generation || id !== this.eventId()) return;
+        this.busy.set(false);
+        this.revalidating.set(true);
+        this.review.set(null);
         this.message.set('failed');
         this.refresh.update(value => value + 1);
       },
@@ -192,25 +219,26 @@ export class AqEventLifecycleControls {
   }
 
   protected openHistory(event: Event): void {
-    if ((event.currentTarget as HTMLDetailsElement).open && this.historyState() === 'idle') this.loadHistory();
+    this.historyOpen = (event.currentTarget as HTMLDetailsElement).open;
+    if (this.historyOpen && this.historyState() === 'idle') this.loadHistory();
   }
 
   protected loadHistory(): void {
     if (!this.lifecycle() || this.historyState() === 'loading') return;
     const id = this.eventId();
-    const generation = this.generation;
+    const generation = this.historyGeneration;
     const cursor = this.historyCursor();
     this.historyState.set('loading');
     this.api.read<HistoryPage>('events/' + aqSegment(id) + '/management-history', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: page => {
-          if (generation !== this.generation || id !== this.eventId()) return;
+          if (generation !== this.historyGeneration || id !== this.eventId()) return;
           this.history.update(items => [...items, ...page.items]);
           this.historyCursor.set(page.nextCursor);
           this.historyState.set('ready');
         },
         error: () => {
-          if (generation !== this.generation || id !== this.eventId()) return;
+          if (generation !== this.historyGeneration || id !== this.eventId()) return;
           this.clearHistory();
           this.historyState.set('failed');
         },
@@ -222,6 +250,7 @@ export class AqEventLifecycleControls {
   }
 
   private clearHistory(): void {
+    ++this.historyGeneration;
     this.history.set([]);
     this.historyCursor.set(undefined);
     this.historyState.set('idle');

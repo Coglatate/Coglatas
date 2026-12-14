@@ -1807,12 +1807,18 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(lifecycle.getByRole('button')).toHaveCount(1);
     await expect(archive).toBeFocused();
     await archive.click();
-    const archiveResponse = observe(page, 'PATCH', eventPath + '/lifecycle');
-    await archive.press('Enter');
-    expect(await readData<boolean>(await archiveResponse, 200)).toBe(true);
+    const confirmArchive = archive.and(lifecycle.locator('[aria-describedby="aq-event-lifecycle-confirmation"]'));
+    await expect(confirmArchive).toBeEnabled();
+    checkpoint('event-first-use-archive-command');
+    const [archiveResponse] = await Promise.all([
+      observe(page, 'PATCH', eventPath + '/lifecycle'),
+      confirmArchive.press('Enter'),
+    ]);
+    expect(await readData<boolean>(archiveResponse, 200)).toBe(true);
     await expect(lifecycle.getByText('イベントをアーカイブしました。', { exact: true })).toBeVisible();
 
     const publicSurveyPath = `/api/v1/public/surveys/${code}`;
+    checkpoint('event-first-use-archived-link');
     const archivedDenial = observe(audience, 'GET', publicSurveyPath);
     await audience.reload({ waitUntil: 'domcontentloaded' });
     expect((await archivedDenial).status()).toBe(404);
@@ -1831,11 +1837,17 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const restore = lifecycle.getByRole('button', { name: '下書きとして復元', exact: true });
     await restore.click();
     await expect(lifecycle.getByText('回答受付は停止したままです。', { exact: false })).toBeVisible();
-    const restoreResponse = observe(page, 'PATCH', eventPath + '/lifecycle');
-    await restore.click();
-    expect(await readData<boolean>(await restoreResponse, 200)).toBe(true);
+    const confirmRestore = restore.and(lifecycle.locator('[aria-describedby="aq-event-lifecycle-confirmation"]'));
+    await expect(confirmRestore).toBeEnabled();
+    checkpoint('event-first-use-restore-command');
+    const [restoreResponse] = await Promise.all([
+      observe(page, 'PATCH', eventPath + '/lifecycle'),
+      confirmRestore.click(),
+    ]);
+    expect(await readData<boolean>(restoreResponse, 200)).toBe(true);
     await expect(lifecycle.getByText('イベントを下書きとして復元しました。', { exact: true })).toBeVisible();
 
+    checkpoint('event-first-use-restored-link');
     const restoredDenial = observe(audience, 'GET', publicSurveyPath);
     await audience.reload({ waitUntil: 'domcontentloaded' });
     expect((await restoredDenial).status()).toBe(404);
