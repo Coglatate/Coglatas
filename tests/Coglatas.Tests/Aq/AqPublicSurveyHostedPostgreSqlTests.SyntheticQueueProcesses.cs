@@ -17,7 +17,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     public Task MixedProductProcessesPreserveQueueCapacityAndReceiptAfterRestart() =>
         AssertIndependentProductProcessesAsync(secondQueueEnabled: false);
 
-    private static Task AssertIndependentProductProcessesAsync(bool secondQueueEnabled) =>
+    [PostgreSqlFact]
+    public Task MixedProductProcessesPreserveReceiptAfterBothOriginalProcessesStop() =>
+        AssertIndependentProductProcessesAsync(secondQueueEnabled: false, stopBothOriginals: true);
+
+    private static Task AssertIndependentProductProcessesAsync(bool secondQueueEnabled, bool stopBothOriginals = false) =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var survey = await SeedAsync(database, host, project, activity);
@@ -44,20 +48,38 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
                 using var firstGuest = first.CreateGuest();
                 using var secondGuest = second.CreateGuest();
+                const string race = "independent-product-process";
                 var winner = await AssertOneCapacityWinnerAsync(database, campaign.Id, firstGuest, secondGuest,
-                    survey, survey, "independent-product-process");
+                    survey, survey, race);
                 var committed = await CaptureReplayStateAsync(database, 1, survey.TargetId);
 
-                // Remove one entire process, including its local queue. A
-                // surviving process and a replacement must return the exact
-                // committed receipt, not create a new answer or free capacity.
-                await first.StopAsync();
-                using (var replay = await SubmitAsync(secondGuest, survey.TargetCode, winner.Key, Payload(survey)))
+                // Preserve the existing first-host restart cases. For the
+                // complete-stop case, retire the actual acknowledged winner
+                // first, regardless of which admission route won.
+                var firstWon = winner.Key == $"synthetic-{race}-race-A";
+                Assert.True(firstWon || winner.Key == $"synthetic-{race}-race-B");
+                var retireFirst = !stopBothOriginals || firstWon;
+                var retired = retireFirst ? first : second;
+                var survivor = retireFirst ? second : first;
+                var survivorGuest = retireFirst ? secondGuest : firstGuest;
+                await retired.StopAsync();
+                using (var replay = await SubmitAsync(survivorGuest, survey.TargetCode, winner.Key, Payload(survey)))
                     Assert.Equal(winner.Receipt, await ReadMinimalReceiptAsync(replay));
                 Assert.Equal(committed, await CaptureReplayStateAsync(database, 1, survey.TargetId));
 
-                await using var replacement = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password, queueEnabled: true);
-                Assert.NotEqual(second.ProcessId, replacement.ProcessId);
+                if (stopBothOriginals)
+                {
+                    // No original Product process is alive when the replacement
+                    // starts. Only the shared durable database bridges the gap.
+                    await survivor.StopAsync();
+                    Assert.Equal(committed, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+                }
+
+                await using var replacement = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web,
+                    password, queueEnabled: retireFirst || secondQueueEnabled);
+                Assert.NotEqual(Environment.ProcessId, replacement.ProcessId);
+                if (!stopBothOriginals)
+                    Assert.NotEqual(survivor.ProcessId, replacement.ProcessId);
                 using var replacementGuest = replacement.CreateGuest();
                 using (var replay = await SubmitAsync(replacementGuest, survey.TargetCode, winner.Key, Payload(survey)))
                     Assert.Equal(winner.Receipt, await ReadMinimalReceiptAsync(replay));
