@@ -73,8 +73,8 @@
                 <span>{{ i18n.translate('sharedRegistration.expired') }}</span>
               }
               <div class="actions">
-                <button type="button" (click)="beginEdit(row)" data-testid="shared-registration-edit"> [disabled]="!isOpen(row) || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.edit') }}</button>
-                <button type="button" (click)="beginRevoke(row)" data-testid="shared-registration-revoke"> [disabled]="!!row.revokedAtUtc || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
+                <button type="button" (click)="beginEdit(row)" data-testid="shared-registration-edit" [disabled]="!isOpen(row) || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.edit') }}</button>
+                <button type="button" (click)="beginRevoke(row)" data-testid="shared-registration-revoke" [disabled]="!!row.revokedAtUtc || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
               </div>
             </li>
           }
