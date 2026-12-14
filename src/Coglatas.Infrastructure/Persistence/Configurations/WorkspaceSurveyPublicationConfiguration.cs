@@ -8,7 +8,9 @@ public sealed class WorkspaceSurveyPublicationConfiguration : IEntityTypeConfigu
 {
     public void Configure(EntityTypeBuilder<WorkspaceSurveyPublication> builder)
     {
-        builder.ToTable("workspace_survey_publications");
+        builder.ToTable("workspace_survey_publications", table =>
+            table.HasCheckConstraint("CK_workspace_survey_publications_reception_window",
+                """ "ReceptionOpensAtUtc" IS NULL OR "ReceptionClosesAtUtc" IS NULL OR "ReceptionOpensAtUtc" < "ReceptionClosesAtUtc" """));
         builder.ConfigureEntity();
         builder.Property(publication => publication.VersionNo).IsConcurrencyToken();
         builder.HasAlternateKey(publication => new { publication.Id, publication.TenantId });

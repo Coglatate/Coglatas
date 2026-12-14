@@ -63,6 +63,21 @@ public sealed class TransactionalOutbox(
             return Result<Guid>.Failure("The feedback invalidation is not an approved projection.");
         }
 
+        if (envelope.EventType == RealtimeEventCatalog.WorkspaceDraftInvalidated &&
+            (!RealtimeEventCatalog.IsWorkspaceDraftInvalidation(envelope) || routingTargets.Count != 1 ||
+             routingTargets.Any(target => target.SubscriptionType != RealtimeSubscriptionType.Workspace)))
+        {
+            return Result<Guid>.Failure("The Workspace draft invalidation is not an approved projection.");
+        }
+
+        if (envelope.EventType == RealtimeEventCatalog.SurveyCatalogueInvalidated &&
+            (!RealtimeEventCatalog.IsSurveyCatalogueInvalidation(envelope) || routingTargets.Count != 1 ||
+             routingTargets.Any(target => target.SubscriptionType != RealtimeSubscriptionType.Workspace ||
+                 target.ResourceId != envelope.AggregateId)))
+        {
+            return Result<Guid>.Failure("The Survey catalogue invalidation is not an approved projection.");
+        }
+
         var payloadJson = JsonSerializer.Serialize(envelope, JsonOptions);
         var routingJson = JsonSerializer.Serialize(routingTargets, JsonOptions);
         if (payloadJson.Length > 65536 ||

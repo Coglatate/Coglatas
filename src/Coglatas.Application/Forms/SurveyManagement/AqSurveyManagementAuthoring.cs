@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text.Json;
 using Coglatas.Application.Common;
 using Coglatas.Domain.Entities;
@@ -19,13 +20,21 @@ public sealed partial class AqSurveyManagementService
     }
 
     public async Task<Result<AqWorkspaceSurveyAccess>> GetWorkspaceSurveyAccessAsync(
-        Guid workspaceId, CancellationToken token)
+        Guid workspaceId, CancellationToken token, bool templateManagement = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqWorkspaceSurveyAccess>(new("AuthenticationRequired", "Sign in to continue."));
 
         // Navigation must reveal neither workspace existence nor which check denied access.
-        return Success(new AqWorkspaceSurveyAccess(await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token)));
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return Success(new AqWorkspaceSurveyAccess(false));
+
+        if (!templateManagement)
+            return Success(new AqWorkspaceSurveyAccess(true));
+
+        var canManageWorkspaceTemplates = await AuthorizeTemplateScopeAsync(new("workspace", workspaceId), write: true, token);
+        var canManageTenantTemplates = await AuthorizeTemplateScopeAsync(new("tenant", currentTenant.TenantId), write: true, token);
+        return Success(new AqWorkspaceSurveyAccess(true, canManageWorkspaceTemplates.IsSuccess, canManageTenantTemplates.IsSuccess));
     }
 
     private async Task<bool> CanOpenWorkspaceCatalogueAsync(Guid actor, Guid workspaceId, CancellationToken token) =>
@@ -34,7 +43,8 @@ public sealed partial class AqSurveyManagementService
         && await HasAsync(actor, workspaceId, EditQuestions, token);
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
-        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null)
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null,
+        bool createdByMe = false, string? sort = null, string? reception = null)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
@@ -42,38 +52,172 @@ public sealed partial class AqSurveyManagementService
             return NotFound<AqManagementPage<AqFormSummary>>();
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (query.Length > 100 || state is not (null or "draft" or "published"))
-            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and a valid survey state.");
+        if (query.Length > 100 || state is not (null or "draft" or "published" or "archived") ||
+            state == "archived" && reception is not null ||
+            sort is not (null or "title-asc" or "title-desc" or "recently-edited") ||
+            reception is not (null or "awaitingLink" or "open" or "manualStop" or "notStarted" or "windowExpired"))
+            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and supported catalogue filters.");
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
-        var cursorContext = query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
-        return await PageAsync<FormDefinition, AqFormSummary>(
+        if (reception is not null && !canManage)
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        var now = clock.UtcNow;
+        var cursorContext = createdByMe
+            ? $"workspace-surveys-created-by-me:{actor:D}:{state}:{query}"
+            : query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
+        Expression<Func<FormDefinition, bool>> filter =
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
-                && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
+                && (state == "archived" ? form.Status == FormStatus.Archived : form.Status != FormStatus.Archived)
+                && (!createdByMe || form.CreatedByUserId == actor)
+                && (state != "published" || form.VersionNo > 1)
+                && (state != "draft" || form.VersionNo == 1)
                 && (query.Length == 0 || form.Title.ToLower().Contains(query)
-                    || (form.Description != null && form.Description.ToLower().Contains(query))),
-            workspaceId, cursor, pageSize,
-            form => ToFormSummary(form) with
+                    || (form.Description != null && form.Description.ToLower().Contains(query)));
+        if (reception is not null)
+            cursorContext = $"reception-{reception}:{cursorContext}";
+        if (sort is not null)
+            cursorContext = $"{sort}:{cursorContext}";
+        var page = await PageAsync<FormDefinition, AqFormSummary>(
+            (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, reception, now, ct),
+            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage), token, cursorContext);
+
+        if (reception is not null && (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token) ||
+            !await HasAsync(actor, workspaceId, Manage, token)))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        if (!page.IsSuccess || page.Value!.Items.Count == 0)
+            return page;
+
+        var lastEdits = await store.ReadWorkspaceFormLastEditsAsync(page.Value.Items.Select(row => row.Id).ToArray(), token);
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        page = Success(page.Value with { Items = page.Value.Items.Select(row => row with
+        {
+            LastEditedAtUtc = lastEdits.TryGetValue(row.Id, out var editedAt) ? editedAt.ToUniversalTime() : null,
+        }).ToArray() });
+
+        if (state == "archived")
+        {
+            if (!canManage)
+                return page;
+            var canReadArchivedResults = await HasAsync(actor, workspaceId, "feedback.read.managed", token);
+            var archivedPublications = canReadArchivedResults
+                ? (await store.ReadWorkspacePublicationStatesAsync(page.Value!.Items.Select(row => row.Id).ToArray(), now, token))
+                    .Select(row => row.FormId).ToHashSet()
+                : [];
+            if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+                return NotFound<AqManagementPage<AqFormSummary>>();
+            var canReadHistory = await HasAsync(actor, workspaceId, Manage, token);
+            canReadArchivedResults = canReadHistory && canReadArchivedResults &&
+                await HasAsync(actor, workspaceId, "feedback.read.managed", token);
+            return Success(page.Value! with
             {
-                CanPublishFirstVersion = canManage && form.VersionNo == 1,
-                CanReadHistory = canManage,
-                CanEditPublishedMetadata = canManage && form.VersionNo > 1
-            },
-            token, cursorContext);
+                Items = page.Value!.Items.Select(row => row with
+                {
+                    CanReadHistory = canReadHistory,
+                    LifecycleRevision = canReadHistory ? row.LifecycleRevision : null,
+                    CanReadWorkspaceResponses = canReadArchivedResults && archivedPublications.Contains(row.Id) ? true : null,
+                }).ToArray()
+            });
+        }
+        if (!canManage || page.Value!.Items.All(row => row.State == "draft"))
+            return page;
+
+        var states = (await store.ReadWorkspacePublicationStatesAsync(
+            page.Value.Items.Select(row => row.Id).ToArray(), now, token)).ToDictionary(row => row.FormId);
+        var counts = states.Count > 0 && await HasAsync(actor, workspaceId, "feedback.read.managed", token)
+            ? await store.ReadWorkspaceSubmittedResponseCountsAsync(workspaceId, states.Keys.ToArray(), token)
+            : null;
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+        if (!await HasAsync(actor, workspaceId, Manage, token))
+            return reception is not null ? NotFound<AqManagementPage<AqFormSummary>>() : Success(page.Value with
+            {
+                Items = page.Value.Items.Select(row => row with
+                {
+                    CanPublishFirstVersion = false,
+                    CanReadHistory = false,
+                    CanEditPublishedMetadata = false,
+                    LifecycleRevision = null,
+                }).ToArray()
+            });
+
+        var canReadResponses = await HasAsync(actor, workspaceId, "feedback.read.managed", token);
+        var items = page.Value.Items.Select(row =>
+        {
+            var publication = states.GetValueOrDefault(row.Id);
+            return row with
+            {
+                WorkspacePublicationState = publication is null ? null : publication.HasActivePublicCode
+                    ? Wire(publication.Reception) : "awaitingLink",
+                CanReadWorkspaceResponses = canReadResponses && publication is not null,
+                WorkspaceSubmittedResponseCount = canReadResponses && publication is not null
+                    ? counts?.GetValueOrDefault(row.Id) : null,
+            };
+        }).ToArray();
+        return Success(page.Value with { Items = items });
     }
 
-    public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
-        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
+    public async Task<Result<AqFormSummary>> ReadWorkspaceFormAsync(
+        Guid workspaceId, Guid formId, CancellationToken token)
     {
-        var result = await RequireEventAsync(eventId, Manage, cancellationToken);
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqFormSummary>(new("AuthenticationRequired", "Sign in to continue."));
+        if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+            return NotFound<AqFormSummary>();
+
+        var form = await store.FindAsync<FormDefinition>(item => item.Id == formId &&
+            item.WorkspaceId == workspaceId && item.Purpose == FormPurpose.Survey && item.DeletedAt == null &&
+            item.Status != FormStatus.Archived, token);
+        if (form is null || form.TenantId != currentTenant.TenantId)
+            return NotFound<AqFormSummary>();
+
+        var canManage = await HasAsync(actor, workspaceId, Manage, token);
+        return Success(ToWorkspaceFormSummary(form, actor, canManage));
+    }
+
+    public async Task<Result<AqEventFormCatalogue>> ListFormsAsync(
+        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? state = null)
+    {
+        var archived = state == "archived";
+        var result = await RequireEventAsync(eventId, Manage, cancellationToken, includeArchived: archived);
         if (!result.IsSuccess)
-            return Failure<AqManagementPage<AqFormSummary>>(result.ErrorDetail!);
-        var project = result.Value!.Project;
-        return await PageAsync<FormDefinition, AqFormSummary>(
+            return Failure<AqEventFormCatalogue>(result.ErrorDetail!);
+        if (state is not (null or "active" or "archived"))
+            return Invalid<AqEventFormCatalogue>("The form catalogue state is invalid.");
+
+        var (actor, _, project) = result.Value!;
+        var canEditQuestions = await HasAsync(actor, project.WorkspaceId, EditQuestions, cancellationToken);
+        var canManageProjectForms = canEditQuestions &&
+            await forms.CanCreateForm(actor, null, null, project.Id, cancellationToken);
+        var canManageGroupForms = canEditQuestions && project.GroupId is { } groupId &&
+            await forms.CanCreateForm(actor, null, groupId, null, cancellationToken);
+        if (archived && !canManageProjectForms && !canManageGroupForms)
+            return NotFound<AqEventFormCatalogue>();
+        var page = await PageAsync<FormDefinition, AqFormSummary>(
             form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
-                (form.ProjectId == project.Id || form.WorkspaceId == project.WorkspaceId ||
-                    project.GroupId != null && form.GroupId == project.GroupId),
-            eventId, cursor, pageSize, ToFormSummary, cancellationToken);
+                (archived ? form.Status == FormStatus.Archived &&
+                    ((canManageProjectForms && form.ProjectId == project.Id) ||
+                     (canManageGroupForms && form.GroupId == project.GroupId)) :
+                    form.Status != FormStatus.Archived && (form.ProjectId == project.Id ||
+                        form.WorkspaceId == project.WorkspaceId || project.GroupId != null && form.GroupId == project.GroupId)),
+            eventId, cursor, pageSize, form => ToFormSummary(form) with
+            {
+                LifecycleRevision = (canManageProjectForms && form.ProjectId == project.Id) ||
+                    (canManageGroupForms && form.GroupId == project.GroupId) ? FormLifecycleRevision(form) : null,
+            }, cancellationToken, archived ? "event-archived-forms" : "");
+        if (!page.IsSuccess)
+            return Failure<AqEventFormCatalogue>(page.ErrorDetail!);
+
+        List<AqFormOwnerRequest> owners = [];
+        if (!archived)
+        {
+            if (canManageProjectForms)
+                owners.Add(new("project", project.Id));
+            if (canManageGroupForms && project.GroupId is { } createGroupId)
+                owners.Add(new("group", createGroupId));
+        }
+        var catalogue = page.Value!;
+        return Success(new AqEventFormCatalogue(catalogue.Items, catalogue.NextCursor, owners));
     }
 
     public Task<Result<AqFormSummary>> UpdateWorkspaceSurveyMetadataAsync(
@@ -95,18 +239,50 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqFormSummary>("Supply a title of at most 200 characters and a description of at most 4000 characters.");
 
             var expectedVersion = request.ExpectedVersionNo ?? 1;
+            var previousContent = form.ReadWorkspaceContentSettings();
             if (form.VersionNo != expectedVersion || form.Status != FormStatus.Draft ||
-                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription)
+                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription ||
+                request.Confirmation is { } expected && form.WorkspaceConfirmationMessage != expected.ExpectedMessage ||
+                request.ContentSettings is { } content && previousContent != content.Expected)
                 return Conflict<AqFormSummary>("Reload the current survey before editing its details.");
 
             var title = request.Title.Trim();
             var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-            if (title != form.Title || description != form.Description)
+            var previousMessage = form.WorkspaceConfirmationMessage;
+            if (request.Confirmation is { } confirmation)
+            {
+                try
+                {
+                    form.SetWorkspaceConfirmationMessage(expectedVersion, confirmation.Message);
+                }
+                catch (ArgumentException)
+                {
+                    return Invalid<AqFormSummary>("The confirmation message must be plain text of at most 1000 characters.");
+                }
+            }
+            if (request.ContentSettings is { } contentChange)
+            {
+                try
+                {
+                    form.SetWorkspaceContentSettings(expectedVersion, contentChange.Settings);
+                }
+                catch (ArgumentException)
+                {
+                    return Invalid<AqFormSummary>("Choose Japanese or English, with translations of at most 4000 characters.");
+                }
+            }
+            var updatedContent = form.ReadWorkspaceContentSettings();
+            if (title != form.Title || description != form.Description || previousMessage != form.WorkspaceConfirmationMessage ||
+                previousContent != updatedContent)
             {
                 form.UpdateMetadata(expectedVersion, title, description);
                 await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
             }
-            return Success(ToFormSummary(form));
+            return Success(ToFormSummary(form) with
+            {
+                ConfirmationMessage = form.WorkspaceConfirmationMessage,
+                ContentSettings = updatedContent
+            });
         }, cancellationToken);
 
     public Task<Result<AqFormCreated>> CreateFormAsync(AqCreateFormRequest request, CancellationToken cancellationToken) =>
@@ -206,6 +382,8 @@ public sealed partial class AqSurveyManagementService
                         Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
                     }).ToArray());
                 store.Add(draft);
+                if (workspaceId is { } draftWorkspace)
+                    await StageWorkspaceDraftInvalidationAsync(form.Id, draftWorkspace, token);
             }
             await AuditAsync(actor, createdAction, form.Id, token);
             return Success(new AqFormCreated(form.Id, "draft", form.VersionNo));
@@ -227,7 +405,8 @@ public sealed partial class AqSurveyManagementService
         if (!form.IsSuccess)
             return Failure<AqVersionDetail>(form.ErrorDetail!);
         var item = await store.FindCommonVersionAsync(formId, versionId, cancellationToken);
-        return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
+        return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields,
+            item.CompatibilityChangeReason, item.ReadWorkspaceLocalizedContent()));
     }
 
     public Task<Result<AqVersionSummary>> PublishCommonVersionAsync(
@@ -245,7 +424,8 @@ public sealed partial class AqSurveyManagementService
             var versionError = CheckVersion<AqVersionSummary>(form.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
-            var reviewed = await ResolvePublicationFieldsAsync(formId, false, request, token);
+            var reviewed = await ResolvePublicationFieldsAsync(formId, false, request, token,
+                supportsWorkspaceBranches: form.WorkspaceId is not null && form.Purpose == FormPurpose.Survey);
             if (!reviewed.IsSuccess)
                 return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
             var (fields, draft) = reviewed.Value;
@@ -274,11 +454,17 @@ public sealed partial class AqSurveyManagementService
                 return Conflict<AqVersionSummary>("Review the saved draft and supply a reason to publish without analytical compatibility.");
             }
 
+            var appearance = await PinWorkspaceFormAppearanceAsync(form, draft, token);
+            if (!appearance.IsSuccess)
+                return Failure<AqVersionSummary>(appearance.ErrorDetail!);
+
             var nextNumber = checked((int)form.VersionNo);
             var now = clock.UtcNow;
+            var branches = draft?.CompileSavedBranchRules();
             var version = previous is null
-                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason)
-                : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!);
+                ? FormVersion.Publish(form, nextNumber, fields, now, changeReason, appearance.Value, branches)
+                : FormVersion.PublishCorrection(form, previous, nextNumber, fields, now, request.ChangeReason!,
+                    appearance.Value, branches);
             form.AdvancePublicationVersion(request.ExpectedVersionNo);
             draft?.AdvancePublicationRevision();
             store.Add(version);
@@ -287,6 +473,7 @@ public sealed partial class AqSurveyManagementService
                 : "aq.form.version.publish";
             await AuditQuestionVersionAsync(currentUser.UserId!.Value, action, version.Id, formId,
                 nextNumber, request.ExpectedDraftRevision, token);
+            await InvalidateWorkspaceDraftAsync(formId, false, token);
             return Success(new AqVersionSummary(version.Id, "published", version.Number));
         }, cancellationToken);
 
@@ -316,7 +503,7 @@ public sealed partial class AqSurveyManagementService
             if (settings is null || request.PolicyRef is { } policyRef && policyRef != eventId)
                 return Invalid<AqCampaignSummary>("Configure the selected Event survey policy first.");
             var definition = await store.FindAsync<FormDefinition>(x => x.Id == request.FormDefinitionId
-                && x.Purpose == FormPurpose.Survey && x.DeletedAt == null &&
+                && x.Purpose == FormPurpose.Survey && x.DeletedAt == null && x.Status != FormStatus.Archived &&
                 (x.ProjectId == scope.Project.Id || x.WorkspaceId == scope.Project.WorkspaceId ||
                     scope.Project.GroupId != null && x.GroupId == scope.Project.GroupId), token);
             if (definition is null)
@@ -344,6 +531,9 @@ public sealed partial class AqSurveyManagementService
                     return Failure<AqCampaignSummary>(new("CapabilityDenied", "Retention policy management is separately authorized."));
                 return Conflict<AqCampaignSummary>("No approved retention policy is available in this scope.");
             }
+            if ((request.Enabled == true || request.Published == true) && !await IsActiveDistributionFormAsync(item.FormDefinitionId, token))
+                return NotFound<AqCampaignSummary>();
+
             if (request.Enabled is null && request.Published is null && request.ResponseCapacity is null)
                 return Invalid<AqCampaignSummary>("Provide a campaign setting to update.");
             var capacityError = ValidateResponseCapacity<AqCampaignSummary>(request.ResponseCapacity, item.ResponseCapacityHistoryReconciled);
@@ -421,7 +611,9 @@ public sealed partial class AqSurveyManagementService
             }
         }
 
-        return Success(new AqPinnedTargetAppearance(target.VersionNo, theme));
+        var approved = await FindActiveEventHeaderAsync(targetId, cancellationToken);
+        return Success(new AqPinnedTargetAppearance(target.VersionNo, theme,
+            approved?.PublishedSurveySchemaId == publication.Id ? approved.Id : null));
     }
 
     public Task<Result<AqTargetSummary>> CreateTargetAsync(
@@ -432,6 +624,9 @@ public sealed partial class AqSurveyManagementService
             if (!scoped.IsSuccess)
                 return Failure<AqTargetSummary>(scoped.ErrorDetail!);
             var (scope, campaign) = scoped.Value;
+            if (!await IsActiveDistributionFormAsync(campaign.FormDefinitionId, token))
+                return NotFound<AqTargetSummary>();
+
             var presentation = await store.FindAsync<Presentation>(
                 x => x.Id == request.PresentationId && x.EventId == campaign.EventId, token);
             var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == campaign.EventId, token);
@@ -496,6 +691,10 @@ public sealed partial class AqSurveyManagementService
             var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == target.EventId, token);
             if (settings is null)
                 return Conflict<AqTargetSummary>("Configure the Event reception first.");
+            if ((request.Enabled == true || request.ReceptionStopped == false) &&
+                !await IsActiveDistributionFormAsync(target.FormDefinitionId, token))
+                return NotFound<AqTargetSummary>();
+
             if (request.CommonVersionId is { } versionId)
             {
                 return await RepinCommonVersionAsync(scope, target, settings, versionId, request, token);
@@ -529,12 +728,13 @@ public sealed partial class AqSurveyManagementService
         Guid targetId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
         var scoped = await RequireTargetAsync(targetId, EditQuestions, cancellationToken);
-        return scoped.IsSuccess
-            ? await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
-                (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token),
-                targetId, cursor, pageSize,
-                item => new(item.Id, "published", item.Number), cancellationToken)
-            : Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
+        if (!scoped.IsSuccess)
+            return Failure<AqManagementPage<AqVersionSummary>>(scoped.ErrorDetail!);
+        var current = await CurrentPublicationAsync(scoped.Value.Target, cancellationToken);
+        return await PageAsync<TargetQuestionSetVersion, AqVersionSummary>(
+            (after, take, token) => store.PagePublishedAdditionalVersionsAsync(targetId, after, take, token,
+                includePrepared: current?.PublicBranchGraphVersionId is not null),
+            targetId, cursor, pageSize, item => new(item.Id, "published", item.Number), cancellationToken);
     }
 
     public async Task<Result<AqVersionDetail>> GetTargetVersionAsync(Guid targetId, Guid versionId, CancellationToken cancellationToken)
@@ -543,7 +743,9 @@ public sealed partial class AqSurveyManagementService
         if (!scoped.IsSuccess)
             return Failure<AqVersionDetail>(scoped.ErrorDetail!);
 
-        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken);
+        var current = await CurrentPublicationAsync(scoped.Value.Target, cancellationToken);
+        var item = await store.FindPublishedAdditionalVersionAsync(targetId, versionId, cancellationToken,
+            includePrepared: current?.PublicBranchGraphVersionId is not null);
         return item is null ? NotFound<AqVersionDetail>() : Success(ToVersionDetail(item.Id, item.Number, item.Fields, item.CompatibilityChangeReason));
     }
 
@@ -600,6 +802,18 @@ public sealed partial class AqSurveyManagementService
             var addition = previous is null
                 ? TargetQuestionSetVersion.Publish(target, nextNumber, fields, now, changeReason)
                 : TargetQuestionSetVersion.PublishCorrection(target, previous, nextNumber, fields, now, request.ChangeReason!);
+            if (publication.PublicBranchGraphVersionId is not null)
+            {
+                store.Add(addition);
+                draft?.AdvancePublicationRevision();
+                await AuditQuestionVersionAsync(scope.Actor, "aq.target.questions.prepare-branch", addition.Id, targetId,
+                    nextNumber, request.ExpectedDraftRevision, token);
+                return Success(new AqVersionSummary(addition.Id, "prepared", addition.Number));
+            }
+
+            if (publication.BranchSnapshotJson is not null)
+                return Conflict<AqVersionSummary>("The current target publication could not be verified.");
+
             var composition = PublishedSurveySchema.Compose(target, common, addition, NewOpaqueToken(), now);
             var preset = draft?.ReadPublicThemePreset();
             if (!TryCarryPublishedDesign(target, publication, composition, preset))
@@ -615,12 +829,17 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);
 
-    private async Task<Result<FormDefinition>> RequireFormAsync(Guid formId, CancellationToken token)
+    private Task<bool> IsActiveDistributionFormAsync(Guid formId, CancellationToken token) =>
+        store.AnyAsync<FormDefinition>(row => row.Id == formId && row.Purpose == FormPurpose.Survey &&
+            row.DeletedAt == null && row.Status != FormStatus.Archived, token);
+
+    private async Task<Result<FormDefinition>> RequireFormAsync(Guid formId, CancellationToken token, bool includeArchived = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<FormDefinition>(new("AuthenticationRequired", "Sign in to continue."));
         var form = await store.FindAsync<FormDefinition>(
-            x => x.Id == formId && x.Purpose == FormPurpose.Survey && x.DeletedAt == null, token);
+            x => x.Id == formId && x.Purpose == FormPurpose.Survey && x.DeletedAt == null &&
+                (includeArchived || x.Status != FormStatus.Archived), token);
         if (form is null || form.TenantId != currentTenant.TenantId)
             return NotFound<FormDefinition>();
         var parent = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
@@ -659,6 +878,26 @@ public sealed partial class AqSurveyManagementService
         var candidate = await fileActivity.ReadWorkspaceImageCandidateAsync(target.Value.Event.Project.WorkspaceId,
             fileObjectId, versionId, cancellationToken);
         return candidate.IsSuccess ? candidate : NotFound<FileImageCandidate>();
+    }
+
+    public async Task<Result<FileImageCandidate>> ReadWorkspaceSurveyDesignImageCandidateAsync(
+        Guid formId, Guid fileObjectId, Guid versionId, CancellationToken cancellationToken)
+    {
+        var authorized = await RequireFormAsync(formId, cancellationToken);
+        if (!authorized.IsSuccess)
+            return Failure<FileImageCandidate>(authorized.ErrorDetail!);
+        if (authorized.Value is not { WorkspaceId: { } workspaceId, Status: not FormStatus.Archived })
+            return NotFound<FileImageCandidate>();
+
+        var candidate = await fileActivity.ReadWorkspaceImageCandidateAsync(workspaceId, fileObjectId, versionId,
+            cancellationToken);
+        if (!candidate.IsSuccess)
+            return NotFound<FileImageCandidate>();
+
+        var current = await RequireFormAsync(formId, cancellationToken);
+        return current.IsSuccess &&
+            current.Value is { Status: not FormStatus.Archived } form && form.WorkspaceId == workspaceId
+            ? candidate : NotFound<FileImageCandidate>();
     }
 
     private async Task<Result<(EventScope Event, SurveyTarget Target)>> RequireTargetAsync(Guid id, string capability, CancellationToken token)
@@ -732,18 +971,38 @@ public sealed partial class AqSurveyManagementService
         return true;
     }
 
+    private static AqFormSummary ToWorkspaceFormSummary(FormDefinition form, Guid actor, bool canManage) =>
+        form.Status == FormStatus.Archived
+            ? new(form.Id, form.Title, "survey", "archived", form.VersionNo, Description: form.Description,
+                CanReadHistory: canManage, CreatedByCurrentActor: form.CreatedByUserId == actor,
+                CreatedAtUtc: form.CreatedAt.ToUniversalTime(),
+                LifecycleRevision: canManage ? FormLifecycleRevision(form) : null)
+            : ToFormSummary(form) with
+            {
+                CanPublishFirstVersion = canManage && form.VersionNo == 1,
+                ConfirmationMessage = form.WorkspaceConfirmationMessage,
+                ContentSettings = form.ReadWorkspaceContentSettings(),
+                CanReadHistory = canManage,
+                CanEditPublishedMetadata = canManage && form.VersionNo > 1,
+                CreatedByCurrentActor = form.CreatedByUserId == actor,
+                CreatedAtUtc = form.CreatedAt.ToUniversalTime(),
+                LifecycleRevision = canManage ? FormLifecycleRevision(form) : null
+            };
+
     private static AqFormSummary ToFormSummary(FormDefinition item) =>
-        new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
+        new(item.Id, item.Title, "survey", item.Status == FormStatus.Archived ? "archived" :
+            item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
 
     private static AqVersionDetail ToVersionDetail(
-        Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason)
+        Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason,
+        WorkspaceSurveyLocalizedContent? contentLocalization = null)
     {
         var ordered = fields.OrderBy(x => x.SortOrder).ToArray();
         var projection = ordered.Select(x => x.ToSurveyField()).Select(x => new AqFormField(
             x.FieldKey, x.Label, Wire(x.Type), x.Required, x.Options.Count == 0 ? null : x.Options, x.Constraints)).ToArray();
         return new AqVersionDetail(id, "published", versionNo, projection, changeReason, changeReason is null ? null :
             ordered.Where(x => x.CompatiblePreviousFieldId is not null)
-                .Select(x => new AqFieldCompatibility(x.FieldKey, x.FieldKey)).ToArray());
+                .Select(x => new AqFieldCompatibility(x.FieldKey, x.FieldKey)).ToArray(), contentLocalization);
     }
 
     private static Result<T>? ValidateResponseCapacity<T>(AqResponseCapacityChange? change, bool historyReconciled)

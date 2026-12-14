@@ -9,13 +9,14 @@ namespace Coglatas.Application.SurveyFeedback.Csv;
 
 public sealed partial class FeedbackCsvService
 {
+    private sealed record AuthorizedWorkspaceExport(FeedbackActor Actor, SurveyFeedbackExportRequest Request, WorkspaceSurveyExportScope Scope);
     public async Task<Result<FeedbackCsvRequestReceipt>> RequestStoredWorkspaceAsync(Guid formId, Guid versionId,
         FeedbackCsvRequest request, string? key, string requestId, IFeedbackExportEnrollment enrollment, CancellationToken token)
     {
         var actor = await CurrentActorAsync(token);
         if (actor is null)
             return SurveyFeedbackService.AuthenticationRequired<FeedbackCsvRequestReceipt>();
-        if (!FeedbackCsvFormatter.IsValidRequest(request))
+        if (request.VersionRef is not null || !FeedbackCsvFormatter.IsValidRequest(request))
             return SurveyFeedbackService.Invalid<FeedbackCsvRequestReceipt>();
         if (request.Columns!.Contains("respondentName", StringComparer.Ordinal))
             return Failure<FeedbackCsvRequestReceipt>("RestrictedFieldDenied", "This export field is unavailable.");
@@ -80,8 +81,8 @@ public sealed partial class FeedbackCsvService
         {
             var result = await FindAuthorizedWorkspaceRequestAsync(formId, id, cancellation);
             if (!result.IsSuccess)
-                return Forward<FeedbackExportExecutionKey, SurveyFeedbackExportRequest>(result);
-            var request = result.Value!;
+                return Forward<FeedbackExportExecutionKey, AuthorizedWorkspaceExport>(result);
+            var request = result.Value!.Request;
             return Result<FeedbackExportExecutionKey>.Success(new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, request.Id));
         }, token);
 
@@ -91,28 +92,64 @@ public sealed partial class FeedbackCsvService
         {
             var result = await FindAuthorizedWorkspaceRequestAsync(formId, id, cancellation);
             if (!result.IsSuccess)
-                return Forward<FeedbackCsvStatus, SurveyFeedbackExportRequest>(result);
-            var request = result.Value!;
+                return Forward<FeedbackCsvStatus, AuthorizedWorkspaceExport>(result);
+            var request = result.Value!.Request;
             return await ReadAuthorizedStoredStatusAsync(new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, id),
                 request, executions, cancellation);
         }, token);
 
-    private async Task<Result<SurveyFeedbackExportRequest>> FindAuthorizedWorkspaceRequestAsync(Guid? formId, Guid id, CancellationToken token)
+    public async Task<Result<FeedbackExportCancellationReceipt>> CancelStoredWorkspaceAsync(Guid formId, Guid id,
+        IFeedbackExportStoredMutationBoundary mutations, CancellationToken token)
+    {
+        var authorized = await repository.ReadCurrentAuthorizationAsync(
+            cancellation => FindAuthorizedWorkspaceRequestAsync(formId, id, cancellation), token);
+        if (!authorized.IsSuccess)
+            return Forward<FeedbackExportCancellationReceipt, AuthorizedWorkspaceExport>(authorized);
+
+        var (actor, request, scope) = authorized.Value!;
+        var key = new FeedbackExportExecutionKey(request.TenantId, request.RequesterId, id);
+        ApplicationErrorDetail? denial = null;
+        async Task<bool> ReauthorizeAsync(string persistedMode, CancellationToken cancellation)
+        {
+            if (!string.Equals(request.Mode, persistedMode, StringComparison.Ordinal))
+                return false;
+
+            var access = await AuthorizeWorkspaceAsync(actor, scope.FormId, scope.VersionId, persistedMode, cancellation);
+            denial = access.ErrorDetail;
+            if (access.Value?.Scope != scope)
+                return false;
+
+            if (await CurrentSessionAsync(actor, cancellation) && await authorization.IsCurrentMemberAsync(actor, cancellation))
+                return true;
+
+            denial = SurveyFeedbackService.AuthenticationRequired<FeedbackExportCancellationReceipt>().ErrorDetail;
+            return false;
+        }
+
+        var receipt = await mutations.CancelAsync(key, FeedbackExportScope.ForWorkspaceSurvey(scope), ReauthorizeAsync, token);
+        return receipt is not null
+            ? Result<FeedbackExportCancellationReceipt>.Success(receipt)
+            : denial is null ? SurveyFeedbackService.NotFound<FeedbackExportCancellationReceipt>()
+                : Result<FeedbackExportCancellationReceipt>.Failure(denial);
+    }
+
+    private async Task<Result<AuthorizedWorkspaceExport>> FindAuthorizedWorkspaceRequestAsync(Guid? formId, Guid id, CancellationToken token)
     {
         var actor = await CurrentActorAsync(token);
         if (actor is null)
-            return SurveyFeedbackService.AuthenticationRequired<SurveyFeedbackExportRequest>();
+            return SurveyFeedbackService.AuthenticationRequired<AuthorizedWorkspaceExport>();
         var request = await repository.FindRequestAsync(actor.TenantId, actor.UserId, id, token);
         if (request?.FormDefinitionId is not { } requestForm || formId.HasValue && formId != requestForm ||
             request.FormVersionId is not { } versionId || request.WorkspaceSurveyPublicationId is null)
-            return SurveyFeedbackService.NotFound<SurveyFeedbackExportRequest>();
+            return SurveyFeedbackService.NotFound<AuthorizedWorkspaceExport>();
 
         var result = await AuthorizeWorkspaceAsync(actor, requestForm, versionId, request.Mode, token);
         if (!result.IsSuccess)
-            return Forward<SurveyFeedbackExportRequest, AqWorkspaceSurveyExportSource>(result);
-        return FeedbackExportScope.ForWorkspaceSurvey(result.Value!.Scope).Matches(request)
-            ? Result<SurveyFeedbackExportRequest>.Success(request)
-            : SurveyFeedbackService.NotFound<SurveyFeedbackExportRequest>();
+            return Forward<AuthorizedWorkspaceExport, AqWorkspaceSurveyExportSource>(result);
+        var scope = result.Value!.Scope;
+        return FeedbackExportScope.ForWorkspaceSurvey(scope).Matches(request)
+            ? Result<AuthorizedWorkspaceExport>.Success(new(actor, request, scope))
+            : SurveyFeedbackService.NotFound<AuthorizedWorkspaceExport>();
     }
 
     private async Task<Result<FeedbackExportWorkInput>> ReadStoredWorkspaceSourceAsync(

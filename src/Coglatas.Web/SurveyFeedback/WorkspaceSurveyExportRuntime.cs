@@ -9,11 +9,14 @@ namespace Coglatas.Web.SurveyFeedback;
 /// <summary>Runs durable Workspace exports only on authenticated operator requests.</summary>
 public sealed class WorkspaceSurveyExportRuntime(FeedbackCsvService exports, IFeedbackExportEnrollment enrollment,
     IFeedbackExportExecutionStore executions, FeedbackExportStoredGrantIssuer grants,
-    FeedbackExportStoredDelivery delivery, FeedbackExportSessionWorkRunner work)
+    FeedbackExportStoredDelivery delivery, FeedbackExportSessionWorkRunner work, IFeedbackExportStoredMutationBoundary mutations)
 {
     public Task<Result<FeedbackCsvRequestReceipt>> CreateWorkspaceAsync(Guid formId, Guid versionId, FeedbackCsvRequest request,
         string key, string receiptId, CancellationToken token) =>
         exports.RequestStoredWorkspaceAsync(formId, versionId, request, key, receiptId, enrollment, token);
+
+    public Task<Result<FeedbackCsvHistoryPage>> WorkspaceHistoryAsync(Guid formId, Guid versionId, CancellationToken token) =>
+        exports.WorkspaceStoredHistoryAsync(formId, versionId, token);
 
     public Task<Result<FeedbackCsvStatus>> WorkspaceStatusAsync(Guid formId, Guid id, CancellationToken token) =>
         exports.WorkspaceStoredStatusAsync(formId, id, executions, token);
@@ -23,6 +26,9 @@ public sealed class WorkspaceSurveyExportRuntime(FeedbackCsvService exports, IFe
         var result = await work.RunWorkspaceAsync(formId, id, TimeSpan.FromMinutes(2), 3, token);
         return result.IsSuccess ? await WorkspaceStatusAsync(formId, id, token) : Result<FeedbackCsvStatus>.Failure(result.ErrorDetail!);
     }
+
+    public Task<Result<FeedbackExportCancellationReceipt>> CancelWorkspaceAsync(Guid formId, Guid id, CancellationToken token) =>
+        exports.CancelStoredWorkspaceAsync(formId, id, mutations, token);
 
     public Task<Result<FeedbackCsvGrantResponse>> GrantWorkspaceAsync(Guid formId, Guid id, string key, string receiptId,
         CancellationToken token) =>

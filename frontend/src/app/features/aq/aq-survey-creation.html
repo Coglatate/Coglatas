@@ -1,0 +1,238 @@
+<section class="creation" aria-labelledby="new-survey-title" [attr.lang]="i18n.localeTag()">
+  @let copy = text();
+  @let phase = state();
+  <a class="back" routerLink="/aq/forms"><svg lucideArrowLeft aria-hidden="true"></svg>{{ copy.home }}</a>
+  <header class="page-title">
+    <h1 #heading id="new-survey-title" tabindex="-1">{{ copy.heading }}</h1>
+    @if (workspaceLabel(); as workspace) {
+      <p class="destination">{{ copy.destination }} <strong>{{ workspace }}</strong></p>
+    }
+  </header>
+
+  @switch (phase) {
+    @case ('loading') { <div class="notice"><p role="status">{{ copy.loading }}</p></div> }
+    @case ('denied') { <div class="notice notice--error"><p role="alert">{{ copy.denied }}</p></div> }
+    @case ('error') {
+      <div class="notice notice--error">
+        <p role="alert">{{ copy.error }}</p>
+        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="checkAccess()">{{ copy.retry }}</button>
+      </div>
+    }
+    @case ('uncertain') {
+      <div class="notice">
+        <p role="alert">{{ copy.uncertain }}</p>
+        <a [routerLink]="['/workspaces', workspaceId(), 'survey-forms']">{{ copy.catalogue }}</a>
+        @if (canRetry()) {
+          <button class="coglatas-button coglatas-button--secondary" type="button" (click)="retryCreation()">{{ copy.retryIntent }}</button>
+        }
+      </div>
+    }
+    @case ('created') {
+      <p role="status">{{ copy.created }}</p>
+      <a [routerLink]="['/workspaces', workspaceId(), 'survey-forms', createdId(), 'edit']">{{ copy.editor }}</a>
+    }
+    @default {
+      <div class="creation-layout">
+        <section class="sources" aria-labelledby="survey-sources">
+          <h2 id="survey-sources">{{ copy.source }}</h2>
+          <div class="source-options" role="group" [attr.aria-label]="copy.source">
+            <div class="source-card" [class.source-card--selected]="source() === 'blank'">
+              <button type="button" [attr.aria-pressed]="source() === 'blank'" aria-describedby="survey-source-blank-description"
+                      [disabled]="phase === 'saving'" (click)="chooseSource('blank')">
+                <svg lucideFilePlus aria-hidden="true"></svg>
+                <strong>{{ copy.blank }}</strong>
+                @if (source() === 'blank') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+              </button>
+              <p id="survey-source-blank-description">{{ copy.blankInfo }}</p>
+            </div>
+            <div class="source-card" [class.source-card--selected]="source() === 'standard'">
+              <button type="button" [attr.aria-pressed]="source() === 'standard'" aria-describedby="survey-source-standard-description"
+                      [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
+                <svg lucideFileText aria-hidden="true"></svg>
+                <strong>{{ copy.standard }}</strong>
+                @if (source() === 'standard') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+              </button>
+              <p id="survey-source-standard-description">{{ copy.standardInfo }}</p>
+            </div>
+            <div class="source-card" [class.source-card--selected]="source() === 'library'">
+              <button type="button" [attr.aria-pressed]="source() === 'library'" aria-describedby="survey-source-library-description"
+                      [disabled]="phase === 'saving'" (click)="chooseSource('library')">
+                <svg lucideLibraryBig aria-hidden="true"></svg>
+                <strong>{{ copy.library }}</strong>
+                @if (source() === 'library') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+              </button>
+              <p id="survey-source-library-description">{{ copy.libraryInfo }}</p>
+            </div>
+            @if (duplicateId()) {
+              <div class="source-card" [class.source-card--selected]="source() === 'copy'">
+                <button type="button" [attr.aria-pressed]="source() === 'copy'" aria-describedby="survey-source-copy-description"
+                        [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
+                  <svg lucideCopy aria-hidden="true"></svg>
+                  <strong>{{ copy.duplicate }}</strong>
+                  @if (source() === 'copy') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+                </button>
+                <p id="survey-source-copy-description">{{ copy.duplicateInfo }}</p>
+              </div>
+            }
+          </div>
+
+          @if (source() === 'copy' && duplicateId(); as duplicate) {
+            <app-aq-survey-copy-picker [workspaceId]="workspaceId()!" [sourceId]="duplicate"
+                                      [labels]="copy" [disabled]="phase === 'saving'"
+                                      (reviewed)="copySelection.set($event)" />
+          }
+
+          @if (source() === 'library') {
+            <div class="library" [attr.aria-busy]="libraryLoading()">
+              <div class="library-toolbar">
+                <div role="group" [attr.aria-label]="copy.library">
+                  @for (kind of libraryScopes; track kind) {
+                    <button class="coglatas-button coglatas-button--secondary" type="button"
+                            [attr.aria-pressed]="kind === libraryScope()" [disabled]="phase === 'saving'"
+                            (click)="loadTemplates(kind)">{{ copy.scopes[kind] }}</button>
+                  }
+                </div>
+                <label>{{ copy.search }}
+                  <input #templateSearch type="search" maxlength="100" [value]="search()"
+                         (input)="search.set(templateSearch.value)" (keydown.enter)="searchTemplates($event)">
+                </label>
+                <button class="coglatas-button coglatas-button--secondary" type="button"
+                        [disabled]="phase === 'saving'" (click)="searchTemplates()">{{ copy.searchAction }}</button>
+              </div>
+              @if (libraryLoading()) { <p role="status">{{ copy.loading }}</p> }
+              @if (libraryError()) {
+                <p role="alert">{{ copy.libraryError }}</p>
+                @if (versions(); as history) {
+                  <button class="coglatas-button coglatas-button--secondary" type="button"
+                          (click)="loadVersions(history.template, history.page?.nextCursor)">{{ copy.retry }}</button>
+                } @else {
+                  <button class="coglatas-button coglatas-button--secondary" type="button"
+                          (click)="loadTemplates(libraryScope(), templatePage()?.nextCursor)">{{ copy.retry }}</button>
+                }
+              }
+              @if (templatePage(); as page) {
+                <ul class="template-cards">
+                  @for (template of page.items; track template.id) {
+                    <li class="template-card" [class.template-card--selected]="selectedTemplate()?.template?.id === template.id">
+                      <div class="template-heading">
+                        <svg lucideFileText aria-hidden="true"></svg>
+                        <div>
+                          <h3>{{ template.title }}</h3>
+                          @if (libraryScope() === 'all' && template.scope; as scope) { <small>{{ copy.scopes[scope] }}</small> }
+                        </div>
+                      </div>
+                      <div class="template-actions">
+                        <button class="coglatas-button coglatas-button--secondary" type="button"
+                                [attr.aria-pressed]="selectedTemplate()?.template?.id === template.id && !selectedTemplate()?.version"
+                                [attr.aria-label]="copy.select + ' · ' + template.title" [disabled]="phase === 'saving'"
+                                (click)="pickTemplate(template)">{{ copy.select }}</button>
+                        <button class="coglatas-button coglatas-button--secondary" type="button"
+                                [attr.aria-label]="copy.versions + ' · ' + template.title"
+                                [attr.aria-expanded]="versions()?.template === template"
+                                [disabled]="phase === 'saving'" (click)="loadVersions(template)">{{ copy.versions }}</button>
+                      </div>
+                      @if (versions(); as history) {
+                        @if (history.template === template && history.page; as versionPage) {
+                          <ul class="versions">
+                            @for (version of versionPage.items; track version.id) {
+                              <li>
+                                <button class="coglatas-button coglatas-button--secondary" type="button"
+                                        [attr.aria-pressed]="selectedTemplate()?.version?.id === version.id" [disabled]="phase === 'saving'"
+                                        (click)="pickTemplate(template, version)">{{ copy.version }} {{ version.versionNo }} · {{ version.title }}</button>
+                              </li>
+                            } @empty {
+                              <li>{{ copy.noVersions }}</li>
+                            }
+                          </ul>
+                          @if (versionPage.nextCursor; as cursor) {
+                            <button class="coglatas-button coglatas-button--secondary" type="button"
+                                    [disabled]="libraryLoading() || phase === 'saving'"
+                                    (click)="loadVersions(template, cursor)">{{ copy.more }}</button>
+                          }
+                        }
+                      }
+                    </li>
+                  } @empty {
+                    <li>{{ appliedSearch() ? copy.noMatches : copy.empty }}</li>
+                  }
+                </ul>
+                @if (page.nextCursor; as cursor) {
+                  <button class="coglatas-button coglatas-button--secondary" type="button"
+                          [disabled]="libraryLoading() || phase === 'saving'" (click)="loadTemplates(libraryScope(), cursor)">{{ copy.more }}</button>
+                }
+              }
+            </div>
+          }
+        </section>
+
+        <form class="confirmation" [attr.aria-busy]="phase === 'saving'" (submit)="submit($event, surveyTitle.value, surveyDescription.value)">
+          <h2>{{ copy.details }}</h2>
+          <fieldset [disabled]="phase === 'saving'">
+            <label>{{ copy.title }}
+              <input type="text" #surveyTitle maxlength="200" [placeholder]="suggestedTitle()"
+                     [value]="title()" (input)="title.set(surveyTitle.value)">
+            </label>
+            <label>{{ copy.description }}
+              <textarea #surveyDescription rows="4" [attr.maxlength]="descriptionLimit" [value]="description()"
+                        (input)="description.set(surveyDescription.value)"></textarea>
+            </label>
+          </fieldset>
+          <section class="starting-point" [attr.aria-label]="copy.preview" aria-live="polite">
+            <h3>{{ copy.preview }}</h3>
+            @switch (source()) {
+              @case ('blank') { <p>{{ copy.blank }}</p> }
+              @case ('standard') {
+                <p>{{ copy.standard }}</p>
+                <ol>
+                  @for (question of copy.standardQuestions; track question; let first = $first) {
+                    <li>{{ question }} <small>{{ first ? copy.required : copy.optional }}</small></li>
+                  }
+                </ol>
+              }
+              @case ('copy') {
+                @if (copySelection(); as selected) {
+                  <p>{{ selected.form.title }}</p>
+                  <small>{{ copy.version }} {{ selected.version.versionNo }}</small>
+                } @else {
+                  <p>{{ copy.copyVersions }}</p>
+                }
+              }
+              @case ('library') {
+                @if (selectedTemplate(); as selected) {
+                  <p>{{ selected.version?.title ?? selected.template.title }}</p>
+                  <small>{{ templatePreview() || selected.version ? copy.version + ' ' + (templatePreview()?.versionNo ?? selected.version?.versionNo) : copy.latest }}</small>
+                  @if (templatePreviewLoading()) { <p role="status">{{ copy.loading }}</p> }
+                  @if (templatePreviewFailed()) {
+                    <p role="alert">{{ copy.libraryError }}</p>
+                    <button class="coglatas-button coglatas-button--secondary" type="button"
+                            (click)="loadTemplatePreview()">{{ copy.retry }}</button>
+                  }
+                  @if (templatePreview(); as preview) {
+                    <ol>
+                      @for (field of preview.fields; track field.fieldKey) {
+                        <li>
+                          {{ field.label }} <small>{{ field.required ? copy.required : copy.optional }}</small>
+                          @if (field.options?.length) {
+                            <ul>
+                              @for (option of field.options; track option.optionKey) { <li>{{ option.label }}</li> }
+                            </ul>
+                          }
+                        </li>
+                      }
+                    </ol>
+                  }
+                } @else {
+                  <p>{{ copy.select }}</p>
+                }
+              }
+            }
+          </section>
+          @if (saveError()) { <p role="alert">{{ copy.saveError }}</p> }
+          @if (phase === 'saving') { <p role="status">{{ copy.saving }}</p> }
+          <button class="coglatas-button coglatas-button--primary create-submit" type="submit"
+                  [disabled]="phase === 'saving' || (source() === 'library' && !selectedTemplate()) || (source() === 'copy' && !copySelection())">{{ copy.create }}</button>
+        </form>
+      </div>
+    }
+  }
+</section>

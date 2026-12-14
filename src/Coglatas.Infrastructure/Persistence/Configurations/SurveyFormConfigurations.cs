@@ -14,6 +14,8 @@ public sealed class FormDefinitionConfiguration : IEntityTypeConfiguration<FormD
         builder.ConfigureSoftDeletableEntity();
         builder.Property(form => form.Title).HasMaxLength(240).IsRequired();
         builder.Property(form => form.Description).HasMaxLength(4000);
+        builder.Property(form => form.WorkspaceConfirmationMessage).HasMaxLength(FormDefinition.MaximumConfirmationMessageLength);
+        builder.Property(form => form.WorkspaceContentSettingsJson).HasColumnType("jsonb");
         builder.Property(form => form.Purpose).HasEnumStringConversion().HasDefaultValue(FormPurpose.Ordinary).IsRequired();
         // The authenticated Forms contract continues to use the existing metadata.
         builder.Property<string>("LegacyFormType").HasMaxLength(40);
@@ -39,9 +41,17 @@ public sealed class FormVersionConfiguration : IEntityTypeConfiguration<FormVers
     public void Configure(EntityTypeBuilder<FormVersion> builder)
     {
         builder.ToTable("form_versions", table =>
-            table.HasCheckConstraint("CK_form_versions_number", "\"Number\" > 0"));
+        {
+            table.HasCheckConstraint("CK_form_versions_number", "\"Number\" > 0");
+            table.HasCheckConstraint("CK_form_versions_workspace_branch_bytes",
+                """ "WorkspaceBranchSnapshotJson" IS NULL OR octet_length("WorkspaceBranchSnapshotJson") BETWEEN 1 AND 65536 """);
+        });
         builder.ConfigureEntity();
         builder.Property(version => version.SnapshotJson).IsRequired();
+        builder.Property(version => version.WorkspaceConfirmationMessage).HasMaxLength(FormDefinition.MaximumConfirmationMessageLength)
+            .Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Throw);
+        builder.Property(version => version.WorkspaceLocalizedContentSnapshotJson).HasColumnType("jsonb")
+            .Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Throw);
         builder.Property<bool>("IsLegacyObservedSnapshot").HasDefaultValue(false);
         builder.HasAlternateKey(version => new { version.Id, version.TenantId });
         builder.HasAlternateKey(version => new { version.Id, version.TenantId, version.FormDefinitionId });

@@ -1,21 +1,37 @@
 import { CdkDrag, CdkDropList } from '@angular/cdk/drag-drop';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { AqApi, SurveyField } from './aq-api';
+import { AqDesignImagePicker } from './aq-design-image-picker';
+import type { AqDraftHeader } from './aq-draft-header';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
+import { aqBuiltInThemes } from './aq-survey-theme';
 import { AqWorkspaceBranchPreview, type AqDraftBranchRule } from './aq-workspace-branch-preview';
 
 describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
   const field: SurveyField = { fieldKey: 'question', label: 'Published question', type: 'text', required: false };
 
+  let catchUp: RealtimeCatchUpCallback;
+  let invalidations: Subject<DurableRealtimeEvent>;
+
   function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
+    invalidations = new Subject<DurableRealtimeEvent>();
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(), provideHttpClientTesting(),
+        { provide: RealtimeFacade, useValue: { durableEvents$: invalidations, registerSubscription: () => () => {}, isSynchronized: () => false, authorizationRevision: () => 0, workspaceEditorPresenceBinding: () => null, registerCatchUp: (_: string, callback: RealtimeCatchUpCallback) => {
+          catchUp = callback;
+          return () => {};
+        } } },
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale, localeTag: locale } },
       ],
@@ -41,6 +57,620 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('withdraws publication confirmation when reconnect discovers a new draft revision', async () => {
+    const remote = { ...field, label: 'Question revised by another editor' };
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValueOnce(of(draft(5, remote)));
+    const command = vi.fn().mockReturnValue(of({ id: 'version', versionNo: 2 }));
+    const fixture = render(read, command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('Review first publication')!.click();
+    fixture.detectChanges();
+    const staleConfirmation = button('Publish saved questions');
+    expect(staleConfirmation).toBeDefined();
+
+    await catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    expect(button('Publish saved questions')).toBeUndefined();
+    expect(root.textContent).toContain('The draft changed. Review the latest questions before publishing.');
+    staleConfirmation?.click();
+    expect(command).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+
+    button('Review first publication')!.click();
+    fixture.detectChanges();
+    button('Publish saved questions')!.click();
+    expect(command).toHaveBeenCalledWith('POST', 'forms/survey/versions', {
+      action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 5,
+    });
+  });
+
+  it('stops autosave and preserves both sides when reconnect finds a competing change', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
+      .mockReturnValueOnce(of(draft(5, { ...field, label: 'Saved elsewhere' })));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, 'Unsaved here');
+
+    await catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    vi.advanceTimersByTime(1000);
+    expect(command).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Unsaved here');
+    expect([...root.querySelectorAll('input')].some(input => input.value === 'Saved elsewhere')).toBe(true);
+  });
+
+  it('preserves a pending per-question save when another question changes during reconnect', async () => {
+    vi.useFakeTimers();
+    const other = { ...field, fieldKey: 'other', label: 'Other question' };
+    const latestOther = { ...other, label: 'Other editor saved here' };
+    const local = { ...field, label: 'Local editor saved here' };
+    const initial = { revision: 4, questions: [{ field, versionNo: 3 }, { field: other, versionNo: 4 }] };
+    const remote = { revision: 5, questions: [{ field, versionNo: 3 }, { field: latestOther, versionNo: 5 }] };
+    const saved = { revision: 6, questions: [{ field: local, versionNo: 6 }, { field: latestOther, versionNo: 5 }] };
+    const read = vi.fn().mockReturnValueOnce(of(initial)).mockReturnValueOnce(of(remote));
+    const command = vi.fn().mockReturnValue(of(saved));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+
+    await catchUp({ deniedOwners: new Set() });
+    vi.advanceTimersByTime(1000);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 3 });
+    expect([...root.querySelectorAll<HTMLInputElement>('app-aq-common-question-row input[type=text]')]
+      .map(input => input.value)).toEqual([local.label, latestOther.label]);
+  });
+
+  it('reconciles a reconnect received during an in-flight save', async () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Local save' };
+    const remote = { ...field, label: 'Committed after the local save' };
+    const save = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValueOnce(of(draft(6, remote)));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(1);
+    save.next(draft(5, local));
+    save.complete();
+    fixture.detectChanges();
+
+    await reconciliation;
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('re-reads after a question PATCH supersedes an outstanding draft response', async () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Locally edited' };
+    const remote = { ...field, label: 'Latest committed question' };
+    const initial = { revision: 4, questions: [{ field, versionNo: 4 }] };
+    const staleRead = new Subject<typeof initial>();
+    const save = new Subject<typeof initial>();
+    const read = vi.fn().mockReturnValueOnce(of(initial)).mockReturnValueOnce(staleRead)
+      .mockReturnValueOnce(of({ revision: 6, questions: [{ field: remote, versionNo: 6 }] }));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    rename(fixture.nativeElement, local.label);
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 4 });
+    staleRead.next(initial);
+    staleRead.complete();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(2);
+    save.next({ revision: 5, questions: [{ field: local, versionNo: 5 }] });
+    save.complete();
+    fixture.detectChanges();
+    await reconciliation;
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('cancels a queued refresh when the editor is destroyed during a save', async () => {
+    vi.useFakeTimers();
+    const save = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValue(of(draft(4, field)));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+    rename(fixture.nativeElement, 'Local save');
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    fixture.destroy();
+    await reconciliation;
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one authoritative read across overlapping reconnect callbacks', async () => {
+    const remote = { ...field, label: 'Remote draft revision' };
+    const response = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValue(response);
+    const fixture = render(read, vi.fn());
+
+    const first = catchUp({ deniedOwners: new Set() });
+    const second = catchUp({ deniedOwners: new Set() });
+    expect(read).toHaveBeenCalledTimes(2);
+    response.next(draft(5, remote));
+    response.complete();
+    await Promise.all([first, second]);
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('ignores hints for other forms and reconciles matching live hints during a draft read', async () => {
+    const firstRead = new Subject<ReturnType<typeof draft>>();
+    const latestRead = new Subject<ReturnType<typeof draft>>();
+    const remote = { ...field, label: 'Latest committed question' };
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
+      .mockReturnValueOnce(firstRead).mockReturnValueOnce(latestRead);
+    const fixture = render(read, vi.fn());
+    const hint = {
+      eventType: 'Forms.WorkspaceDraftInvalidated.v1', aggregateType: 'Form', aggregateId: 'survey',
+    } as DurableRealtimeEvent;
+    invalidations.next({ ...hint, aggregateId: 'other-form' });
+    expect(read).toHaveBeenCalledTimes(1);
+
+    invalidations.next(hint);
+    expect(read).toHaveBeenCalledTimes(2);
+    invalidations.next(hint);
+    invalidations.next(hint);
+    expect(read).toHaveBeenCalledTimes(2);
+    const settled = catchUp({ deniedOwners: new Set() });
+    firstRead.next(draft(5, { ...field, label: 'Superseded committed question' }));
+    firstRead.complete();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(field.label);
+    latestRead.next(draft(6, remote));
+    latestRead.complete();
+    await settled;
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('clears draft content and stops autosave when the reconnect read loses access', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
+      .mockReturnValueOnce(throwError(() => normalizeApiError(new HttpErrorResponse({ status: 403 }))));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, 'Protected pending change');
+
+    await catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    vi.advanceTimersByTime(1000);
+    expect(command).not.toHaveBeenCalled();
+    expect(root.querySelector('app-aq-common-question-row')).toBeNull();
+    expect(root.textContent).not.toContain('Sample survey');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('saves and removes the version-pinned header through the revision-aware draft writer', () => {
+    const inheritedTheme = { ...aqBuiltInThemes.standard, mode: 'light' as const };
+    const header: AqDraftHeader = {
+      contentSha256: 'a'.repeat(64),
+      selection: { fileObjectId: 'file', versionId: 'v1', isDecorative: false,
+        alternativeText: 'Workspace crest', crop: null, placement: 'end' },
+    };
+    const command = vi.fn()
+      .mockReturnValueOnce(of({ ...draft(4, field), header }))
+      .mockReturnValueOnce(of(draft(5, field)));
+    const fixture = render(vi.fn().mockReturnValue(of({ ...draft(3, field), inheritedTheme })), command);
+    fixture.componentRef.setInput('workspaceId', 'workspace');
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (label: string) => [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === label)!.click();
+    click('Design');
+    fixture.detectChanges();
+    fixture.debugElement.query(By.directive(AqDesignImagePicker)).componentInstance.headerSelected.emit(header);
+    fixture.detectChanges();
+    const images = TestBed.inject(HttpTestingController);
+    images.expectOne('/api/v1/core/forms/survey/design-image-candidates/file/versions/v1')
+      .flush(new Blob(), { status: 404, statusText: 'Not Found' });
+    click('Save draft');
+    fixture.detectChanges();
+    expect(command).toHaveBeenNthCalledWith(1, 'PUT', path, {
+      expectedVersionNo: 3, fields: [field], header: { selection: header.selection, expectedContentSha256: header.contentSha256 },
+    });
+    expect(root.textContent).toContain('The header image is unavailable.');
+
+    click('Remove draft header');
+    fixture.detectChanges();
+    click('Save draft');
+    expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, {
+      expectedVersionNo: 4, fields: [field], header: { selection: null, expectedContentSha256: undefined },
+    });
+    images.verify();
+  });
+
+  it('jumps between the grouped outline and the current draft without persisting navigation', () => {
+    vi.useFakeTimers();
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const rating = { ...field, fieldKey: 'rating', label: 'Rate your experience', constraints: { section } };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, rating), sections: [section] }));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const navigation = root.querySelector('nav[aria-label="Form outline"]')!;
+    const buttons = [...navigation.querySelectorAll('button')];
+
+    expect(buttons.map(button => button.textContent?.trim())).toEqual([field.label, section.label, rating.label]);
+    buttons[1].click();
+    expect(document.activeElement).toBe(root.querySelector('.aq-section-card h3'));
+    buttons[2].click();
+    expect(document.activeElement).toBe(root.querySelectorAll('.aq-question-card h3')[1]);
+    [...root.querySelectorAll('button')].find(button =>
+      button.textContent?.trim() === 'Choose a question type to add')!.click();
+    expect(document.activeElement).toBe(root.querySelector('.aq-authoring-tools select'));
+    vi.advanceTimersByTime(700);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('moves focus through the grouped outline without changing the current card or native button keys', () => {
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const rating = { ...field, fieldKey: 'rating', label: 'Rate your experience', constraints: { section } };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, rating), sections: [section] }));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const outline = root.querySelector('nav[aria-label="Form outline"]')!;
+    const entries = [...outline.querySelectorAll<HTMLButtonElement>('button')];
+    const key = (entry: HTMLButtonElement, name: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options });
+      entry.dispatchEvent(event);
+      return event;
+    };
+
+    entries[0].click();
+    fixture.detectChanges();
+    expect(entries[0].getAttribute('aria-current')).toBe('true');
+    entries[0].focus();
+    expect(key(entries[0], 'End').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[2]);
+    expect(key(entries[2], 'ArrowUp').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[1]);
+    expect(key(entries[1], 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[2]);
+    expect(key(entries[2], 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[2]);
+    expect(key(entries[2], 'Home').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(entries[0]);
+    for (const name of ['Tab', 'Enter', ' ']) expect(key(entries[0], name).defaultPrevented).toBe(false);
+    expect(key(entries[0], 'ArrowDown', { altKey: true }).defaultPrevented).toBe(false);
+    expect(entries[0].getAttribute('aria-current')).toBe('true');
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('edits the selected question in the inspector and retains that draft across editor views', () => {
+    vi.useFakeTimers();
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const rating = { ...field, fieldKey: 'rating', label: 'Rate your experience' };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, rating), sections: [section] }));
+    const updated = { ...rating, required: true, constraints: { section } };
+    const command = vi.fn().mockReturnValue(of({ ...draft(5, field, updated), sections: [section] }));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const inspector = root.querySelector('app-aq-draft-inspector')!;
+    const button = (label: string) => Array.from(root.querySelectorAll('button')).find(node =>
+      node.textContent?.trim() === label)!;
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Properties for question 2"]')!.click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(inspector.querySelector('h3'));
+    expect(root.querySelector('.aq-properties-open')).not.toBeNull();
+    const back = inspector.querySelector<HTMLButtonElement>('header button')!;
+    expect(back.textContent?.trim()).toBe('Back to card');
+    back.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.aq-properties-open')).toBeNull();
+    expect(document.activeElement).toBe(root.querySelectorAll('.aq-question-card h3')[1]);
+    expect(root.querySelector('nav[aria-label="Form outline"] button[aria-current=true]')?.textContent)
+      .toContain(rating.label);
+    inspector.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+    fixture.detectChanges();
+    const selector = inspector.querySelector<HTMLSelectElement>('select')!;
+    selector.value = section.sectionKey;
+    selector.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    button('Preview').click();
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLElement>('.aq-authoring-layout')?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>('section[aria-label=Preview]')?.hidden).toBe(false);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    button('Questions').click();
+    fixture.detectChanges();
+    expect(inspector.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
+    expect(inspector.querySelector<HTMLSelectElement>('select')?.value).toBe(section.sectionKey);
+
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [field, updated], sections: [section],
+    });
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('returns from the contextual properties panel to the selected section on Escape', () => {
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const fixture = render(vi.fn().mockReturnValue(of({ ...draft(4, field), sections: [section] })), vi.fn());
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('[aria-label="Properties for section 1"]')!.click();
+    fixture.detectChanges();
+
+    const heading = root.querySelector<HTMLHeadingElement>('app-aq-draft-inspector h3')!;
+    expect(document.activeElement).toBe(heading);
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    heading.dispatchEvent(escape);
+    fixture.detectChanges();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(root.querySelector('.aq-properties-open')).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector('.aq-section-card h3'));
+  });
+
+  it('saves appearance with the question draft and previews the restored selection after reload', () => {
+    vi.useFakeTimers();
+    const inheritedTheme = { ...aqBuiltInThemes.standard, mode: 'light' };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field), inheritedTheme }));
+    const savedDraft = { ...draft(5, field), publicThemePreset: 'event', inheritedTheme };
+    const command = vi.fn().mockReturnValue(of(savedDraft));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(candidate =>
+      candidate.textContent?.trim() === label)!;
+
+    button('Design').click();
+    fixture.detectChanges();
+    const panel = root.querySelector('section[aria-label="Design"]')!;
+    expect(panel.textContent).toContain(field.label);
+    expect(button('Workspace defaults').getAttribute('aria-pressed')).toBe('true');
+
+    button('Event').click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    button('Undo edit').click();
+    fixture.detectChanges();
+    expect(button('Workspace defaults').getAttribute('aria-pressed')).toBe('true');
+    button('Redo edit').click();
+    fixture.detectChanges();
+    vi.advanceTimersByTime(650);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [field], appearance: { publicThemePreset: 'event' },
+    });
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+
+    read.mockReturnValue(of(savedDraft));
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    const reopened = render(read, command);
+    const reloadedRoot = reopened.nativeElement as HTMLElement;
+    reopened.componentRef.setInput('routeView', 'design');
+    reopened.detectChanges();
+    expect(reloadedRoot.querySelector('button[data-theme="event"]')?.getAttribute('aria-pressed')).toBe('true');
+    const shown = reloadedRoot.querySelector<HTMLElement>('.preview-surface.aq-themed')!;
+    expect(shown.style.getPropertyValue('--coglatas-color-action-primary')).toBe('#6753BD');
+    expect(reopened.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('keeps a branch proposal through tab navigation and warns before leaving the document', () => {
+    const read = vi.fn().mockReturnValue(of(draft(4, field)));
+    const command = vi.fn();
+    const fixture = render(read, command, true);
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => Array.from(root.querySelectorAll('button')).find(node =>
+      node.textContent?.trim() === label)!;
+    button('Branching').click();
+    fixture.detectChanges();
+    const source = Array.from(root.querySelectorAll<HTMLSelectElement>('app-aq-workspace-branch-preview select'))
+      .find(select => select.closest('label')?.textContent?.trim().startsWith('Branch question'))!;
+    source.value = field.fieldKey;
+    source.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    expect(root.textContent).not.toContain('Review first publication');
+    button('Questions').click();
+    fixture.detectChanges();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    button('Branching').click();
+    fixture.detectChanges();
+    expect(source.value).toBe(field.fieldKey);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('inserts a new question immediately after the selected card and in its section', () => {
+    vi.useFakeTimers();
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const first = { ...field, constraints: { section } };
+    const second = { ...first, fieldKey: 'second', label: 'Another question' };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, first, second), sections: [section] }));
+    const command = vi.fn().mockReturnValue(new Subject());
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('[aria-label="Insert question after 1"]')!.click();
+    fixture.detectChanges();
+
+    expect(document.activeElement).toBe(root.querySelectorAll('.aq-question-card h3')[1]);
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4,
+      fields: [first, { fieldKey: expect.any(String), label: '', type: 'text', required: false, constraints: { section } }, second],
+      sections: [section],
+    });
+    expect(command.mock.calls[0][2].fields[1].fieldKey).not.toBe(first.fieldKey);
+  });
+
+  it('places each section before its questions while keeping unassigned and empty rows reachable', () => {
+    vi.useFakeTimers();
+    const introduction = { sectionKey: 'intro', label: 'Introduction' };
+    const empty = { sectionKey: 'empty', label: 'Follow-up' };
+    const details = { sectionKey: 'details', label: 'Details' };
+    const intro = { ...field, fieldKey: 'intro-question', constraints: { section: introduction } };
+    const detail = { ...field, fieldKey: 'detail-question', constraints: { section: details } };
+    const sections = [introduction, empty, details];
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, field, intro, detail), sections }));
+    const command = vi.fn().mockReturnValue(new Subject());
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const headings = () => Array.from(root.querySelectorAll('.aq-form-canvas h3'), heading => heading.textContent?.trim());
+    const detailCard = root.querySelectorAll('app-aq-draft-question-card')[2];
+    expect(headings()).toEqual(['Question 1', 'Section 1', 'Question 2', 'Section 2', 'Section 3', 'Question 3']);
+
+    const dropList = fixture.debugElement.query(By.directive(CdkDropList)).injector.get(CdkDropList);
+    const drag = fixture.debugElement.queryAll(By.directive(CdkDrag))[2].injector.get(CdkDrag);
+    expect(dropList.getSortedItems().map(item => item.data)).toEqual([field.fieldKey, intro.fieldKey, detail.fieldKey]);
+    expect(dropList.sortPredicate(0, drag, dropList)).toBe(false);
+    expect(dropList.sortPredicate(2, drag, dropList)).toBe(true);
+
+    const move = root.querySelector<HTMLButtonElement>('[aria-label="Section 3 Move up"]')!;
+    move.focus();
+    move.click();
+    fixture.detectChanges();
+    expect(headings()).toEqual(['Question 1', 'Section 1', 'Question 2', 'Section 2', 'Question 3', 'Section 3']);
+    expect(root.querySelectorAll('app-aq-draft-question-card')[2]).toBe(detailCard);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Section 2 Move up');
+
+    vi.advanceTimersByTime(650);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, {
+      expectedVersionNo: 4, fields: [field, intro, detail], sections: [introduction, details, empty],
+    });
+  });
+
+  it('keeps outline navigation aligned with reordered question cards', () => {
+    const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
+    const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));
+    const fixture = render(read, vi.fn());
+    const root = fixture.nativeElement as HTMLElement;
+    const outline = () => [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Form outline"] button')];
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Question 2 Move up"]')!.click();
+    fixture.detectChanges();
+    expect(outline().map(button => button.textContent?.trim())).toEqual([followUp.label, field.label]);
+    outline()[0].click();
+    expect(document.activeElement).toBe(root.querySelector('.aq-question-card h3'));
+  });
+
+  it('protects document navigation only while the editor has unconfirmed changes', () => {
+    vi.useFakeTimers();
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, field))),
+      vi.fn().mockReturnValue(of(draft(5, { ...field, label: 'Updated question' }))));
+    const checkUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    expect(checkUnload()).toBe(false);
+    rename(fixture.nativeElement, 'Updated question');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    expect(checkUnload()).toBe(true);
+    vi.advanceTimersByTime(700);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    expect(checkUnload()).toBe(false);
+    rename(fixture.nativeElement, 'Another unconfirmed edit');
+    fixture.destroy();
+    expect(checkUnload()).toBe(false);
+  });
+
+  it('removes a question from the editable draft, supports undo, and saves the ordered keys only to the draft endpoint', () => {
+    vi.useFakeTimers();
+    const followUp = { ...field, fieldKey: 'follow-up', label: 'Follow-up question' };
+    const read = vi.fn().mockReturnValue(of(draft(4, field, followUp)));
+    const command = vi.fn().mockReturnValue(of(draft(5, followUp)));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const cardNames = () => [...root.querySelectorAll<HTMLInputElement>('.aq-question-card app-aq-common-question-row input[type=text]')]
+      .map(input => input.value);
+    const click = (selector: string) => {
+      root.querySelector<HTMLButtonElement>(selector)!.click();
+      fixture.detectChanges();
+    };
+
+    click('button[aria-label="Remove question 1"]');
+    expect(cardNames()).toEqual([followUp.label]);
+    expect(document.activeElement).toBe(root.querySelector('.aq-question-card h3'));
+    const undo = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Undo question edit')!;
+    undo.click();
+    fixture.detectChanges();
+    expect(cardNames()).toEqual([field.label, followUp.label]);
+    click('button[aria-label="Remove question 1"]');
+    vi.advanceTimersByTime(700);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 4, fields: [followUp] });
+  });
+
+  it('waits for the last saved question deletion before allowing removal of its section', () => {
+    vi.useFakeTimers();
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const assigned = { ...field, constraints: { section } };
+    const read = vi.fn().mockReturnValue(of({ ...draft(4, assigned), sections: [section] }));
+    const command = vi.fn().mockReturnValue(of({ ...draft(5), sections: [section] }));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const removeSection = () => root.querySelector<HTMLButtonElement>('button[aria-label="Remove section 1"]')!;
+
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remove question 1"]')!.click();
+    fixture.detectChanges();
+    expect(removeSection().disabled).toBe(true);
+    expect(document.activeElement).toBe(root.querySelector('.aq-authoring-tools select'));
+    expect(root.textContent).toContain('Save the removed questions before removing this section.');
+    vi.advanceTimersByTime(700);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', path, { expectedVersionNo: 4, fields: [], sections: [section] });
+    expect(removeSection().disabled).toBe(false);
+  });
+
+  it('requires the editor to update saved branch references before removing a question they use', () => {
+    const section = { sectionKey: 'target-section', label: 'Target section' };
+    const heard = { ...field, fieldKey: 'heard' };
+    const source = { ...field, fieldKey: 'source' };
+    const destination = { ...field, fieldKey: 'destination' };
+    const sectionEntry = { ...field, fieldKey: 'section-entry', constraints: { section } };
+    const other = { ...field, fieldKey: 'other', constraints: { section } };
+    const rules: AqDraftBranchRule[] = [{ fieldKey: source.fieldKey, transitions: [{
+      condition: { kind: 'all', children: [{ kind: 'comparison', fieldKey: heard.fieldKey, comparison: 'present' }] },
+      destination: { kind: 'question', key: destination.fieldKey },
+    }], fallback: { kind: 'section', key: section.sectionKey } }];
+    const read = vi.fn().mockReturnValue(of({
+      ...draft(4, heard, source, destination, sectionEntry, other), sections: [section], branch: { rules },
+    }));
+    const root = render(read, vi.fn()).nativeElement as HTMLElement;
+    const disabled = [...root.querySelectorAll<HTMLButtonElement>('button[aria-label^="Remove question"]')]
+      .map(button => button.disabled);
+    expect(disabled).toEqual([true, true, true, true, false]);
+    expect(root.textContent).toContain('Update the branching rules before removing this question.');
   });
 
   it('requires explicit revisioned archival before restoring an immutable version', () => {
@@ -122,25 +752,28 @@ describe('Workspace survey draft editor', () => {
       fixture.detectChanges();
     };
 
-    const [question, when] = panel().querySelectorAll('select');
-    question.value = source.fieldKey;
-    question.dispatchEvent(new Event('change'));
-    when.value = 'false';
-    when.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
+    const choose = (name: string, value: string) => {
+      const label = [...panel().querySelectorAll('label')].find(element => element.firstChild?.textContent?.trim() === name);
+      const select = label!.querySelector('select')!;
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    choose('Branch question', source.fieldKey);
+    choose('When the answer is', 'false');
     expect(command).not.toHaveBeenCalled();
     click('Save rule');
     expect(command).toHaveBeenLastCalledWith('PUT', path, { expectedVersionNo: 4, fields: [source, field], branch: { rules } });
-    expect(panel().textContent).toContain('Rules after Continue?');
+    expect(panel().querySelector('.aq-branch-nodes')?.textContent).toContain('Continue? · Equals · No');
     expect(fixture.nativeElement.textContent).not.toContain('Review first publication');
 
-    panel().querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click();
+    panel().querySelectorAll<HTMLInputElement>('app-aq-survey-question input[type=radio]')[1].click();
     fixture.detectChanges();
     click('Preview saved rules');
     expect(command).toHaveBeenLastCalledWith('POST', path + '/branch-preview', {
       expectedDraftRevision: 5, answers: [{ fieldKey: source.fieldKey, value: false }],
     });
-    expect(panel().querySelector('ol')?.textContent).toContain('Continue?');
+    expect(panel().querySelector('.aq-branch-preview-path')?.textContent).toContain('Continue?');
 
     click('Clear saved rules');
     expect(command).toHaveBeenCalledTimes(2);
@@ -256,7 +889,7 @@ describe('Workspace survey draft editor', () => {
     const local = { ...field, label: 'Proposed question' };
     const remote = { ...field, label: 'Latest question' };
     const independent = { ...field, fieldKey: 'other-question', label: 'Independent question' };
-    const stale = new HttpErrorResponse({ status: 409 });
+    const stale = normalizeApiError(new HttpErrorResponse({ status: 409 }));
     const read = vi.fn()
       .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
       .mockReturnValueOnce(of({ revision: 7, questions: [
@@ -330,8 +963,8 @@ describe('Workspace survey draft editor', () => {
     vi.useFakeTimers();
     const read = vi.fn()
       .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
-      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
-    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+      .mockReturnValueOnce(throwError(() => normalizeApiError(new HttpErrorResponse({ status: 403 }))));
+    const command = vi.fn().mockReturnValue(throwError(() => normalizeApiError(new HttpErrorResponse({ status: 409 }))));
     const fixture = render(read, command);
     const root: HTMLElement = fixture.nativeElement;
     rename(root, 'Proposed question');
@@ -429,6 +1062,8 @@ describe('Workspace survey draft editor', () => {
     vi.advanceTimersByTime(650);
     fixture.detectChanges();
     expect(command).toHaveBeenNthCalledWith(2, 'PUT', path, { expectedVersionNo: 4, fields: [laterEdit] });
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Preview')!.click();
+    fixture.detectChanges();
     Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Review first publication')!.click();
     fixture.detectChanges();
     Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Publish saved questions')!.click();
@@ -479,7 +1114,7 @@ describe('Workspace survey draft editor', () => {
     label.value = updated.label;
     label.dispatchEvent(new Event('input'));
     expect(label.maxLength).toBe(1000);
-    const setting = questionRow.querySelector<HTMLInputElement>('input[data-setting=minLength]')!;
+    const setting = root.querySelector<HTMLInputElement>('app-aq-draft-inspector input[data-setting=minLength]')!;
     setting.value = '5';
     setting.dispatchEvent(new Event('input'));
     root.querySelector('form')!.dispatchEvent(new Event('submit'));
@@ -567,6 +1202,28 @@ describe('Workspace survey draft editor', () => {
     expect(command).toHaveBeenCalledTimes(1);
   });
 
+  it('moves focus to the remaining section and then to Add section after removing empty sections', () => {
+    const sections = [
+      { sectionKey: 'first', label: 'First' },
+      { sectionKey: 'second', label: 'Second' },
+    ];
+    const fixture = render(vi.fn().mockReturnValue(of({ ...draft(3, field), sections })), vi.fn());
+    const root: HTMLElement = fixture.nativeElement;
+    const removeFirstSection = () => root.querySelector<HTMLButtonElement>('[aria-label="Remove section 1"]')!;
+
+    removeFirstSection().focus();
+    removeFirstSection().click();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(root.querySelector('app-aq-draft-section-card h3'));
+
+    removeFirstSection().focus();
+    removeFirstSection().click();
+    fixture.detectChanges();
+    const addSection = [...root.querySelectorAll('app-aq-draft-toolbar button')]
+      .find(button => button.textContent?.trim() === 'Add section');
+    expect(document.activeElement).toBe(addSection);
+  });
+
   it('duplicates a question next to the original with new field and option keys and keeps undo and redo', () => {
     vi.useFakeTimers();
     const choice: SurveyField = {
@@ -590,6 +1247,7 @@ describe('Workspace survey draft editor', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Duplicate question 1"]')!.click();
     fixture.detectChanges();
     expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(3);
+    expect(document.activeElement).toBe(root.querySelectorAll('app-aq-draft-question-card h3')[1]);
     clickButton('Undo question edit');
     fixture.detectChanges();
     expect(root.querySelectorAll('app-aq-common-question-row')).toHaveLength(2);
@@ -853,6 +1511,32 @@ describe('Workspace survey draft editor', () => {
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms/survey/versions',
       { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 4 });
     expect(published).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('requires a reviewed change reason for another immutable question version', () => {
+    const command = vi.fn().mockReturnValue(of({ id: 'published-next', versionNo: 2 }));
+    const fixture = render(vi.fn().mockReturnValue(of(draft(4, field))), command);
+    fixture.componentRef.setInput('formVersionNo', 2);
+    fixture.componentRef.setInput('canPublishNextVersion', true);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+
+    button('Review new question version').click();
+    fixture.detectChanges();
+    expect(button('Publish saved questions').disabled).toBe(true);
+    const reason = root.querySelector('textarea')!;
+    reason.value = '  Refine the workshop prompt  ';
+    reason.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    button('Publish saved questions').click();
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms/survey/versions', {
+      action: 'publish', expectedVersionNo: 2, expectedDraftRevision: 4, changeReason: 'Refine the workshop prompt',
+    });
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
   });
 
   it('offers no publication to an editor without the catalogue publication permission', () => {
@@ -1217,9 +1901,9 @@ describe('Workspace saved branch preview context', () => {
       return control;
     };
     const button = root.querySelector('button')!;
-    const expectCondition = (fieldKey: string, comparison: string, operand: number) => {
+    const expectCondition = (fieldKey: string, comparison: string, decimal: string) => {
       expect(save).toHaveBeenLastCalledWith([{ fieldKey, transitions: [{
-        condition: { kind: 'comparison', fieldKey, comparison, operand },
+        condition: { kind: 'comparison', fieldKey, comparison, operand: { decimal } },
         destination: { kind: 'complete' },
       }] }]);
     };
@@ -1230,17 +1914,20 @@ describe('Workspace saved branch preview context', () => {
     expect(comparisons).toEqual(['equal', 'notEqual', 'lessThan', 'atMost', 'greaterThan', 'atLeast']);
     expect(root.querySelectorAll('select')[1].options[5].textContent).toBe('以上');
     choose(1, 'atLeast');
-    for (const invalid of ['Infinity', '1,5', '9007199254740992', '0.10000000000000001', '0.' + '0'.repeat(28) + '1']) {
+    for (const invalid of ['Infinity', '1,5', '79228162514264337593543950336', '0.' + '0'.repeat(28) + '1']) {
       expect(enter(invalid).getAttribute('aria-invalid')).toBe('true');
       expect(button.disabled).toBe(true);
     }
     expect(save).not.toHaveBeenCalled();
     enter('-12.125');
     button.click();
-    expectCondition('number', 'atLeast', -12.125);
+    expectCondition('number', 'atLeast', '-12.125');
+    enter('9007199254740993.000000000001');
+    button.click();
+    expectCondition('number', 'atLeast', '9007199254740993.000000000001');
     enter('0.' + '0'.repeat(27) + '1');
     button.click();
-    expectCondition('number', 'atLeast', 1e-28);
+    expectCondition('number', 'atLeast', '0.' + '0'.repeat(27) + '1');
 
     choose(0, 'rating');
     expect(root.querySelectorAll('select')[1].value).toBe('equal');
@@ -1249,12 +1936,12 @@ describe('Workspace saved branch preview context', () => {
       choose(1, comparison);
       enter('3');
       button.click();
-      expectCondition('rating', comparison, 3);
+      expectCondition('rating', comparison, '3');
     }
     choose(1, 'greaterThan');
     enter('2.5');
     button.click();
-    expectCondition('rating', 'greaterThan', 2.5);
+    expectCondition('rating', 'greaterThan', '2.5');
     fixture.componentRef.setInput('revision', 5);
     fixture.detectChanges();
     expect(root.querySelector('select')!.value).toBe('');

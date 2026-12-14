@@ -227,6 +227,32 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssignModerationAsync(database, host, project, survey);
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             await host.LoginAsync();
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await using (var grants = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                grants.Add(new CapabilityGrant
+                {
+                    TenantId = project.TenantId,
+                    SubjectUserId = host.Actor.Id,
+                    GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = "feedback.read.managed",
+                    ScopeType = CapabilityScopeType.Workspace,
+                    ScopeId = project.WorkspaceId,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                });
+                await grants.SaveChangesAsync();
+            }
+            var metricsRoute = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
+            async Task AssertEventReportCountAsync(string? expected)
+            {
+                using var metrics = await GetDataAsync(host.Client, metricsRoute);
+                var exists = metrics.RootElement.GetProperty("data").TryGetProperty("openModerationReports", out var count);
+                if (expected is null)
+                    Assert.False(exists);
+                else
+                    Assert.Equal(expected, count.GetString());
+            }
+
             using (var first = await SubmitAsync(guest, survey.TargetCode, "moderated-first", Payload(survey, score: 4)))
                 await ReadMinimalReceiptAsync(first);
 
@@ -249,6 +275,17 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
             var inboxRoute = $"/api/v1/core/feedback/inbox?presentationId={survey.PresentationId:D}";
             await AssertInboxCountsAsync(host.Client, inboxRoute, unread: 1, unresolved: 1);
+            await AssertEventReportCountAsync("1");
+            await using (var controls = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var settings = await controls.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
+                settings.SetResultsStop(settings.VersionNo, true);
+                await controls.SaveChangesAsync();
+                await AssertEventReportCountAsync("0");
+                settings.SetResultsStop(settings.VersionNo, false);
+                await controls.SaveChangesAsync();
+            }
+            await AssertEventReportCountAsync("1");
             using (var read = await PatchAsync(host.Client, $"/api/v1/core/feedback/submissions/{submissionId:D}/read-state", new
                    { observedRevision = 1L, isRead = true }))
                 Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -264,6 +301,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                    { expectedVersionNo = 1L, resolution = "dismiss", reason = "Synthetic dismissal" }))
                 Assert.Equal(HttpStatusCode.OK, dismiss.StatusCode);
             await AssertInboxCountsAsync(host.Client, inboxRoute, unread: 0, unresolved: 0);
+            await AssertEventReportCountAsync("0");
 
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
@@ -272,6 +310,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 permission.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
             }
+            await AssertEventReportCountAsync(null);
             using (var hidden = await GetDataAsync(host.Client, feedbackRoute))
                 Assert.DoesNotContain(AnswerText, hidden.RootElement.GetRawText(), StringComparison.Ordinal);
 
@@ -309,6 +348,57 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal(0, afterVoid.RootElement.GetProperty("data").GetProperty("responses").GetInt64());
             using (var detail = await GetDataAsync(host.Client, feedbackRoute))
                 Assert.Empty(detail.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+
+            var eventRoute = $"/api/v1/core/events/{activity.Id:D}";
+            var historyRoute = eventRoute + "/management-history";
+            using (var voidOnly = await GetDataAsync(host.Client, historyRoute))
+                Assert.Equal("feedback-submission-voided", Assert.Single(voidOnly.RootElement.GetProperty("data")
+                    .GetProperty("items").EnumerateArray()).GetProperty("kind").GetString());
+
+            await using var historyGrants = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var moderationGrant = await historyGrants.Set<CapabilityGrant>().SingleAsync(grant =>
+                grant.SubjectUserId == host.Actor.Id && grant.CapabilityKey == "feedback.moderate");
+            moderationGrant.RevokedAt = null;
+            await historyGrants.SaveChangesAsync();
+            var lifecycle = eventRoute + "/lifecycle";
+            using (var reviewed = await GetDataAsync(host.Client, lifecycle))
+            using (var archived = await PatchAsync(host.Client, lifecycle, new
+            {
+                state = "archived",
+                expectedRevision = reviewed.RootElement.GetProperty("data").GetProperty("revision").GetString()
+            }))
+                Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+            using (var history = await GetDataAsync(host.Client, historyRoute))
+            {
+                var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                    .Where(item => item.GetProperty("kind").GetString()!.StartsWith("feedback-", StringComparison.Ordinal)).ToArray();
+                Assert.Equal(new[] { "feedback-report-disposed", "feedback-report-opened", "feedback-submission-voided", "feedback-visibility-changed" },
+                    entries.Select(item => item.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
+                Assert.All(entries, item =>
+                {
+                    Assert.Equal(survey.PresentationId, item.GetProperty("targetRef").GetGuid());
+                    Assert.False(item.TryGetProperty("actorRef", out var actor) && actor.ValueKind != JsonValueKind.Null);
+                });
+                foreach (var sensitive in new[] { AnswerText, voidReason, "Synthetic report", "Synthetic hide", "Synthetic dismissal",
+                    reportId.ToString("D"), answerId.ToString("D"), submissionId.ToString("D") })
+                    Assert.DoesNotContain(sensitive, history.RootElement.GetRawText(), StringComparison.Ordinal);
+            }
+
+            using var firstPage = await GetDataAsync(host.Client, historyRoute + "?pageSize=1");
+            var cursor = firstPage.RootElement.GetProperty("data").GetProperty("nextCursor").GetString()!;
+            var voidGrant = await historyGrants.Set<CapabilityGrant>().SingleAsync(grant =>
+                grant.SubjectUserId == host.Actor.Id && grant.CapabilityKey == "feedback.submission.void");
+            voidGrant.RevokedAt = DateTimeOffset.UtcNow;
+            await historyGrants.SaveChangesAsync();
+            using (var withoutVoids = await GetDataAsync(host.Client, historyRoute))
+            {
+                var kinds = withoutVoids.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                    .Select(item => item.GetProperty("kind").GetString()).ToArray();
+                Assert.Contains("feedback-report-opened", kinds);
+                Assert.DoesNotContain("feedback-submission-voided", kinds);
+            }
+            using var staleHistory = await host.Client.GetAsync(historyRoute + "?cursor=" + Uri.EscapeDataString(cursor));
+            Assert.Equal(HttpStatusCode.BadRequest, staleHistory.StatusCode);
         });
 
     [PostgreSqlFact]
@@ -373,7 +463,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     private static async Task<SeededSurvey> SeedAsync(
         string database, AdmissionHost host, Project project, ActivityEvent activity, bool presenterFeedbackFixture = false,
         SurveyField? additionalQuestion = null, Guid? existingSettingsId = null, Guid? existingCampaignId = null,
-        Guid? existingPresentationId = null)
+        Guid? existingPresentationId = null, Guid? sharedFormId = null)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var settings = existingSettingsId is { } settingsId
@@ -388,10 +478,11 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var campaign = existingCampaignId is { } campaignId
             ? await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == campaignId && row.EventId == activity.Id)
             : null;
-        var definition = campaign is null
-            ? FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
-                project.Id, FormPurpose.Survey, "Synthetic audience feedback")
-            : await db.Set<FormDefinition>().SingleAsync(row => row.Id == campaign.FormDefinitionId);
+        var definitionId = campaign?.FormDefinitionId ?? sharedFormId;
+        var definition = definitionId is { } formId
+            ? await db.Set<FormDefinition>().SingleAsync(row => row.Id == formId)
+            : FormDefinition.Create(activity.TenantId, host.Actor.Id, null, null,
+                project.Id, FormPurpose.Survey, "Synthetic audience feedback");
         var presentation = existingPresentationId is { } presentationId
             ? await db.Set<Presentation>().SingleAsync(row => row.Id == presentationId && row.EventId == activity.Id)
             : Presentation.Create(activity, "Synthetic presentation", "Unselected room", activity.StartsAt, activity.EndsAt);
@@ -405,7 +496,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var publishedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
         var questions = new List<SurveyField> { new(FieldKey, "Comment", SurveyFieldType.Text, true, []) };
         if (presenterFeedbackFixture) questions.Add(new SurveyField("score", "Score", SurveyFieldType.Number, false, []));
-        var common = existingCampaignId is null
+        var common = definitionId is null
             ? FormVersion.Publish(definition, 1, questions, publishedAt)
             : await db.Set<FormVersion>().Include(row => row.Fields)
                 .SingleAsync(row => row.FormDefinitionId == definition.Id);
@@ -416,8 +507,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         var codec = host.Services.GetRequiredService<IAqPublicProjectionCodec>();
         var publicTarget = SurveyPublicCode.ForTarget(target, AqPublicSurveyService.Hash(targetCode), codec.ProtectEntry(targetCode));
 
+        if (definitionId is null)
+            db.AddRange(definition, common);
         if (existingCampaignId is null)
-            db.AddRange(definition, campaign, common);
+            db.Add(campaign);
         db.AddRange(target, extra);
         if (existingPresentationId is null)
             db.Add(presentation);

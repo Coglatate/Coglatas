@@ -22,6 +22,9 @@ public sealed class AqFeedbackComparisonTests
         Assert.False(SurveyFeedbackComparisonProjection.Matches(policy, TenantId, Guid.NewGuid(), null));
         Assert.False(SurveyFeedbackComparisonProjection.Matches(policy, TenantId, EventId, "other-reference"));
         Assert.True(SurveyFeedbackComparisonProjection.Matches(policy, TenantId, EventId, policy.ComparisonRef));
+        Assert.False(SurveyFeedbackComparisonProjection.Matches(policy, TenantId, EventId, string.Empty));
+        Assert.False(SurveyFeedbackComparisonProjection.Matches(policy, TenantId, EventId, policy.ComparisonRef, 2));
+        Assert.True(SurveyFeedbackComparisonProjection.Matches(policy, TenantId, EventId, policy.ComparisonRef, 1));
         Assert.Equal("{}", JsonSerializer.Serialize(new FeedbackComparison(), WebJson));
     }
 

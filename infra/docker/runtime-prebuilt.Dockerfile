@@ -58,11 +58,17 @@ COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./
 RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot
 COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/
 
-# BuildKit symbolic COPY chmod can omit directory search bits. Normalize
-# only the static payload directories; never grant the app user write access.
+# BuildKit symbolic COPY chmod can omit directory search bits on owner-only artifacts.
+# Restore group traversal for immutable static and native payloads.
 RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
+RUN find /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +
 USER $APP_UID
 RUN test "$(id -u)" != 0 && test -r /app/appsettings.json && test ! -w /app/appsettings.json && test -r /app/Coglatas.Web.dll && test -r /app/wwwroot/index.html && test ! -w /app && test -w /app/storage/uploads && test -w /app/data/protection-keys
+# SkiaSharp decodes and normalizes reviewed Survey headers through these native assets.
+RUN set -eu; \
+    for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do \
+      test -s "$library"; test -r "$library"; test ! -w "$library"; \
+    done
 # Qualify all six real theme files as the final non-root runtime user.
 RUN set -eu; \
     for theme in base grids treegrid layouts popups gantt; do \

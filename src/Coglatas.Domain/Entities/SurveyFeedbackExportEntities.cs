@@ -26,19 +26,21 @@ public sealed class SurveyFeedbackExportRequest : AuditableEntity, ITenantEntity
     public Guid RequesterId { get; private init; }
     public string Mode { get; private init; } = "";
     public string ColumnsJson { get; private init; } = "";
+    public string? PublicationVersionRef { get; private init; }
     public string SourceDigest { get; private init; } = "";
     public string ReceiptRequestId { get; private init; } = "";
     public DateTimeOffset ExpiresAtUtc { get; private init; }
 
     public static SurveyFeedbackExportRequest Prepare(
         Guid id, Guid tenantId, Guid presentationId, Guid requesterId, string mode, string columnsJson,
-        string sourceDigest, string receiptRequestId, DateTimeOffset expiresAtUtc)
+        string sourceDigest, string receiptRequestId, DateTimeOffset expiresAtUtc, string? publicationVersionRef = null)
     {
         return new SurveyFeedbackExportRequest
         {
             Id = id,
             TenantId = tenantId,
             PresentationId = presentationId,
+            PublicationVersionRef = publicationVersionRef,
             RequesterId = requesterId,
             Mode = mode,
             ColumnsJson = columnsJson,
@@ -73,7 +75,7 @@ public sealed class SurveyFeedbackExportRequest : AuditableEntity, ITenantEntity
 
     public bool HasValidSource => PresentationId is { } presentationId
         ? presentationId != Guid.Empty && WorkspaceSurveyPublicationId is null && FormDefinitionId is null && FormVersionId is null
-        : WorkspaceSurveyPublicationId is { } publicationId && publicationId != Guid.Empty &&
+        : PublicationVersionRef is null && WorkspaceSurveyPublicationId is { } publicationId && publicationId != Guid.Empty &&
           FormDefinitionId is { } formId && formId != Guid.Empty &&
           FormVersionId is { } versionId && versionId != Guid.Empty;
 }
