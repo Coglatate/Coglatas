@@ -6716,6 +6716,10 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("PresentationId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PublicationVersionRef")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("ReceiptRequestId")
                         .IsRequired()
                         .HasMaxLength(128)

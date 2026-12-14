@@ -2,7 +2,7 @@ import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed,
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Location } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { EMPTY, catchError, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
+import { EMPTY, catchError, combineLatest, distinctUntilChanged, expand, filter, forkJoin, fromEvent, interval, map, merge, Observable, Subscription, switchMap, take, throwIfEmpty, timer } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -75,6 +75,7 @@ interface PendingExportCreation {
   readonly presentationId: string;
   readonly mode: ExportMode;
   readonly columns: readonly string[];
+  readonly versionRef: string | null;
   readonly key: string;
 }
 interface ExportStatus {
@@ -409,6 +410,7 @@ export class AqFeedbackDetail {
   private id = '';
   private actionsCursor?: string;
   private readonly focusExport = signal(false);
+  protected readonly publicationVersionRef = signal<string | null>(null);
   private readonly focusIndividual = signal(false);
   private readonly individualHeading = viewChild<ElementRef<HTMLHeadingElement>>('individualHeading');
   private readonly exportHeading = viewChild<ElementRef<HTMLHeadingElement>>('exportHeading');
@@ -417,12 +419,13 @@ export class AqFeedbackDetail {
     const route = inject(ActivatedRoute);
     const router = inject(Router);
     const location = inject(Location);
-    route.paramMap.pipe(
-      map(params => params.get('presentationId') ?? ''),
-      distinctUntilChanged(),
+    combineLatest([route.paramMap, route.queryParamMap]).pipe(
+      map(([params, query]) => ({ id: params.get('presentationId') ?? '', versionRef: query.get('versionRef') })),
+      distinctUntilChanged((a, b) => a.id === b.id && a.versionRef === b.versionRef),
       takeUntilDestroyed(),
-    ).subscribe(id => {
+    ).subscribe(({ id, versionRef }) => {
       this.id = id;
+      this.publicationVersionRef.set(versionRef);
       this.focusExport.set(route.snapshot.fragment === 'aq-feedback-export');
       this.focusIndividual.set(route.snapshot.fragment === 'aq-feedback-individual');
       const state = (router.currentNavigation()?.extras.state ?? location.getState()) as {
@@ -487,7 +490,9 @@ export class AqFeedbackDetail {
     const generation = ++this.generation;
     const path = 'presentations/' + aqSegment(this.id);
     const fieldKey = this.selectedQuestion();
+    const versionRef = this.publicationVersionRef();
     const rows = this.api.read<Page<FeedbackRow>>(path + '/feedback', {
+      ...(versionRef !== null ? { versionRef } : {}),
       ...(fieldKey ? { fieldKey } : {}),
       ...(cursor ? { cursor } : {}),
     });
@@ -501,7 +506,7 @@ export class AqFeedbackDetail {
         if (generation === this.generation && !this.failed()) this.shared.set(page.items);
       });
     }
-    forkJoin({ rows, summary: this.api.read<Summary>(path + '/feedback-summary') })
+    forkJoin({ rows, summary: this.api.read<Summary>(path + '/feedback-summary', versionRef === null ? undefined : { versionRef }) })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: data => {
           if (generation !== this.generation) return;
@@ -693,7 +698,7 @@ export class AqFeedbackDetail {
         'numericLowerQuartile', 'numericUpperQuartile', 'populationStdDev', 'numericFrequencies');
     }
     const pending: PendingExportCreation = {
-      presentationId: this.id, mode, columns, key: createCryptographicUuid(),
+      presentationId: this.id, mode, columns, key: createCryptographicUuid(), versionRef: this.publicationVersionRef(),
     };
     this.pendingExportCreation.set(pending);
     this.sendExportCreation(pending);
@@ -714,7 +719,8 @@ export class AqFeedbackDetail {
     // authorized summary changes while an earlier response is unconfirmed.
     const create = this.api.command<ExportRequest>('POST',
       'presentations/' + aqSegment(pending.presentationId) + '/feedback-export',
-      { mode: pending.mode, columns: pending.columns }, pending.key).pipe(
+      { mode: pending.mode, columns: pending.columns, ...(pending.versionRef !== null ? { versionRef: pending.versionRef } : {}) },
+      pending.key).pipe(
       throwIfEmpty(() => new Error('Missing AQ export creation receipt')),
       map(result => {
         if (typeof result?.exportRequestId !== 'string' || !result.exportRequestId.trim() ||

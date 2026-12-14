@@ -127,8 +127,8 @@ public sealed class SurveyFeedbackService(
             row => new FeedbackPagePosition(row.SubmittedAt, row.Id)));
     }
 
-    private static bool ValidVersionRef(string? versionRef) =>
-        versionRef is null || versionRef.Length <= 128 && !string.IsNullOrWhiteSpace(versionRef);
+    internal static bool ValidVersionRef(string? versionRef) =>
+        versionRef is null || versionRef.Length <= 128 && !string.IsNullOrWhiteSpace(versionRef) && !versionRef.Contains('\0');
 
     private bool TryReadPosition(string? cursor, FeedbackCursorScope scope, out FeedbackPagePosition? position)
     {

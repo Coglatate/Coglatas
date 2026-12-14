@@ -71,7 +71,7 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
     public void AddGrant(SurveyFeedbackExportGrant grant) => dbContext.Set<SurveyFeedbackExportGrant>().Add(grant);
 
     public async Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(
-        PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken)
+        PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken, string? versionRef = null)
     {
         var legalScope = LegalScope(scope);
         var settings = await legalScope.SingleOrDefaultAsync(cancellationToken);
@@ -81,6 +81,11 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
         var targets = dbContext.Set<SurveyTarget>().AsNoTracking().Where(target =>
             target.TenantId == scope.TenantId && target.EventId == scope.EventId &&
             target.PresentationId == scope.Id && legalScope.Any());
+        var publishedSchemas = dbContext.Set<PublishedSurveySchema>().AsNoTracking().Where(schema =>
+            schema.TenantId == scope.TenantId && schema.VersionRef == versionRef);
+        if (versionRef is not null)
+            targets = targets.Where(target => publishedSchemas.Any(schema => schema.SurveyTargetId == target.Id));
+
         var targetVersions = await targets.OrderBy(item => item.Id)
             .Select(item => new FeedbackCsvTarget(item.Id, item.VersionNo, item.ResultsStopped))
             .Take(maximum + 1).ToArrayAsync(cancellationToken);
@@ -93,6 +98,13 @@ public sealed class EfFeedbackCsvRepository(AppDbContext dbContext) : IFeedbackC
             where submission.TenantId == scope.TenantId && !target.ResultsStopped &&
                 submission.Status == FormSubmissionStatus.Submitted
             select submission;
+        if (versionRef is not null)
+        {
+            if (targetVersions.Length == 0)
+                return Result<FeedbackCsvSnapshot>.Failure(new ApplicationErrorDetail("NotFound", "The requested publication was not found."));
+            submissions = submissions.Where(submission => publishedSchemas.Any(schema =>
+                schema.SurveyTargetId == submission.SurveyTargetId && schema.Id == submission.PublishedSurveySchemaId));
+        }
         Task<FeedbackCsvSubmission[]> ReadSubmissionVersionsAsync() => submissions.OrderBy(item => item.Id)
             .Select(item => new FeedbackCsvSubmission(item.Id, item.SubmittedAtUtc, item.VersionNo))
             .Take(maximum + 1).ToArrayAsync(cancellationToken);

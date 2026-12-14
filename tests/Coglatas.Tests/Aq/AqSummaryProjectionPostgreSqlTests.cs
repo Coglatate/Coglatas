@@ -132,6 +132,8 @@ public sealed class AqSummaryProjectionPostgreSqlTests
             Assert.Equal([1L, 2L], choices.Distribution!.Select(option => option.Responses));
             Assert.Equal(["Corrected A", "Original A"], choices.Distribution![0].Labels);
 
+            var exportRepository = new EfFeedbackCsvRepository(reader);
+            var exportScope = (await repository.GetScopeAsync(host.Tenant.Id, presentation.Id, CancellationToken.None))!;
             foreach (var schema in new[] { oldSchema, newSchema })
             {
                 var versioned = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, schema.VersionRef,
@@ -143,6 +145,9 @@ public sealed class AqSummaryProjectionPostgreSqlTests
                 var versionedDetail = await repository.ReadAsync(host.Tenant.Id, presentation.Id, null, "all", null, 10,
                     schema.VersionRef, CancellationToken.None);
                 Assert.Equal(schema == oldSchema ? 1L : 2L, versioned.Count);
+                var export = await exportRepository.ReadVisibleAsync(exportScope, 100, CancellationToken.None, schema.VersionRef);
+                Assert.True(export.IsSuccess);
+                Assert.Equal(versioned.Count, export.Value!.Submissions.Count);
                 Assert.Equal(JsonSerializer.Serialize(SurveyFeedbackAggregation.Summarize(new FeedbackSummaryInput(
                     versionedDetail.Count, versionedDetail.SelectMany(row => row.Answers).ToArray()))),
                     JsonSerializer.Serialize(SurveyFeedbackAggregation.Summarize(versioned)));

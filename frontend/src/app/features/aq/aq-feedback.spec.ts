@@ -364,6 +364,16 @@ describe('AQ historical answer labels', () => {
     }
   });
 
+  it('pins export creation to the publication received from analytics', async () => {
+    const harness = await RouterTestingHarness.create('/feedback/presentation?versionRef=historic#aq-feedback-export');
+    const button = [...harness.routeNativeElement!.querySelectorAll('button')]
+      .find(item => item.textContent?.trim() === '集計を準備')!;
+    expect(harness.routeNativeElement!.textContent).toContain('集計と出力の対象となる公開版 · historic');
+    button.click();
+    expect(command).toHaveBeenCalledWith('POST', 'presentations/presentation/feedback-export',
+      { mode: 'aggregate', columns: ['questionLabel', 'choiceCount'], versionRef: 'historic' }, expect.any(String));
+  });
+
   it.each(['csv', 'json', 'xlsx', 'pdf'])('prepares an authorized aggregate and obtains a keyed grant before saving %s', async format => {
     const i18n = TestBed.inject(I18nService);
     const original = i18n.locale();

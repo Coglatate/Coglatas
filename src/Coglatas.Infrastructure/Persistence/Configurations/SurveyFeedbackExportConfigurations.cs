@@ -20,6 +20,7 @@ public sealed class SurveyFeedbackExportRequestConfiguration : IEntityTypeConfig
         builder.ConfigureAuditableEntity();
         builder.Property(item => item.Mode).HasMaxLength(16).IsRequired();
         builder.Property(item => item.ColumnsJson).HasMaxLength(240).IsRequired();
+        builder.Property(item => item.PublicationVersionRef).HasMaxLength(128);
         builder.Property(item => item.SourceDigest).HasMaxLength(64).IsRequired();
         builder.Property(item => item.ReceiptRequestId).HasMaxLength(128).IsRequired();
         builder.HasAlternateKey(item => new { item.Id, item.TenantId, item.RequesterId });

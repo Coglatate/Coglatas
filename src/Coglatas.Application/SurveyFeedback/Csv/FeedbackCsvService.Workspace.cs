@@ -16,7 +16,7 @@ public sealed partial class FeedbackCsvService
         var actor = await CurrentActorAsync(token);
         if (actor is null)
             return SurveyFeedbackService.AuthenticationRequired<FeedbackCsvRequestReceipt>();
-        if (!FeedbackCsvFormatter.IsValidRequest(request))
+        if (request.VersionRef is not null || !FeedbackCsvFormatter.IsValidRequest(request))
             return SurveyFeedbackService.Invalid<FeedbackCsvRequestReceipt>();
         if (request.Columns!.Contains("respondentName", StringComparer.Ordinal))
             return Failure<FeedbackCsvRequestReceipt>("RestrictedFieldDenied", "This export field is unavailable.");

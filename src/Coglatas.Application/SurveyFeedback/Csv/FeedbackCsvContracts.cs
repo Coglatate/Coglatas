@@ -7,7 +7,7 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.SurveyFeedback.Csv;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record FeedbackCsvRequest(string? Mode, IReadOnlyList<string>? Columns);
+public sealed record FeedbackCsvRequest(string? Mode, IReadOnlyList<string>? Columns, string? VersionRef = null);
 
 public sealed record FeedbackCsvQueued(Guid ExportRequestId, string State)
 {
@@ -90,7 +90,7 @@ public interface IFeedbackCsvRepository
         read(cancellationToken);
 
     Task<Result<FeedbackCsvSnapshot>> ReadVisibleAsync(
-        PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken);
+        PresentationFeedbackScope scope, int maximum, CancellationToken cancellationToken, string? versionRef = null);
     Task<Result<FeedbackCsvSnapshot>> ReadWorkspaceVisibleAsync(
         WorkspaceSurveyExportScope scope, int maximum, CancellationToken cancellationToken);
 

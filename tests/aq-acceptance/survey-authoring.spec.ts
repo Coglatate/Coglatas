@@ -1719,10 +1719,14 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(responseRow).toContainText('Choose a workshop');
     await expect(responseRow).toContainText('Engineering');
 
+    await page.goto(feedbackUrl + '?versionRef=' + encodeURIComponent(versionRef), { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.aq-response-total')).toHaveText('回答数 1');
     checkpoint('event-csv-receipt');
     const exportRequest = observe(page, 'POST', feedbackPath + '/feedback-export');
     await page.getByRole('button', { name: '集計を準備', exact: true }).click();
-    const { exportRequestId } = await readData<{ exportRequestId: string }>(await exportRequest, 202);
+    const pinnedExport = await exportRequest;
+    expect(pinnedExport.request().postDataJSON()?.versionRef).toBe(versionRef);
+    const { exportRequestId } = await readData<{ exportRequestId: string }>(pinnedExport, 202);
     const exportPath = `${core}/presentation-feedback-exports/${exportRequestId}`;
     const exportStatus = observe(page, 'GET', exportPath);
     const downloadGrant = observe(page, 'POST', exportPath + '/download-grants');

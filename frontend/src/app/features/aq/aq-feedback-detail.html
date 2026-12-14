@@ -92,7 +92,7 @@
               }
             </select>
           </label>
-          <p id="aq-feedback-question-scope" class="aq-meta">{{ copy.feedbackQuestionScope }}</p>
+          <p id="aq-feedback-question-scope" class="aq-meta">{{ publicationVersionRef() ? copy.pinnedPublication(publicationVersionRef()!) : copy.feedbackQuestionScope }}</p>
         </div>
       }
       <ul class="aq-list aq-feedback-response-list" role="list">
@@ -227,6 +227,7 @@
       <section class="aq-feedback-section" aria-labelledby="aq-feedback-export">
         <header class="aq-feedback-section-header">
           <h2 id="aq-feedback-export" #exportHeading tabindex="-1">{{ exportCopy.title }}</h2>
+          @if (publicationVersionRef(); as version) { <p class="aq-meta">{{ copy.pinnedPublication(version) }}</p> }
           <p>{{ copy.exportScope }}</p>
         </header>
         <div class="aq-feedback-export-body">
