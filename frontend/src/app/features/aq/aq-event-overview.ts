@@ -22,32 +22,56 @@ const copy = {
 
 @Component({
   selector: 'app-aq-event-overview',
-  styleUrl: './aq-page.css',
+  styleUrl: './aq-event-overview.css',
   template: `
-    <section class="aq-panel" [attr.lang]="i18n.localeTag()" aria-labelledby="aq-event-overview-heading">
-      <h2 id="aq-event-overview-heading">{{ labels().overview }}</h2>
-      <dl>
-        @if (statusLabel(); as status) {
-          <dt>{{ labels().status }}</dt><dd>{{ status }}</dd>
-        }
-        @if (event().location; as location) {
-          <dt>{{ labels().location }}</dt><dd>{{ location }}</dd>
-        }
-        @if (schedule(); as interval) {
-          <dt>{{ labels().schedule }}</dt>
-          <dd>
-            <time [attr.datetime]="event().startsAt">{{ interval.start }}</time> –
-            <time [attr.datetime]="event().endsAt">{{ interval.end }}</time>
-          </dd>
-        }
-        @if (receptionStopped() !== null) {
-          <dt>{{ labels().reception }}</dt><dd>{{ receptionStopped() ? labels().paused : labels().scheduled }}</dd>
-        }
-        @if (programPublished() !== null) {
-          <dt>{{ labels().program }}</dt><dd>{{ programPublished() ? labels().liveProgram : labels().unpublishedProgram }}</dd>
-        }
-      </dl>
-    </section>
+    @let interval = schedule();
+    @let location = event().location;
+    @let status = statusLabel();
+    @let reception = receptionStopped();
+    @let published = programPublished();
+    @if (interval || location || status || reception !== null || published !== null) {
+      <section class="event-overview" [attr.lang]="i18n.localeTag()" aria-labelledby="aq-event-overview-heading">
+        <h2 id="aq-event-overview-heading">{{ labels().overview }}</h2>
+        <div class="event-overview-layout">
+          @if (interval || location) {
+            <dl class="event-overview-logistics">
+              @if (interval) {
+                <div>
+                  <dt>{{ labels().schedule }}</dt>
+                  <dd class="event-overview-interval">
+                    <time [attr.datetime]="event().startsAt">{{ interval.start }}</time>
+                    <span>–</span>
+                    <time [attr.datetime]="event().endsAt">{{ interval.end }}</time>
+                  </dd>
+                </div>
+              }
+              @if (location) {
+                <div><dt>{{ labels().location }}</dt><dd>{{ location }}</dd></div>
+              }
+            </dl>
+          }
+          @if (status || reception !== null || published !== null) {
+            <dl class="event-overview-state">
+              @if (status) {
+                <div><dt>{{ labels().status }}</dt><dd>{{ status }}</dd></div>
+              }
+              @if (reception !== null) {
+                <div>
+                  <dt>{{ labels().reception }}</dt>
+                  <dd [class.event-overview-paused]="reception">{{ reception ? labels().paused : labels().scheduled }}</dd>
+                </div>
+              }
+              @if (published !== null) {
+                <div>
+                  <dt>{{ labels().program }}</dt>
+                  <dd [class.event-overview-published]="published">{{ published ? labels().liveProgram : labels().unpublishedProgram }}</dd>
+                </div>
+              }
+            </dl>
+          }
+        </div>
+      </section>
+    }
   `,
 })
 export class AqEventOverview {

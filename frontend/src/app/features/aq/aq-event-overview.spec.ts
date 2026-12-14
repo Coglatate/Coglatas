@@ -15,7 +15,7 @@ describe(AqEventOverview.name, () => {
         status: 1, location: 'Main Hall', startsAt: '2026-12-13T08:00:00Z', endsAt: '2026-12-13T10:00:00Z',
       });
       fixture.detectChanges();
-      expect(root.querySelector('dd')?.textContent).toBe('Published');
+      expect(root.querySelector('.event-overview-state dd')?.textContent).toBe('Published');
       expect(root.querySelector('time')?.dateTime).toBe('2026-12-13T08:00:00Z');
       expect(root.textContent).toContain('Main Hall');
       expect(root.textContent).not.toContain('Response reception');
