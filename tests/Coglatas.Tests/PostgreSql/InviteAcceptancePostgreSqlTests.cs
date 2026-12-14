@@ -482,6 +482,68 @@ public sealed class InviteAcceptancePostgreSqlTests
         });
     }
 
+    [PostgreSqlFact]
+    public async Task SharedRegistrationWorkspaceKeyConsolidationPreservesExistingForeignKeys()
+    {
+        const string beforeMigration = "20261214145000_CanonicalizeSharedRegistrationCapacityCheck";
+        const string afterMigration = "20261214153000_ConsolidateWorkspaceTenantIdentityIndex";
+        const string legacyIndex = "UX_workspaces_TenantId_Id_wpc02d";
+        const string canonicalIndex = "AK_workspaces_TenantId_Id";
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeMigration);
+            var graph = await SeedInviteAsync(database);
+            var link = await SeedSharedLinkAsync(database, graph, new string('d', 64), 4);
+
+            Task<List<(string Relation, string Name, string Definition, string Index)>> ForeignKeysAsync() =>
+                PostgreSqlMigrationTestDatabase.QueryAsync(database, """
+                    SELECT r.relname, c.conname, pg_get_constraintdef(c.oid, false), i.relname
+                    FROM pg_constraint c
+                    JOIN pg_class r ON r.oid = c.conrelid
+                    JOIN pg_class i ON i.oid = c.conindid
+                    WHERE c.contype = 'f' AND c.confrelid = 'public.workspaces'::regclass
+                      AND i.relname IN ('UX_workspaces_TenantId_Id_wpc02d', 'AK_workspaces_TenantId_Id')
+                    ORDER BY r.relname COLLATE "C", c.conname COLLATE "C"
+                    """, reader => (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+
+            Task<long> IndexOidAsync(string index) => PostgreSqlMigrationTestDatabase.ScalarAsync<long>(
+                database, "SELECT coalesce(to_regclass(format('public.%I', @name))::oid::bigint, 0)",
+                ("name", index));
+
+            var prior = await ForeignKeysAsync();
+            Assert.Contains(prior, fk => fk.Relation == "workspace_task_workflow_defaults");
+            Assert.Contains(prior, fk => fk.Relation == "shared_registration_links");
+            Assert.All(prior, fk => Assert.Equal(legacyIndex, fk.Index));
+            var originalOid = await IndexOidAsync(legacyIndex);
+            Assert.True(originalOid > 0);
+            Assert.True(await IndexOidAsync(canonicalIndex) > 0);
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, afterMigration);
+            Assert.Equal(originalOid, await IndexOidAsync(canonicalIndex));
+            Assert.Equal(0L, await IndexOidAsync(legacyIndex));
+            var consolidated = await ForeignKeysAsync();
+            Assert.Equal(prior.Select(fk => (fk.Relation, fk.Name, fk.Definition)),
+                consolidated.Select(fk => (fk.Relation, fk.Name, fk.Definition)));
+            Assert.All(consolidated, fk => Assert.Equal(canonicalIndex, fk.Index));
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeMigration);
+            Assert.True(await IndexOidAsync(legacyIndex) > 0);
+            Assert.True(await IndexOidAsync(canonicalIndex) > 0);
+            Assert.Equal(prior, await ForeignKeysAsync());
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, afterMigration);
+            Assert.Equal(0L, await IndexOidAsync(legacyIndex));
+            Assert.Equal(consolidated, await ForeignKeysAsync());
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var persisted = await verify.SharedRegistrationLinks.AsNoTracking()
+                .SingleAsync(row => row.Id == link.Id);
+            Assert.Equal(4, persisted.RegistrationLimit);
+            Assert.Equal(graph.Workspace.Id, persisted.WorkspaceId);
+            Assert.False(verify.Database.HasPendingModelChanges());
+        });
+    }
+
     private static async Task<SharedRegistrationLink> SeedSharedLinkAsync(string database, InviteGraph graph,
         string token, int limit)
     {

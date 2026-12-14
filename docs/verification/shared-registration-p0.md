@@ -238,3 +238,25 @@ expressions nor firing order contents are published. This is diagnostic only:
 exact portable catalog acceptance, trigger identity checks and firing order
 comparison are unchanged. A fresh native receipt is required before changing
 the restore plan or schema further.
+
+
+## Workspace identity index consolidation
+
+The #3151 native receipt (49315133094) shows all 1,288 logical trigger identities
+and every firing group present and unchanged, with only 16 trigger rows differing
+in their supportingIndex and nested constraint metadata. All non-trigger catalog
+categories and exact schema remain equal. Source inspection identifies a concrete
+ambiguity: WPC created `UX_workspaces_TenantId_Id_wpc02d` before the shared-link
+migration added the equivalent `AK_workspaces_TenantId_Id` unique constraint.
+PostgreSQL can bind a restored FK to the other equivalent index when their
+creation order changes. Consolidate this pair in a forward migration: drop the
+newer constraint with RESTRICT, then attach the original index as the canonical
+EF alternate key, retaining its OID and existing FK dependencies. Any unexpected
+dependency on the duplicate fails closed. The model and prior migrations are
+unchanged. Down restores the prior index pair and rebinds only the exact index's
+ordinary validated FK dependencies in captured order, rejecting unsupported
+metadata; no CASCADE, data mutation or recovery-oracle change. Native coverage
+checks the retained FK definitions, index identity, downgrade/reapply and link
+row preservation. This is a concrete source-supported remediation candidate;
+the exact fresh native receipt must establish whether it accounts for all 16
+observed trigger differences before recovery qualification.
