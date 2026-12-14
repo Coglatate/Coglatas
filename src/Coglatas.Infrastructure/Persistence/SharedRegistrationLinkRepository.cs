@@ -1,3 +1,4 @@
+using System.Transactions;
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
@@ -23,7 +24,7 @@ public sealed class SharedRegistrationLinkRepository(AppDbContext db, IUnitOfWor
         CancellationToken cancellationToken)
     {
         if (!db.Database.IsNpgsql() || db.ActiveTenantId is not { } tenantId || tenantId == Guid.Empty ||
-            db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null ||
+            db.Database.CurrentTransaction is not null || Transaction.Current is not null ||
             db.Database.GetEnlistedTransaction() is not null || db.ChangeTracker.HasChanges())
             return Result<T>.Failure(Unavailable);
 
