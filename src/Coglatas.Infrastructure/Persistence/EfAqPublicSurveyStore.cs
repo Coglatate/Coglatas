@@ -46,7 +46,7 @@ public sealed partial class EfAqPublicSurveyStore(
                             presentation.ProjectId == parent.ProjectId && target.EventId == eventId &&
                             target.PresentationId == presentation.Id && campaign.EventId == eventId &&
                             target.FormDefinitionId == campaign.FormDefinitionId && definition.DeletedAt == null &&
-                            definition.Purpose == FormPurpose.Survey && schema.SurveyTargetId == target.Id &&
+                            definition.Purpose == FormPurpose.Survey && definition.Status != FormStatus.Archived && schema.SurveyTargetId == target.Id &&
                             schema.FormDefinitionId == definition.Id && campaign.IsPublished &&
                             ((schema.BranchSnapshotJson == null && schema.PublicBranchGraphVersionId == null) ||
                              (schema.BranchSnapshotJson != null && schema.PublicBranchGraphVersionId != null)) &&
@@ -341,7 +341,8 @@ public sealed partial class EfAqPublicSurveyStore(
                                 ((schema.BranchSnapshotJson == null && schema.PublicBranchGraphVersionId == null) ||
                                  (schema.BranchSnapshotJson != null && schema.PublicBranchGraphVersionId != null)) &&
                                 target.FormDefinitionId == campaign.FormDefinitionId &&
-                                campaign.IsPublished && definition.DeletedAt == null && definition.Purpose == FormPurpose.Survey
+                                campaign.IsPublished && definition.DeletedAt == null &&
+                                definition.Purpose == FormPurpose.Survey && definition.Status != FormStatus.Archived
                             select new PublicTargetRow(target, campaign, settings, schema, definition, presentation.ProjectId))
             .SingleOrDefaultAsync(token);
         if (picked is null)

@@ -472,7 +472,7 @@ public sealed partial class AqSurveyManagementService
             if (settings is null || request.PolicyRef is { } policyRef && policyRef != eventId)
                 return Invalid<AqCampaignSummary>("Configure the selected Event survey policy first.");
             var definition = await store.FindAsync<FormDefinition>(x => x.Id == request.FormDefinitionId
-                && x.Purpose == FormPurpose.Survey && x.DeletedAt == null &&
+                && x.Purpose == FormPurpose.Survey && x.DeletedAt == null && x.Status != FormStatus.Archived &&
                 (x.ProjectId == scope.Project.Id || x.WorkspaceId == scope.Project.WorkspaceId ||
                     scope.Project.GroupId != null && x.GroupId == scope.Project.GroupId), token);
             if (definition is null)
@@ -500,6 +500,9 @@ public sealed partial class AqSurveyManagementService
                     return Failure<AqCampaignSummary>(new("CapabilityDenied", "Retention policy management is separately authorized."));
                 return Conflict<AqCampaignSummary>("No approved retention policy is available in this scope.");
             }
+            if ((request.Enabled == true || request.Published == true) && !await IsActiveDistributionFormAsync(item.FormDefinitionId, token))
+                return NotFound<AqCampaignSummary>();
+
             if (request.Enabled is null && request.Published is null && request.ResponseCapacity is null)
                 return Invalid<AqCampaignSummary>("Provide a campaign setting to update.");
             var capacityError = ValidateResponseCapacity<AqCampaignSummary>(request.ResponseCapacity, item.ResponseCapacityHistoryReconciled);
@@ -590,6 +593,9 @@ public sealed partial class AqSurveyManagementService
             if (!scoped.IsSuccess)
                 return Failure<AqTargetSummary>(scoped.ErrorDetail!);
             var (scope, campaign) = scoped.Value;
+            if (!await IsActiveDistributionFormAsync(campaign.FormDefinitionId, token))
+                return NotFound<AqTargetSummary>();
+
             var presentation = await store.FindAsync<Presentation>(
                 x => x.Id == request.PresentationId && x.EventId == campaign.EventId, token);
             var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == campaign.EventId, token);
@@ -654,6 +660,10 @@ public sealed partial class AqSurveyManagementService
             var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == target.EventId, token);
             if (settings is null)
                 return Conflict<AqTargetSummary>("Configure the Event reception first.");
+            if ((request.Enabled == true || request.ReceptionStopped == false) &&
+                !await IsActiveDistributionFormAsync(target.FormDefinitionId, token))
+                return NotFound<AqTargetSummary>();
+
             if (request.CommonVersionId is { } versionId)
             {
                 return await RepinCommonVersionAsync(scope, target, settings, versionId, request, token);
@@ -787,6 +797,10 @@ public sealed partial class AqSurveyManagementService
                 nextNumber, request.ExpectedDraftRevision, token, preset);
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);
+
+    private Task<bool> IsActiveDistributionFormAsync(Guid formId, CancellationToken token) =>
+        store.AnyAsync<FormDefinition>(row => row.Id == formId && row.Purpose == FormPurpose.Survey &&
+            row.DeletedAt == null && row.Status != FormStatus.Archived, token);
 
     private async Task<Result<FormDefinition>> RequireFormAsync(Guid formId, CancellationToken token, bool includeArchived = false)
     {
