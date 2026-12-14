@@ -106,7 +106,7 @@
 
 .forms-items {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: .75rem;
   padding: 0;
   margin: 0;
@@ -130,6 +130,10 @@
 .forms-item h3 a { color: inherit; }
 .forms-item h3 a:hover { color: var(--coglatas-color-action-primary); }
 .forms-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   margin-block: .65rem 0;
   white-space: pre-wrap;
   color: var(--coglatas-color-text-secondary);
@@ -168,8 +172,8 @@
   font-weight: 600;
 }
 .forms-state--published { color: var(--coglatas-color-info); background: var(--coglatas-color-bg-selected); }
-.forms-state--open { color: var(--coglatas-color-success); background: var(--coglatas-color-success-subtle); }
-.forms-state--scheduled { color: var(--coglatas-color-warning); background: var(--coglatas-color-warning-subtle); }
+.forms-state--open { color: var(--coglatas-color-text-primary); background: var(--coglatas-color-success-subtle); }
+.forms-state--scheduled { color: var(--coglatas-color-text-primary); background: var(--coglatas-color-warning-subtle); }
 
 .forms-item-actions { grid-column: 2; grid-row: 1 / span 2; position: relative; align-self: start; }
 .forms-item-actions summary {

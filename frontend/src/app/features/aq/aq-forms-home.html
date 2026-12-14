@@ -191,13 +191,13 @@
                     </summary>
                     <ul>
                       <li>
-                        <a [attr.aria-label]="text.preview + ' · ' + form.title"
+                        <a tabindex="0" [attr.aria-label]="text.preview + ' · ' + form.title"
                            [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
                            [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
                       </li>
                       @if (form.canReadHistory) {
                         <li>
-                          <a [attr.aria-label]="text.settings + ' · ' + form.title"
+                          <a tabindex="0" [attr.aria-label]="text.settings + ' · ' + form.title"
                              [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
                              [queryParams]="{ view: 'settings' }">{{ text.settings }}</a>
                         </li>
@@ -205,25 +205,25 @@
                       @if (form.state === 'published') {
                         @if (form.canReadHistory) {
                           <li>
-                            <a [attr.aria-label]="text.publication + ' · ' + form.title"
+                            <a tabindex="0" [attr.aria-label]="text.publication + ' · ' + form.title"
                                [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
                                [queryParams]="{ view: 'publication' }">{{ text.publication }}</a>
                           </li>
                         }
                         @if (form.canReadWorkspaceResponses) {
                           <li>
-                            <a [attr.aria-label]="text.responses + ' · ' + form.title"
+                            <a tabindex="0" [attr.aria-label]="text.responses + ' · ' + form.title"
                                [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
                                [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
                           </li>
                           <li>
-                            <a [attr.aria-label]="text.analytics + ' · ' + form.title"
+                            <a tabindex="0" [attr.aria-label]="text.analytics + ' · ' + form.title"
                                [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
                                [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
                           </li>
                         }
                         <li>
-                          <a [attr.aria-label]="text.duplicate + ' · ' + form.title"
+                          <a tabindex="0" [attr.aria-label]="text.duplicate + ' · ' + form.title"
                              [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
                              [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
                         </li>
