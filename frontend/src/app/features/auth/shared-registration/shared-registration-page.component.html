@@ -9,6 +9,9 @@
       <a routerLink="/workspaces">{{ i18n.translate('sharedRegistration.workspaces') }}</a>
     } @else if (state() === 'denied') {
       <p role="alert">{{ i18n.translate('sharedRegistration.unavailable') }}</p>
+    } @else if (state() === 'created') {
+      <p role="status">{{ i18n.translate('sharedRegistration.created') }}</p>
+      <a routerLink="/workspaces">{{ i18n.translate('sharedRegistration.workspaces') }}</a>
     } @else if (state() === 'uncertain') {
       <p role="status">{{ i18n.translate('sharedRegistration.uncertain') }}</p>
       <a routerLink="/login">{{ i18n.translate('sharedRegistration.signIn') }}</a>

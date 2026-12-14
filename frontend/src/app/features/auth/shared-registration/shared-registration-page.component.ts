@@ -8,7 +8,7 @@ import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { takeSharedRegistrationEntry } from './shared-registration-entry';
 
-type RegistrationState = 'checking' | 'ready' | 'submitting' | 'denied' | 'signedIn' | 'uncertain';
+type RegistrationState = 'checking' | 'ready' | 'submitting' | 'denied' | 'signedIn' | 'created' | 'uncertain';
 
 @Component({
   selector: 'app-shared-registration-page',
@@ -58,7 +58,7 @@ export class SharedRegistrationPageComponent implements OnDestroy {
           this.token = null;
           if (session) {
             // Only the fresh cookie-backed session may enter the authenticated shell.
-            this.state.set('uncertain');
+            this.state.set('created');
             void this.router.navigateByUrl('/workspaces', { replaceUrl: true });
           } else {
             this.state.set('uncertain');
