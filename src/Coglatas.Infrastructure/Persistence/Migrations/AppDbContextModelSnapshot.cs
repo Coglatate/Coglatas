@@ -6781,6 +6781,9 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("EnableOwnSurveyAuthoring")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 

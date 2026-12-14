@@ -31,6 +31,7 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
     public DateTimeOffset? RevokedAtUtc { get; private set; }
     public int RegistrationLimit { get; private set; }
     public int RegistrationCount { get; private set; }
+    public bool EnableOwnSurveyAuthoring { get; private set; }
     public long VersionNo { get; private set; } = 1;
 
     public static bool AreValidSettings(int registrationLimit, int validForDays) =>
@@ -38,7 +39,8 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
         validForDays is >= 1 and <= MaximumValidityDays;
 
     public static SharedRegistrationLink? Create(Guid tenantId, Guid workspaceId, Guid issuedByUserId,
-        string tokenHash, int registrationLimit, int validForDays, DateTimeOffset now)
+        string tokenHash, int registrationLimit, int validForDays, DateTimeOffset now,
+        bool enableOwnSurveyAuthoring = false)
     {
         if (tenantId == Guid.Empty || workspaceId == Guid.Empty || issuedByUserId == Guid.Empty ||
             tokenHash is not { Length: 64 } ||
@@ -48,7 +50,10 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
 
         var utc = now.ToUniversalTime();
         return new SharedRegistrationLink(tenantId, workspaceId, issuedByUserId, tokenHash,
-            registrationLimit, utc, utc.AddDays(validForDays));
+            registrationLimit, utc, utc.AddDays(validForDays))
+        {
+            EnableOwnSurveyAuthoring = enableOwnSurveyAuthoring
+        };
     }
 
     public bool IsOpen(DateTimeOffset now) =>
@@ -65,7 +70,8 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
     }
 
     /// <summary>Settings are relative to edit time; never discard consumed capacity or reopen a closed link.</summary>
-    public bool TryChangeSettings(long expectedVersionNo, int registrationLimit, int validForDays, DateTimeOffset now)
+    public bool TryChangeSettings(long expectedVersionNo, int registrationLimit, int validForDays, DateTimeOffset now,
+        bool? enableOwnSurveyAuthoring = null)
     {
         if (VersionNo != expectedVersionNo || VersionNo == long.MaxValue || !IsOpen(now) ||
             !AreValidSettings(registrationLimit, validForDays) || registrationLimit < RegistrationCount)
@@ -73,6 +79,8 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
 
         RegistrationLimit = registrationLimit;
         ExpiresAtUtc = now.ToUniversalTime().AddDays(validForDays);
+        if (enableOwnSurveyAuthoring.HasValue)
+            EnableOwnSurveyAuthoring = enableOwnSurveyAuthoring.Value;
         VersionNo++;
         return true;
     }

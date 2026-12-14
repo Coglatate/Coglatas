@@ -126,7 +126,7 @@ public sealed class SharedRegistrationLinkRepository(AppDbContext db, IUnitOfWor
             .Skip(skip).Take(take)
             .Select(row => new SharedRegistrationLinkMetadata(row.Id, row.WorkspaceId,
                 row.RegistrationLimit, row.RegistrationCount, row.IssuedAtUtc, row.ExpiresAtUtc,
-                row.RevokedAtUtc, row.VersionNo)).ToListAsync(cancellationToken);
+                row.RevokedAtUtc, row.VersionNo, row.EnableOwnSurveyAuthoring)).ToListAsync(cancellationToken);
     }
 
     public async Task AddAsync(SharedRegistrationLink link, CancellationToken cancellationToken)

@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using Coglatas.Application.Tenancy;
+using Coglatas.Domain.Entities;
+using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +34,7 @@ public sealed class SharedRegistrationHttpTests
             using var denied = await member.PostAsJsonAsync(path, new { registrationLimit = 2, validForDays = 7 });
             Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
-            using var issued = await owner.PostAsJsonAsync(path, new { registrationLimit = 2, validForDays = 7 });
+            using var issued = await owner.PostAsJsonAsync(path, new { registrationLimit = 2, validForDays = 7, enableOwnSurveyAuthoring = true });
             Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
             Assert.True(issued.Headers.CacheControl?.NoStore == true);
             using var issuedBody = JsonDocument.Parse(await issued.Content.ReadAsStringAsync());
@@ -42,6 +45,7 @@ public sealed class SharedRegistrationHttpTests
             var version = link.GetProperty("versionNo").GetInt64();
             Assert.Equal(workspaceId, link.GetProperty("workspaceId").GetGuid());
             Assert.Equal(0, link.GetProperty("registrationCount").GetInt32());
+            Assert.True(link.GetProperty("enableOwnSurveyAuthoring").GetBoolean());
             Assert.Matches("^[a-f0-9]{64}$", token);
             var share = data.GetProperty("share");
             var shareUrl = share.GetProperty("url").GetString()!;
@@ -94,6 +98,7 @@ public sealed class SharedRegistrationHttpTests
             var row = Assert.Single(listBody.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
             Assert.Equal(linkId, row.GetProperty("linkId").GetGuid());
             Assert.Equal(2, row.GetProperty("registrationCount").GetInt32());
+            Assert.True(row.GetProperty("enableOwnSurveyAuthoring").GetBoolean());
             var currentVersion = row.GetProperty("versionNo").GetInt64();
 
             using var stale = await owner.PatchAsJsonAsync($"{path}/{linkId}", new
@@ -103,6 +108,7 @@ public sealed class SharedRegistrationHttpTests
                 { expectedVersionNo = currentVersion, registrationLimit = 3, validForDays = 10 });
             Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
             using var editBody = JsonDocument.Parse(await edited.Content.ReadAsStringAsync());
+            Assert.True(editBody.RootElement.GetProperty("data").GetProperty("enableOwnSurveyAuthoring").GetBoolean());
             var editedVersion = editBody.RootElement.GetProperty("data").GetProperty("versionNo").GetInt64();
             using var revoked = await owner.PostAsJsonAsync($"{path}/{linkId}/revoke",
                 new { expectedVersionNo = editedVersion });
@@ -116,6 +122,27 @@ public sealed class SharedRegistrationHttpTests
             Assert.NotNull(persisted.RevokedAtUtc);
             Assert.NotEqual(token, persisted.TokenHash);
             Assert.Equal(2, await db.Users.CountAsync(item => item.NormalizedEmail.StartsWith("SHARED-")));
+            Assert.True(persisted.EnableOwnSurveyAuthoring);
+            var firstId = firstBody.RootElement.GetProperty("userId").GetGuid();
+            var secondId = secondBody.RootElement.GetProperty("userId").GetGuid();
+            var grants = await db.Set<CapabilityGrant>().AsNoTracking()
+                .Where(grant => grant.SubjectUserId == firstId || grant.SubjectUserId == secondId).ToListAsync();
+            Assert.Equal(2, grants.Count);
+            Assert.All(grants, grant =>
+            {
+                Assert.Equal(CapabilityKeys.SurveyOwnAuthor, grant.CapabilityKey);
+                Assert.Equal(CapabilityScopeType.Workspace, grant.ScopeType);
+                Assert.Equal(workspaceId, grant.ScopeId);
+                Assert.Equal(tenantId, grant.TenantId);
+                Assert.Equal(persisted.IssuedByUserId, grant.GrantedByUserId);
+            });
+            Assert.Contains(grants, grant => grant.SubjectUserId == firstId);
+            Assert.Contains(grants, grant => grant.SubjectUserId == secondId);
+            var memberships = await db.WorkspaceMembers.AsNoTracking()
+                .Where(member => member.WorkspaceId == workspaceId &&
+                    (member.UserId == firstId || member.UserId == secondId)).ToListAsync();
+            Assert.Equal(2, memberships.Count);
+            Assert.All(memberships, member => Assert.Equal(WorkspaceRole.Member, member.Role));
         });
     }
 
