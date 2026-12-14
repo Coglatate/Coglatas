@@ -398,6 +398,9 @@ jobs:
       - name: Verify native lint archive comparison controls
         run: python3 -B scripts/ci/test-compare-frontend-lint-archives.py
 
+      - name: Verify exact reviewed frontend notice lock boundaries
+        run: python3 -B scripts/ci/test-review-frontend-license-notices.py
+
       - name: Retain completed regression cohort
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

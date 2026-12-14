@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = "tools/frontend-inspections/package-lock.json"
-LOCK_BLOB = "a7bcd06d45ee5efe8377b52637d03df639b02e76"
+LOCK_BLOB = "e9e5469b1c53efa7fa24a8a2a2b1f157fcc66cfe"
 LIMIT = 5 * 1024 * 1024
 TARGETS = {
     "svg-tags": ("1.0.0",
@@ -106,14 +106,19 @@ def inspect(raw: bytes, name: str, version: str, integrity: str, source_notice: 
             "licenseApproval": "NOT_EVALUATED"}
 
 
+def reviewed_packages(raw: bytes, committed: bytes) -> dict:
+    """Require the exact reviewed lock, including its committed byte identity."""
+    if raw != committed or blob(raw) != LOCK_BLOB:
+        raise ValueError("Lock differs from reviewed revision")
+    return json.loads(raw)["packages"]
+
+
 def main() -> None:
     sha = os.environ["GITHUB_SHA"]
     if git("rev-parse", "HEAD").decode().strip() != sha:
         raise ValueError("Wrong source revision")
     raw = (ROOT / LOCK).read_bytes()
-    if raw != git("show", sha + ":" + LOCK) or blob(raw) != LOCK_BLOB:
-        raise ValueError("Lock differs from reviewed revision")
-    packages = json.loads(raw)["packages"]
+    packages = reviewed_packages(raw, git("show", sha + ":" + LOCK))
     reports = []
     for name, (version, integrity, notice) in TARGETS.items():
         path = "node_modules/" + name
