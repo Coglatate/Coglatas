@@ -895,8 +895,8 @@ public sealed partial class AqSurveyManagementService
             return NotFound<FileImageCandidate>();
 
         var current = await RequireFormAsync(formId, cancellationToken);
-        return current.IsSuccess &&
-            current.Value is { Status: not FormStatus.Archived } form && form.WorkspaceId == workspaceId
+        return current is { IsSuccess: true, Value: { Status: not FormStatus.Archived } form } &&
+            form.WorkspaceId == workspaceId
             ? candidate : NotFound<FileImageCandidate>();
     }
 
