@@ -29,14 +29,14 @@ public sealed class SharedRegistrationInput
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationIssueInput(
-    [property: Range(1, 500)] int RegistrationLimit,
-    [property: Range(1, 30)] int ValidForDays);
+    [Range(1, 500)] int RegistrationLimit,
+    [Range(1, 30)] int ValidForDays);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationSettingsInput(
     long ExpectedVersionNo,
-    [property: Range(1, 500)] int RegistrationLimit,
-    [property: Range(1, 30)] int ValidForDays);
+    [Range(1, 500)] int RegistrationLimit,
+    [Range(1, 30)] int ValidForDays);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationRevokeInput(long ExpectedVersionNo);
