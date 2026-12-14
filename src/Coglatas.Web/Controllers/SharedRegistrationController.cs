@@ -82,7 +82,7 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
 [WorkspaceAdmissionInputBoundary]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [EnableRateLimiting(HttpSecurityPolicy.AdminRateLimitPolicy)]
-public sealed class SharedRegistrationLinksController(SharedRegistrationLinkManager manager) : ControllerBase
+public sealed class SharedRegistrationLinksController(SharedRegistrationLinkManager manager, IConfiguration configuration) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkPage>), StatusCodes.Status200OK)]
@@ -97,7 +97,7 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
     [HttpPost]
     [Consumes("application/json")]
     [RequestSizeLimit(1024)]
-    [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkIssued>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationIssuedResponse>), StatusCodes.Status201Created)]
     public async Task<IActionResult> Issue(Guid workspaceId, SharedRegistrationIssueInput input,
         CancellationToken cancellationToken)
     {
@@ -105,8 +105,15 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
             return Unavailable();
 
         var result = await manager.IssueAsync(workspaceId, input.RegistrationLimit, input.ValidForDays, cancellationToken);
-        return result.IsSuccess && result.Value is not null
-            ? StatusCode(StatusCodes.Status201Created, ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+        if (!result.IsSuccess || result.Value is null)
+            return Unavailable();
+
+        // Never render a QR for an arbitrary submitted URL or unapproved Host.
+        // A missing approved HTTPS/loopback origin does not discard a committed issuance.
+        Uri.TryCreate($"{Request.Scheme}://{Request.Host.ToUriComponent()}", UriKind.Absolute, out var origin);
+        var share = SharedRegistrationShareArtifact.TryCreate(origin, configuration["AllowedHosts"], result.Value.Token);
+        return StatusCode(StatusCodes.Status201Created, ApiEnvelope.Success(HttpContext,
+            new SharedRegistrationIssuedResponse(result.Value, share)));
     }
 
     [HttpPatch("{linkId:guid}")]

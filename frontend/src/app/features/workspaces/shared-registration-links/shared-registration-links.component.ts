@@ -7,7 +7,7 @@ import { HTTP_CURRENT_REQUEST_GUARD } from '../../../core/api/http-current-reque
 import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ActiveWorkspaceFacade } from '../../../core/workspace/active-workspace.facade';
-import { SharedRegistrationLinkRow, parseIssuedRegistrationUrl, parseRegistrationMutation,
+import { SharedRegistrationLinkRow, parseIssuedRegistrationQr, parseIssuedRegistrationUrl, parseRegistrationMutation,
   parseRegistrationPage, validRegistrationSettings } from './shared-registration-links.api';
 
 type Status = 'closed' | 'loading' | 'ready' | 'mutating' | 'issued' | 'unavailable';
@@ -36,6 +36,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   readonly limit = signal<number | null>(30);
   readonly days = signal<number | null>(7);
   readonly shareUrl = signal<string | null>(null);
+  readonly shareQr = signal<string | null>(null);
   readonly editTarget = signal<SharedRegistrationLinkRow | null>(null);
   readonly revokeTarget = signal<SharedRegistrationLinkRow | null>(null);
   readonly copied = signal(false);
@@ -80,6 +81,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
       const url = parseIssuedRegistrationUrl(response, workspaceId, limit, globalThis.location.origin);
       if (!url) { this.unavailable(); return; }
       this.shareUrl.set(url);
+      this.shareQr.set(parseIssuedRegistrationQr(response, url));
       this.status.set('issued');
     });
   }
@@ -122,6 +124,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   dismissShare(): void {
     if (this.status() !== 'issued') return;
     this.shareUrl.set(null);
+    this.shareQr.set(null);
     this.copied.set(false);
     this.status.set('ready');
     this.load(1);
@@ -185,6 +188,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   private unavailable(): void {
     this.clearPage();
     this.shareUrl.set(null);
+    this.shareQr.set(null);
     this.status.set('unavailable');
   }
 
@@ -195,6 +199,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.clearPage();
     this.page.set(1);
     this.shareUrl.set(null);
+    this.shareQr.set(null);
     this.copied.set(false);
     this.status.set('closed');
   }

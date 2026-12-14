@@ -91,3 +91,19 @@ through the domain factory only when its migrated relation exists, preserving th
 historical fixtures and testing the actual scoped row. Also remove the obsolete EF
 Storage import after the System.Transactions fix. Fresh RLS and InspectCode results
 remain pending; logical-recovery comparison is a separate open gate.
+
+## Creation-only QR and browser acceptance
+
+Shared issuance adds optional PNG QR material for the exact registration fragment
+URL. It reuses the existing local QR renderer, permits only an explicitly allowed
+HTTPS host or loopback, and never introduces an arbitrary URL-to-QR endpoint.
+The UI binds a bounded PNG only to its own exact issuance URL and clears the
+material with the URL. If the origin is not approved for QR, issuance still
+returns its creation-only token and the UI retains the copyable URL.
+
+The existing licensed MBJ-02 journey now includes Chromium desktop and WebKit
+narrow shared-link browser flows: manager issues a link, two fresh contexts
+register distinct accounts from the same URL, capacity denial, versioned settings
+edit, revocation and no-credential listing. The test does not write credentials,
+traces, screenshots or browser storage state to evidence. Hosted execution is
+pending. No OIDC/external verification work was added.

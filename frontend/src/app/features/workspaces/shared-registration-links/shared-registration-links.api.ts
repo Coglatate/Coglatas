@@ -68,6 +68,15 @@ export function parseIssuedRegistrationUrl(response: unknown, workspaceId: strin
       link.versionNo !== 1 || link.revokedAtUtc !== null || !isSharedRegistrationToken(token)) return null;
   return sharedRegistrationUrl(origin, token);
 }
+/** The QR must match the exact locally derived issuance URL; never load remote images. */
+export function parseIssuedRegistrationQr(response: unknown, expectedUrl: string): string | null {
+  const share = record(record(record(response)?.['data'])?.['share']);
+  const png = share?.['pngBase64'];
+  if (share?.['url'] !== expectedUrl || typeof png !== 'string' ||
+      png.length < 32 || png.length > 100000 || png.length % 4 !== 0 ||
+      !png.startsWith('iVBORw0KGgo') || !/^[A-Za-z0-9+/]+={0,2}$/u.test(png)) return null;
+  return 'data:image/png;base64,' + png;
+}
 export function parseRegistrationMutation(response: unknown, workspaceId: string, linkId: string,
   previousVersion: number): SharedRegistrationLinkRow | null {
   const row = parseRow(record(response)?.['data'], workspaceId);
