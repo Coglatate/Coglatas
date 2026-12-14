@@ -124,6 +124,33 @@ describe('Workspace survey draft editor', () => {
       .map(input => input.value)).toEqual([local.label, latestOther.label]);
   });
 
+  it('reconciles a reconnect received during an in-flight save', async () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Local save' };
+    const remote = { ...field, label: 'Committed after the local save' };
+    const save = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValueOnce(of(draft(6, remote)));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(1);
+    save.next(draft(5, local));
+    save.complete();
+    fixture.detectChanges();
+
+    await reconciliation;
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
   it('clears draft content and stops autosave when the reconnect read loses access', async () => {
     vi.useFakeTimers();
     const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))

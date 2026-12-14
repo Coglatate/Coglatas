@@ -1,8 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom } from 'rxjs';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { filter, firstValueFrom } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -209,6 +209,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly reviewInvalidated = signal(false);
   protected readonly publishConflict = signal(false);
   protected readonly reviewLoading = signal(false);
+  private readonly refreshBlocked = computed(() => this.busy() || this.reviewLoading());
+  private readonly refreshBlocked$ = toObservable(this.refreshBlocked);
   protected readonly reviewFailed = signal(false);
   protected readonly conflictDraft = signal<QuestionDraft | null>(null);
   protected readonly conflictChanges = computed(() => {
@@ -307,15 +309,24 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   private async refreshDraftAfterReconnect(): Promise<void> {
-    if (this.busy() || this.status() === 'unavailable' || this.reviewLoading() || this.revision() === null) return;
     const path = this.path();
+    while (this.refreshBlocked()) {
+      await firstValueFrom(this.refreshBlocked$.pipe(
+        filter(blocked => !blocked && !this.refreshBlocked()),
+        takeUntilDestroyed(this.destroy),
+      ), { defaultValue: false });
+      if (this.destroy.destroyed || path !== this.path()) return;
+    }
+    if (this.status() === 'unavailable' || this.revision() === null) return;
     const operation = ++this.draftOperation;
-    const current = () => operation === this.draftOperation && path === this.path() && !this.destroy.destroyed;
+    const sameEditor = () => path === this.path() && !this.destroy.destroyed;
 
     try {
       const draft = await firstValueFrom(this.api.read<QuestionDraft>(path + '/question-draft')
         .pipe(takeUntilDestroyed(this.destroy)), { defaultValue: undefined });
-      if (!draft || !current() || draft.revision === this.revision()) return;
+      if (!draft || !sameEditor()) return;
+      if (operation !== this.draftOperation) return this.refreshDraftAfterReconnect();
+      if (draft.revision === this.revision()) return;
 
       if (this.confirmingPublish()) this.reviewInvalidated.set(true);
       this.reviewedDraftRevision.set(null);
@@ -341,7 +352,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
       this.receive(draft);
       if (!draft.revision) this.loadVersions();
     } catch (error) {
-      if (!current()) return;
+      if (!sameEditor()) return;
+      if (operation !== this.draftOperation) return this.refreshDraftAfterReconnect();
       if (![401, 403, 404].includes(normalizeApiError(error).httpStatus)) throw error;
       this.fail(error);
     }
