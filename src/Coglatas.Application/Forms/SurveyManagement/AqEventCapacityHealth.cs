@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
+using Coglatas.Application.Forms.PublicSurveys;
+using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
@@ -11,9 +13,12 @@ public sealed record AqEventCapacityCounters(bool IsTarget, long ScopeCount, lon
 public sealed record AqCapacityHealth(long ScopeCount, long UnreconciledCount, long ExhaustedCount);
 
 public sealed record AqEventCapacityHealth(bool Archived, string? CumulativeAcceptedCount, bool? CapacityTotalsAgree,
-    AqCapacityHealth Campaigns, AqCapacityHealth Targets, AqEventAssignmentCounts Assignments,
+    AqCapacityHealth Campaigns, AqCapacityHealth Targets, AqEventAssignmentCounts Assignments, AqEventReceptionWindow Reception,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqEventFeedbackCounts? Feedback = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OpenModerationReports = null);
+
+public sealed record AqEventReceptionWindow(string State, DateTimeOffset? StartsAtUtc, DateTimeOffset? EndsAtUtc,
+    long? RemainingSeconds, string? TimeZoneId);
 
 public sealed record AqEventAssignmentCounts(long Presentations, long WithoutPresenter, long WithoutReviewer, long PendingRoster);
 
@@ -39,6 +44,7 @@ public sealed partial class AqSurveyManagementService
         var reports = feedback is not null && await HasAsync(scope.Value.Actor, workspaceId, moderateFeedback, token)
             ? (long?)await store.CountEventOpenModerationReportsAsync(eventId, scope.Value.Project.Id, token)
             : null;
+        var settings = await store.FindAsync<EventFeedbackSettings>(row => row.EventId == eventId, token);
         var current = await RequireEventAsync(eventId, Manage, token, includeArchived: true);
         if (!current.IsSuccess)
             return Failure<AqEventCapacityHealth>(current.ErrorDetail!);
@@ -61,10 +67,24 @@ public sealed partial class AqSurveyManagementService
             : null;
         return Success(new AqEventCapacityHealth(current.Value.Event.Status == EventStatus.Archived,
             accepted, totalsAgree, ToHealth(campaigns), ToHealth(targets), assignments,
+            ReadEventReceptionWindow(current.Value, settings, clock.UtcNow),
             canReadFeedback && feedback is not null
                 ? new AqEventFeedbackCounts(feedback.Responses.ToString(CultureInfo.InvariantCulture),
                     feedback.RespondingPresentations.ToString(CultureInfo.InvariantCulture), feedback.Partial)
                 : null, reportCount));
+    }
+
+    private static AqEventReceptionWindow ReadEventReceptionWindow(EventScope scope, EventFeedbackSettings? settings,
+        DateTimeOffset now)
+    {
+        if (settings is null)
+            return new("unconfigured", null, null, null, null);
+
+        var enabled = scope.Event.Status == EventStatus.Published &&
+            scope.Project.Status is not (ProjectStatus.Completed or ProjectStatus.Suspended or ProjectStatus.Archived or ProjectStatus.Deleted);
+        var state = AqPublicSurveyService.ReceptionClosedReason(settings, enabled, now) ?? "open";
+        return new(state, settings.StartsAtUtc, settings.EndsAtUtc,
+            state == "open" ? (long)Math.Ceiling((settings.EndsAtUtc - now).TotalSeconds) : null, settings.TimeZoneId);
     }
 
     private static AqCapacityHealth ToHealth(AqEventCapacityCounters? counters) => counters is null

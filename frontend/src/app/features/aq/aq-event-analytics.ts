@@ -11,7 +11,16 @@ import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 type Presentation = AqFeedbackWorkspaceRef['presentation'];
 interface Summary { responses: number; questions: QuestionSummary[] }
 interface CapacityScope { unreconciledCount: number; exhaustedCount: number }
+type ReceptionState = 'open' | 'deactivated' | 'manualStop' | 'windowExpired' | 'notStarted' | 'unconfigured';
+interface EventReception {
+  state: ReceptionState;
+  startsAtUtc: string | null;
+  endsAtUtc: string | null;
+  remainingSeconds: number | null;
+  timeZoneId: string | null;
+}
 interface EventCapacity {
+  reception?: EventReception;
   cumulativeAcceptedCount: string | null;
   capacityTotalsAgree: boolean | null;
   campaigns: CapacityScope;
@@ -34,6 +43,10 @@ const copy = {
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
     loadingSummary: 'Loading the presentation summary…', summaryUnavailable: 'The presentation summary is unavailable.', retrySummary: 'Retry presentation summary',
     eventResponses: 'Current Event responses', respondingPresentations: 'Presentations with responses',
+    reception: 'Event reception window', opensAt: 'Opens', closesAt: 'Closes',
+    remaining: 'Time remaining at last check', underMinute: 'Less than one minute', refreshReception: 'Refresh reception status',
+    receptionStates: { open: 'Event window open', deactivated: 'Event reception inactive', manualStop: 'Event reception stopped',
+      windowExpired: 'Event window ended', notStarted: 'Event window scheduled', unconfigured: 'Event reception is unconfigured' },
     openReports: 'Open reports in accessible results',
     assignments: 'Presentation assignments', presentationTotal: 'Event presentations',
     withoutPresenter: 'Without an active presenter', withoutReviewer: 'Without an active reviewer',
@@ -53,6 +66,10 @@ const copy = {
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',
     loadingSummary: '発表の集計を読み込んでいます…', summaryUnavailable: '発表の集計を取得できません。', retrySummary: '発表の集計を再読み込み',
     eventResponses: '現在のイベント回答数', respondingPresentations: '回答がある発表数',
+    reception: 'イベントの回答受付期間', opensAt: '受付開始', closesAt: '受付終了',
+    remaining: '確認時点の残り時間', underMinute: '1分未満', refreshReception: '受付状態を更新',
+    receptionStates: { open: 'イベントの受付期間中', deactivated: 'イベントの受付が無効です', manualStop: 'イベントの受付停止中',
+      windowExpired: 'イベントの受付期間終了', notStarted: 'イベントの受付開始前', unconfigured: 'イベントの受付期間は未設定です' },
     openReports: '閲覧可能な結果の未解決の通報',
     assignments: '発表の担当者割り当て', presentationTotal: 'イベントの発表数',
     withoutPresenter: '有効な発表者が未割り当て', withoutReviewer: '有効なレビュアーが未割り当て',
@@ -105,6 +122,29 @@ export class AqEventAnalytics {
       this.eventId.set(id);
       this.load();
     });
+  }
+
+  protected formatReceptionDate(timestamp: string, timeZone: string): string {
+    return new Intl.DateTimeFormat(this.localeTag(), {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+      timeZone, timeZoneName: 'short',
+    }).format(Date.parse(timestamp));
+  }
+
+  protected formatRemaining(seconds: number): string {
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 1) return this.labels().underMinute;
+    const parts = [];
+    for (const [unit, value] of [
+      ['day', Math.floor(minutes / 1440)], ['hour', Math.floor(minutes / 60) % 24], ['minute', minutes % 60],
+    ] as const) {
+      if (value) parts.push(new Intl.NumberFormat(this.localeTag(), { style: 'unit', unit }).format(value));
+    }
+    return new Intl.ListFormat(this.localeTag(), { type: 'unit' }).format(parts);
+  }
+
+  protected refreshReception(): void {
+    if (this.event()) this.loadCapacity(this.eventId());
   }
 
   protected formatCount(count: string | null): string | null {
@@ -160,6 +200,8 @@ export class AqEventAnalytics {
   }
 
   private loadCapacity(eventId: string): void {
+    this.capacityRequest?.unsubscribe();
+    this.capacity.set(null);
     this.capacityState.set('loading');
     this.capacityRequest = this.api.read<EventCapacity>('events/' + aqSegment(eventId) + '/survey-capacity-health')
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({

@@ -1670,8 +1670,12 @@ test('publishes an Event Survey, exports its results and closes reception throug
       cumulativeAcceptedCount: '1', capacityTotalsAgree: true,
       feedback: { responses: '1', respondingPresentations: '1', partial: false },
       assignments: { presentations: 1 },
+      reception: { state: 'open', remainingSeconds: expect.any(Number) },
     });
     const capacity = page.getByRole('region', { name: 'イベントの回答受付枠', exact: true });
+    const reception = page.getByRole('region', { name: 'イベントの回答受付期間', exact: true });
+    await expect(reception.getByRole('status')).toHaveText('イベントの受付期間中');
+    await expect(reception.getByText('確認時点の残り時間', { exact: true })).toBeVisible();
     const assignments = page.getByRole('region', { name: '発表の担当者割り当て', exact: true });
     await expect(assignments.locator('dl > div').filter({ has: page.getByText('イベントの発表数', { exact: true }) }).locator('dd')).toHaveText('1');
     for (const label of ['累計受付件数', '現在のイベント回答数', '回答がある発表数']) {

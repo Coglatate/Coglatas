@@ -18,6 +18,8 @@
   @if (capacityState() !== 'idle') {
     <section class="aq-panel aq-analytics-capacity" aria-labelledby="aq-event-capacity-title">
       <h2 id="aq-event-capacity-title">{{ labels().operations }}</h2>
+      <button type="button" class="coglatas-button coglatas-button--secondary"
+              [disabled]="capacityState() === 'loading'" (click)="refreshReception()">{{ labels().refreshReception }}</button>
       @if (capacityState() === 'loading') { <p role="status">{{ labels().loadingCapacity }}</p> }
       @if (capacityState() === 'unavailable') { <p role="status">{{ labels().capacityUnavailable }}</p> }
       @if (capacity(); as metrics) {
@@ -54,6 +56,25 @@
           }
         </dl>
       }
+    </section>
+  }
+  @if (capacity()?.reception; as reception) {
+    <section class="aq-panel aq-analytics-capacity" aria-labelledby="aq-event-reception-window">
+      <h2 id="aq-event-reception-window">{{ labels().reception }}</h2>
+      <p role="status">{{ labels().receptionStates[reception.state] }}</p>
+      <dl>
+        @if (reception.timeZoneId; as zone) {
+          @if (reception.startsAtUtc; as start) {
+            <div><dt>{{ labels().opensAt }}</dt><dd><time [attr.datetime]="start">{{ formatReceptionDate(start, zone) }}</time></dd></div>
+          }
+          @if (reception.endsAtUtc; as end) {
+            <div><dt>{{ labels().closesAt }}</dt><dd><time [attr.datetime]="end">{{ formatReceptionDate(end, zone) }}</time></dd></div>
+          }
+        }
+        @if (reception.remainingSeconds !== null) {
+          <div><dt>{{ labels().remaining }}</dt><dd>{{ formatRemaining(reception.remainingSeconds) }}</dd></div>
+        }
+      </dl>
     </section>
   }
   @if (capacity()?.assignments; as assignments) {

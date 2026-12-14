@@ -87,7 +87,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var health = await GetDataAsync(host.Client, healthPath))
             {
                 var rollup = health.RootElement.GetProperty("data");
-                Assert.Equal(["archived", "assignments", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets"],
+                Assert.Equal(["archived", "assignments", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "reception", "targets"],
                     rollup.EnumerateObject().Select(property => property.Name).Order());
                 Assert.False(rollup.GetProperty("archived").GetBoolean());
                 Assert.Equal("2", rollup.GetProperty("cumulativeAcceptedCount").GetString());
@@ -97,6 +97,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 var typedHealth = Assert.IsType<AqEventCapacityHealth>(
                     rollup.Deserialize<AqEventCapacityHealth>(JsonSerializerOptions.Web));
                 Assert.False(typedHealth.Archived);
+                Assert.Equal("open", typedHealth.Reception.State);
+                Assert.Equal(settings.EndsAtUtc, typedHealth.Reception.EndsAtUtc);
+                Assert.True(typedHealth.Reception.RemainingSeconds > 0);
                 Assert.Equal(new AqEventAssignmentCounts(2, 1, 1, 1), typedHealth.Assignments);
                 Assert.Equal("2", typedHealth.CumulativeAcceptedCount);
                 Assert.True(typedHealth.CapacityTotalsAgree);
@@ -145,6 +148,16 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
 
             settings.SetResultsStop(settings.VersionNo, false);
+            await db.SaveChangesAsync();
+            settings.SetReception(settings.VersionNo, settings.StartsAtUtc, settings.EndsAtUtc, settings.TimeZoneId, true);
+            await db.SaveChangesAsync();
+            using (var stopped = await GetDataAsync(host.Client, healthPath))
+            {
+                var window = stopped.RootElement.GetProperty("data").GetProperty("reception");
+                Assert.Equal("manualStop", window.GetProperty("state").GetString());
+                Assert.Equal(JsonValueKind.Null, window.GetProperty("remainingSeconds").ValueKind);
+            }
+            settings.SetReception(settings.VersionNo, settings.StartsAtUtc, settings.EndsAtUtc, settings.TimeZoneId, false);
             await db.SaveChangesAsync();
             using (var anonymous = await guestA.GetAsync(healthPath))
                 Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);

@@ -154,6 +154,28 @@ it('discards an outstanding capacity projection when protected state is cleared'
   expect(root.querySelector('.aq-analytics-capacity')).toBeNull();
 });
 
+it('shows the server reception window and refreshes its status without resetting the presentation catalogue', async () => {
+  const result = { cumulativeAcceptedCount: '0', capacityTotalsAgree: true, campaigns: scope, targets: scope };
+  const reception = {
+    state: 'open', startsAtUtc: '2026-12-14T06:00:00Z', endsAtUtc: '2026-12-14T07:30:00Z',
+    remainingSeconds: 5400, timeZoneId: 'Asia/Tokyo',
+  };
+  const capacity = vi.fn().mockReturnValueOnce(of({ ...result, reception }))
+    .mockReturnValueOnce(of({ ...result, reception: { ...reception, state: 'manualStop', remainingSeconds: null } }));
+  const read = vi.fn().mockReturnValue(of({ items: [row('first', 'Design')] }));
+  const { root, harness } = await open(read, capacity);
+  const window = () => root.querySelector('[aria-labelledby="aq-event-reception-window"]')!;
+  expect(window().textContent).toContain('1 hr, 30 min');
+  expect(window().querySelector('time')?.dateTime).toBe(reception.startsAtUtc);
+  const refresh = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh reception status')!;
+  refresh.click();
+  harness.detectChanges();
+  expect(window().textContent).toContain('Event reception stopped');
+  expect(window().textContent).not.toContain('Time remaining at last check');
+  expect(root.querySelector('option[value="first"]')?.textContent).toBe('Design');
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it('keeps authorized presentation options available when capacity is denied', async () => {
   const read = vi.fn().mockReturnValue(of({ items: [row('first', 'Design')] }));
   const capacity = vi.fn().mockReturnValue(throwError(() => new Error('denied')));
