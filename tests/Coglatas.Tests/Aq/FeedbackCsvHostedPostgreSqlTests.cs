@@ -128,20 +128,7 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
                 new FeedbackCsvRequest("aggregate", ["questionLabel", "responseCount"])))
                 Assert.Equal(HttpStatusCode.Accepted, aggregate.StatusCode);
 
-            var lifecycle = $"/api/v1/core/events/{activity.Id:D}/lifecycle";
-            var reviewed = await ReadExportHistoryDataAsync(host.Client, lifecycle);
-            using (var bootstrap = await host.Client.GetAsync("/api/security/csrf-token"))
-            {
-                bootstrap.EnsureSuccessStatusCode();
-                var token = Assert.IsType<CsrfTokenResponse>(await bootstrap.Content.ReadFromJsonAsync<CsrfTokenResponse>());
-                using var archive = new HttpRequestMessage(HttpMethod.Patch, lifecycle)
-                {
-                    Content = JsonContent.Create(new { state = "archived", expectedRevision = reviewed.GetProperty("revision").GetString() })
-                };
-                archive.Headers.Add(SecurityOptions.CsrfHeaderName, token.Token);
-                using var archived = await host.Client.SendAsync(archive);
-                Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
-            }
+            await ArchiveExportHistoryEventAsync(host.Client, activity.Id);
 
             var historyRoute = $"/api/v1/core/events/{activity.Id:D}/management-history";
             var history = await ReadExportHistoryDataAsync(host.Client, historyRoute);
@@ -340,6 +327,22 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             });
         }
         await db.SaveChangesAsync();
+    }
+
+    private static async Task ArchiveExportHistoryEventAsync(HttpClient client, Guid eventId)
+    {
+        var lifecycle = $"/api/v1/core/events/{eventId:D}/lifecycle";
+        var reviewed = await ReadExportHistoryDataAsync(client, lifecycle);
+        using var bootstrap = await client.GetAsync("/api/security/csrf-token");
+        bootstrap.EnsureSuccessStatusCode();
+        var token = Assert.IsType<CsrfTokenResponse>(await bootstrap.Content.ReadFromJsonAsync<CsrfTokenResponse>());
+        using var archive = new HttpRequestMessage(HttpMethod.Patch, lifecycle)
+        {
+            Content = JsonContent.Create(new { state = "archived", expectedRevision = reviewed.GetProperty("revision").GetString() })
+        };
+        archive.Headers.Add(SecurityOptions.CsrfHeaderName, token.Token);
+        using var archived = await client.SendAsync(archive);
+        Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
     }
 
     private static async Task<JsonElement> ReadExportHistoryDataAsync(HttpClient client, string route)
