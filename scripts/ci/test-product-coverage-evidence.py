@@ -50,7 +50,42 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
         replay = (root / ".github/workflows/qsec-product-coverage-requalification.yml").read_text(encoding="utf-8")
         substitutions = (
             ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
-            ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"\n      - \"scripts/ci/test-product-coverage-evidence.py\"\n      - \"scripts/ci/verify_product_coverage_evidence.py\"", 1),
+            # The temporary replay is intentionally branch/path restricted.
+            # Enumerate the complete reviewed trigger instead of accepting arbitrary YAML.
+            (
+                "  workflow_dispatch:\n"
+                "    inputs:\n"
+                "      base_sha:\n"
+                "        description: Full reviewed ancestor SHA for changed-product-source inventory\n"
+                "        required: true\n"
+                "        type: string",
+                "  push:\n"
+                "    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n"
+                "    paths:\n"
+                "      - \".github/workflows/qsec-product-coverage-requalification.yml\"\n"
+                "      - \"scripts/ci/test-product-coverage-evidence.py\"\n"
+                "      - \"scripts/ci/verify_product_coverage_evidence.py\"\n"
+                "      # Product source/test and toolchain changes invalidate exact-head evidence.\n"
+                "      - \"src/**\"\n"
+                "      - \"tests/Coglatas.Tests/**\"\n"
+                "      - \"frontend/src/**\"\n"
+                "      - \"frontend/package.json\"\n"
+                "      - \"frontend/package-lock.json\"\n"
+                "      - \"frontend/angular.json\"\n"
+                "      - \"frontend/tsconfig*.json\"\n"
+                "      - \"frontend/vitest.config.ts\"\n"
+                "      - \"Coglatas.slnx\"\n"
+                "      - \"global.json\"\n"
+                "      - \".config/dotnet-tools.json\"\n"
+                "      - \"Directory.Build.*\"\n"
+                "      - \"Directory.Packages.props\"\n"
+                "      - \"package.json\"\n"
+                "      - \"package-lock.json\"\n"
+                "      - \"scripts/ci/verify-sonar-*-coverage.py\"\n"
+                "      - \"scripts/ci/verify-os-portability-results.mjs\"\n"
+                "      - \"scripts/ci/os-portability.contract.json\"",
+                1,
+            ),
             ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
             ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"d7a6f4fe83de9d4585b1456d17a5ea93c365dd11\"", 1),
             ("# Product-only evidence; not a required gate or release authorization.",

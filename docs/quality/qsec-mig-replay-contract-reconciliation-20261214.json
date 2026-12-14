@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "status": "REPLAY_CONTRACT_RECONCILED_HOSTED_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "ba55f8eae440dcd24d929fb22d859cf5769b34ee",
+  "sourceTreeSha": "e5286dbd7007353529fd7beb2098bd90ca42a099",
+  "mainSha": "d7a6f4fe83de9d4585b1456d17a5ea93c365dd11",
+  "failedCoverageRun": 49237965107,
+  "failedWindowsJob": 151477302339,
+  "failedToolingJob": 151477303573,
+  "failedRetirementRun": 49237965193,
+  "rootCause": "Exact canonical-to-temporary workflow substitution omitted the 18 added path filters and their comment. No product test executed in the failed coverage run.",
+  "fix": "Update only explicit trigger substitution; preserve exact full-text canonical parity and existing test gates.",
+  "review": {
+    "manualWorkflowBlob": "b1b7f6d6b0fd01d9bfeb97cd487dc5b97369feaa",
+    "replayWorkflowBlob": "fb088e780789ba85ed7beefc97652d7e5aef9bdc",
+    "previousTestBlob": "b590bfc7048aa76a592b53d0c86bfeb426dabb0a",
+    "exactFullTextParityReproduced": true,
+    "independentCheckRuntime": "JavaScript",
+    "reviewedPathFilters": 21,
+    "negativeTextComparisonChecks": [
+      "removed product source trigger",
+      "unexpected event",
+      "unexpected path",
+      "changed repository guard",
+      "weakened credentials",
+      "removed test step",
+      "changed portable test cohort"
+    ],
+    "pythonExecution": "HOSTED_PENDING"
+  },
+  "constraints": {
+    "releaseAdmission": "RELEASE_NO_GO",
+    "mainWrite": false,
+    "requiredChecksChanged": false,
+    "thresholdsChanged": false,
+    "pythonProductCoverageTarget": false,
+    "retiredAnalyzerExecution": false,
+    "workflowContentsChanged": false
+  }
+}
