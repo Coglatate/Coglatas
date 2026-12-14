@@ -37,6 +37,7 @@ const copy = {
     count: (total: string) => `${total} responses`, number: (n: number) => `Version ${n}`,
     trend: 'Daily responses (UTC)', trendScope: 'Showing up to the 90 most recent days with submissions.',
     export: 'CSV export', exportScope: 'The CSV includes all responses for the selected version.',
+    exportDateScope: 'The CSV includes all responses for the selected version. The date filter applies only to the summary.',
     dateError: 'The end date must be on or after the start date.',
   },
   ja: {
@@ -53,6 +54,7 @@ const copy = {
     count: (total: string) => `${total} 件の回答`, number: (n: number) => `第${n}版`,
     trend: '日別の回答数（UTC）', trendScope: '回答があった直近最大 90 日を表示しています。',
     export: 'CSV エクスポート', exportScope: 'CSV には選択した版のすべての回答が含まれます。',
+    exportDateScope: 'CSV には選択した版のすべての回答が含まれます。日付の絞り込みは集計にのみ適用されます。',
     dateError: '終了日は開始日以降にしてください。',
   },
 } as const;
@@ -101,7 +103,11 @@ export class AqWorkspaceResults {
   });
   protected readonly pageIndex = signal(0);
   private cursors: (string | undefined)[] = [undefined];
-  private filters: Record<string, string> = {};
+  private readonly filters = signal<Record<string, string>>({});
+  protected readonly hasDateFilter = computed(() => {
+    const filters = this.filters();
+    return !!(filters['submittedFrom'] || filters['submittedBefore']);
+  });
   private pageGeneration = 0;
   private readonly injector = inject(Injector);
   private readonly detailHeading = viewChild<ElementRef<HTMLElement>>('detailHeading');
@@ -121,7 +127,7 @@ export class AqWorkspaceResults {
         this.exploredQuestion.set(null);
         this.questionsFailed.set(false);
         this.questionsGeneration++;
-        this.filters = {};
+        this.filters.set({});
         this.loadFirstPage();
         this.loadVersions();
       });
@@ -188,7 +194,7 @@ export class AqWorkspaceResults {
     this.selected.set(versionId);
     this.questionKey.set('');
     this.exploredQuestion.set(null);
-    delete this.filters['questionKey'];
+    this.filters.update(({ questionKey: _questionKey, ...filters }) => filters);
     this.loadQuestions();
     this.loadFirstPage();
   }
@@ -224,18 +230,18 @@ export class AqWorkspaceResults {
       return;
     }
     if (end) end.setDate(end.getDate() + 1);
-    this.filters = {
+    this.filters.set({
       ...(this.mode() === 'responses' ? { order } : {}),
       ...(search.trim() ? { search: search.trim() } : {}),
       ...(this.questionKey() ? { questionKey: this.questionKey() } : {}),
       ...(start ? { submittedFrom: start.toISOString() } : {}),
       ...(end ? { submittedBefore: end.toISOString() } : {}),
-    };
+    });
     this.loadFirstPage();
   }
 
   protected clear(): void {
-    this.filters = {};
+    this.filters.set({});
     this.dateError.set(false);
     this.exploredQuestion.set(null);
     if (this.mode() === 'responses') {
@@ -280,7 +286,7 @@ export class AqWorkspaceResults {
     };
     if (this.browsing()) {
       this.api.read<Catalogue>(path + 'response-catalogue', {
-        ...this.filters, pageSize: '25', ...(versionId ? { versionId } : {}), ...(cursor ? { cursor } : {}),
+        ...this.filters(), pageSize: '25', ...(versionId ? { versionId } : {}), ...(cursor ? { cursor } : {}),
         ...(question ? { questionKey: question.fieldKey } : {}),
       }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
@@ -291,7 +297,7 @@ export class AqWorkspaceResults {
         error: fail,
       });
     } else if (versionId) {
-      this.api.read<Summary>(path + 'summary', { versionId, ...this.filters }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      this.api.read<Summary>(path + 'summary', { versionId, ...this.filters() }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: result => {
           if (!current()) return;
           this.summary.set(result);

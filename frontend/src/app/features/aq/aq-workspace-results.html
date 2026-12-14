@@ -147,7 +147,7 @@
     @if (totals.canExportAggregate) {
       <section [attr.aria-label]="text().export">
         <h4>{{ text().export }}</h4>
-        <p>{{ text().exportScope }}</p>
+        <p>{{ hasDateFilter() ? text().exportDateScope : text().exportScope }}</p>
         <app-aq-workspace-survey-export [formId]="formId()" [versionId]="selected()" />
       </section>
     }
