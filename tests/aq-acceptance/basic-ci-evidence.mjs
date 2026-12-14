@@ -29,6 +29,7 @@ export const suites = Object.freeze({
     'publishes and runs a Workspace Survey through the public response and CSV lifecycle',
     'follows published conditional Workspace Survey routes and drops abandoned answers',
     'reviews and revokes a published Workspace Survey header image',
+    'preserves independent Workspace edits, resolves competing changes and rechecks publication',
   ]),
 });
 
@@ -96,6 +97,8 @@ const suiteCheckpoints = Object.freeze({
     'publish-branch-version', 'complete-long-branch', 'prepare-same-browser-tab', 'suppress-duplicate-from-open-tab',
     'change-path-and-complete-short-branch', 'compare-workspace-question-versions',
     'review-header-draft', 'publish-header', 'render-header', 'revoke-header',
+    'collaboration-invite', 'collaboration-grant', 'collaboration-create', 'collaboration-independent',
+    'collaboration-competition', 'collaboration-publication', 'collaboration-reconnect', 'collaboration-revocation',
   ],
   authoring: [
     'first-use-authenticate', 'first-use-invitation', 'first-use-workspace', 'first-use-project',

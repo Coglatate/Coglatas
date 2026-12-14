@@ -1,11 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
-import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
@@ -342,7 +342,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
       if (!draft.revision) this.loadVersions();
     } catch (error) {
       if (!current()) return;
-      if (!(error instanceof HttpErrorResponse) || ![401, 403, 404].includes(error.status)) throw error;
+      if (![401, 403, 404].includes(normalizeApiError(error).httpStatus)) throw error;
       this.fail(error);
     }
   }
@@ -392,7 +392,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
         },
         error: error => {
           this.reviewLoading.set(false);
-          if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          if ([401, 403, 404].includes(normalizeApiError(error).httpStatus)) {
             this.fail(error);
           } else {
             this.reviewFailed.set(true);
@@ -732,7 +732,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
         this.published.emit(version.versionNo);
       },
       error: error => {
-        if (error instanceof HttpErrorResponse && error.status === 409) this.publishConflict.set(true);
+        if (normalizeApiError(error).httpStatus === 409) this.publishConflict.set(true);
         this.fail(error);
       },
     });
@@ -957,33 +957,32 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected fail(error: unknown): void {
-    if (error instanceof HttpErrorResponse) {
-      if ([401, 403, 404].includes(error.status)) {
-        ++this.draftOperation;
-        this.cancelAutosave();
-        this.reviewedDraftRevision.set(null);
-        this.publicationReason.set('');
-        this.reviewInvalidated.set(false);
-        this.archiveRevision.set(null);
-        this.saved.set(false);
-        if (this.recovery()) this.recoveryConsumed.emit();
-        this.resetEditHistory();
-        this.conflictDraft.set(null);
-        this.revision.set(null);
-        this.branchRules.set([]);
-        this.savedContent = { fields: [], sections: [] };
-        this.savedQuestions = [];
-        this.draftContent.set(this.savedContent);
-        this.inheritedTheme.set(null);
-        this.versions.set({ items: [] });
-        this.changed.set(false);
-        this.status.set('unavailable');
-        return;
-      }
-      if (error.status === 409) {
-        this.status.set('conflict');
-        return;
-      }
+    const { httpStatus } = normalizeApiError(error);
+    if ([401, 403, 404].includes(httpStatus)) {
+      ++this.draftOperation;
+      this.cancelAutosave();
+      this.reviewedDraftRevision.set(null);
+      this.publicationReason.set('');
+      this.reviewInvalidated.set(false);
+      this.archiveRevision.set(null);
+      this.saved.set(false);
+      if (this.recovery()) this.recoveryConsumed.emit();
+      this.resetEditHistory();
+      this.conflictDraft.set(null);
+      this.revision.set(null);
+      this.branchRules.set([]);
+      this.savedContent = { fields: [], sections: [] };
+      this.savedQuestions = [];
+      this.draftContent.set(this.savedContent);
+      this.inheritedTheme.set(null);
+      this.versions.set({ items: [] });
+      this.changed.set(false);
+      this.status.set('unavailable');
+      return;
+    }
+    if (httpStatus === 409) {
+      this.status.set('conflict');
+      return;
     }
     this.status.set('failed');
   }
