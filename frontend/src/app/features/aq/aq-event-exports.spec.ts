@@ -75,3 +75,42 @@ it('fails closed when the Event scope cannot be read', async () => {
   expect(root.querySelector('[role=alert]')?.textContent).toContain('Event exports are unavailable.');
   expect(root.querySelector('li')).toBeNull();
 });
+
+it('retries the same page after a temporary failure without losing authorized export links or focus', async () => {
+  const pending = new Subject<unknown>();
+  const read = vi.fn().mockReturnValueOnce(of({ items: [presentation('Summary talk', 'event', true, false)], nextCursor: 'later' }))
+    .mockReturnValueOnce(pending)
+    .mockReturnValueOnce(of({ items: [presentation('Detail talk', 'event', false, true)] }));
+  const { root, harness } = await open(read);
+  const pager = root.querySelector('button')!;
+  pager.focus();
+  pager.click();
+  harness.detectChanges();
+  expect(pager.getAttribute('aria-disabled')).toBe('true');
+  pager.click();
+  expect(read).toHaveBeenCalledTimes(2);
+
+  pending.error(new HttpErrorResponse({ status: 503 }));
+  harness.detectChanges();
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('More presentations could not be loaded.');
+  expect(root.querySelector('li a')?.getAttribute('href')).toBe('/aq/feedback/Summary%20talk#aq-feedback-export');
+  expect(document.activeElement).toBe(pager);
+
+  pager.click();
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('me/presentation-feedback', { pageSize: '100', cursor: 'later' });
+  expect(root.querySelectorAll('li a')).toHaveLength(2);
+  expect(root.querySelector('[role=alert]')).toBeNull();
+  expect(document.activeElement).toBe(root.querySelector('h1'));
+});
+
+it.each([401, 403, 404])('discards the previously authorized export list when a later page is denied with %s', async status => {
+  const read = vi.fn().mockReturnValueOnce(of({ items: [presentation('Protected talk', 'event', true, true)], nextCursor: 'later' }))
+    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })));
+  const { root, harness } = await open(read);
+  root.querySelector('button')!.click();
+  harness.detectChanges();
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('Event exports are unavailable.');
+  expect(root.querySelectorAll('li a')).toHaveLength(0);
+  expect(root.textContent).not.toMatch(/Protected talk|Spring presentations/);
+});
