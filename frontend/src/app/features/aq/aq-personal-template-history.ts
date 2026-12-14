@@ -33,11 +33,11 @@ interface HistoryLabels {
         @for (version of versions.items; track version.id) {
           <li>
             <strong>{{ text.version }} {{ version.versionNo }}</strong>
-            <span>{{ version.title }}</span>
+            <span class="version-title">{{ version.title }}</span>
             @if (version.id === currentVersionId()) { <small>{{ text.current }}</small> }
           </li>
         } @empty {
-          <li>{{ text.noVersions }}</li>
+          <li class="history-empty">{{ text.noVersions }}</li>
         }
       </ol>
       @if (!failure() && versions.nextCursor; as cursor) {
@@ -47,12 +47,31 @@ interface HistoryLabels {
     }
   `,
   styles: `
-    :host { display: grid; gap: .5rem; border-block-start: 1px solid var(--coglatas-color-border-default); padding-block-start: .75rem; }
+    :host { display: grid; gap: .65rem; border-block-start: 1px solid var(--coglatas-color-border-default); padding-block-start: .75rem; }
     p, ol { margin: 0; }
-    ol { display: grid; gap: .5rem; list-style: none; padding: 0; }
-    li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .5rem; }
-    small { border-radius: 1rem; padding: .15rem .5rem; background: var(--coglatas-color-bg-surface-subtle); }
-    button { justify-self: start; }
+    ol { display: grid; gap: .35rem; list-style: none; padding: 0; }
+    li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: baseline;
+      justify-items: start;
+      gap: .25rem .75rem;
+      padding: .55rem .7rem;
+      border-radius: var(--coglatas-radius-md);
+      background: var(--coglatas-color-bg-surface-subtle);
+    }
+    li.history-empty { color: var(--coglatas-color-text-secondary); }
+    .version-title { min-inline-size: 0; }
+    small {
+      border-radius: var(--coglatas-radius-pill);
+      padding: .15rem .5rem;
+      background: var(--coglatas-color-bg-selected);
+      font-weight: 600;
+    }
+    button { justify-self: start; min-block-size: var(--coglatas-touch-target); }
+    @container (min-width: 35rem) {
+      li { grid-template-columns: minmax(7rem, auto) minmax(0, 1fr) auto; }
+    }
   `,
 })
 export class AqPersonalTemplateHistory {

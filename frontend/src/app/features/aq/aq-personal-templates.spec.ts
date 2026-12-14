@@ -157,8 +157,11 @@ describe('AQ personal template management', () => {
     const read = vi.fn(backend);
     const label = 'Version history · My template';
     const { root, click, button } = render(undefined, read);
+    const target = root.querySelector<HTMLElement>('#' + button(label).getAttribute('aria-controls'));
+    expect(target?.hidden).toBe(true);
     click(label);
     expect(button(label).getAttribute('aria-expanded')).toBe('true');
+    expect(target?.hidden).toBe(false);
     expect(root.querySelector('app-aq-personal-template-history')?.textContent).toContain('Earlier title');
     click('Load more');
     expect(read).toHaveBeenLastCalledWith('survey-templates/personal-template/versions', { cursor: 'later' });
@@ -167,6 +170,7 @@ describe('AQ personal template management', () => {
     expect(history.querySelector('small')?.closest('li')?.textContent).toContain('My template');
     click(label);
     expect(root.querySelector('app-aq-personal-template-history')).toBeNull();
+    expect(target?.hidden).toBe(true);
   });
 
   it('drops pending write messages after authorization invalidation', () => {
