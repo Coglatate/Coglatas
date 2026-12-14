@@ -129,6 +129,7 @@ export class AqSurveyCreation {
       ? this.phase() : 'loading';
   });
   protected readonly source = signal<Source>('blank');
+  protected readonly onlyOwnAuthoring = signal(false);
   protected readonly copySelection = signal<SurveyCopySource | null>(null);
   protected readonly title = signal('');
   protected readonly description = signal('');
@@ -195,7 +196,7 @@ export class AqSurveyCreation {
     this.confirmedScope.set(scope);
     this.phase.set('loading');
     const request = ++this.request;
-    this.api.read<{ canOpenCatalogue: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
+    this.api.read<{ canOpenCatalogue: boolean; onlyOwnAuthoring?: boolean }>('forms/workspace-access', { workspaceId: scope.workspaceId })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: access => {
           if (scope === this.scope() && request === this.request) {
@@ -203,12 +204,15 @@ export class AqSurveyCreation {
               this.phase.set('denied');
               return;
             }
+            const onlyOwnAuthoring = access.onlyOwnAuthoring === true;
+            this.onlyOwnAuthoring.set(onlyOwnAuthoring);
             if (this.creationNeedsConfirmation) {
               this.phase.set('uncertain');
               return;
             }
             this.phase.set('ready');
-            if (scope.duplicateId) this.chooseSource('copy');
+            if (onlyOwnAuthoring) this.chooseSource('blank');
+            else if (scope.duplicateId) this.chooseSource('copy');
             else if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
           }
         },
@@ -220,7 +224,8 @@ export class AqSurveyCreation {
   }
 
   protected chooseSource(source: Source): void {
-    if (this.state() !== 'ready' || source === this.source() || (source === 'copy' && !this.duplicateId())) return;
+    if (this.state() !== 'ready' || source === this.source() ||
+        (source === 'copy' && !this.duplicateId()) || (this.onlyOwnAuthoring() && source !== 'blank')) return;
     this.source.set(source);
     this.copySelection.set(null);
     this.clearTemplateChoice();

@@ -36,10 +36,16 @@ public sealed partial class AqSurveyManagementService
 
         // Re-read the persisted owner and scope, not the request or a stale
         // tracked graph, before granting this narrower authority.
+        return await HasOwnFormAuthoringAsync(actor, workspaceId, form.Id, token);
+    }
+
+    internal async Task<bool> HasOwnFormAuthoringAsync(Guid actor, Guid workspaceId, Guid formId, CancellationToken token)
+    {
+        if (!await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token))
+            return false;
+
         var tenantId = currentTenant.TenantId;
-        var formId = form.Id;
-        return await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token) &&
-            await store.AnyAsync<FormDefinition>(row => row.Id == formId && row.TenantId == tenantId &&
+        return await store.AnyAsync<FormDefinition>(row => row.Id == formId && row.TenantId == tenantId &&
                 row.WorkspaceId == workspaceId && row.GroupId == null && row.ProjectId == null &&
                 row.CreatedByUserId == actor && row.Purpose == FormPurpose.Survey &&
                 row.DeletedAt == null && row.Status != FormStatus.Archived, token);
@@ -49,7 +55,8 @@ public sealed partial class AqSurveyManagementService
         ToWorkspaceFormSummary(form, actor, canManage: false) with
         {
             CanPublishFirstVersion = form.VersionNo == 1,
-            CanEditPublishedMetadata = form.VersionNo > 1
+            CanEditPublishedMetadata = form.VersionNo > 1,
+            CanManageOwnPublication = form.VersionNo > 1
         };
 
     private async Task<Result<AqManagementPage<AqFormSummary>>> ListOwnWorkspaceFormsAsync(

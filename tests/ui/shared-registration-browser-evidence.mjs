@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
-export const phases = Object.freeze(['manager', 'separate-browser-registrations', 'manager-settings']);
+export const phases = Object.freeze(['manager', 'separate-browser-registrations',
+  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings']);
 const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
-  'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified']);
+  'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied']);
 const exactKeys = (value, keys) => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
   assert.deepEqual(Object.keys(value).sort(), [...keys].sort());

@@ -46,6 +46,12 @@
               <input name="days" type="number" min="1" max="30" step="1" required [ngModel]="days()"
                 (ngModelChange)="days.set($event)" />
             </label>
+            <label class="authoring-option">
+              <input name="enableOwnSurveyAuthoring" type="checkbox" [ngModel]="enableOwnSurveyAuthoring()"
+                (ngModelChange)="enableOwnSurveyAuthoring.set($event)" aria-describedby="shared-registration-authoring-help" />
+              {{ i18n.translate('sharedRegistration.enableOwnSurveyAuthoring') }}
+            </label>
+            <p id="shared-registration-authoring-help">{{ i18n.translate('sharedRegistration.ownSurveyAuthoringHelp') }}</p>
             <div class="actions">
               <button type="submit" [disabled]="!settingsValid() || (editTarget() !== null && (limit() ?? 0) < (editTarget()?.registrationCount ?? 0))"
                 data-testid="shared-registration-save">{{ i18n.translate(editTarget() ? 'sharedRegistration.save' : 'sharedRegistration.issue') }}</button>
@@ -67,6 +73,9 @@
             <li [attr.data-testid]="'shared-registration-row-' + row.linkId">
               <strong>{{ i18n.translate('sharedRegistration.count', { used: row.registrationCount, limit: row.registrationLimit }) }}</strong>
               <span>{{ i18n.translate('sharedRegistration.expiry', { date: i18n.formatDateTime(row.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</span>
+              @if (row.enableOwnSurveyAuthoring) {
+                <span>{{ i18n.translate('sharedRegistration.ownSurveyAuthoringEnabled') }}</span>
+              }
               @if (row.revokedAtUtc) {
                 <span>{{ i18n.translate('sharedRegistration.revoked') }}</span>
               } @else if (!isOpen(row)) {

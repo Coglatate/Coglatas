@@ -4,6 +4,7 @@ services:
     environment:
       COGLATAS_BROWSER_SMOKE_SEED_ENABLED: "false"
       COGLATAS_BROWSER_SMOKE_RESPONSE_GATE_ENABLED: "false"
+      AQ__EnablePublicSurveys: "true"
       COGLATAS_SEED_ADMIN_ENABLED: "true"
       COGLATAS_SEED_ADMIN_EMAIL: shared-registration-owner@example.test
       COGLATAS_SEED_ADMIN_USERNAME: Synthetic Shared Registration Owner

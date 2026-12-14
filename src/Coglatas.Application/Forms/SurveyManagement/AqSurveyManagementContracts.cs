@@ -115,7 +115,8 @@ public sealed record AqWorkspaceContentSettingsChange(
 public sealed record AqFormCreated(Guid Id, string State, long VersionNo);
 public sealed record AqWorkspaceSurveyAccess(bool CanOpenCatalogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageWorkspaceTemplates = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageTenantTemplates = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageTenantTemplates = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnlyOwnAuthoring = false);
 public sealed record AqWorkspaceCataloguePublication(Guid FormId, bool HasActivePublicCode, WorkspaceSurveyReceptionState Reception);
 public sealed record AqProjectEventCreationAccess(bool CanCreateEvent);
 public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string State, long VersionNo,
@@ -131,7 +132,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WorkspaceSubmittedResponseCount = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyContentSettings? ContentSettings = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleRevision = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleRevision = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanManageOwnPublication = false);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

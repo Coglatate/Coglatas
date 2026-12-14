@@ -35,6 +35,7 @@ interface SurveySummary {
   contentSettings?: WorkspaceSurveyContentSettings | null;
   canPublishFirstVersion?: boolean;
   canReadHistory?: boolean;
+  canManageOwnPublication?: boolean;
   canEditPublishedMetadata?: boolean;
 }
 type SurveyStateFilter = '' | 'draft' | 'published';
@@ -218,6 +219,7 @@ const copy = {
         </ng-template>
         <ng-template #formPublication>
           <app-aq-workspace-publication [formId]="form.id" [reviewRecovery]="publicationReviewRecovery()"
+            [managerControls]="form.canReadHistory === true"
             (reviewRecoveryConsumed)="publicationReviewRecovery.set(undefined)" />
         </ng-template>
         <ng-template #formResponses>
@@ -232,9 +234,9 @@ const copy = {
           [metadataPending]="metadataDirty() || metadataSaving()"
           [canPublishFirstVersion]="form.canPublishFirstVersion === true && !busy() && !metadataDirty() && !metadataSaving()"
           [canPublishNextVersion]="form.canReadHistory === true && !busy() && !metadataDirty() && !metadataSaving()"
-          [publication]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formPublication : undefined"
-          [responses]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formResponses : undefined"
-          [analytics]="form.canReadHistory === true && (form.versionNo ?? 0) > 1 ? formAnalytics : undefined"
+          [publication]="mayOpenPublication(form) ? formPublication : undefined"
+          [responses]="mayOpenPublication(form) ? formResponses : undefined"
+          [analytics]="mayOpenPublication(form) ? formAnalytics : undefined"
           [routeView]="editorView()" (viewChanged)="setEditorView($event)"
           [recovery]="draftRecovery()" (recoveryConsumed)="draftRecovery.set(undefined)"
           (closed)="closeEditor()" (published)="publicationCompleted($event)" />
@@ -718,6 +720,10 @@ export class AqWorkspaceSurveys {
     this.load();
   }
 
+  protected mayOpenPublication(form: SurveySummary): boolean {
+    return (form.versionNo ?? 0) > 1 && (form.canReadHistory === true || form.canManageOwnPublication === true);
+  }
+
   protected openEditor(form: SurveySummary): void {
     void this.router.navigate([...this.catalogueLink(), form.id, 'edit']);
   }
@@ -792,7 +798,7 @@ export class AqWorkspaceSurveys {
         if (result && 'canOpenCatalogue' in result && result.canOpenCatalogue) {
           this.createAllowed.set(true);
         } else if (result && 'id' in result && result.id === formId) {
-          if (result.canReadHistory !== true) this.publicationReviewRecovery.set(undefined);
+          if (!this.mayOpenPublication(result)) this.publicationReviewRecovery.set(undefined);
           this.editing.set(result);
         } else {
           this.draftRecovery.set(undefined);

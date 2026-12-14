@@ -15,26 +15,19 @@ revocation through the existing Tenant capability management path.
 
 ## Important boundary
 
-The new capability is intentionally not consumed by Forms yet. Do not expose
-it as a working feature in the Web UI or merge to Main/deploy this candidate before
-the owner-constrained Forms authorization work is complete and qualified.
-Do not map the key to `survey.manage`, `survey.questions.edit`,
+The enrolled capability is consumed by an owner-constrained Forms path. Verify
+the combined browser, authorization and recovery gates before promoting this
+candidate to Main or deploying it. The capability stays separate from
+`survey.manage`, `survey.questions.edit`,
 `feedback.read.managed`, `feedback.export.aggregate`, Workspace
 management, or general scope management.
 
 ## Remaining P0
 
 - Reconcile with current Main without changing existing authorization.
-- Implement a server-authoritative owner-constrained Workspace Survey
-  catalogue/create/edit/version/publication/distribution path. On each request
-  revalidate active Workspace membership, scope, current grant and persisted
-  author. Never use client-supplied ownership. The catalogue must not reveal
-  other authors' private forms; direct-ID operations must mask denial.
-- Include own response read/export only with the same exact owner checks and
-  correct durable download-time reauthorization. Do not broaden Event,
-  Project, Group, template or workspace administration authority.
-- Add an explicit localized opt-in to the manager link settings and grant
-  administration/revocation UI, and confirm changed response projections.
+- Qualify the owner-only catalogue, editor, publication, response and export
+  paths on the final combined revision. Exercise the existing Tenant grant
+  revocation controls with the new grant and confirm response projections.
 - Run the integrated first-use browser case: two new ordinary students
   register from the same enabled link; each independently creates, edits,
   publishes and shares their own Form. Neither can manage the other's Form,
@@ -106,3 +99,22 @@ The native case now covers revision-checked publication, code/QR sharing,
 reception, cross-author denial, stale revisions, and revocation of publication
 access. No local SDK or native database execution; exact hosted qualification
 and remaining own-results/export work are required.
+
+## Owner results and registration settings
+
+The owner-only Workspace projection now exposes blank authoring and the
+active publication and results views through separate server-owned fields.
+The existing manager path retains template selection, publication history,
+header review and later-version authority. Read and CSV authorization reuse
+the current scope, membership, grant and persisted creator checks. Durable
+exports use the same checks at request, generation, status and download
+boundaries, and retain the existing response and formatting restrictions.
+The registration manager can opt into this policy at issuance or change it
+under the versioned link settings. Changes affect subsequent registrations.
+
+The native scenario now includes a real response and a durable export, denies
+access to another author's published survey, and verifies that grant
+revocation blocks a previously issued download. The shared-registration
+browser lane exercises creation, editing, publication and response for two
+accounts enrolled through the same link in both profiles. Exact hosted
+qualification remains required.

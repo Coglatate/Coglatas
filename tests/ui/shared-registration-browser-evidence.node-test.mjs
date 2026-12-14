@@ -8,7 +8,7 @@ function fixture() {
     qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases: profiles.map(profile => ({
       name: 'shared-' + profile + '-journey', distinctRegisteredUsers: 2, fullLinkDenied: true,
       settingsChanged: true, revokedLinkDenied: true, metadataPrivacyVerified: true, qrVerified: true,
-      actionDisablementVerified: true,
+      actionDisablementVerified: true, ownSurveysPublishedAndAnswered: true, otherAuthorDenied: true,
     })) };
 }
 test('requires two exact independent browser profile receipts on the same revision', () => {
@@ -19,6 +19,7 @@ test('missing, duplicated, false, stale and unknown evidence cannot pass', () =>
     r => r.cases.pop(), r => { r.cases[1] = r.cases[0]; },
     r => { r.cases[0].distinctRegisteredUsers = 1; }, r => { r.cases[0].fullLinkDenied = false; },
     r => { r.cases[1].actionDisablementVerified = false; }, r => { r.cases[0].qrVerified = false; },
+    r => { r.cases[0].ownSurveysPublishedAndAnswered = false; }, r => { r.cases[1].otherAuthorDenied = false; },
     r => { r.sourceSha = 'b'.repeat(40); }, r => { r.qualification = 'INCOMPLETE'; },
     r => { r.cases[0].token = 'synthetic-unexpected'; }, r => { r.cases[1].name = 'unexpected-profile'; },
     r => { r.release = 'GO'; },

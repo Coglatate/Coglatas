@@ -5,14 +5,15 @@ const workspaceId = '00000000-0000-4000-8000-000000000001';
 const linkId = '00000000-0000-4000-8000-000000000002';
 const token = 'a'.repeat(64);
 const row = { linkId, workspaceId, registrationLimit: 20, registrationCount: 3,
-  issuedAtUtc: '2026-12-14T00:00:00Z', expiresAtUtc: '2026-12-21T00:00:00Z', revokedAtUtc: null, versionNo: 4 };
+  issuedAtUtc: '2026-12-14T00:00:00Z', expiresAtUtc: '2026-12-21T00:00:00Z', revokedAtUtc: null, versionNo: 4,
+  enableOwnSurveyAuthoring: false };
 const envelope = (items: unknown[]) => ({ data: { items, hasMore: false } });
 
 describe('shared registration metadata boundary', () => {
   it('allows only bounded scoped metadata, not list credentials', () => {
     expect(parseRegistrationPage(envelope([{ ...row, token, tokenHash: token }]), workspaceId)?.items).toEqual([row]);
     for (const invalid of [{ ...row, revokedAtUtc: undefined }, { ...row, registrationCount: 21 },
-      { ...row, workspaceId: linkId }, { ...row, versionNo: 0 }]) {
+      { ...row, workspaceId: linkId }, { ...row, versionNo: 0 }, { ...row, enableOwnSurveyAuthoring: 'true' }]) {
       expect(parseRegistrationPage(envelope([invalid]), workspaceId)).toBeNull();
     }
     expect(parseRegistrationPage(envelope([row, row]), workspaceId)).toBeNull();
@@ -31,6 +32,10 @@ describe('shared registration metadata boundary', () => {
     expect(parseIssuedRegistrationUrl(sessionIssue, workspaceId, 20, origin)).toBeNull();
     expect(parseIssuedRegistrationUrl({ data: { link: row, token } }, workspaceId, 20, origin)).toBeNull();
     expect(parseIssuedRegistrationUrl({ data: { link, token } }, workspaceId, 10, origin)).toBeNull();
+    const optedIn = { data: { link: { ...link, enableOwnSurveyAuthoring: true }, token } };
+    expect(parseIssuedRegistrationUrl(optedIn, workspaceId, 20, origin)).toBeNull();
+    expect(parseIssuedRegistrationUrl(optedIn, workspaceId, 20, origin, undefined, true))
+      .toBe(origin + '/app/register/invite#shared=' + token);
   });
 
   it('accepts only a bounded creation-only PNG for the exact local share URL', () => {

@@ -9,6 +9,7 @@ export interface SharedRegistrationLinkRow {
   readonly expiresAtUtc: string;
   readonly revokedAtUtc: string | null;
   readonly versionNo: number;
+  readonly enableOwnSurveyAuthoring: boolean;
 }
 export interface SharedRegistrationLinkPage {
   readonly items: readonly SharedRegistrationLinkRow[];
@@ -35,7 +36,8 @@ export function validRegistrationSettings(limit: unknown, days: unknown): boolea
 function parseRow(value: unknown, workspaceId: string): SharedRegistrationLinkRow | null {
   const row = record(value);
   if (!row) return null;
-  const { linkId, registrationLimit, registrationCount, issuedAtUtc, expiresAtUtc, versionNo } = row;
+  const { linkId, registrationLimit, registrationCount, issuedAtUtc, expiresAtUtc, versionNo,
+    enableOwnSurveyAuthoring = false } = row;
   const rawRevoked = row['revokedAtUtc'];
   const revokedAtUtc = utc(rawRevoked) ? rawRevoked : null;
   if (!guid(linkId) || !guid(workspaceId) || row['workspaceId'] !== workspaceId ||
@@ -43,8 +45,9 @@ function parseRow(value: unknown, workspaceId: string): SharedRegistrationLinkRo
       !utc(issuedAtUtc) || !utc(expiresAtUtc) || Date.parse(expiresAtUtc) <= Date.parse(issuedAtUtc) ||
       (rawRevoked !== null && revokedAtUtc === null) ||
       (revokedAtUtc !== null && Date.parse(revokedAtUtc) < Date.parse(issuedAtUtc)) ||
-      !integer(versionNo, 1, Number.MAX_SAFE_INTEGER)) return null;
-  return { linkId, workspaceId, registrationLimit, registrationCount, issuedAtUtc, expiresAtUtc, revokedAtUtc, versionNo };
+      !integer(versionNo, 1, Number.MAX_SAFE_INTEGER) || typeof enableOwnSurveyAuthoring !== 'boolean') return null;
+  return { linkId, workspaceId, registrationLimit, registrationCount, issuedAtUtc, expiresAtUtc, revokedAtUtc,
+    versionNo, enableOwnSurveyAuthoring };
 }
 export function parseRegistrationPage(response: unknown, workspaceId: string, pageSize = 25): SharedRegistrationLinkPage | null {
   const data = record(record(response)?.['data']);
@@ -60,11 +63,13 @@ export function parseRegistrationPage(response: unknown, workspaceId: string, pa
   }
   return { items, hasMore: data['hasMore'] };
 }
-export function parseIssuedRegistrationUrl(response: unknown, workspaceId: string, limit: number, origin: string, currentTenantId?: string): string | null {
+export function parseIssuedRegistrationUrl(response: unknown, workspaceId: string, limit: number, origin: string,
+  currentTenantId?: string, enableOwnSurveyAuthoring = false): string | null {
   const data = record(record(response)?.['data']);
   const link = parseRow(data?.['link'], workspaceId);
   const token = data?.['token'];
   if (!link || link.registrationLimit !== limit || link.registrationCount !== 0 ||
+      link.enableOwnSurveyAuthoring !== enableOwnSurveyAuthoring ||
       link.versionNo !== 1 || link.revokedAtUtc !== null || !isSharedRegistrationToken(token)) return null;
   const tenantId = data?.['tenantId'];
   if (tenantId != null && (!isSharedRegistrationTenant(tenantId) || tenantId !== currentTenantId)) return null;

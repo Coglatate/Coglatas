@@ -27,7 +27,10 @@ public sealed partial class AqSurveyManagementService
 
         // Navigation must reveal neither workspace existence nor which check denied access.
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
-            return Success(new AqWorkspaceSurveyAccess(false));
+        {
+            var onlyOwnAuthoring = !templateManagement && await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token);
+            return Success(new AqWorkspaceSurveyAccess(onlyOwnAuthoring, OnlyOwnAuthoring: onlyOwnAuthoring));
+        }
 
         if (!templateManagement)
             return Success(new AqWorkspaceSurveyAccess(true));

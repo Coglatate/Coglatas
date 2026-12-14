@@ -35,6 +35,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   readonly hasMore = signal(false);
   readonly limit = signal<number | null>(30);
   readonly days = signal<number | null>(7);
+  readonly enableOwnSurveyAuthoring = signal(false);
   readonly shareUrl = signal<string | null>(null);
   readonly shareQr = signal<string | null>(null);
   readonly editTarget = signal<SharedRegistrationLinkRow | null>(null);
@@ -75,10 +76,12 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
   issue(): void {
     if (!this.mayMutate() || !this.settingsValid() || this.editTarget() || this.revokeTarget()) return;
     const workspaceId = this.workspaceId(), limit = this.limit()!, days = this.days()!;
+    const enableOwnSurveyAuthoring = this.enableOwnSurveyAuthoring();
     this.status.set('mutating');
     this.clearPage();
-    this.send('POST', '', { registrationLimit: limit, validForDays: days }, response => {
-      const url = parseIssuedRegistrationUrl(response, workspaceId, limit, globalThis.location.origin, this.auth.currentTenant()?.tenantId);
+    this.send('POST', '', { registrationLimit: limit, validForDays: days, enableOwnSurveyAuthoring }, response => {
+      const url = parseIssuedRegistrationUrl(response, workspaceId, limit, globalThis.location.origin,
+        this.auth.currentTenant()?.tenantId, enableOwnSurveyAuthoring);
       if (!url) { this.unavailable(); return; }
       this.shareUrl.set(url);
       this.shareQr.set(parseIssuedRegistrationQr(response, url));
@@ -92,14 +95,18 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.editTarget.set(row);
     this.limit.set(row.registrationLimit);
     this.days.set(Math.max(1, Math.min(30, Math.ceil((Date.parse(row.expiresAtUtc) - Date.now()) / 86400000))));
+    this.enableOwnSurveyAuthoring.set(row.enableOwnSurveyAuthoring);
   }
 
   saveSettings(): void {
     const row = this.editTarget(), limit = this.limit(), days = this.days();
     if (!row || !this.mayMutate() || !this.rows().includes(row) || !this.isOpen(row) ||
         !validRegistrationSettings(limit, days) || limit! < row.registrationCount) return;
-    this.mutate(row, 'PATCH', '', { expectedVersionNo: row.versionNo, registrationLimit: limit, validForDays: days },
-      result => result.registrationLimit === limit && result.revokedAtUtc === null);
+    const enableOwnSurveyAuthoring = this.enableOwnSurveyAuthoring();
+    this.mutate(row, 'PATCH', '',
+      { expectedVersionNo: row.versionNo, registrationLimit: limit, validForDays: days, enableOwnSurveyAuthoring },
+      result => result.registrationLimit === limit && result.revokedAtUtc === null &&
+        result.enableOwnSurveyAuthoring === enableOwnSurveyAuthoring);
   }
 
   beginRevoke(row: SharedRegistrationLinkRow): void {
@@ -119,6 +126,7 @@ export class SharedRegistrationLinksComponent implements OnDestroy {
     this.revokeTarget.set(null);
     this.limit.set(30);
     this.days.set(7);
+    this.enableOwnSurveyAuthoring.set(false);
   }
 
   dismissShare(): void {
