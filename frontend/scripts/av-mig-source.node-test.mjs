@@ -153,7 +153,7 @@ const values = { failure: 1, loginIndex: 1, ownerIndex: 0, success: 0 };
         (source) => source.replace("path: 'aq/surveys/:code',", "path: 'aq/surveys/:code', canActivate: [authSessionGuard],"),
         undefined, /AQ Web guard binding drift/u],
       ['AQ Web scoped survey without its Workspace guard',
-        (source) => source.replace("path: 'workspaces/:workspaceId/scoped-surveys',\n        canActivate: [workspaceContextGuard],", "path: 'workspaces/:workspaceId/scoped-surveys',"),
+        (source) => source.replace(/(path: 'workspaces\/:workspaceId\/scoped-surveys',)\r?\n        canActivate: \[workspaceContextGuard\],/u, '$1'),
         undefined, /AQ Web guard binding drift/u],
       ['synchronized AQ Web route deletion',
         (source) => source.replace(/      \{\r?\n        path: 'aq\/feedback\/inbox',[\s\S]*?\r?\n      \},\r?\n/u, ''),
