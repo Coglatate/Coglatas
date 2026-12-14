@@ -557,7 +557,7 @@ public sealed partial class AqSurveyManagementService
         var settings = await store.FindAsync<EventFeedbackSettings>(x => x.EventId == scoped.Value.Campaign.EventId, cancellationToken);
         var rows = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaignId, after, pageSize + 1, cancellationToken);
         var publishedIds = rows.Take(pageSize).Select(x => x.PublishedSchemaId).OfType<Guid>().ToArray();
-        var schemas = await store.PageAsync<PublishedSurveySchema>(x => publishedIds.Contains(x.Id), null, pageSize, cancellationToken);
+        var schemas = await store.PageAsync<PublishedSurveySchema>(x => Enumerable.Contains(publishedIds, x.Id), null, pageSize, cancellationToken);
         var bySchemaId = schemas.ToDictionary(x => x.Id);
         var items = rows.Take(pageSize).Select(item => ToTarget(item,
             item.PublishedSchemaId is { } id ? bySchemaId.GetValueOrDefault(id) : null, settings)).ToArray();
