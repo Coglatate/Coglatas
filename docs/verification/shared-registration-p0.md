@@ -168,3 +168,12 @@ The router selects relevant source/build owners, integration branch changes
 and unresolved diffs. Documentation-only changes remain exempt. No new
 ruleset status context or live branch-protection modification is introduced.
 Full hosted execution is pending. RELEASE_NO_GO remains unchanged.
+
+## InspectCode follow-up
+
+The #3138 SARIF identifies eight warnings in the changed native tests and
+fixture. Materialize the Set-Cookie values once, use the flow-proven non-null
+values, capture only immutable address and workspace identity in the concurrent
+registration closure, and make the nullable TryRemove output explicit. Assign
+HttpClient BaseAddress after acquiring the using-owned client. No registration
+behavior or test assertion is removed. Fresh hosted InspectCode is required.

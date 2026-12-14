@@ -305,7 +305,7 @@ internal sealed class RealtimeSocket : IAsyncDisposable
             await SendAsync(new { type = 1, invocationId = id, target, arguments });
             return await pending.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
-        finally { _invocations.TryRemove(id, out _); }
+        finally { _invocations.TryRemove(id, out TaskCompletionSource<JsonElement>? _); }
     }
 
     public bool Received(Guid eventId) => _events.ContainsKey(eventId);

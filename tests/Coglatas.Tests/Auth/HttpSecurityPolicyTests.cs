@@ -173,7 +173,8 @@ public sealed class HttpSecurityPolicyTests
             .Features.Get<IServerAddressesFeature>()?.Addresses.Single()
             ?? throw new InvalidOperationException("Test server address was not available.");
         // ReSharper disable once ShortLivedHttpClient
-        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        using var client = new HttpClient();
+        client.BaseAddress = new Uri(address);
         Assert.Equal(120, HttpSecurityPolicy.SharedRegistrationRequestsPerMinute);
         for (var index = 0; index < HttpSecurityPolicy.SharedRegistrationRequestsPerMinute; index++)
         {
@@ -186,7 +187,7 @@ public sealed class HttpSecurityPolicyTests
         using var limited = await client.SendAsync(spoof);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.True(limited.Headers.TryGetValues("Retry-After", out var retryAfter));
-        Assert.True(int.TryParse(retryAfter!.Single(), out var seconds));
+        Assert.True(int.TryParse(retryAfter.Single(), out var seconds));
         Assert.InRange(seconds, 1, 60);
 
         foreach (var endpoint in new[] { "/invite", "/login" })
