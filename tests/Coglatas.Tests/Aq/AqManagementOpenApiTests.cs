@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(100, operations.Length);
+        Assert.Equal(101, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -53,6 +53,18 @@ public sealed class AqManagementOpenApiTests
         Assert.True(publication.TryGetProperty("projectId", out _));
         Assert.True(publication.TryGetProperty("status", out _));
         Assert.True(JsonSchema(root, publishEvent.GetProperty("409")).TryGetProperty("error", out _));
+
+        var presence = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}/editor-presence")
+            .GetProperty("put");
+        Assert.Equal(["connectionId", "questionKey", "saveState", "sequence"],
+            JsonSchema(root, presence.GetProperty("requestBody")).EnumerateObject().Select(item => item.Name).Order());
+        var presenceResponses = presence.GetProperty("responses");
+        var presenceData = Resolve(root, JsonSchema(root, presenceResponses.GetProperty("200")).GetProperty("data"));
+        var collaborator = Resolve(root, presenceData.GetProperty("items")).GetProperty("properties");
+        Assert.Equal(["displayName", "questionKey", "saveState", "userId"],
+            collaborator.EnumerateObject().Select(item => item.Name).Order());
+        Assert.True(JsonSchema(root, presenceResponses.GetProperty("404")).TryGetProperty("error", out _));
+        Assert.True(JsonSchema(root, presenceResponses.GetProperty("503")).TryGetProperty("error", out _));
 
         var workspacePublication = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication");
         var workspacePublicationData = EnvelopeData(root, workspacePublication.GetProperty("get").GetProperty("responses"), "200");
@@ -433,6 +445,7 @@ public sealed class AqManagementOpenApiTests
         public IEnumerable<TypeInfo> Types =>
         [
             typeof(AqSurveyManagementController).GetTypeInfo(),
+            typeof(AqWorkspaceEditorPresenceController).GetTypeInfo(),
             typeof(AqRosterImportController).GetTypeInfo(),
             typeof(AqSurveyEntryCodesController).GetTypeInfo()
         ];
