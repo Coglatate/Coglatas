@@ -81,7 +81,12 @@ public sealed class ProjectTestJobStore(AppDbContext db) : IProjectTestJobStore
         var persisted = await ReadAsync(key, forUpdate: false, cancellationToken);
         // A new terminal write must retain the exact requested result. Only an already
         // terminal historical row may have a summary without its original result body.
+        // PostgreSQL stores timestamptz at microsecond precision. The existing
+        // creation timestamp is already persisted, so it must match exactly.
         if (persisted is null || persisted.State != terminal.State || persisted.Binding != terminal.Binding ||
+            persisted.CreatedAtUtc != pending.CreatedAtUtc ||
+            persisted.TerminalAtUtc is not { } persistedTerminalAt ||
+            Math.Abs((persistedTerminalAt - terminalAt).Ticks) >= TimeSpan.TicksPerMicrosecond ||
             persisted.Result != terminal.Result || persisted.RetainedResultState != terminal.RetainedResultState ||
             !await reauthorize(cancellationToken) || !CanAccess(key))
             return null;
