@@ -9,6 +9,7 @@ using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Coglatas.Tests.PostgreSql;
 
@@ -439,6 +440,45 @@ public sealed class InviteAcceptancePostgreSqlTests
             await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
             Assert.Equal(1, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
             Assert.Equal(1, await verify.Users.CountAsync(row => row.NormalizedEmail == "SHARED-DUPLICATE@EXAMPLE.INVALID"));
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationCapacityCheckRetainsEveryDatabaseBoundary()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var link = await SeedSharedLinkAsync(database, graph, new string('c', 64), 1);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+
+            Task<int> SetCapacityAsync(int limit, int count, long version) =>
+                verify.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE shared_registration_links
+                    SET "RegistrationLimit" = {limit}, "RegistrationCount" = {count}, "VersionNo" = {version}
+                    WHERE "Id" = {link.Id}
+                    """);
+
+            Assert.Equal(1, await SetCapacityAsync(1, 0, 1));
+            Assert.Equal(1, await SetCapacityAsync(500, 500, 2));
+
+            foreach (var (limit, count, version) in new (int, int, long)[]
+            {
+                (0, 0, 1), (501, 0, 1), (1, -1, 1), (1, 2, 1), (1, 0, 0), (1, 0, -1)
+            })
+            {
+                var rejected = await Assert.ThrowsAsync<PostgresException>(
+                    () => SetCapacityAsync(limit, count, version));
+                Assert.Equal(PostgresErrorCodes.CheckViolation, rejected.SqlState);
+                Assert.Equal("CK_shared_registration_links_capacity", rejected.ConstraintName);
+            }
+
+            var persisted = await verify.SharedRegistrationLinks.AsNoTracking()
+                .SingleAsync(row => row.Id == link.Id);
+            Assert.Equal(500, persisted.RegistrationLimit);
+            Assert.Equal(500, persisted.RegistrationCount);
+            Assert.Equal(2L, persisted.VersionNo);
         });
     }
 

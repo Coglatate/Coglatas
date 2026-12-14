@@ -10,7 +10,7 @@ public sealed class SharedRegistrationLinkConfiguration : IEntityTypeConfigurati
     {
         builder.ToTable("shared_registration_links", table =>
         {
-            table.HasCheckConstraint("CK_shared_registration_links_capacity", "\"RegistrationLimit\" BETWEEN 1 AND 500 AND \"RegistrationCount\" BETWEEN 0 AND \"RegistrationLimit\" AND \"VersionNo\" > 0");
+            table.HasCheckConstraint("CK_shared_registration_links_capacity", "\"RegistrationLimit\" >= 1 AND \"RegistrationLimit\" <= 500 AND \"RegistrationCount\" >= 0 AND \"RegistrationCount\" <= \"RegistrationLimit\" AND \"VersionNo\" > 0");
             table.HasCheckConstraint("CK_shared_registration_links_dates", "\"ExpiresAtUtc\" > \"IssuedAtUtc\" AND (\"RevokedAtUtc\" IS NULL OR \"RevokedAtUtc\" >= \"IssuedAtUtc\")");
             table.HasCheckConstraint("CK_shared_registration_links_hash", "\"TokenHash\" ~ '^[0-9A-F]{64}$'");
         });

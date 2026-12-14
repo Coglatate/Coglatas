@@ -204,3 +204,21 @@ observation that excludes string literals. This is not SQL equivalence and does
 not qualify recovery or change the acceptance oracle. Unknown identities and
 all raw definitions remain private. No migration or constraint is modified.
 A new exact native receipt is required before selecting the product correction.
+
+
+## Canonical capacity CHECK migration
+
+The exact #3046 integration-head logical run 49312899490 identifies the
+capacity CHECK only: one changed definition/raw tree, with the lexical
+parentheses/whitespace-only counter set and the other-text counter clear.
+The original migration used two BETWEEN expressions inside a conjunction.
+A forward migration replaces them with five explicit comparisons, preserving
+1–500 limits, nonnegative consumed capacity not exceeding the limit, and
+positive version numbers. The original migration and designer remain untouched;
+configuration and latest snapshot match the new migration target model.
+The migration replaces the validated constraint transactionally without changing
+rows, roles, or the recovery comparison. A native regression checks valid extremes,
+rejects all invalid boundary writes under the named constraint, and checks persisted
+state after rejection. The exact logical restore and native acceptance still must
+pass; the raw internal trigger observation must also remain covered by the existing
+portable catalog oracle. This candidate does not establish recovery qualification.
