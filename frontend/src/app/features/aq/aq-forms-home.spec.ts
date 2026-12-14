@@ -135,7 +135,7 @@ describe('AQ Forms home', () => {
     expect(root.textContent).toContain('Published study');
     expect(root.textContent).toContain('Another study');
     expect(root.querySelector('.forms-item time')?.getAttribute('datetime')).toBe(result.createdAtUtc);
-    expect(root.querySelector('.forms-item-meta')?.textContent).toContain('Created by me');
+    expect(root.querySelector('.forms-item-dates')?.textContent).toContain('Created by me');
   });
 
   it('filters reception for a survey manager and keeps the filter across cursor pages', () => {

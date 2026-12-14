@@ -57,10 +57,12 @@
     </header>
 
     @if (workspaceLoading()) {
-      <p role="status">{{ text.workspaceLoading }}</p>
+      <div class="forms-empty"><p role="status">{{ text.workspaceLoading }}</p></div>
     } @else if (dashboard().status === 'error') {
-      <p role="alert">{{ text.workspaceError }}</p>
-      <button class="coglatas-button coglatas-button--secondary" type="button" (click)="reloadWorkspaces()">{{ text.retry }}</button>
+      <div class="forms-empty forms-empty--error">
+        <p role="alert">{{ text.workspaceError }}</p>
+        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="reloadWorkspaces()">{{ text.retry }}</button>
+      </div>
     } @else if (!currentWorkspace) {
       <div class="forms-empty">
         <p>{{ workspaceOptions().length ? text.choose : text.noWorkspace }}</p>
@@ -110,11 +112,13 @@
       </form>
 
       @if (!catalogue || catalogue.status === 'loading') {
-        <p role="status">{{ text.loading }}</p>
+        <div class="forms-empty"><p role="status">{{ text.loading }}</p></div>
       }
       @if (catalogue?.status === 'error') {
-        <p role="alert">{{ text.error }}</p>
-        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="retry()">{{ text.retry }}</button>
+        <div class="forms-empty forms-empty--error">
+          <p role="alert">{{ text.error }}</p>
+          <button class="coglatas-button coglatas-button--secondary" type="button" (click)="retry()">{{ text.retry }}</button>
+        </div>
       }
       <div class="catalogue-options">
         @if (catalogue?.page; as visiblePage) {
@@ -151,31 +155,39 @@
                       <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
                     </h3>
                   </div>
-                  @if (form.description) { <p>{{ form.description }}</p> }
-                  @if (form.createdAtUtc && formatDate(form.createdAtUtc); as createdDate) {
-                    <p>{{ text.createdOn }} <time [attr.datetime]="form.createdAtUtc">{{ createdDate }}</time></p>
-                  }
-                  @if (form.lastEditedAtUtc && formatDate(form.lastEditedAtUtc); as editedDate) {
-                    <p>{{ text.editedOn }} <time [attr.datetime]="form.lastEditedAtUtc">{{ editedDate }}</time></p>
-                  }
+                  @if (form.description) { <p class="forms-description">{{ form.description }}</p> }
+                  <div class="forms-item-dates">
+                    @if (form.createdAtUtc && formatDate(form.createdAtUtc); as createdDate) {
+                      <span>{{ text.createdOn }} <time [attr.datetime]="form.createdAtUtc">{{ createdDate }}</time></span>
+                    }
+                    @if (form.lastEditedAtUtc && formatDate(form.lastEditedAtUtc); as editedDate) {
+                      <span>{{ text.editedOn }} <time [attr.datetime]="form.lastEditedAtUtc">{{ editedDate }}</time></span>
+                    }
+                    @if (form.createdByCurrentActor) { <span>{{ text.createdByMe }}</span> }
+                  </div>
                 </div>
                 <footer class="forms-item-meta">
-                  <span class="forms-state">{{ text[form.state] }}</span>
-                  @if (form.createdByCurrentActor) { <span>{{ text.createdByMe }}</span> }
-                  @if (form.state === 'published' && form.versionNo; as revision) {
-                    <span>{{ text.revision }} {{ revision }}</span>
-                  }
-                  @if (form.state === 'published') {
-                    @if (form.workspacePublicationState; as reception) { <span>{{ text.reception[reception] }}</span> }
-                    @if (form.canReadWorkspaceResponses && form.workspaceSubmittedResponseCount !== undefined) {
+                  <div class="forms-states">
+                    <span class="forms-state" [class.forms-state--published]="form.state === 'published'">{{ text[form.state] }}</span>
+                    @if (form.state === 'published' && form.workspacePublicationState; as reception) {
+                      <span class="forms-state"
+                            [class.forms-state--open]="reception === 'open'"
+                            [class.forms-state--scheduled]="reception === 'notStarted'">{{ text.reception[reception] }}</span>
+                    }
+                  </div>
+                  <div class="forms-item-facts">
+                    @if (form.state === 'published' && form.versionNo; as revision) {
+                      <span>{{ text.revision }} {{ revision }}</span>
+                    }
+                    @if (form.state === 'published' && form.canReadWorkspaceResponses && form.workspaceSubmittedResponseCount !== undefined) {
                       <span>{{ responseCountLabel(form.workspaceSubmittedResponseCount) }}</span>
                     }
-                  }
+                  </div>
                   <details class="forms-item-actions" name="workspace-form-actions" #actions
                            (keydown.escape)="closeActions($event, actions, actionTrigger)">
                     <summary #actionTrigger class="coglatas-button coglatas-button--secondary"
-                             [attr.aria-label]="text.actions + ' · ' + form.title">
-                      <svg lucideEllipsis aria-hidden="true"></svg>{{ text.actions }}
+                             [attr.aria-label]="text.actions + ' · ' + form.title" [attr.title]="text.actions">
+                      <svg lucideEllipsis aria-hidden="true"></svg>
                     </summary>
                     <ul>
                       <li>

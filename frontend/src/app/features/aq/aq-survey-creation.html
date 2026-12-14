@@ -5,16 +5,18 @@
   <header class="page-title">
     <h1 #heading id="new-survey-title" tabindex="-1">{{ copy.heading }}</h1>
     @if (workspaceLabel(); as workspace) {
-      <p>{{ copy.destination }} <strong>{{ workspace }}</strong></p>
+      <p class="destination">{{ copy.destination }} <strong>{{ workspace }}</strong></p>
     }
   </header>
 
   @switch (phase) {
-    @case ('loading') { <p role="status">{{ copy.loading }}</p> }
-    @case ('denied') { <p role="alert">{{ copy.denied }}</p> }
+    @case ('loading') { <div class="notice"><p role="status">{{ copy.loading }}</p></div> }
+    @case ('denied') { <div class="notice notice--error"><p role="alert">{{ copy.denied }}</p></div> }
     @case ('error') {
-      <p role="alert">{{ copy.error }}</p>
-      <button class="coglatas-button coglatas-button--secondary" type="button" (click)="checkAccess()">{{ copy.retry }}</button>
+      <div class="notice notice--error">
+        <p role="alert">{{ copy.error }}</p>
+        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="checkAccess()">{{ copy.retry }}</button>
+      </div>
     }
     @case ('uncertain') {
       <div class="notice">
@@ -39,6 +41,7 @@
                       [disabled]="phase === 'saving'" (click)="chooseSource('blank')">
                 <svg lucideFilePlus aria-hidden="true"></svg>
                 <strong>{{ copy.blank }}</strong>
+                @if (source() === 'blank') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
               </button>
               <p id="survey-source-blank-description">{{ copy.blankInfo }}</p>
             </div>
@@ -47,6 +50,7 @@
                       [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
                 <svg lucideFileText aria-hidden="true"></svg>
                 <strong>{{ copy.standard }}</strong>
+                @if (source() === 'standard') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
               </button>
               <p id="survey-source-standard-description">{{ copy.standardInfo }}</p>
             </div>
@@ -55,6 +59,7 @@
                       [disabled]="phase === 'saving'" (click)="chooseSource('library')">
                 <svg lucideLibraryBig aria-hidden="true"></svg>
                 <strong>{{ copy.library }}</strong>
+                @if (source() === 'library') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
               </button>
               <p id="survey-source-library-description">{{ copy.libraryInfo }}</p>
             </div>
@@ -64,6 +69,7 @@
                         [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
                   <svg lucideCopy aria-hidden="true"></svg>
                   <strong>{{ copy.duplicate }}</strong>
+                  @if (source() === 'copy') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
                 </button>
                 <p id="survey-source-copy-description">{{ copy.duplicateInfo }}</p>
               </div>
@@ -107,7 +113,7 @@
               @if (templatePage(); as page) {
                 <ul class="template-cards">
                   @for (template of page.items; track template.id) {
-                    <li class="template-card">
+                    <li class="template-card" [class.template-card--selected]="selectedTemplate()?.template?.id === template.id">
                       <div class="template-heading">
                         <svg lucideFileText aria-hidden="true"></svg>
                         <div>
@@ -117,7 +123,7 @@
                       </div>
                       <div class="template-actions">
                         <button class="coglatas-button coglatas-button--secondary" type="button"
-                                [attr.aria-pressed]="selectedTemplate()?.template === template && !selectedTemplate()?.version"
+                                [attr.aria-pressed]="selectedTemplate()?.template?.id === template.id && !selectedTemplate()?.version"
                                 [attr.aria-label]="copy.select + ' · ' + template.title" [disabled]="phase === 'saving'"
                                 (click)="pickTemplate(template)">{{ copy.select }}</button>
                         <button class="coglatas-button coglatas-button--secondary" type="button"
@@ -131,7 +137,7 @@
                             @for (version of versionPage.items; track version.id) {
                               <li>
                                 <button class="coglatas-button coglatas-button--secondary" type="button"
-                                        [attr.aria-pressed]="selectedTemplate()?.version === version" [disabled]="phase === 'saving'"
+                                        [attr.aria-pressed]="selectedTemplate()?.version?.id === version.id" [disabled]="phase === 'saving'"
                                         (click)="pickTemplate(template, version)">{{ copy.version }} {{ version.versionNo }} · {{ version.title }}</button>
                               </li>
                             } @empty {
@@ -223,7 +229,7 @@
           </section>
           @if (saveError()) { <p role="alert">{{ copy.saveError }}</p> }
           @if (phase === 'saving') { <p role="status">{{ copy.saving }}</p> }
-          <button class="coglatas-button coglatas-button--primary" type="submit"
+          <button class="coglatas-button coglatas-button--primary create-submit" type="submit"
                   [disabled]="phase === 'saving' || (source() === 'library' && !selectedTemplate()) || (source() === 'copy' && !copySelection())">{{ copy.create }}</button>
         </form>
       </div>

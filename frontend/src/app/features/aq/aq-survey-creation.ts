@@ -1,7 +1,7 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { LucideArrowLeft, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig } from '@lucide/angular';
+import { LucideArrowLeft, LucideCheck, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig } from '@lucide/angular';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
@@ -75,7 +75,7 @@ const labels = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideArrowLeft, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig, AqSurveyCopyPicker],
+  imports: [RouterLink, LucideArrowLeft, LucideCheck, LucideCopy, LucideFilePlus, LucideFileText, LucideLibraryBig, AqSurveyCopyPicker],
   templateUrl: './aq-survey-creation.html',
   styleUrl: './aq-survey-creation.css',
 })
