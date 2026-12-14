@@ -149,7 +149,7 @@ public sealed class AqManagementOpenApiTests
         var workspaceAccess = paths.GetProperty("/api/v1/core/forms/workspace-access")
             .GetProperty("get").GetProperty("responses");
         var accessProperties = EnvelopeData(root, workspaceAccess, "200").EnumerateObject().ToArray();
-        Assert.Equal(["canManageTenantTemplates", "canManageWorkspaceTemplates", "canOpenCatalogue"],
+        Assert.Equal(["canManageTenantTemplates", "canManageWorkspaceTemplates", "canOpenCatalogue", "onlyOwnAuthoring"],
             accessProperties.Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.All(accessProperties, property => Assert.Equal("boolean", property.Value.GetProperty("type").GetString()));
         var eventCreationAccess = paths.GetProperty("/api/v1/core/projects/aq-event-creation-access")
@@ -187,6 +187,7 @@ public sealed class AqManagementOpenApiTests
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canReadHistory", out _));
+        Assert.Equal("boolean", workspaceForm.GetProperty("properties").GetProperty("canManageOwnPublication").GetProperty("type").GetString());
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("createdByCurrentActor", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("createdAtUtc", out _));
         Assert.False(workspaceForm.GetProperty("properties").TryGetProperty("createdByUserId", out _));

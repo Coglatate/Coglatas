@@ -211,7 +211,7 @@ export class AqSurveyCreation {
               return;
             }
             this.phase.set('ready');
-            if (onlyOwnAuthoring) this.chooseSource('blank');
+            if (onlyOwnAuthoring) this.source.set('blank');
             else if (scope.duplicateId) this.chooseSource('copy');
             else if (this.route.snapshot.fragment === 'templates') this.chooseSource('library');
           }
