@@ -32,13 +32,15 @@ describe('WorkspaceAdmissionShareComponent', () => {
   let fixture: ComponentFixture<WorkspaceAdmissionShareComponent>;
   let component: WorkspaceAdmissionShareComponent;
   let root: HTMLElement;
-  let previousLocation: PropertyDescriptor | undefined;
+  const currentOrigin = () => globalThis.location.origin;
+  const setShare = (value: WorkspaceAdmissionIssuedShare | null) => {
+    fixture.componentRef.setInput('issuedShare', value);
+    fixture.detectChanges();
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
-    previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
-    vi.stubGlobal('location', { origin: 'https://portal.example.test' });
     fixture = TestBed.createComponent(WorkspaceAdmissionShareComponent);
     component = fixture.componentInstance;
     root = fixture.nativeElement as HTMLElement;
@@ -50,8 +52,6 @@ describe('WorkspaceAdmissionShareComponent', () => {
   afterEach(() => {
     fixture.destroy();
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-    if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation);
   });
 
   it('emits bounded settings only after explicit request and does not fabricate a share', () => {
@@ -71,7 +71,7 @@ describe('WorkspaceAdmissionShareComponent', () => {
   });
 
   it('shows a supplied share only for the current authorized workspace and clears it on scope change', () => {
-    const value = sample('https://portal.example.test');
+    const value = sample(currentOrigin());
     fixture.componentRef.setInput('issuedShare', value);
     fixture.detectChanges();
     expect(root.querySelector<HTMLInputElement>('[data-testid="admission-issued-url"]')?.value).toBe(value.url);
@@ -80,29 +80,48 @@ describe('WorkspaceAdmissionShareComponent', () => {
     fixture.componentRef.setInput('workspaceId', 'workspace-b');
     fixture.detectChanges();
     expect(root.querySelector('[data-testid="admission-share-result"]')).toBeNull();
-    component.issuedShare = value;
+    setShare({ ...value });
     expect(component.share()).toBeNull();
   });
 
   it('clears the issued response on denial, new issuance and explicit dismissal', () => {
-    const value = sample('https://portal.example.test');
-    component.issuedShare = value;
+    const value = sample(currentOrigin());
+    setShare(value);
     expect(component.share()).not.toBeNull();
-    component.canIssue = false;
-    component.issuedShare = value;
+    fixture.componentRef.setInput('canIssue', false);
+    fixture.detectChanges();
+    setShare({ ...value });
     expect(component.share()).toBeNull();
-    component.canIssue = true;
-    component.issuedShare = value;
-    component.issuing = true;
+    fixture.componentRef.setInput('canIssue', true);
+    fixture.detectChanges();
     expect(component.share()).toBeNull();
-    component.issuing = false;
-    component.issuedShare = value;
+    setShare({ ...value });
+    fixture.componentRef.setInput('issuing', true);
+    fixture.detectChanges();
+    expect(component.share()).toBeNull();
+    fixture.componentRef.setInput('issuing', false);
+    fixture.detectChanges();
+    expect(component.share()).toBeNull();
+    setShare({ ...value });
     component.dismiss();
     expect(component.share()).toBeNull();
   });
 
+  it('uses all inputs in the same update and clears expired QR and URL automatically', () => {
+    const value = { ...sample(currentOrigin(), 'workspace-b'), expiresAtUtc: '2026-12-14T00:00:01+00:00' };
+    fixture.componentRef.setInput('issuedShare', value);
+    fixture.componentRef.setInput('workspaceId', 'workspace-b');
+    fixture.detectChanges();
+    expect(component.share()).not.toBeNull();
+    vi.advanceTimersByTime(1000);
+    fixture.detectChanges();
+    expect(component.share()).toBeNull();
+    expect(root.querySelector('img')).toBeNull();
+    expect(component.message()).toContain('no longer available');
+  });
+
   it('refuses a copy after expiry and discards the stale display', async () => {
-    component.issuedShare = sample('https://portal.example.test');
+    setShare(sample(currentOrigin()));
     vi.setSystemTime(Date.parse('2026-12-21T00:00:00Z'));
     await component.copyLink();
     expect(component.share()).toBeNull();

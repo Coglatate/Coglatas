@@ -12,8 +12,9 @@ network call is used.
 The provisional settings are 1–500 requests, 1–30 whole days and ordinary
 Member with manual review. The parent must supply current workspace and
 authority, actual issuance transport, a matching server response, and
-invalidation on expiry, authorization change, actor/tenant/session replacement
-or navigation. The component does not issue any credential itself. It rejects
+invalidation on authorization change, actor/tenant/session replacement
+or navigation. Local display also clears on expiry with a bounded timer and
+checks current expiry again before copying. The component does not issue any credential itself. It rejects
 wrong-scope/origin and malformed response shapes; the server remains
 authoritative and must bind the artifact to committed issuance. It does not
 decode the PNG to establish equality independently.

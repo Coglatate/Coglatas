@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, computed, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 export interface WorkspaceAdmissionLinkDraft {
@@ -29,7 +29,7 @@ export function validWorkspaceAdmissionShare(
 ): share is WorkspaceAdmissionIssuedShare {
   if (!share || !workspaceId || share.workspaceId !== workspaceId ||
       !boundedInteger(share.requestLimit, MAX_REQUESTS) ||
-      typeof share.expiresAtUtc !== 'string' || !share.expiresAtUtc.endsWith('Z') ||
+      typeof share.expiresAtUtc !== 'string' || !/(?:Z|\+00:00)$/u.test(share.expiresAtUtc) ||
       !Number.isFinite(nowMs) || !Number.isFinite(Date.parse(share.expiresAtUtc)) ||
       Date.parse(share.expiresAtUtc) <= nowMs ||
       typeof share.url !== 'string' || share.url.length > 512 ||
@@ -56,7 +56,8 @@ export function validWorkspaceAdmissionShare(
 /**
  * Unrouted presentation candidate. The parent must supply a current authorized
  * workspace, permission, and server-issued response. It owns transport,
- * reauthorization, expiry/actor invalidation and response disposal.
+ * reauthorization, actor invalidation and response disposal. The local
+ * expiry timer is presentation-only and cannot extend server validity.
  */
 @Component({
   selector: 'app-workspace-admission-share',
@@ -66,7 +67,7 @@ export function validWorkspaceAdmissionShare(
   templateUrl: './workspace-admission-share.component.html',
   styleUrl: './workspace-admission-share.component.scss'
 })
-export class WorkspaceAdmissionShareComponent {
+export class WorkspaceAdmissionShareComponent implements OnChanges, OnDestroy {
   readonly workspace = signal('');
   readonly permitted = signal(false);
   readonly busy = signal(false);
@@ -75,30 +76,36 @@ export class WorkspaceAdmissionShareComponent {
   readonly share = signal<WorkspaceAdmissionIssuedShare | null>(null);
   readonly message = signal('');
   private generation = 0;
+  private expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  @Input() set workspaceId(value: string) {
-    if (value !== this.workspace()) {
+  @Input() workspaceId = '';
+  @Input() canIssue = false;
+  @Input() issuing = false;
+  @Input() issuedShare: WorkspaceAdmissionIssuedShare | null = null;
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['workspaceId']) {
       this.clearShare();
       this.limit.set(100);
       this.days.set(7);
-      this.workspace.set(value);
+      this.workspace.set(this.workspaceId);
     }
-  }
 
-  @Input() set canIssue(value: boolean) {
-    this.permitted.set(value);
-    if (!value) this.clearShare();
-  }
+    this.permitted.set(this.canIssue);
+    this.busy.set(this.issuing);
+    if (!this.canIssue || this.issuing) {
+      this.clearShare();
+      return;
+    }
 
-  @Input() set issuing(value: boolean) {
-    this.busy.set(value);
-    if (value) this.clearShare();
-  }
-
-  @Input() set issuedShare(value: WorkspaceAdmissionIssuedShare | null) {
-    this.clearShare();
-    if (this.permitted() && !this.busy() && this.isCurrent(value)) {
-      this.share.set(value);
+    // Process the complete input batch, not setter order. Do not redisplay
+    // a prior response merely because permission or workspace changes.
+    if (changes['issuedShare']) {
+      this.clearShare();
+      if (this.isCurrent(this.issuedShare)) {
+        this.share.set(this.issuedShare);
+        this.scheduleExpiry(this.issuedShare);
+      }
     }
   }
 
@@ -146,9 +153,33 @@ export class WorkspaceAdmissionShareComponent {
     return validWorkspaceAdmissionShare(value, this.workspace(), globalThis.location?.origin ?? '', Date.now());
   }
 
+  private scheduleExpiry(value: WorkspaceAdmissionIssuedShare): void {
+    const remaining = Date.parse(value.expiresAtUtc) - Date.now();
+    if (remaining <= 0) {
+      this.clearShare();
+      return;
+    }
+    // A 30-day lifetime may exceed the maximum browser timer interval.
+    this.expiryTimer = setTimeout(() => {
+      if (this.share() !== value) return;
+      if (this.isCurrent(value)) {
+        this.scheduleExpiry(value);
+      } else {
+        this.clearShare();
+        this.message.set('This issued link is no longer available.');
+      }
+    }, Math.min(remaining, 2_147_483_647));
+  }
+
   private clearShare(): void {
     this.generation++;
+    clearTimeout(this.expiryTimer);
+    this.expiryTimer = undefined;
     this.share.set(null);
     this.message.set('');
+  }
+
+  ngOnDestroy(): void {
+    this.clearShare();
   }
 }
