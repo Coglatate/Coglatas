@@ -125,6 +125,42 @@ it('preserves catalogue cursors and clears a late summary when protected state i
   expect(root.textContent).not.toMatch(/Protected title|Spring Event|99/);
 });
 
+it('keeps publication options and retries the exact version after a transient summary error', async () => {
+  const versions = {
+    items: [{ versionRef: 'reviewed-publication', publishedAtUtc: '2026-12-14T01:00:00Z' }],
+    hasMore: false,
+  };
+  const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Design')] }))
+    .mockReturnValueOnce(of({ responses: 17, questions: [], publicationVersions: versions }))
+    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+    .mockReturnValueOnce(of({ responses: 3, questions: [], publicationVersions: versions }))
+    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+  const { root, harness, select } = await open(read);
+  select('first');
+  const version = root.querySelector<HTMLSelectElement>('#aq-analytics-version')!;
+  version.value = 'reviewed-publication';
+  version.dispatchEvent(new Event('change'));
+  harness.detectChanges();
+  expect(root.querySelector('#aq-analytics-version')).toBe(version);
+  expect(root.querySelector('.aq-analytics-count')).toBeNull();
+  expect(root.querySelector('[href^="/aq/feedback/"]')).toBeNull();
+
+  const retry = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Retry presentation summary')!;
+  retry.click();
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary', {
+    includeVersions: 'true', versionRef: 'reviewed-publication',
+  });
+  expect(version.value).toBe('reviewed-publication');
+  expect(root.querySelector('.aq-analytics-count')?.textContent).toContain('Responses 3');
+
+  version.value = '';
+  version.dispatchEvent(new Event('change'));
+  harness.detectChanges();
+  expect(root.querySelector('#aq-analytics-version')).toBeNull();
+  expect(root.querySelector('.aq-analytics-count')).toBeNull();
+});
+
 it('keeps the current analytics and retries the same catalogue cursor after a transient pagination error', async () => {
   const paging = new Subject();
   const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Design')], nextCursor: 'next' }))
