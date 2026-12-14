@@ -28,6 +28,10 @@ SEC17_FILE_TRX_RELATIVE = Path("artifacts/sec17-file-policy/sec17-file-policy.tr
 PREFIX = "Coglatas.Tests.SecurityArchitecture."
 REPLAY_PREFIX = "Coglatas.Tests.PostgreSql.OutboxReplayPostgreSqlTests."
 CATALOG = {
+    "SharedRegistrationHttpTests": {
+        "SharedLinkSupportsTwoSeparateCookieSessionsAndCurrentManagerSettings": 1,
+        "FreshSessionTenantBrowserRegistersWithScopedHintAndReceivesCookiesOnlyOnSuccess": 1,
+    },
     "SecurityArchitectureApiInventoryTests": {
         "ActualComposedHostInventoryPreservesAnonymousAndProtectedMetadataWithoutAcceptance": 1,
     },
