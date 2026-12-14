@@ -186,6 +186,58 @@ public sealed class SharedRegistrationHttpTests
         });
     }
 
+    [PostgreSqlFact]
+    public async Task SharedSchoolNatAdmitsTwentyFourDistinctConcurrentAccountsWithinLinkCapacity()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+        {
+            const int capacity = 24;
+            await using var app = await SecurityArchitectureSignalRFixture.StartAsync(database, enableRateLimiting: true);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var workspace = await db.Workspaces.AsNoTracking()
+                .SingleAsync(row => row.Slug == SecurityCiFixtureSeed.TenantAWorkspaceSlug);
+            var path = $"/api/workspaces/{workspace.Id}/registration-links";
+            using var owner = await app.LoginAsync("owner", SecurityCiFixtureSeed.TenantASlug,
+                SecurityCiFixtureSeed.TenantAOwnerEmail);
+            using var issue = await owner.PostAsJsonAsync(path, new { registrationLimit = capacity, validForDays = 7 });
+            Assert.Equal(HttpStatusCode.Created, issue.StatusCode);
+            using var body = JsonDocument.Parse(await issue.Content.ReadAsStringAsync());
+            var data = body.RootElement.GetProperty("data");
+            var token = data.GetProperty("token").GetString()!;
+            var linkId = data.GetProperty("link").GetProperty("linkId").GetGuid();
+
+            // Separate CSRF/auth cookie jars, one actual loopback source address.
+            // No spoofed IP headers, limiter bypass, retries or mocked storage.
+            var users = await Task.WhenAll(Enumerable.Range(0, capacity).Select(async index =>
+            {
+                using var guest = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
+                var email = $"shared-nat-{index:D2}@example.invalid";
+                using var response = await guest.PostAsJsonAsync(RegisterPath, Payload(token, email));
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                using var me = await guest.GetAsync("/api/auth/me");
+                Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+                using var current = JsonDocument.Parse(await me.Content.ReadAsStringAsync());
+                Assert.Equal(email, current.RootElement.GetProperty("email").GetString());
+                Assert.Contains(current.RootElement.GetProperty("workspaces").EnumerateArray(),
+                    row => row.GetProperty("id").GetGuid() == workspace.Id);
+                return current.RootElement.GetProperty("userId").GetGuid();
+            }));
+            Assert.Equal(capacity, users.Distinct().Count());
+
+            using var overflow = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
+            using var denied = await overflow.PostAsJsonAsync(RegisterPath, Payload(token, "shared-nat-overflow@example.invalid"));
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            using var stillAnonymous = await overflow.GetAsync("/api/auth/me");
+            Assert.Equal(HttpStatusCode.Unauthorized, stillAnonymous.StatusCode);
+            var persisted = await db.SharedRegistrationLinks.AsNoTracking().SingleAsync(row => row.Id == linkId);
+            Assert.Equal(capacity, persisted.RegistrationCount);
+            Assert.Equal(capacity, await db.Users.CountAsync(row => row.NormalizedEmail.StartsWith("SHARED-NAT-")));
+            Assert.Equal(capacity, await db.WorkspaceMembers.CountAsync(row =>
+                row.WorkspaceId == workspace.Id && users.Contains(row.UserId)));
+        });
+    }
+
     private static object Payload(string token, string email) =>
         new { token, displayName = "Synthetic participant", email, password = Password };
 

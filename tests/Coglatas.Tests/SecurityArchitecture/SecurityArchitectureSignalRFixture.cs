@@ -32,7 +32,8 @@ internal sealed class SecurityArchitectureSignalRFixture : IAsyncDisposable
     private string Database { get; }
     public Uri Address { get; private set; } = null!;
 
-    private SecurityArchitectureSignalRFixture(string database, bool approvedOrigin, bool sessionTenantResolution, int? workerPollSeconds)
+    private SecurityArchitectureSignalRFixture(string database, bool approvedOrigin, bool sessionTenantResolution, int? workerPollSeconds,
+        bool enableRateLimiting)
     {
         Database = database;
         _sessionTenantResolution = sessionTenantResolution;
@@ -72,7 +73,7 @@ internal sealed class SecurityArchitectureSignalRFixture : IAsyncDisposable
             ["Tenancy__DevelopmentTenantHeaderName"] = "X-Tenant-Slug",
             ["SecurityCiFixture__Enabled"] = "true", ["SecurityCiFixture__Password"] = _password,
             ["Security__RequireHttps"] = "false", ["Security__CookieSecurePolicy"] = "SameAsRequest",
-            ["Security__EnableHsts"] = "false", ["Security__EnableRateLimiting"] = "false",
+            ["Security__EnableHsts"] = "false", ["Security__EnableRateLimiting"] = enableRateLimiting ? "true" : "false",
             ["Security__EnableCsrfProtection"] = "true", ["Security__EvaluationMode"] = "Disabled",
             ["FileStorage__RootPath"] = Path.Combine(_directory, "files"),
             ["FileStorage__AllowedExtensions__0"] = ".txt",
@@ -134,9 +135,9 @@ internal sealed class SecurityArchitectureSignalRFixture : IAsyncDisposable
     }
 
     public static async Task<SecurityArchitectureSignalRFixture> StartAsync(string database, bool approvedOrigin = false,
-        bool sessionTenantResolution = false, int? workerPollSeconds = null)
+        bool sessionTenantResolution = false, int? workerPollSeconds = null, bool enableRateLimiting = false)
     {
-        var fixture = new SecurityArchitectureSignalRFixture(database, approvedOrigin, sessionTenantResolution, workerPollSeconds);
+        var fixture = new SecurityArchitectureSignalRFixture(database, approvedOrigin, sessionTenantResolution, workerPollSeconds, enableRateLimiting);
         try
         {
             if (sessionTenantResolution)

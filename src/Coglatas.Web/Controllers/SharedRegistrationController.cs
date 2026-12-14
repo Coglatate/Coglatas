@@ -59,7 +59,7 @@ public sealed class SharedRegistrationController(ISharedRegistrationService regi
 {
     [HttpPost("register-by-shared-link")]
     [AllowAnonymous]
-    [EnableRateLimiting(HttpSecurityPolicy.InviteRateLimitPolicy)]
+    [EnableRateLimiting(HttpSecurityPolicy.SharedRegistrationRateLimitPolicy)]
     [Consumes("application/json")]
     [RequestSizeLimit(16 * 1024)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
