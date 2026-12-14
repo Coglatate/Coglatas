@@ -15,7 +15,7 @@ using Npgsql;
 namespace Coglatas.Tests.PostgreSql;
 
 [Collection("PostgreSqlTaskV1")]
-public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
+public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 0, 0, 0, TimeSpan.Zero);
 
@@ -629,6 +629,9 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             graph.Intents.Select(item => item.ApplicantUserId));
         public WorkspaceAdmissionCommands ManagerCommands =>
             Commands(new FixedActor(Graph.ManagerId, Graph.SessionId));
+
+        public ICurrentTenant Tenant => tenant;
+        public FixedActor ApplicantActor(int index) => applicantActors[index];
 
         public WorkspaceAdmissionQueries ManagerQueries =>
             Queries(new FixedActor(Graph.ManagerId, Graph.SessionId));
