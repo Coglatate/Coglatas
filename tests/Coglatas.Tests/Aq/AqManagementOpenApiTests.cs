@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(107, operations.Length);
+        Assert.Equal(108, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -161,6 +161,11 @@ public sealed class AqManagementOpenApiTests
             Assert.Equal("query", ownerParameter.GetProperty("in").GetString());
             Assert.True(ownerParameter.GetProperty("required").GetBoolean());
         }
+        var scopedLifecycle = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/scoped-survey-forms/{formId}/lifecycle")
+            .GetProperty("patch");
+        Assert.Equal(["expectedRevision", "state"],
+            JsonSchema(root, scopedLifecycle.GetProperty("requestBody")).EnumerateObject().Select(property => property.Name).Order());
+        Assert.True(JsonSchema(root, scopedLifecycle.GetProperty("responses").GetProperty("409")).TryGetProperty("error", out _));
         var workspaceCatalogue = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms").GetProperty("get");
         var sort = Assert.Single(workspaceCatalogue.GetProperty("parameters").EnumerateArray(),
             parameter => parameter.GetProperty("name").GetString() == "sort");

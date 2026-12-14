@@ -34,7 +34,47 @@ public sealed partial class AqSurveyManagementService
             form => form.TenantId == tenantId && form.Purpose == FormPurpose.Survey && form.DeletedAt == null
                 && form.WorkspaceId == null && form.GroupId == groupId && form.ProjectId == projectId
                 && (archived ? form.Status == FormStatus.Archived : form.Status != FormStatus.Archived),
-            ownerId, cursor, pageSize, form => ToFormSummary(form) with { CanReadHistory = canReadHistory },
+            ownerId, cursor, pageSize, form => ToFormSummary(form) with
+            {
+                CanReadHistory = canReadHistory,
+                LifecycleRevision = canReadHistory && form.Status is FormStatus.Draft or FormStatus.Archived
+                    ? FormLifecycleRevision(form) : null,
+            },
             token, $"standalone-{workspaceId:D}-{ownerType}-{(archived ? "archived" : "active")}");
     }
+
+    public Task<Result<bool>> ChangeScopedSurveyLifecycleAsync(Guid workspaceId, Guid formId,
+        AqChangeProjectFormLifecycleRequest request, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+                return Failure<bool>(new("AuthenticationRequired", "Sign in to continue."));
+            if (workspaceId == Guid.Empty || currentTenant is not { IsAvailable: true, IsPlatformScope: false })
+                return NotFound<bool>();
+
+            var authority = await RequireFormHistoryAsync(formId, token);
+            if (!authority.IsSuccess)
+                return Failure<bool>(authority.ErrorDetail!);
+
+            var form = authority.Value!;
+            if (form.WorkspaceId is not null ||
+                form.TenantId != currentTenant.TenantId || (form.ProjectId is null && form.GroupId is null))
+                return NotFound<bool>();
+
+            ProjectStatus? projectStatus = null;
+            if (form.ProjectId is { } projectId)
+            {
+                var project = await store.FindAsync<Project>(project => project.Id == projectId &&
+                    project.WorkspaceId == workspaceId && project.DeletedAt == null, token);
+                if (project is null)
+                    return NotFound<bool>();
+                projectStatus = project.Status;
+            }
+            else if (await ResolveFormWorkspaceAsync(null, form.GroupId, null, token) != workspaceId)
+            {
+                return NotFound<bool>();
+            }
+
+            return await ApplyScopedFormLifecycleAsync(form, actor, workspaceId, projectStatus, request, token);
+        }, cancellationToken);
 }

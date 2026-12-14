@@ -16,7 +16,7 @@ public sealed class SecurityArchitectureApiInventoryTests
     [
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
-        (typeof(AqSurveyManagementController), 90),
+        (typeof(AqSurveyManagementController), 91),
         (typeof(AqWorkspaceEditorPresenceController), 1),
         (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
@@ -245,6 +245,15 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.False(scopedSurveyForms.GetProperty("allowAnonymous").GetBoolean());
             Assert.True(scopedSurveyForms.GetProperty("authenticatedUserRequired").GetBoolean());
             Assert.Equal("ENDPOINT", scopedSurveyForms.GetProperty("policySource").GetString());
+
+            var scopedSurveyLifecycle = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/workspaces/{workspaceId}/scoped-survey-forms/{formId}/lifecycle" &&
+                row.GetProperty("method").GetString() == "PATCH");
+            Assert.Equal(typeof(AqSurveyManagementController).FullName, scopedSurveyLifecycle.GetProperty("controller").GetString());
+            Assert.False(scopedSurveyLifecycle.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(scopedSurveyLifecycle.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", scopedSurveyLifecycle.GetProperty("policySource").GetString());
 
             var lifecycle = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() ==

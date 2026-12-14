@@ -485,6 +485,31 @@ test('authors and publishes a generic survey and Event common survey through the
   const groupHistory = observe(page, 'GET', `${formPath}/${groupSurvey.id}/history`);
   await groupRow.getByRole('button', { name: 'フォームの履歴 · ' + groupTitle, exact: true }).click();
   expect((await readData<{ items: unknown[] }>(await groupHistory, 200)).items.length).toBeGreaterThan(0);
+  checkpoint('standalone-group-survey-lifecycle');
+  const scopedLifecyclePath = `${core}/workspaces/${workspaceId}/scoped-survey-forms/${groupSurvey.id}/lifecycle`;
+  const standaloneArchive = 'アンケートをアーカイブ';
+  const standaloneRestore = 'アンケートを復元';
+  const archiveTrigger = groupRow.getByRole('button', { name: standaloneArchive + ' · ' + groupTitle, exact: true });
+  await archiveTrigger.press('Enter');
+  const standaloneArchiveReview = page.getByRole('dialog', { name: standaloneArchive + ' · ' + groupTitle, exact: true });
+  await expect(standaloneArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  const [archivedStandalone] = await Promise.all([
+    observe(page, 'PATCH', scopedLifecyclePath),
+    standaloneArchiveReview.getByRole('button', { name: standaloneArchive, exact: true }).click(),
+  ]);
+  expect(await readData<boolean>(archivedStandalone, 200)).toBe(true);
+  await expect(groupRow).toHaveCount(0);
+  await page.getByRole('combobox', { name: '表示するステータス' }).selectOption('archived');
+  await groupRow.getByRole('button', { name: standaloneRestore + ' · ' + groupTitle, exact: true }).click();
+  const standaloneRestoreReview = page.getByRole('dialog', { name: standaloneRestore + ' · ' + groupTitle, exact: true });
+  const [restoredStandalone] = await Promise.all([
+    observe(page, 'PATCH', scopedLifecyclePath),
+    standaloneRestoreReview.getByRole('button', { name: standaloneRestore, exact: true }).click(),
+  ]);
+  expect(await readData<boolean>(restoredStandalone, 200)).toBe(true);
+  expect(restoredStandalone.request().postDataJSON().expectedRevision)
+    .not.toBe(archivedStandalone.request().postDataJSON().expectedRevision);
+  await expect(groupRow).toHaveCount(0);
   const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
   await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
