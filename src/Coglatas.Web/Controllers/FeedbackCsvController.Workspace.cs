@@ -32,6 +32,17 @@ public sealed partial class FeedbackCsvController
             : Fail(result);
     }
 
+    [HttpGet(WorkspaceExports)]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvHistoryPage>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> GetWorkspaceExportHistory(Guid formId, Guid versionId, CancellationToken ct)
+    {
+        if (workspaceExports is null)
+            return WorkspaceExportsUnavailable();
+        var result = await workspaceExports.WorkspaceHistoryAsync(formId, versionId, ct);
+        return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
+    }
+
     [HttpGet(WorkspaceExport)]
     [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvStatus>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
@@ -54,6 +65,24 @@ public sealed partial class FeedbackCsvController
             return WorkspaceExportsUnavailable();
         var result = await workspaceExports.RunWorkspaceAsync(formId, id, ct);
         return result.IsSuccess ? Ok(ApiEnvelope.Success(HttpContext, result.Value!)) : Fail(result);
+    }
+
+    [HttpPost(WorkspaceExport + "/cancel")]
+    [RequestSizeLimit(4096)]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackCsvStatus>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    public async Task<IActionResult> CancelWorkspaceExport(Guid formId, Guid id, CancellationToken ct)
+    {
+        if (workspaceExports is null)
+            return WorkspaceExportsUnavailable();
+        var result = await workspaceExports.CancelWorkspaceAsync(formId, id, ct);
+        return result.IsSuccess
+            ? Ok(ApiEnvelope.Success(HttpContext, new FeedbackCsvStatus(id, "cancelled", null)
+            {
+                AttemptCount = result.Value!.AttemptCount
+            }))
+            : Fail(result);
     }
 
     [HttpPost(WorkspaceExport + "/download-grants")]

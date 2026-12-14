@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Coglatas.Application.Common;
@@ -11,11 +12,20 @@ public sealed record AqQuestionDraft(long Revision, IReadOnlyList<AqDraftQuestio
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SurveySection>? Sections = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublicThemePreset = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqDraftBranchChange? Branch = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? CustomTheme = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? CustomTheme = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqCustomDraftTheme? InheritedTheme = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqDraftHeader? Header = null);
 public sealed record AqDraftArchivalPolicy(bool Enabled);
 public sealed record AqReplaceQuestionDraftRequest(
     long? ExpectedVersionNo, IReadOnlyList<AqFormField>? Fields, Guid? RestoreFromVersionId = null, bool Archive = false,
-    IReadOnlyList<SurveySection>? Sections = null, AqDraftAppearanceChange? Appearance = null, AqDraftBranchChange? Branch = null);
+    IReadOnlyList<SurveySection>? Sections = null, AqDraftAppearanceChange? Appearance = null, AqDraftBranchChange? Branch = null,
+    AqDraftHeaderChange? Header = null);
+public sealed record AqDraftHeaderChange([property: JsonRequired] AqDraftHeaderSelection? Selection,
+    string? ExpectedContentSha256 = null);
+public sealed record AqDraftHeaderCrop(decimal Left, decimal Top, decimal Width, decimal Height);
+public sealed record AqDraftHeaderSelection(Guid FileObjectId, Guid VersionId, bool IsDecorative, string? AlternativeText,
+    AqDraftHeaderCrop? Crop, string Placement);
+public sealed record AqDraftHeader(AqDraftHeaderSelection Selection, string ContentSha256);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqDraftAppearanceChange([property: JsonRequired] string? PublicThemePreset, AqCustomDraftTheme? CustomTheme = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -32,7 +42,18 @@ public sealed partial class AqSurveyManagementService
         var owner = await RequireDraftOwnerAsync(ownerId, forTarget, cancellationToken);
         if (!owner.IsSuccess)
             return Failure<AqQuestionDraft>(owner.ErrorDetail!);
-        return Success(ToDraft(await FindDraftAsync(ownerId, forTarget, cancellationToken)));
+        var draft = ToDraft(await FindDraftAsync(ownerId, forTarget, cancellationToken));
+        if (forTarget)
+            return Success(draft);
+
+        var form = await store.FindAsync<FormDefinition>(item => item.Id == ownerId, cancellationToken);
+        if (form?.WorkspaceId is not { } workspaceId)
+            return Success(draft);
+
+        var inherited = await ReadWorkspaceFormAppearanceLayerAsync(workspaceId, cancellationToken);
+        return inherited is null
+            ? Conflict<AqQuestionDraft>("The inherited Workspace appearance could not be read.")
+            : Success(draft with { InheritedTheme = ToDraftTheme(FormDesignSnapshot.Preview(null, inherited, null, null).Theme) });
     }
 
     public Task<Result<AqQuestionDraft>> ReplaceQuestionDraftAsync(
@@ -57,16 +78,26 @@ public sealed partial class AqSurveyManagementService
                 return Invalid<AqQuestionDraft>("Supply the expected draft revision and the ordered questions.");
             if (forTarget && request.Branch is not null)
                 return Invalid<AqQuestionDraft>("Save branching rules on the common survey draft.");
+            if (request.Branch is not null && (request.Appearance is not null || request.Header is not null))
+                return Invalid<AqQuestionDraft>("Save appearance and branching in separate draft changes.");
+            var existing = await FindDraftAsync(ownerId, forTarget, token);
+            if ((existing?.Revision ?? 0) != request.ExpectedVersionNo)
+                return DraftConflict();
 
             FormDesignPreset? selectedPreset = null;
             FormDesignTheme? customTheme = null;
             if (request.Appearance is { } appearance)
             {
-                if (!forTarget)
-                    return Invalid<AqQuestionDraft>("Select a public theme on a presentation survey draft.");
-                var target = await RequireTargetAsync(ownerId, Manage, token);
-                if (!target.IsSuccess)
-                    return Failure<AqQuestionDraft>(target.ErrorDetail!);
+                if (forTarget)
+                {
+                    var target = await RequireTargetAsync(ownerId, Manage, token);
+                    if (!target.IsSuccess)
+                        return Failure<AqQuestionDraft>(target.ErrorDetail!);
+                }
+                else if (!await store.AnyAsync<FormDefinition>(item => item.Id == ownerId && item.WorkspaceId != null, token))
+                {
+                    return Invalid<AqQuestionDraft>("Select a public theme on a Workspace or presentation survey draft.");
+                }
                 if (appearance.CustomTheme is { } custom)
                 {
                     if (appearance.PublicThemePreset != "custom" || !TryReadCustomTheme(custom, out customTheme))
@@ -90,9 +121,42 @@ public sealed partial class AqSurveyManagementService
                 fields.Add(field);
             }
 
-            var existing = await FindDraftAsync(ownerId, forTarget, token);
-            if ((existing?.Revision ?? 0) != request.ExpectedVersionNo)
-                return DraftConflict();
+            SurveyQuestionDraft.SurveyDraftHeader? header = null;
+            if (request.Header is { } headerChange)
+            {
+                if (!forTarget && !await store.AnyAsync<FormDefinition>(item => item.Id == ownerId &&
+                    item.WorkspaceId != null && item.Status != FormStatus.Archived, token))
+                    return Invalid<AqQuestionDraft>("Select a header on a Workspace survey draft.");
+                if (headerChange.Selection is { } selection)
+                {
+                    if (!TryWireEnum(selection.Placement, out FormDesignImagePlacement placement))
+                        return Invalid<AqQuestionDraft>("Select a supported header placement.");
+                    if (selection.IsDecorative ? !string.IsNullOrWhiteSpace(selection.AlternativeText)
+                        : selection.AlternativeText?.Trim().Length is not (> 0 and <= 500))
+                        return Invalid<AqQuestionDraft>("Supply alternative text only for meaningful header images.");
+                    FormDesignCrop? crop;
+                    try
+                    {
+                        crop = selection.Crop is { } bounds
+                            ? new FormDesignCrop(bounds.Left, bounds.Top, bounds.Width, bounds.Height) : null;
+                    }
+                    catch (ArgumentException)
+                    {
+                        return Invalid<AqQuestionDraft>("The header crop must stay within the image.");
+                    }
+                    var candidate = forTarget
+                        ? await ReadTargetDesignImageCandidateAsync(ownerId, selection.FileObjectId, selection.VersionId, token)
+                        : await ReadWorkspaceSurveyDesignImageCandidateAsync(ownerId, selection.FileObjectId, selection.VersionId, token);
+                    if (!candidate.IsSuccess)
+                        return Invalid<AqQuestionDraft>("Choose an available Workspace image version.");
+                    var digest = Convert.ToHexString(SHA256.HashData(candidate.Value!.Content));
+                    if (!string.Equals(digest, headerChange.ExpectedContentSha256, StringComparison.OrdinalIgnoreCase))
+                        return Invalid<AqQuestionDraft>("The Workspace image changed. Choose its current version.");
+                    var asset = new FormDesignAsset(selection.FileObjectId, digest, selection.IsDecorative,
+                        selection.AlternativeText, crop, placement);
+                    header = new SurveyQuestionDraft.SurveyDraftHeader(selection.VersionId, asset);
+                }
+            }
 
             var draft = existing ?? owner.Value!;
             var previousRevision = draft.Revision;
@@ -111,7 +175,10 @@ public sealed partial class AqSurveyManagementService
                 }
             }
             if (request.Branch is { } branch)
-                draft.ReplaceQuestionsAndBranchRules(fields, sections, branch.Rules);
+                draft.ReplaceQuestionsAndBranchRules(fields, sections, branch.Rules is { } rules
+                    ? AqDraftBranchDecimals.ToDomain(rules) : null);
+            else if (request.Header is not null)
+                draft.ReplaceQuestionsAndHeader(fields, sections, header, request.Appearance is not null, selectedPreset, customTheme);
             else if (customTheme is not null)
                 draft.ReplaceQuestionsAndCustomTheme(fields, sections, customTheme);
             else if (request.Appearance is not null)
@@ -121,7 +188,10 @@ public sealed partial class AqSurveyManagementService
             if (existing is null)
                 await AddNewQuestionDraftAsync(ownerId, forTarget, draft, token);
             if (draft.Revision != previousRevision)
+            {
                 await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token, request.Appearance);
+                await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
+            }
 
             return Success(ToDraft(draft));
         }, cancellationToken);
@@ -132,7 +202,7 @@ public sealed partial class AqSurveyManagementService
         store.WriteAsync(async token =>
         {
             if (request.ExpectedVersionNo is not >= 0 || request.Fields is not null || request.Sections is not null ||
-                request.Appearance is not null || request.Branch is not null || versionId == Guid.Empty)
+                request.Appearance is not null || request.Branch is not null || request.Header is not null || versionId == Guid.Empty)
                 return Invalid<AqQuestionDraft>("Supply a publication and the expected draft revision without editable fields.");
 
             SurveyQuestionDraft draft;
@@ -141,7 +211,9 @@ public sealed partial class AqSurveyManagementService
                 var owner = await RequireTargetAsync(ownerId, EditQuestions, token);
                 if (!owner.IsSuccess)
                     return Failure<AqQuestionDraft>(owner.ErrorDetail!);
-                var publication = await store.FindPublishedAdditionalVersionAsync(ownerId, versionId, token);
+                var current = await CurrentPublicationAsync(owner.Value.Target, token);
+                var publication = await store.FindPublishedAdditionalVersionAsync(ownerId, versionId, token,
+                    includePrepared: current?.PublicBranchGraphVersionId is not null);
                 if (publication is null)
                     return NotFound<AqQuestionDraft>();
                 if (request.ExpectedVersionNo != 0 || await FindDraftAsync(ownerId, true, token) is not null)
@@ -171,6 +243,7 @@ public sealed partial class AqSurveyManagementService
                     ["draftId"] = draft.Id,
                     ["draftRevision"] = draft.Revision
                 });
+            await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
             return Success(ToDraft(draft));
         }, cancellationToken);
 
@@ -184,7 +257,7 @@ public sealed partial class AqSurveyManagementService
             if (!archivalPolicy.Enabled)
                 return Conflict<AqQuestionDraft>("Draft archival is disabled.");
             if (request.ExpectedVersionNo is not > 0 || request.Fields is not null || request.Sections is not null ||
-                request.Appearance is not null || request.Branch is not null || request.RestoreFromVersionId is not null)
+                request.Appearance is not null || request.Branch is not null || request.Header is not null || request.RestoreFromVersionId is not null)
                 return Invalid<AqQuestionDraft>("Supply the expected revision of the draft to archive.");
 
             var draft = await FindDraftAsync(ownerId, forTarget, token);
@@ -198,6 +271,7 @@ public sealed partial class AqSurveyManagementService
                     ["draftId"] = draft.Id,
                     ["draftRevision"] = draft.Revision
                 });
+            await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
             return Success(ToDraft(null));
         }, cancellationToken);
 
@@ -235,7 +309,10 @@ public sealed partial class AqSurveyManagementService
                 if (!draft.TryUpdateQuestion(field, request.ExpectedVersionNo.Value))
                     return DraftConflict();
                 if (draft.Revision != previousRevision)
+                {
                     await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token);
+                    await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
+                }
 
                 return Success(ToDraft(draft));
             }, cancellationToken);
@@ -293,10 +370,19 @@ public sealed partial class AqSurveyManagementService
                     question.VersionNo);
             }).ToArray(), archivalPolicy.Enabled, draft.ReadSections() is { Count: > 0 } sections ? sections : null,
             draft.ReadPublicThemePreset() is { } preset ? Wire(preset) : null,
-            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(rules) : null,
-            draft.ReadCustomTheme() is { } theme ? new AqCustomDraftTheme(theme.Background.ToString(), theme.Text.ToString(),
-                theme.ActionBackground.ToString(), theme.ActionText.ToString(), Wire(theme.Mode), Wire(theme.Font),
-                Wire(theme.Radius), Wire(theme.Spacing)) : null);
+            draft.ReadBranchRules() is { } rules ? new AqDraftBranchChange(AqDraftBranchDecimals.ToWire(rules)) : null,
+            draft.ReadCustomTheme() is { } theme ? ToDraftTheme(theme) : null,
+            Header: draft.ReadHeader() is { } header ? ToDraftHeader(header) : null);
+
+    private static AqDraftHeader ToDraftHeader(SurveyQuestionDraft.SurveyDraftHeader header) =>
+        new(new AqDraftHeaderSelection(header.Asset.FileObjectId, header.VersionId, header.Asset.IsDecorative,
+            header.Asset.AlternativeText, header.Asset.Crop is { } crop
+                ? new AqDraftHeaderCrop(crop.Left, crop.Top, crop.Width, crop.Height) : null,
+            Wire(header.Asset.Placement)), header.Asset.ContentSha256);
+
+    private static AqCustomDraftTheme ToDraftTheme(FormDesignTheme theme) =>
+        new(theme.Background.ToString(), theme.Text.ToString(), theme.ActionBackground.ToString(),
+            theme.ActionText.ToString(), Wire(theme.Mode), Wire(theme.Font), Wire(theme.Radius), Wire(theme.Spacing));
 
     private static bool TryReadCustomTheme(AqCustomDraftTheme input, out FormDesignTheme? theme)
     {
@@ -318,10 +404,11 @@ public sealed partial class AqSurveyManagementService
     }
 
     private async Task<Result<(IReadOnlyList<SurveyField> Fields, SurveyQuestionDraft? Draft)>> ResolvePublicationFieldsAsync(
-        Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken)
+        Guid ownerId, bool forTarget, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken,
+        bool supportsWorkspaceBranches = false)
     {
         var draft = await FindDraftAsync(ownerId, forTarget, cancellationToken);
-        if (draft?.HasBranchRules() == true &&
+        if (!supportsWorkspaceBranches && draft?.HasBranchRules() == true &&
             (request.ExpectedDraftRevision is null || draft.Revision == request.ExpectedDraftRevision))
         {
             return Conflict<(IReadOnlyList<SurveyField>, SurveyQuestionDraft?)>(

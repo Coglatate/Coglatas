@@ -19,6 +19,9 @@ public sealed class AqManagedEventAuthorization(
 {
     public const string ManageCapability = "survey.manage";
 
+    internal Task<bool> CanManageLifecycleAsync(Guid actor, ActivityEvent activity, CancellationToken token) =>
+        events.CanManageEvent(actor, activity, token);
+
     // Advisory projection for the signed-in event creation UI. The existing
     // event command and each AQ operation still authorize independently.
     public async Task<bool> CanCreateProjectEventAsync(Guid actor, Guid workspaceId, Guid projectId,

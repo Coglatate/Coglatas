@@ -12,6 +12,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     private const int MaximumQuestions = 200;
     private const int MaximumOptions = 100;
     private const int CurrentBranchDraftVersion = 1;
+    private const int BranchAndAppearanceDraftVersion = 2;
 
     private SurveyQuestionDraft() { }
 
@@ -46,7 +47,26 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         }
 
         var draft = Create(form);
-        draft.ReplaceQuestions(SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson));
+        var fields = SurveySchemaSnapshot.ReadPart<SurveyField[]>(publication.SnapshotJson);
+        var appearance = publication.ReadWorkspaceAppearance();
+        if (publication.ReadWorkspaceBranches() is { } branches)
+        {
+            var current = draft.ReadContent();
+            var restored = current with
+            {
+                PublicThemePreset = appearance?.Preset,
+                CustomTheme = appearance?.Custom == true ? ValidateCustomTheme(appearance.Theme) : null,
+                BranchRulesV1Json = branches.WriteDraftRules()
+            };
+            draft.ReplaceQuestions(fields, null, restored, current, replaceBranchRules: true);
+            return draft;
+        }
+        if (appearance?.Custom == true)
+            draft.ReplaceQuestionsAndCustomTheme(fields, null, appearance.Theme);
+        else if (appearance?.Preset is { } preset)
+            draft.ReplaceQuestions(fields, null, preset);
+        else
+            draft.ReplaceQuestions(fields);
         return draft;
     }
 
@@ -63,7 +83,9 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     private sealed record DraftContent(SurveyDraftQuestion[] Questions, SurveySection[] Sections,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignPreset? PublicThemePreset = null,
         [property: JsonIgnore] string? BranchRulesV1Json = null,
-        [property: JsonIgnore] FormDesignTheme? CustomTheme = null);
+        [property: JsonIgnore] FormDesignTheme? CustomTheme = null,
+        [property: JsonIgnore] SurveyDraftHeader? Header = null);
+    public sealed record SurveyDraftHeader(Guid VersionId, FormDesignAsset Asset);
     // An object-valued Questions member also blocks historical question writers from dropping the proposal.
     private static readonly JsonSerializerOptions ThemeDraftStorage = new()
     {
@@ -74,10 +96,17 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
         [property: JsonRequired] ThemeDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record ThemeDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
         [property: JsonRequired] FormDesignTheme Theme);
+    private sealed record HeaderDraftEnvelope([property: JsonRequired] int HeaderDraftVersion,
+        [property: JsonRequired] HeaderDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
+    private sealed record HeaderDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
+        [property: JsonRequired] SurveyDraftHeader Header, string? RulesJson, FormDesignPreset? PublicThemePreset,
+        FormDesignTheme? CustomTheme);
     private sealed record BranchDraftEnvelope([property: JsonRequired] int BranchDraftVersion,
         [property: JsonRequired] BranchDraftQuestions Questions, [property: JsonRequired] SurveySection[] Sections);
     private sealed record BranchDraftQuestions([property: JsonRequired] SurveyDraftQuestion[] Items,
-        [property: JsonRequired] string RulesJson);
+        [property: JsonRequired] string RulesJson,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignPreset? PublicThemePreset = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormDesignTheme? CustomTheme = null);
 
     private DraftContent ReadContent()
     {
@@ -88,18 +117,33 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
         using var document = JsonDocument.Parse(QuestionsJson);
         var payload = document.RootElement;
+        if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(HeaderDraftEnvelope.HeaderDraftVersion), out _))
+        {
+            var design = payload.Deserialize<HeaderDraftEnvelope>(ThemeDraftStorage);
+            if (design is not { HeaderDraftVersion: 1, Sections: { } sections, Questions: { Items: { } questions,
+                Header: { Asset: not null } header } } || header.VersionId == Guid.Empty)
+                throw new InvalidOperationException("The saved survey draft has an unsupported header.");
+            var assets = design.Questions;
+            return new DraftContent(questions, sections, assets.PublicThemePreset, assets.RulesJson,
+                assets.CustomTheme is { } theme ? ValidateCustomTheme(theme) : null, header);
+        }
         if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(BranchDraftEnvelope.BranchDraftVersion), out _))
         {
             var branch = payload.Deserialize<BranchDraftEnvelope>();
-            if (branch is not { BranchDraftVersion: CurrentBranchDraftVersion, Sections: { } sections,
+            if (branch is not { BranchDraftVersion: CurrentBranchDraftVersion or BranchAndAppearanceDraftVersion, Sections: { } sections,
                 Questions: { Items: { } questions, RulesJson: { Length: > 0 } rules } })
                 throw new InvalidOperationException("The saved survey draft has an unsupported branch payload.");
-            return new DraftContent(questions, sections, BranchRulesV1Json: rules);
+            var selection = branch.Questions;
+            if (branch.BranchDraftVersion == CurrentBranchDraftVersion &&
+                (selection.PublicThemePreset is not null || selection.CustomTheme is not null))
+                throw new InvalidOperationException("The saved survey draft has an unsupported branch appearance.");
+            return new DraftContent(questions, sections, selection.PublicThemePreset, rules,
+                selection.CustomTheme is { } custom ? ValidateCustomTheme(custom) : null);
         }
         if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty(nameof(ThemeDraftEnvelope.ThemeDraftVersion), out _))
         {
             var design = payload.Deserialize<ThemeDraftEnvelope>(ThemeDraftStorage);
-            if (SurveyTargetId is null || design is not { ThemeDraftVersion: 1, Sections: { } sections,
+            if (design is not { ThemeDraftVersion: 1, Sections: { } sections,
                 Questions: { Items: { } questions, Theme: { } theme } })
                 throw new InvalidOperationException("The saved survey draft has an unsupported custom theme.");
             return new DraftContent(questions, sections, CustomTheme: ValidateCustomTheme(theme));
@@ -115,6 +159,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public FormDesignPreset? ReadPublicThemePreset() => ReadContent().PublicThemePreset;
 
     public FormDesignTheme? ReadCustomTheme() => ReadContent().CustomTheme;
+    public SurveyDraftHeader? ReadHeader() => ReadContent().Header;
 
     public JsonElement? ReadBranchRules() => ReadContent().BranchRulesV1Json is { } json
         ? JsonSerializer.Deserialize<JsonElement>(json)
@@ -135,8 +180,8 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public void ReplaceQuestions(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
         FormDesignPreset? publicThemePreset)
     {
-        if (SurveyTargetId is null || publicThemePreset is { } preset && !Enum.IsDefined(preset))
-            throw new ArgumentException("Only survey target drafts can select a supported public theme preset.");
+        if (publicThemePreset is { } preset && !Enum.IsDefined(preset))
+            throw new ArgumentException("Select a supported public theme preset.");
         var current = ReadContent();
         ReplaceQuestions(fields, sections, current with { PublicThemePreset = publicThemePreset, CustomTheme = null }, current);
     }
@@ -144,15 +189,26 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
     public void ReplaceQuestionsAndCustomTheme(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
         FormDesignTheme theme)
     {
-        if (SurveyTargetId is null)
-            throw new ArgumentException("Only survey target drafts can save a custom theme.");
         var current = ReadContent();
         ReplaceQuestions(fields, sections, current with { PublicThemePreset = null, CustomTheme = ValidateCustomTheme(theme) }, current);
     }
 
     private static FormDesignTheme ValidateCustomTheme(FormDesignTheme theme) =>
-        FormDesignSnapshot.Publish(null, null, null, new FormDesignLayer(theme.Background, theme.Text,
-            theme.ActionBackground, theme.ActionText, theme.Mode, theme.Font, theme.Radius, theme.Spacing)).Theme;
+        FormDesignSnapshot.Publish(null, null, null, theme.AsLayer()).Theme;
+
+    public void ReplaceQuestionsAndHeader(IReadOnlyList<SurveyField?> fields, IReadOnlyList<SurveySection>? sections,
+        SurveyDraftHeader? header, bool replaceTheme = false, FormDesignPreset? preset = null, FormDesignTheme? theme = null)
+    {
+        if ((FormDefinitionId is null && SurveyTargetId is null) || header?.VersionId == Guid.Empty)
+            throw new ArgumentException("A survey draft header requires an owning survey and an exact image version.");
+        var current = ReadContent();
+        if (preset is { } selected && !Enum.IsDefined(selected))
+            throw new ArgumentException("Select a supported public theme preset.");
+        var proposed = replaceTheme
+            ? current with { PublicThemePreset = preset, CustomTheme = theme is null ? null : ValidateCustomTheme(theme) }
+            : current;
+        ReplaceQuestions(fields, sections, proposed with { Header = header }, current);
+    }
 
     public void ReplaceQuestionsAndBranchRules(IReadOnlyList<SurveyField?> fields,
         IReadOnlyList<SurveySection>? sections, JsonElement? rules)
@@ -202,6 +258,7 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
             branchRules = ValidateDraftRules(branchRules, updated);
         if (Revision > 0 && updated.SequenceEqual(previous) && sections.SequenceEqual(current.Sections) &&
             proposed.PublicThemePreset == current.PublicThemePreset && proposed.CustomTheme == current.CustomTheme &&
+            proposed.Header == current.Header &&
             branchRules == current.BranchRulesV1Json)
             return;
 
@@ -266,11 +323,20 @@ public sealed class SurveyQuestionDraft : Entity, ITenantEntity
 
     private void WriteContent(DraftContent content)
     {
+        if (content.Header is { } header)
+        {
+            QuestionsJson = JsonSerializer.Serialize(new HeaderDraftEnvelope(1,
+                new HeaderDraftQuestions(content.Questions, header, content.BranchRulesV1Json,
+                    content.PublicThemePreset, content.CustomTheme), content.Sections));
+            return;
+        }
         // The object-valued Questions member makes earlier readers fail closed on branch drafts.
         if (content.BranchRulesV1Json is { } rules)
         {
-            QuestionsJson = JsonSerializer.Serialize(new BranchDraftEnvelope(CurrentBranchDraftVersion,
-                new BranchDraftQuestions(content.Questions, rules), content.Sections));
+            var version = content.PublicThemePreset is null && content.CustomTheme is null
+                ? CurrentBranchDraftVersion : BranchAndAppearanceDraftVersion;
+            QuestionsJson = JsonSerializer.Serialize(new BranchDraftEnvelope(version,
+                new BranchDraftQuestions(content.Questions, rules, content.PublicThemePreset, content.CustomTheme), content.Sections));
             return;
         }
         if (content.CustomTheme is { } theme)

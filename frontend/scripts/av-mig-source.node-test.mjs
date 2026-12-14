@@ -233,11 +233,11 @@ test('source inventory denies lexical and symlink escapes for data-driven source
   try {
     SourceInventory.root = root;
     const outsideFile = resolve(outside, 'external.ts'),
-      alias = resolve(root, 'alias.ts'),
+      alias = resolve(root, 'alias'),
       route = { component: 'ExampleComponent', path: '/example', stateOwners: ['ExampleComponent'] };
     writeFileSync(outsideFile, 'export class ExampleComponent {}');
-    symlinkSync(outsideFile, alias);
-    for (const ownerPath of ['../other/external.ts', 'alias.ts']) {
+    symlinkSync(outside, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    for (const ownerPath of ['../other/external.ts', 'alias/external.ts']) {
       assert.throws(
         () => SourceInventory.verifyScreen(route, { ownerPath }, { owners: new Map(), sources: new Map() }),
         /Invalid file path/u,
@@ -245,7 +245,7 @@ test('source inventory denies lexical and symlink escapes for data-driven source
     }
     const inventory = { routes: [], stateOwners: [] },
       target = { routes: [] };
-    for (const routeDefinition of ['../other/external.ts', 'alias.ts']) {
+    for (const routeDefinition of ['../other/external.ts', 'alias/external.ts']) {
       const freeze = { routes: [], routeDefinition };
       assert.throws(() => SourceInventory.verify([inventory, freeze, target]), /Invalid file path/u);
     }

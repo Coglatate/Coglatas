@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -20,7 +21,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
     internal sealed record RowSql(string Sql, IReadOnlyList<(string Name, object Value, string Type)> Parameters);
     internal sealed record Seed(Guid Tenant, Dictionary<string, object> Entities, RowSql? Insert = null);
 
-    public static async Task<Seed> SeedAsync(string database, Guid tenant, string? insertTarget = null, bool historicalForms = false)
+    public static async Task<Seed> SeedAsync(string database, Guid tenant, string? insertTarget = null,
+        bool historicalForms = false, bool mainSurveyBaseline = false)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var types = db.Model.GetEntityTypes().Where(type => type.GetTableName() is not null
@@ -91,6 +93,16 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             "SELECT to_regclass('public.survey_feedback_export_artifact_reservations') IS NOT NULL");
         var hasStoredGrants = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
             "SELECT to_regclass('public.survey_feedback_export_stored_grants') IS NOT NULL");
+        var hasExportPublicationVersionRef = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'survey_feedback_export_requests'
+                  AND column_name = 'PublicationVersionRef')
+            """);
+        var hasWorkspaceContentLocalization = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'form_versions'
+                  AND column_name = 'WorkspaceLocalizedContentSnapshotJson')
+            """);
         var survey = historicalForms ? null : CreateSurveySourceRows(byTable, tenant, hasQuestionDrafts,
             hasArtifactReservations, hasStoredGrants);
         if (survey is not null)
@@ -134,7 +146,9 @@ internal static partial class SecurityArchitectureRlsRowFixtures
 
                 try
                 {
-                    await InsertAsync(database, InsertCommand(type, rows[type], historicalForms));
+                    await InsertAsync(database, InsertCommand(type, rows[type], historicalForms, mainSurveyBaseline: mainSurveyBaseline,
+                        hasWorkspaceContentLocalization: hasWorkspaceContentLocalization,
+                        hasExportPublicationVersionRef: hasExportPublicationVersionRef));
                     saved.Add(type);
                     if (survey is not null && rows[type] is PublishedSurveySchema)
                         await PublishSurveyTargetAsync(database, survey);
@@ -161,18 +175,141 @@ internal static partial class SecurityArchitectureRlsRowFixtures
             var version = FormVersion.Publish(definition, 1,
                 [new SurveyField("feedback", "Synthetic feedback", SurveyFieldType.Text, true, [])], now);
             var publication = WorkspaceSurveyPublication.Publish(workspace, definition, version);
+            var hasWorkspaceSubmissionReview = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'workspace_survey_publications'
+                      AND column_name = 'RequiresConfirmation')
+                """);
             foreach (var row in new AuditableEntity[] { definition, version, version.Fields.Single(), publication })
             {
                 row.CreatedAt = now;
-                await InsertAsync(database, InsertCommand(db.Model.FindEntityType(row.GetType())!, row, historicalForms));
+                await InsertAsync(database, InsertCommand(db.Model.FindEntityType(row.GetType())!, row, historicalForms,
+                    mainSurveyBaseline: mainSurveyBaseline, hasWorkspaceSubmissionReview: hasWorkspaceSubmissionReview,
+                    hasWorkspaceContentLocalization: hasWorkspaceContentLocalization));
             }
             byTable["workspace_survey_publications"] = publication;
+            if (mainSurveyBaseline)
+            {
+                await SeedWorkspaceSurveyHistoryAsync(database, db.Model, workspace, publication, version, actor.Id, now,
+                    hasExportPublicationVersionRef);
+                await SeedCommonBranchHistoryAsync(database, db.Model, (Project)byTable["projects"], actor.Id, now);
+            }
+            if (await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+                "SELECT to_regclass('public.survey_published_headers') IS NOT NULL"))
+                await SeedPublishedHeadersAsync(database, db.Model, byTable, survey.PublishedTarget, publication, workspace, actor, now);
         }
 
         var insert = target is null
             ? await SeedSqlAdaptersAsync(database, byTable, tenant, insertTarget)
-            : InsertCommand(target, rows[target], historicalForms);
+            : InsertCommand(target, rows[target], historicalForms, hasWorkspaceContentLocalization: hasWorkspaceContentLocalization,
+                hasExportPublicationVersionRef: hasExportPublicationVersionRef);
         return new Seed(tenant, byTable, insert);
+    }
+
+    private static async Task SeedWorkspaceSurveyHistoryAsync(string database, IModel model, Workspace workspace,
+        WorkspaceSurveyPublication publication, FormVersion version, Guid actor, DateTimeOffset now,
+        bool hasExportPublicationVersionRef)
+    {
+        var submission = FormSubmission.SubmitWorkspaceSurvey(publication, version,
+            new Dictionary<string, JsonElement> { ["feedback"] = JsonSerializer.SerializeToElement("Synthetic Workspace answer") }, now);
+        var receipt = SubmissionIdempotency.Record(submission, SurveyDigest(publication.TenantId, "workspace-key"),
+            SurveyDigest(publication.TenantId, "workspace-intent"), JsonSerializer.Serialize(new { submissionId = submission.Id }));
+        var code = SurveyPublicCode.ForWorkspaceSurvey(publication, SurveyDigest(publication.TenantId, "workspace-code"), "synthetic-reprint");
+        var export = SurveyFeedbackExportRequest.PrepareWorkspaceSurvey(Guid.NewGuid(), publication, version, actor, "aggregate",
+            "[\"responseCount\"]", SurveyDigest(publication.TenantId, "workspace-export"), "synthetic-workspace-export", now.AddMinutes(5));
+        foreach (var row in new AuditableEntity[] { submission, submission.Values.Single(), receipt, code, export })
+        {
+            row.CreatedAt = now;
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row, historicalForms: false,
+                hasExportPublicationVersionRef: hasExportPublicationVersionRef));
+        }
+
+        var template = SurveyTemplate.Create(publication.TenantId, SurveyTemplateScope.Workspace, workspace.Id);
+        var templateVersion = template.Publish(template.Revision, version, "Synthetic Workspace template", now);
+        var appearance = SurveyWorkspaceAppearance.Create(workspace);
+        appearance.Replace("""{"actionBackground":"#143C75"}""");
+        foreach (var row in new Entity[] { template, templateVersion, appearance })
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row, historicalForms: false));
+    }
+
+    private static async Task SeedCommonBranchHistoryAsync(string database, IModel model, Project project,
+        Guid actor, DateTimeOffset now)
+    {
+        var definition = FormDefinition.Create(project.TenantId, actor, null, null, project.Id, FormPurpose.Survey,
+            "Synthetic reviewed Event common questions");
+        var fields = new[]
+        {
+            new SurveyField("continue", "Continue?", SurveyFieldType.Boolean, true, []),
+            new SurveyField("details", "Details", SurveyFieldType.Text, false, [])
+        };
+        var draft = SurveyQuestionDraft.Create(definition);
+        using var rules = JsonDocument.Parse("""
+            [{"fieldKey":"continue","transitions":[
+                {"condition":{"kind":"comparison","fieldKey":"continue","comparison":"equal","operand":false},
+                 "destination":{"kind":"complete"}}
+            ]}]
+            """);
+        draft.ReplaceQuestionsAndBranchRules(fields, null, rules.RootElement);
+        var version = FormVersion.Publish(definition, 1, fields, now);
+        var snapshot = SurveyBranchReviewSnapshot.Freeze(definition, draft, now);
+        var graph = SurveyCommonBranchGraphVersion.Bind(version, snapshot, now);
+        Entity[] rows = [definition, version, .. version.Fields, draft, snapshot, graph];
+        foreach (var row in rows)
+        {
+            if (row is AuditableEntity audit)
+                audit.CreatedAt = now;
+            await InsertAsync(database, InsertCommand(model.FindEntityType(row.GetType())!, row,
+                historicalForms: false, mainSurveyBaseline: true));
+        }
+    }
+
+    private static async Task SeedPublishedHeadersAsync(string database, IModel model, Dictionary<string, object> byTable,
+        SurveyTarget target, WorkspaceSurveyPublication publication, Workspace workspace, User actor, DateTimeOffset now)
+    {
+        var hasEventHeader = await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'survey_published_headers'
+                  AND column_name = 'SurveyTargetId')
+            """);
+        var source = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAA3NCSVQICAjb4U/gAAAAAXNSR0IArs4c6QAAAAxJREFUCJljaGpqAgADEAGHdPDmYAAAAABJRU5ErkJggg==");
+        var representation = Convert.FromBase64String("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+        var sourceDigest = Convert.ToHexStringLower(SHA256.HashData(source));
+        var file = new FileObject
+        {
+            TenantId = workspace.TenantId, WorkspaceId = workspace.Id, UploadedByUserId = actor.Id,
+            OriginalFileName = "synthetic-header.png", ContentType = "image/png", SizeBytes = source.Length,
+            HashSha256 = sourceDigest,
+            StorageKey = $"synthetic-rls-header/{workspace.Id:N}", Classification = DataClassification.Internal,
+            CreatedAt = now
+        };
+        var attachment = new Attachment
+        {
+            TenantId = workspace.TenantId, FileObjectId = file.Id, WorkspaceId = workspace.Id,
+            OwnerType = AttachmentOwnerType.Workspace, OwnerId = workspace.Id, OwnerUserId = actor.Id,
+            UploadedByUserId = actor.Id, FileName = file.OriginalFileName, StoredFileName = file.OriginalFileName,
+            FilePath = file.StorageKey, ContentType = file.ContentType, Extension = ".png", SizeBytes = file.SizeBytes,
+            StorageProvider = "synthetic", StorageKey = file.StorageKey, ScanStatus = FileScanStatus.Clean, CreatedAt = now
+        };
+        await InsertAsync(database, InsertCommand(model.FindEntityType(typeof(FileObject))!, file, historicalForms: false));
+        await InsertAsync(database, InsertCommand(model.FindEntityType(typeof(Attachment))!, attachment, historicalForms: false));
+
+        var asset = new FormDesignAsset(file.Id, sourceDigest, false, "Synthetic header");
+        // The file ledger trigger creates the initial version with the FileObject identity.
+        var workspaceHeader = SurveyPublishedHeader.Approve(publication, workspace, asset, file.Id,
+            file.SharingVersion, DataClassification.Internal, representation, actor.Id, now);
+        workspaceHeader.CreatedAt = now;
+        var headerType = model.FindEntityType(typeof(SurveyPublishedHeader))!;
+        await InsertAsync(database, InsertCommand(headerType, workspaceHeader, historicalForms: false, workspaceOnlyHeader: !hasEventHeader));
+        byTable["survey_published_headers"] = workspaceHeader;
+        if (hasEventHeader)
+        {
+            var schema = (PublishedSurveySchema)byTable["published_survey_schemas"];
+            var eventHeader = SurveyPublishedHeader.Approve(target, schema, workspace, asset, file.Id,
+                file.SharingVersion, DataClassification.Internal, representation, actor.Id, now);
+            eventHeader.CreatedAt = now;
+            await InsertAsync(database, InsertCommand(headerType, eventHeader, historicalForms: false));
+        }
     }
 
     private static object Create(IEntityType type) => type.ClrType == typeof(OutboxEvent)
@@ -243,12 +380,30 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         await command.ExecuteNonQueryAsync();
     }
 
-    private static RowSql InsertCommand(IEntityType type, object row, bool historicalForms)
+    private static RowSql InsertCommand(IEntityType type, object row, bool historicalForms,
+        bool workspaceOnlyHeader = false, bool mainSurveyBaseline = false, bool hasWorkspaceSubmissionReview = true,
+        bool hasWorkspaceContentLocalization = true, bool hasExportPublicationVersionRef = true)
     {
         var table = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
         var isSurveySource = SurveySourceTypes.Contains(type.ClrType);
         var properties = type.GetProperties().Where(property => property.GetComputedColumnSql() is null
             && !(isSurveySource && property.IsShadowProperty() && property.TryGetDefaultValue(out _))
+            && !(workspaceOnlyHeader && property.Name is
+                nameof(SurveyPublishedHeader.SurveyTargetId) or nameof(SurveyPublishedHeader.PublishedSurveySchemaId))
+            && !(!hasWorkspaceSubmissionReview && row is WorkspaceSurveyPublication &&
+                property.Name == nameof(WorkspaceSurveyPublication.RequiresConfirmation))
+            && !((mainSurveyBaseline || !hasWorkspaceContentLocalization) && (row, property.Name) is
+                (FormDefinition, nameof(FormDefinition.WorkspaceContentSettingsJson)) or
+                (FormVersion, nameof(FormVersion.WorkspaceLocalizedContentSnapshotJson)))
+            && !(mainSurveyBaseline && (row, property.Name) is
+                (FormDefinition, nameof(FormDefinition.WorkspaceConfirmationMessage)) or
+                (FormVersion, nameof(FormVersion.WorkspaceConfirmationMessage) or nameof(FormVersion.WorkspaceAppearanceSnapshotJson)
+                    or nameof(FormVersion.WorkspaceBranchSnapshotJson)) or
+                (PublishedSurveySchema, nameof(PublishedSurveySchema.PublicBranchGraphVersionId)) or
+                (WorkspaceSurveyPublication, nameof(WorkspaceSurveyPublication.ReceptionOpensAtUtc)
+                    or nameof(WorkspaceSurveyPublication.ReceptionClosesAtUtc)))
+            && !(!hasExportPublicationVersionRef && row is SurveyFeedbackExportRequest &&
+                property.Name == nameof(SurveyFeedbackExportRequest.PublicationVersionRef))
             && !(historicalForms && (row, property.Name) is
                 (FormResponse, nameof(FormResponse.MaskRespondent)) or
                 (User, nameof(User.SessionGeneration)) or

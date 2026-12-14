@@ -7,16 +7,24 @@ using Coglatas.Domain.Entities;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqBranchReviewCompositionBinding(long TargetVersionNo, Guid PublicationId,
-    Guid CommonVersionId, Guid SupplementalVersionId);
+    Guid CommonVersionId, Guid SupplementalVersionId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsPublicBranch = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AqBranchReviewCandidateVersions(Guid CommonVersionId, Guid SupplementalVersionId);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AqPreviewBranchReviewCompositionRequest(AqBranchReviewCompositionBinding? Binding,
-    Guid SnapshotId, string? SnapshotDigest, IReadOnlyList<AqPublicAnswerInput?>? Answers, Guid? GraphVersionId = null);
+    Guid SnapshotId, string? SnapshotDigest, IReadOnlyList<AqPublicAnswerInput?>? Answers, Guid? GraphVersionId = null,
+    AqBranchReviewCandidateVersions? CandidateVersions = null);
 
 public sealed record AqBranchReviewCompositionPreview(AqBranchReviewCompositionBinding Binding,
     Guid SnapshotId, string SnapshotDigest, string CandidateSchemaDigest, IReadOnlyList<string> ReachedFields,
     string? Error, string? FieldKey,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GraphVersionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GraphVersionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BranchSnapshot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AqFormField>? Fields = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqBranchReviewCandidateVersions? CandidateVersions = null);
 
 public sealed partial class AqSurveyManagementService
 {
@@ -39,14 +47,19 @@ public sealed partial class AqSurveyManagementService
             if (request.Binding is not { TargetVersionNo: > 0 } expected || expected.PublicationId == Guid.Empty ||
                 expected.CommonVersionId == Guid.Empty || expected.SupplementalVersionId == Guid.Empty ||
                 !IsBranchReviewDigest(request.SnapshotDigest) || request.GraphVersionId == Guid.Empty ||
-                (request.SnapshotId == Guid.Empty) == (request.GraphVersionId is null))
+                (request.SnapshotId == Guid.Empty) == (request.GraphVersionId is null) ||
+                (request.CandidateVersions is not null && request.GraphVersionId is null))
                 return Invalid<AqBranchReviewCompositionPreview>("Supply the target binding and select exactly one frozen or bound graph.");
             var digest = request.SnapshotDigest!;
 
             var binding = CompositionBinding(target, publication);
-            if (binding != expected)
+            if (!MatchesCompositionBinding(binding, expected))
                 return Failure<AqBranchReviewCompositionPreview>(
                     new("RowVersionConflict", "Reload the current target binding before previewing."));
+            var versions = await ReadBranchReviewVersionsAsync(target, binding, request.CandidateVersions, token);
+            if (!versions.IsSuccess)
+                return Failure<AqBranchReviewCompositionPreview>(versions.ErrorDetail!);
+            var (common, supplemental, previousCommon, previousSupplemental) = versions.Value!;
             var parsed = ReadBranchPreviewAnswers(request.Answers);
             if (!parsed.IsSuccess)
                 return Failure<AqBranchReviewCompositionPreview>(parsed.ErrorDetail!);
@@ -54,7 +67,7 @@ public sealed partial class AqSurveyManagementService
             if (request.GraphVersionId is { } graphVersionId)
             {
                 var graph = await store.FindAsync<SurveyCommonBranchGraphVersion>(row => row.Id == graphVersionId &&
-                    row.FormDefinitionId == target.FormDefinitionId && row.CommonVersionId == binding.CommonVersionId, token);
+                    row.FormDefinitionId == target.FormDefinitionId && row.CommonVersionId == common.Id, token);
                 if (graph is null)
                     return NotFound<AqBranchReviewCompositionPreview>();
                 if (!string.Equals(graph.SnapshotDigest, digest, StringComparison.Ordinal))
@@ -67,22 +80,26 @@ public sealed partial class AqSurveyManagementService
             if (!string.Equals(frozen.Digest, digest, StringComparison.Ordinal))
                 return Conflict<AqBranchReviewCompositionPreview>("The frozen review digest did not match.");
 
-            var common = await store.FindCommonVersionAsync(target.FormDefinitionId, binding.CommonVersionId, token);
-            var supplemental = await store.FindPublishedAdditionalVersionAsync(target.Id, binding.SupplementalVersionId, token);
-            if (common is null || supplemental is null)
-                return Conflict<AqBranchReviewCompositionPreview>("The target's pinned versions could not be read.");
-
             try
             {
-                var composition = frozen.VerifyComposition(target, publication, common, supplemental);
+                var composition = frozen.VerifyComposition(target, publication, common, supplemental, allowPublicBranch: true,
+                    previousCommon, previousSupplemental);
+                JsonElement? branchSnapshot = request.GraphVersionId is null ? null :
+                    AqDraftBranchDecimals.ToWire(JsonSerializer.Deserialize<JsonElement>(composition.Branch.Json));
+                var fields = request.GraphVersionId is null ? null :
+                    PublishedSurveySchema.ReadFields(common.SnapshotJson, supplemental.SnapshotJson).Select(field =>
+                        new AqFormField(field.FieldKey, field.Label, Wire(field.Type), field.Required, field.Options,
+                            field.Constraints)).ToArray();
                 var answers = parsed.Value!;
                 if (answers.Count == 0)
                     return Success(new AqBranchReviewCompositionPreview(binding, frozen.Id, digest, composition.Digest, [],
-                        request.Answers is null ? null : Wire(SurveyBranchAnswerError.Empty), null, request.GraphVersionId));
+                        request.Answers is null ? null : Wire(SurveyBranchAnswerError.Empty), null, request.GraphVersionId,
+                        branchSnapshot, fields, request.CandidateVersions));
 
                 var preview = composition.Branch.ValidateAnswers(answers);
                 return Success(new AqBranchReviewCompositionPreview(binding, frozen.Id, digest, composition.Digest,
-                    preview.ReachedFields, preview.Error is { } error ? Wire(error) : null, preview.FieldKey, request.GraphVersionId));
+                    preview.ReachedFields, preview.Error is { } error ? Wire(error) : null, preview.FieldKey, request.GraphVersionId,
+                    branchSnapshot, fields, request.CandidateVersions));
             }
             catch (ArgumentException exception)
             {
@@ -105,12 +122,46 @@ public sealed partial class AqSurveyManagementService
         if (!form.IsSuccess)
             return Failure<(SurveyTarget, PublishedSurveySchema)>(form.ErrorDetail!);
         var publication = await CurrentPublicationAsync(target, token);
-        if (publication is null || publication.BranchSnapshotJson is not null ||
+        if (publication is null ||
+            (publication.BranchSnapshotJson is null) != (publication.PublicBranchGraphVersionId is null) ||
             publication.FormDefinitionId != target.FormDefinitionId || publication.TenantId != target.TenantId)
-            return Conflict<(SurveyTarget, PublishedSurveySchema)>("The target has no current linear publication.");
+            return Conflict<(SurveyTarget, PublishedSurveySchema)>("The target has no current reviewable publication.");
         return Success((target, publication));
     }
 
     private static AqBranchReviewCompositionBinding CompositionBinding(SurveyTarget target, PublishedSurveySchema publication) =>
-        new(target.VersionNo, publication.Id, publication.FormVersionId, publication.TargetQuestionSetVersionId);
+        new(target.VersionNo, publication.Id, publication.FormVersionId, publication.TargetQuestionSetVersionId,
+            publication.PublicBranchGraphVersionId is null ? null : true);
+
+    private static bool MatchesCompositionBinding(AqBranchReviewCompositionBinding actual, AqBranchReviewCompositionBinding expected) =>
+        actual with { IsPublicBranch = null } == expected with { IsPublicBranch = null };
+
+    private sealed record BranchReviewVersions(FormVersion Common, TargetQuestionSetVersion Supplemental,
+        FormVersion PreviousCommon, TargetQuestionSetVersion PreviousSupplemental);
+
+    private async Task<Result<BranchReviewVersions>> ReadBranchReviewVersionsAsync(SurveyTarget target,
+        AqBranchReviewCompositionBinding binding, AqBranchReviewCandidateVersions? selection, CancellationToken token)
+    {
+        if (selection is not null && (binding.IsPublicBranch != true ||
+            selection.CommonVersionId == Guid.Empty || selection.SupplementalVersionId == Guid.Empty))
+            return Invalid<BranchReviewVersions>("Select the immutable replacement components for a public branched publication.");
+
+        var previousCommon = await store.FindCommonVersionAsync(target.FormDefinitionId, binding.CommonVersionId, token);
+        var previousSupplemental = await store.FindPublishedAdditionalVersionAsync(target.Id, binding.SupplementalVersionId, token);
+        if (previousCommon is null || previousSupplemental is null)
+            return Conflict<BranchReviewVersions>("The target's pinned versions could not be read.");
+
+        var common = selection is not null && selection.CommonVersionId != previousCommon.Id
+            ? await store.FindCommonVersionAsync(target.FormDefinitionId, selection.CommonVersionId, token)
+            : previousCommon;
+        var supplemental = selection is not null && selection.SupplementalVersionId != previousSupplemental.Id
+            ? await store.FindPublishedAdditionalVersionAsync(target.Id, selection.SupplementalVersionId, token, includePrepared: true)
+            : previousSupplemental;
+        if (common is null || supplemental is null)
+            return NotFound<BranchReviewVersions>();
+        if (common.Number < previousCommon.Number || supplemental.Number < previousSupplemental.Number)
+            return Conflict<BranchReviewVersions>("Replacement components must keep or advance the currently published versions.");
+
+        return Success(new BranchReviewVersions(common, supplemental, previousCommon, previousSupplemental));
+    }
 }

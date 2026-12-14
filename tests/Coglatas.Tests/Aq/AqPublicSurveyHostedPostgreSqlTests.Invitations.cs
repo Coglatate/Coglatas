@@ -154,6 +154,61 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.Equal(host.Recipient.Id, grant.RecipientUserId);
             Assert.NotNull(grant.RecipientAcceptedAtUtc);
             Assert.False(await db.Set<PresentationParticipant>().AnyAsync(row => row.UserId == host.Recipient.Id));
+
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            var historyRoute = eventRoute + "/management-history";
+            using (var managerHistory = await GetDataAsync(host.Client, historyRoute))
+                Assert.DoesNotContain(managerHistory.RootElement.GetProperty("data").GetProperty("items").EnumerateArray(),
+                    row => row.GetProperty("kind").GetString()!.StartsWith("feedback-access-", StringComparison.Ordinal));
+            await AssertInvitationDeniedAsync(recipient, historyRoute);
+
+            var historyGrant = new CapabilityGrant
+            {
+                TenantId = host.Tenant.Id, SubjectUserId = host.Actor.Id, GrantedByUserId = host.Actor.Id,
+                CapabilityKey = "feedback.invite.approve", ScopeId = project.WorkspaceId, ScopeType = CapabilityScopeType.Workspace,
+                GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+            };
+            db.Add(historyGrant);
+            await db.SaveChangesAsync();
+            var lifecycle = eventRoute + "/lifecycle";
+            using (var reviewed = await GetDataAsync(host.Client, lifecycle))
+            using (var archived = await PatchAsync(host.Client, lifecycle, new
+            {
+                state = "archived",
+                expectedRevision = reviewed.RootElement.GetProperty("data").GetProperty("revision").GetString()
+            }))
+                Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+
+            using (var history = await GetDataAsync(host.Client, historyRoute))
+            {
+                var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                    .Where(row => row.GetProperty("kind").GetString()!.StartsWith("feedback-access-", StringComparison.Ordinal))
+                    .ToArray();
+                Assert.Equal(new[] { "feedback-access-accepted", "feedback-access-approved", "feedback-access-invited", "feedback-access-revoked" },
+                    entries.Select(row => row.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
+                Assert.All(entries, row =>
+                {
+                    Assert.Equal(survey.PresentationId, row.GetProperty("targetRef").GetGuid());
+                    Assert.False(row.TryGetProperty("actorRef", out var actor) && actor.ValueKind != JsonValueKind.Null);
+                    Assert.DoesNotContain(invitationId.ToString("D"), row.GetRawText(), StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(host.Recipient.Id.ToString("D"), row.GetRawText(), StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain("Synthetic withdrawal", row.GetRawText(), StringComparison.Ordinal);
+                });
+            }
+
+            using var firstPage = await GetDataAsync(host.Client, historyRoute + "?pageSize=1");
+            var cursor = firstPage.RootElement.GetProperty("data").GetProperty("nextCursor").GetString()!;
+            historyGrant.RevokedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            using (var afterRevocation = await GetDataAsync(host.Client, historyRoute))
+            {
+                var kinds = afterRevocation.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                    .Select(row => row.GetProperty("kind").GetString()!).ToArray();
+                Assert.Contains("archived", kinds);
+                Assert.DoesNotContain(kinds, kind => kind.StartsWith("feedback-access-", StringComparison.Ordinal));
+            }
+            using var stalePage = await host.Client.GetAsync(historyRoute + "?cursor=" + Uri.EscapeDataString(cursor));
+            Assert.Equal(HttpStatusCode.BadRequest, stalePage.StatusCode);
         });
 
     [PostgreSqlFact]

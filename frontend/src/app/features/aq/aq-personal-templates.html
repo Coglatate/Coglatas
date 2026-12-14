@@ -1,0 +1,170 @@
+<section class="template-manager" aria-labelledby="personal-templates-title" [attr.lang]="i18n.localeTag()">
+  @let copy = text();
+  @let workspace = workspaceId();
+  @let phase = visiblePhase();
+  @let scope = libraryScope();
+  <a class="back" routerLink="/aq/forms"><svg lucideArrowLeft aria-hidden="true"></svg>{{ copy.back }}</a>
+  <header class="page-header">
+    <h1 id="personal-templates-title" #pageHeading tabindex="-1">{{ scope === 'personal' ? copy.heading : copy.scopeHeading[scope] }}</h1>
+    @if (phase === 'ready') {
+      <div class="actions">
+        <a class="coglatas-button coglatas-button--secondary"
+           [routerLink]="['/workspaces', workspace, 'survey-forms', 'new']" fragment="templates">{{ copy.library }}</a>
+        @if (canManage()) {
+          <button class="coglatas-button coglatas-button--primary" type="button" [disabled]="saving() || morePending()"
+                  (click)="prepare(null, newTemplate)" #newTemplate><svg lucidePlus aria-hidden="true"></svg>
+            {{ scope === 'personal' ? copy.new : copy.newScoped }}
+          </button>
+        }
+      </div>
+    }
+  </header>
+
+  @if (workspace && phase !== 'denied') {
+    <div class="actions scope-switch" role="group" [attr.aria-label]="copy.scope">
+      @for (kind of libraryScopes; track kind) {
+        <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving()"
+                [attr.aria-pressed]="scope === kind" (click)="chooseScope(kind)">{{ copy.scopes[kind] }}</button>
+      }
+    </div>
+  }
+
+  @if (phase !== 'denied' && notice(); as result) {
+    <p class="notice" [class.notice--error]="result !== 'published' && result !== 'retired'" [attr.role]="result === 'published' || result === 'retired' ? 'status' : 'alert'">{{ copy[result] }}</p>
+  }
+  @switch (phase) {
+    @case ('loading') { <div class="notice"><p role="status">{{ copy.loading }}</p></div> }
+    @case ('denied') { <div class="notice"><p role="alert">{{ copy.denied }}</p></div> }
+    @case ('error') {
+      <div class="notice notice--error">
+        <p role="alert">{{ copy.loadError }}</p>
+        <button class="coglatas-button coglatas-button--secondary" type="button" (click)="load()">{{ copy.retry }}</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (!canManage()) { <p>{{ copy.readOnly }}</p> }
+      @if (retirement(); as template) {
+        <section class="panel review retirement" aria-labelledby="retire-template-title">
+          <h2 id="retire-template-title" #reviewHeading tabindex="-1">{{ copy.retire }} · {{ template.title }}</h2>
+          <p>{{ copy.revision }} {{ template.revision }}</p>
+          <p>{{ copy.retireHint }}</p>
+          <div class="actions">
+            <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="saving()"
+                    (click)="cancel()">{{ copy.cancel }}</button>
+            <button type="button" class="coglatas-button coglatas-button--danger" [disabled]="saving()"
+                    (click)="retire()">{{ copy.confirmRetire }}</button>
+          </div>
+        </section>
+      }
+
+      @if (draft(); as edit) {
+        <section class="panel review" aria-labelledby="publish-template-title" [attr.aria-busy]="saving()">
+          <h2 id="publish-template-title" #reviewHeading tabindex="-1">{{ edit.template ? copy.updateHeading : copy.newHeading }}</h2>
+          @if (edit.template; as existing) {
+            <p>{{ existing.title }} · {{ copy.revision }} {{ existing.revision }}</p>
+          }
+          <div class="publish-grid">
+            <div class="publish-source">
+              <form class="actions source-search" (submit)="applySourceSearch($event)">
+                <label>{{ copy.sourceSearch }}
+                  <input type="search" #sourceInput maxlength="100" [value]="sourceSearch()" [disabled]="saving()"
+                         (input)="sourceSearch.set(sourceInput.value)">
+                </label>
+                <button type="submit" class="coglatas-button coglatas-button--secondary" [disabled]="saving()">{{ copy.search }}</button>
+              </form>
+
+              @if (sourceLoading()) { <p role="status">{{ copy.loading }}</p> }
+              @if (sourceFailed()) {
+                <p role="alert">{{ copy.sourceError }}</p>
+                <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="saving()"
+                        (click)="loadSources(sourcePage()?.nextCursor)">{{ copy.retry }}</button>
+              }
+              @if (sourcePage(); as sources) {
+                @if (sources.items.length) {
+                  <div class="actions">
+                    <label>{{ copy.source }}
+                      <select #sourceChoice [value]="sourceForm()?.id ?? ''" [disabled]="sourceLoading() || saving()" (change)="selectSource(sourceChoice.value)">
+                        <option value="">{{ copy.choose }}</option>
+                        @for (source of sources.items; track source.id) {
+                          <option [value]="source.id">{{ source.title }}</option>
+                        }
+                      </select>
+                    </label>
+                    @if (sources.nextCursor; as cursor) {
+                      <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="sourceLoading() || saving()"
+                              (click)="loadSources(cursor)">{{ copy.more }}</button>
+                    }
+                  </div>
+                } @else {
+                  <p>{{ copy.none }}</p>
+                }
+              }
+              @if (sourceForm(); as source) {
+                <app-aq-survey-copy-picker [workspaceId]="workspace!" [sourceId]="source.id" [labels]="copy"
+                                           [disabled]="saving()" (reviewed)="reviewed.set($event)" />
+              }
+            </div>
+            <form class="review publish-details" (submit)="publish($event)">
+              <label>{{ copy.title }}
+                <input #titleInput maxlength="200" required [value]="title()" [disabled]="saving()" (input)="title.set(titleInput.value)">
+              </label>
+              <div class="actions">
+                <button type="button" class="coglatas-button coglatas-button--secondary" [disabled]="saving()"
+                        (click)="cancel()">{{ copy.cancel }}</button>
+                <button type="submit" class="coglatas-button coglatas-button--primary" [disabled]="saving() || !reviewed() || !title().trim()">
+                  {{ edit.template ? copy.update : copy.publish }}
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      }
+
+      @if (saving()) { <p role="status">{{ copy.saving }}</p> }
+      @if (page(); as templates) {
+        @if (templates.items.length) {
+          <ul class="templates">
+            @for (template of templates.items; track template.id) {
+              <li class="panel template">
+                <div class="template-row">
+                  <div class="template-title">
+                    <svg lucideLibraryBig aria-hidden="true"></svg>
+                    <div>
+                      <h2>{{ template.title }}</h2>
+                      <p>{{ copy.revision }} {{ template.revision }}</p>
+                    </div>
+                  </div>
+                  <div class="actions template-actions">
+                    <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
+                            [attr.aria-label]="copy.history + ' · ' + template.title" [attr.aria-expanded]="historyId() === template.id"
+                            [attr.aria-controls]="'template-history-' + template.id"
+                            (click)="toggleHistory(template)">{{ copy.history }}</button>
+                    @if (canManage()) {
+                      <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
+                              [attr.aria-label]="copy.update + ' · ' + template.title" (click)="prepare(template, updateTemplate)" #updateTemplate>{{ copy.update }}</button>
+                      <button class="coglatas-button retire-action" type="button" [disabled]="saving() || morePending()"
+                              [attr.aria-label]="copy.retire + ' · ' + template.title" (click)="reviewRetirement(template, retireTemplate)" #retireTemplate>{{ copy.retire }}</button>
+                    }
+                  </div>
+                </div>
+                <div [id]="'template-history-' + template.id" [hidden]="historyId() !== template.id">
+                  @if (historyId() === template.id) {
+                    <app-aq-personal-template-history [templateId]="template.id" [currentVersionId]="template.versionId" [labels]="copy" />
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="notice">{{ scope === 'personal' ? copy.empty : copy.sharedEmpty }}</p>
+        }
+        @if (morePending()) { <p role="status">{{ copy.loading }}</p> }
+        @if (moreFailed()) { <p role="alert">{{ copy.loadError }}</p> }
+        @if (templates.nextCursor; as cursor) {
+          <button class="coglatas-button coglatas-button--secondary" type="button" [disabled]="saving() || morePending()"
+                  (click)="load(cursor)">{{ moreFailed() ? copy.retry : copy.more }}</button>
+        }
+      }
+    }
+  }
+</section>

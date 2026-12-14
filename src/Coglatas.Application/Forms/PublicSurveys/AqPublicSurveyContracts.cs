@@ -63,12 +63,18 @@ public sealed record AqPublicForm(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConfirmation = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DescriptionMarkdown = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicTheme? Theme = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicAttempt? Attempt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicAttempt? Attempt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BranchSnapshot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqPublicHeaderImage? HeaderImage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyLocalizedContent? ContentLocalization = null);
+
+public sealed record AqPublicHeaderImage(Guid Id, bool IsDecorative, string AlternativeText, string Placement);
 
 public sealed record AqPublicTheme(string Background, string Text, string ActionBackground,
     string ActionText, string Font, string Radius, string Spacing);
 
-public sealed record AqPublicReceipt(string RequestId);
+public sealed record AqPublicReceipt(string RequestId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null);
 
 public sealed record AqPublicCommandResult(string? ErrorCode, AqPublicReceipt? Receipt = null, string? Reason = null)
 {
@@ -87,7 +93,8 @@ public sealed record AqPublicSurveyTarget(
     IReadOnlyList<FormFieldDefinition> Fields,
     bool AccountEligible,
     bool ParentCanReceive = true,
-    PublishedSurveyComponentSnapshots? Components = null, Guid EntryGenerationId = default);
+    PublishedSurveyComponentSnapshots? Components = null, Guid EntryGenerationId = default,
+    Guid WorkspaceId = default, AqPublicHeaderImage? HeaderImage = null);
 
 public sealed record AqPublicWritePlan(
     string IntentDigest,
@@ -99,11 +106,13 @@ public sealed record AqPublicWritePlan(
 
 public sealed record AqPublicWriteDecision(AqPublicCommandResult Result, AqPublicWritePlan? Plan = null);
 
-public sealed record AqWorkspacePublicSurvey(WorkspaceSurveyPublication Publication, FormDefinition Definition, FormVersion Version);
+public sealed record AqWorkspacePublicSurvey(WorkspaceSurveyPublication Publication, FormDefinition Definition, FormVersion Version,
+    AqPublicHeaderImage? HeaderImage = null);
 
 public interface IAqWorkspacePublicSurveyStore
 {
     Task<AqWorkspacePublicSurvey?> ReadWorkspaceSurveyAsync(string codeDigest, CancellationToken cancellationToken);
+    Task<byte[]?> ReadWorkspaceSurveyHeaderAsync(string codeDigest, Guid headerId, CancellationToken cancellationToken);
 
     Task<AqPublicCommandResult> SubmitWorkspaceSurveyAsync(string codeDigest, string entryKeyDigest,
         Func<AqWorkspacePublicSurvey, SubmissionIdempotency?, AqPublicWriteDecision> decide,
@@ -112,6 +121,9 @@ public interface IAqWorkspacePublicSurveyStore
 
 public interface IAqPublicSurveyStore
 {
+    Task<byte[]?> ReadEventSurveyHeaderAsync(string codeDigest, Guid headerId, AqPublicSession? session,
+        CancellationToken cancellationToken) => Task.FromResult<byte[]?>(null);
+
     Task<AqPublicProgram?> ReadProgramAsync(string codeDigest, string? cursor, int pageSize, CancellationToken cancellationToken,
         AqProgramFilters? filters = null);
 

@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AQ_DESIGN_IMAGE_NORMALIZER, AqDesignImagePicker } from './aq-design-image-picker';
 import { boundedAqDesignImageHeader } from './aq-design-image-header';
+import { aqDesignImageHash } from './aq-draft-header';
 
 const normalizeImage = vi.fn<(file: File) => Promise<string>>();
 
@@ -21,15 +22,20 @@ const version = (versionId: string, versionNumber: number) => ({
   versionId, versionNumber, fileName: '[redacted:file]', contentType: mime, sizeBytes: source.size, createdAt: '2026-12-06T00:12:00Z',
 });
 
-function render() {
+function render(workspace = false) {
   TestBed.configureTestingModule({ providers: [
     provideHttpClient(), provideHttpClientTesting(),
     { provide: AQ_DESIGN_IMAGE_NORMALIZER, useValue: normalizeImage },
     { provide: I18nService, useValue: { locale: signal('en'), localeTag: () => 'en-US' } },
   ] });
   const fixture = TestBed.createComponent(AqDesignImagePicker);
-  fixture.componentRef.setInput('projectId', 'project');
-  fixture.componentRef.setInput('targetId', 'target');
+  if (workspace) {
+    fixture.componentRef.setInput('workspaceId', 'workspace');
+    fixture.componentRef.setInput('formId', 'survey');
+  } else {
+    fixture.componentRef.setInput('projectId', 'project');
+    fixture.componentRef.setInput('targetId', 'target');
+  }
   fixture.detectChanges();
   const http = TestBed.inject(HttpTestingController);
   const root = fixture.nativeElement as HTMLElement;
@@ -76,6 +82,91 @@ function render() {
 }
 
 beforeEach(() => { normalizeImage.mockReset(); });
+
+it('selects an authorized Workspace version with its exact digest, crop and alternative text', async () => {
+  normalizeImage.mockResolvedValue(normalized);
+  const { fixture, http, root, select, toggle } = render(true);
+  const selected = vi.fn();
+  fixture.componentInstance.headerSelected.subscribe(selected);
+  toggle(true);
+  const listing = http.expectOne(request => request.url === '/api/files');
+  expect(listing.request.params.get('workspaceId')).toBe('workspace');
+  listing.flush({ items: [file], page: 1, pageSize: 20, totalCount: 1 });
+  fixture.detectChanges();
+  select(0, 'file');
+  http.expectOne('/api/files/file/activity').flush({ fileObjectId: 'file', items: [{ version: version('older', 1) }] });
+  fixture.detectChanges();
+  select(1, 'older');
+  http.expectOne('/api/v1/core/forms/survey/design-image-candidates/file/versions/older').flush(source);
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(root.querySelector('img')?.getAttribute('src')).toBe(normalized);
+  });
+  const apply = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Use this image in the draft')!;
+  expect(apply.disabled).toBe(true);
+  const top = root.querySelector<HTMLInputElement>('input[type=number]')!;
+  top.value = '20';
+  top.dispatchEvent(new Event('input'));
+  const description = root.querySelector<HTMLInputElement>('input[type=text]')!;
+  description.value = 'Workspace crest';
+  description.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+  apply.click();
+  expect(document.activeElement).toBe(root.querySelector('summary'));
+  expect(selected).toHaveBeenCalledExactlyOnceWith({
+    contentSha256: await aqDesignImageHash(await source.arrayBuffer()),
+    selection: { fileObjectId: 'file', versionId: 'older', isDecorative: false, alternativeText: 'Workspace crest',
+      crop: { left: 0, top: .2, width: 1, height: .8 }, placement: 'center' },
+  });
+  http.verify();
+});
+
+it('uploads a bounded image to Workspace Files and still requires a successful protected version read', async () => {
+  const { fixture, http, root, select, toggle } = render(true);
+  const selected = vi.fn();
+  fixture.componentInstance.headerSelected.subscribe(selected);
+  toggle(true);
+  http.expectOne(request => request.url === '/api/files' && request.method === 'GET')
+    .flush({ items: [], page: 1, pageSize: 20, totalCount: 0 });
+  fixture.detectChanges();
+  const input = root.querySelector<HTMLInputElement>('input[type=file]')!;
+  const upload = (candidate: File) => {
+    Object.defineProperty(input, 'files', { configurable: true, value: [candidate] });
+    input.dispatchEvent(new Event('change'));
+  };
+  upload(new File(['invalid PNG'], 'invalid.png', { type: mime }));
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Choose a valid PNG or JPEG');
+  });
+  http.expectNone(request => request.method === 'POST');
+
+  const selectedFile = new File([source], 'header.png', { type: mime });
+  upload(selectedFile);
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Uploading to Workspace Files');
+  });
+  const post = await vi.waitFor(() => http.expectOne({ method: 'POST', url: '/api/files' }));
+  const data: FormData = post.request.body;
+  expect(data.get('OwnerType')).toBe('Workspace');
+  expect(data.get('OwnerId')).toBe('workspace');
+  expect(data.get('File')).toMatchObject({ name: 'header.png', size: source.size, type: mime });
+  post.flush({ fileObjectId: 'uploaded', ownerId: 'workspace', originalFileName: '[redacted:file]',
+    contentType: mime, fileSize: source.size, createdAt: file.createdAt });
+  http.expectOne('/api/files/uploaded/activity').flush({ fileObjectId: 'uploaded', items: [{ version: version('initial', 1) }] });
+  fixture.detectChanges();
+  expect(root.textContent).toContain('Image uploaded to Files');
+  expect(root.querySelector('img')).toBeNull();
+  select(1, 'initial');
+  http.expectOne('/api/v1/core/forms/survey/design-image-candidates/uploaded/versions/initial')
+    .flush(new Blob(), { status: 404, statusText: 'Not Found' });
+  fixture.detectChanges();
+  expect(root.textContent).toContain('The image could not be loaded for review.');
+  expect(normalizeImage).not.toHaveBeenCalled();
+  expect(selected).not.toHaveBeenCalled();
+  http.verify();
+});
 
 it('normalizes the selected exact version and clears the preview on a concealed denial', async () => {
   normalizeImage.mockResolvedValue(normalized);

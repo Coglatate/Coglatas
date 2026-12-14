@@ -82,6 +82,8 @@ public sealed class PublishedSurveySchemaConfiguration : IEntityTypeConfiguratio
             table.HasCheckConstraint("CK_published_survey_schemas_digest", "\"SchemaDigest\" ~ '^[0-9a-f]{64}$'");
             table.HasCheckConstraint("CK_published_survey_schemas_branch_bytes",
                 """ "BranchSnapshotJson" IS NULL OR octet_length("BranchSnapshotJson") BETWEEN 1 AND 65536 """);
+            table.HasCheckConstraint("CK_published_survey_schema_public_branch_snapshot",
+                """ "PublicBranchGraphVersionId" IS NULL OR "BranchSnapshotJson" IS NOT NULL """);
             table.HasCheckConstraint("CK_published_survey_schemas_appearance_bytes",
                 """ "AppearanceSnapshotJson" IS NULL OR octet_length("AppearanceSnapshotJson") BETWEEN 1 AND 8192 """);
         });
@@ -96,7 +98,15 @@ public sealed class PublishedSurveySchemaConfiguration : IEntityTypeConfiguratio
         builder.HasAlternateKey(schema => new { schema.Id, schema.TenantId, schema.SurveyTargetId });
         builder.HasAlternateKey(schema => new { schema.Id, schema.TenantId, schema.SurveyTargetId, schema.FormDefinitionId, schema.FormVersionId });
         builder.HasIndex(schema => new { schema.SurveyTargetId, schema.TenantId, schema.FormVersionId, schema.TargetQuestionSetVersionId }).IsUnique()
+            .HasFilter("\"PublicBranchGraphVersionId\" IS NULL")
             .HasDatabaseName("IX_published_survey_schema_version_pair");
+        builder.Property(schema => schema.PublicBranchGraphVersionId).Metadata
+            .SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Throw);
+        builder.HasOne<SurveyCommonBranchGraphVersion>().WithMany()
+            .HasForeignKey(schema => new { schema.PublicBranchGraphVersionId, schema.TenantId, schema.FormDefinitionId, CommonVersionId = schema.FormVersionId })
+            .HasPrincipalKey(graph => new { graph.Id, graph.TenantId, graph.FormDefinitionId, graph.CommonVersionId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_published_survey_schema_public_branch_graph");
         builder.HasIndex(schema => new { schema.SurveyTargetId, schema.TenantId, schema.VersionRef }).IsUnique();
 
         builder.HasOne<SurveyTarget>().WithMany()
