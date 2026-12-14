@@ -1,6 +1,6 @@
 # Shared registration: own-survey authoring P0
 
-Status: **PARTIAL IMPLEMENTATION / DRAFT / NO MERGE / RELEASE_NO_GO**.
+Status: **PARTIAL IMPLEMENTATION / INTEGRATED FOR QUALIFICATION / MAIN HOLD / RELEASE_NO_GO**.
 
 Ordinary students must be able to register from one shared link and create,
 edit, publish and share their own Survey without Workspace administration.
@@ -16,7 +16,7 @@ revocation through the existing Tenant capability management path.
 ## Important boundary
 
 The new capability is intentionally not consumed by Forms yet. Do not expose
-it as a working feature in the Web UI or merge/deploy this candidate before
+it as a working feature in the Web UI or merge to Main/deploy this candidate before
 the owner-constrained Forms authorization work is complete and qualified.
 Do not map the key to `survey.manage`, `survey.questions.edit`,
 `feedback.read.managed`, `feedback.export.aggregate`, Workspace
@@ -46,3 +46,18 @@ management, or general scope management.
 
 The enrollment tests in this slice cover the dedicated grant and existing
 roles. Source changes only; no local SDK/browser/database execution is claimed.
+
+
+## Combined migration qualification follow-up
+
+#3153 landed after the #3154 Main synchronization. The live snapshot includes
+the opt-in boolean, but the previous combined target designer predates it.
+Append a model-only checkpoint after both chains, with the exact current
+snapshot as its target; no previous migration is edited. The index migration
+round-trip now seeds the pre-policy shared-link relation using its actual
+historical columns rather than the current EF mapping. A separate populated
+native migration case checks default-off on upgrade, refusal to downgrade an
+enabled policy, preservation after refusal and successful disabled rollback/
+reapply. The Forms authorization, UI exposure and owner-isolation gates remain
+open; this change does not consume the capability or enable the policy.
+Hosted qualification is required for this exact candidate.

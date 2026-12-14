@@ -494,7 +494,7 @@ public sealed class InviteAcceptancePostgreSqlTests
         {
             await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeMigration);
             var graph = await SeedInviteAsync(database);
-            var link = await SeedSharedLinkAsync(database, graph, new string('d', 64), 4);
+            var link = await SeedHistoricalSharedLinkAsync(database, graph, new string('d', 64), 4);
 
             Task<List<(string Relation, string Name, string Definition, string Index)>> ForeignKeysAsync() =>
                 PostgreSqlMigrationTestDatabase.QueryAsync(database, """
@@ -540,8 +540,78 @@ public sealed class InviteAcceptancePostgreSqlTests
                 .SingleAsync(row => row.Id == link.Id);
             Assert.Equal(4, persisted.RegistrationLimit);
             Assert.Equal(graph.Workspace.Id, persisted.WorkspaceId);
+            Assert.False(persisted.EnableOwnSurveyAuthoring);
             Assert.False(verify.Database.HasPendingModelChanges());
         });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationOwnSurveyPolicyUpgradeDefaultsOffAndRefusesEnabledDowngrade()
+    {
+        const string beforePolicy = "20261214145000_CanonicalizeSharedRegistrationCapacityCheck";
+        const string afterPolicy = "20261214153000_AddSharedRegistrationOwnSurveyAuthoring";
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforePolicy);
+            var graph = await SeedInviteAsync(database);
+            var link = await SeedHistoricalSharedLinkAsync(database, graph, new string('e', 64), 4);
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, afterPolicy);
+            Task<bool> ReadPolicyAsync() => PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+                SELECT "EnableOwnSurveyAuthoring" FROM shared_registration_links WHERE "Id" = @id
+                """, ("id", link.Id));
+            Task SetPolicyAsync(bool enabled) => PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+                UPDATE shared_registration_links SET "EnableOwnSurveyAuthoring" = @enabled WHERE "Id" = @id
+                """, ("enabled", enabled), ("id", link.Id));
+
+            Assert.False(await ReadPolicyAsync());
+            await SetPolicyAsync(true);
+            var rejected = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforePolicy));
+            Assert.Equal("P0001", rejected.SqlState);
+            Assert.True(await ReadPolicyAsync());
+
+            await SetPolicyAsync(false);
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforePolicy);
+            Assert.False(await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database, """
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'shared_registration_links'
+                      AND column_name = 'EnableOwnSurveyAuthoring')
+                """));
+            Assert.Equal(1L, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
+                SELECT count(*) FROM shared_registration_links WHERE "Id" = @id
+                """, ("id", link.Id)));
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var persisted = await verify.SharedRegistrationLinks.AsNoTracking()
+                .SingleAsync(row => row.Id == link.Id);
+            Assert.False(persisted.EnableOwnSurveyAuthoring);
+            Assert.Equal(4, persisted.RegistrationLimit);
+            Assert.Equal(graph.Workspace.Id, persisted.WorkspaceId);
+            Assert.Empty(await verify.Database.GetPendingMigrationsAsync());
+            Assert.False(verify.Database.HasPendingModelChanges());
+        });
+    }
+
+    private static async Task<SharedRegistrationLink> SeedHistoricalSharedLinkAsync(string database,
+        InviteGraph graph, string token, int limit)
+    {
+        // The live EF model contains the later authoring column. Seed the actual
+        // historical schema explicitly so the upgrade test cannot assume it exists.
+        var hash = new SharedRegistrationCredentials(new Sha256TokenHasher()).HashForLookup(token)!;
+        var link = SharedRegistrationLink.Create(graph.Tenant.Id, graph.Workspace.Id, graph.Inviter.Id,
+            hash, limit, 7, Now)!;
+        await PostgreSqlMigrationTestDatabase.ExecuteAsync(database, """
+            INSERT INTO shared_registration_links
+                ("Id", "TenantId", "WorkspaceId", "IssuedByUserId", "TokenHash",
+                 "RegistrationLimit", "RegistrationCount", "IssuedAtUtc", "ExpiresAtUtc", "VersionNo", "CreatedAt")
+            VALUES (@id, @tenant, @workspace, @issuer, @hash, @limit, 0, @issued, @expires, 1, @created)
+            """, ("id", link.Id), ("tenant", link.TenantId), ("workspace", link.WorkspaceId),
+            ("issuer", link.IssuedByUserId), ("hash", hash), ("limit", limit),
+            ("issued", link.IssuedAtUtc), ("expires", link.ExpiresAtUtc), ("created", Now));
+        return link;
     }
 
     private static async Task<SharedRegistrationLink> SeedSharedLinkAsync(string database, InviteGraph graph,
