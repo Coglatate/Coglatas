@@ -535,6 +535,12 @@ describe('AqPublicSurvey', () => {
     try {
       const root = fixture.nativeElement as HTMLElement;
       const select = root.querySelector<HTMLSelectElement>('app-aq-public-language select')!;
+      i18n.setLocale('en');
+      fixture.detectChanges();
+      expect(select.value).toBe('en');
+      i18n.setLocale('ja');
+      fixture.detectChanges();
+      expect(select.value).toBe('ja');
       const answer = root.querySelector('textarea')!;
       answer.value = 'Draft answer';
       answer.dispatchEvent(new Event('input'));

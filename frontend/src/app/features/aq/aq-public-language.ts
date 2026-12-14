@@ -8,9 +8,9 @@ import { AQ_PUBLIC_COPY } from './aq-public-copy';
     <label>
       {{ labels[i18n.locale()].language }}
       <span class="language-select">
-        <select [value]="i18n.locale()" (change)="choose($any($event.target).value)">
+        <select (change)="choose($any($event.target).value)">
           @for (locale of i18n.localeOptions; track locale.value) {
-            <option [value]="locale.value" [attr.lang]="locale.languageTag">{{ locale.nativeName }}</option>
+            <option [value]="locale.value" [selected]="locale.value === i18n.locale()" [attr.lang]="locale.languageTag">{{ locale.nativeName }}</option>
           }
         </select>
       </span>
