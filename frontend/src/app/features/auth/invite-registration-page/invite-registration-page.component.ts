@@ -4,6 +4,8 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { take } from 'rxjs';
 
 import { InviteRegistrationFacade } from '../invite-registration.facade';
+import { SharedRegistrationPageComponent } from '../shared-registration/shared-registration-page.component';
+import { hasSharedRegistrationEntry } from '../shared-registration/shared-registration-entry';
 import { InviteRegistrationFormSubmit, InviteRegistrationViewModel } from '../invite-registration.types';
 import { InviteRegistrationFormComponent } from '../invite-registration-form/invite-registration-form.component';
 import { InviteTokenStatePanelComponent } from '../invite-token-state-panel/invite-token-state-panel.component';
@@ -12,12 +14,13 @@ import { InviteTokenStatePanelComponent } from '../invite-token-state-panel/invi
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-invite-registration-page',
   standalone: true,
-  imports: [InviteRegistrationFormComponent, InviteTokenStatePanelComponent],
+  imports: [InviteRegistrationFormComponent, InviteTokenStatePanelComponent, SharedRegistrationPageComponent],
   templateUrl: './invite-registration-page.component.html',
   styleUrl: './invite-registration-page.component.scss',
 })
 export class InviteRegistrationPageComponent {
   readonly i18n = inject(I18nService);
+  readonly sharedRegistration = hasSharedRegistrationEntry();
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly facade = inject(InviteRegistrationFacade);
@@ -28,6 +31,7 @@ export class InviteRegistrationPageComponent {
   readonly canShowForm = computed(() => ['valid', 'registrationFailure'].includes(this.state().status));
 
   constructor() {
+    if (this.sharedRegistration) return;
     this.removeTokenFromUrl();
     this.facade
       .validateToken(this.inviteToken)

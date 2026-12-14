@@ -1,0 +1,86 @@
+@if (scopeReady()) {
+  <section class="shared-links" data-testid="shared-registration-links">
+    @if (status() === 'closed') {
+      <button type="button" (click)="load()" data-testid="shared-registration-open">{{ i18n.translate('sharedRegistration.manage') }}</button>
+    } @else {
+      <header>
+        <h2>{{ i18n.translate('sharedRegistration.manage') }}</h2>
+        <p>{{ i18n.translate('sharedRegistration.manageDescription') }}</p>
+      </header>
+      @if (status() === 'loading' || status() === 'mutating') {
+        <p role="status">{{ i18n.translate('sharedRegistration.working') }}</p>
+      } @else if (status() === 'unavailable') {
+        <p role="alert">{{ i18n.translate('sharedRegistration.refreshRequired') }}</p>
+        <button type="button" (click)="load()">{{ i18n.translate('sharedRegistration.refresh') }}</button>
+      } @else if (status() === 'issued') {
+        <p role="status">{{ i18n.translate('sharedRegistration.keepLink') }}</p>
+        <label>
+          {{ i18n.translate('sharedRegistration.link') }}
+          <input type="text" readonly [value]="shareUrl() ?? ''" data-testid="shared-registration-url" />
+        </label>
+        <div class="actions">
+          <button type="button" (click)="copy()">{{ i18n.translate(copied() ? 'sharedRegistration.copied' : 'sharedRegistration.copy') }}</button>
+          <button type="button" (click)="dismissShare()">{{ i18n.translate('sharedRegistration.dismiss') }}</button>
+        </div>
+      } @else {
+        @if (revokeTarget()) {
+          <p role="alert">{{ i18n.translate('sharedRegistration.confirmRevoke') }}</p>
+          <div class="actions">
+            <button type="button" (click)="revoke()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
+            <button type="button" (click)="cancelEdit()">{{ i18n.translate('sharedRegistration.cancel') }}</button>
+          </div>
+        } @else {
+          <form (ngSubmit)="editTarget() ? saveSettings() : issue()">
+            <h3>{{ i18n.translate(editTarget() ? 'sharedRegistration.edit' : 'sharedRegistration.issue') }}</h3>
+            <label>
+              {{ i18n.translate('sharedRegistration.limit') }}
+              <input name="limit" type="number" min="1" max="500" step="1" required [ngModel]="limit()"
+                (ngModelChange)="limit.set($event)" />
+            </label>
+            <label>
+              {{ i18n.translate('sharedRegistration.days') }}
+              <input name="days" type="number" min="1" max="30" step="1" required [ngModel]="days()"
+                (ngModelChange)="days.set($event)" />
+            </label>
+            <div class="actions">
+              <button type="submit" [disabled]="!settingsValid() || (editTarget() !== null && (limit() ?? 0) < (editTarget()?.registrationCount ?? 0))"
+                data-testid="shared-registration-save">{{ i18n.translate(editTarget() ? 'sharedRegistration.save' : 'sharedRegistration.issue') }}</button>
+              @if (editTarget()) {
+                <button type="button" (click)="cancelEdit()">{{ i18n.translate('sharedRegistration.cancel') }}</button>
+              }
+            </div>
+          </form>
+        }
+        <div class="actions">
+          <h3>{{ i18n.translate('sharedRegistration.issuedLinks') }}</h3>
+          <button type="button" (click)="load(page())" [disabled]="!!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.refresh') }}</button>
+        </div>
+        @if (rows().length === 0) {
+          <p>{{ i18n.translate('sharedRegistration.empty') }}</p>
+        }
+        <ul class="link-list">
+          @for (row of rows(); track row.linkId) {
+            <li>
+              <strong>{{ i18n.translate('sharedRegistration.count', { used: row.registrationCount, limit: row.registrationLimit }) }}</strong>
+              <span>{{ i18n.translate('sharedRegistration.expiry', { date: i18n.formatDateTime(row.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</span>
+              @if (row.revokedAtUtc) {
+                <span>{{ i18n.translate('sharedRegistration.revoked') }}</span>
+              } @else if (!isOpen(row)) {
+                <span>{{ i18n.translate('sharedRegistration.expired') }}</span>
+              }
+              <div class="actions">
+                <button type="button" (click)="beginEdit(row)" [disabled]="!isOpen(row) || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.edit') }}</button>
+                <button type="button" (click)="beginRevoke(row)" [disabled]="!!row.revokedAtUtc || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
+              </div>
+            </li>
+          }
+        </ul>
+        <div class="actions">
+          <button type="button" (click)="load(page() - 1)" [disabled]="page() <= 1 || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.previous') }}</button>
+          <span>{{ page() }}</span>
+          <button type="button" (click)="load(page() + 1)" [disabled]="!hasMore() || page() >= 10000 || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.next') }}</button>
+        </div>
+      }
+    }
+  </section>
+}

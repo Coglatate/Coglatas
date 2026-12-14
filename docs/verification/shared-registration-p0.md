@@ -1,6 +1,6 @@
 # Shared registration P0
 
-Status: **ROUTED HTTP CANDIDATE / RELEASE_NO_GO**.
+Status: **ROUTED WEB CANDIDATE / RELEASE_NO_GO**.
 
 Owner direction on 2026-12-14 prioritizes registering several new users from
 one link and configuring that link. OIDC, external verified identity providers
@@ -59,3 +59,24 @@ and revocation. Hosted execution is required before accepting these outcomes.
 #3077's observed CS1061 is repaired by #3109, with fresh CI pending. The existing
 invite per-source rate limit remains 10/minute; school NAT burst behavior needs
 separate P0 acceptance. No OIDC or external identity provider is required.
+
+
+## Web presentation candidate
+
+The existing /app/register/invite route supports a separate canonical
+#shared=<token> fragment. Startup scrubs it before initial routing and the
+shared form takes the credential from one-shot memory. Existing query-based
+single-recipient registration behavior remains unchanged. The new form sends
+the credential, name, email and password only in the JSON body, uses the
+existing CSRF/cookie session boundary without automatic mutation replay, and
+rehydrates the current authenticated user from the server before navigation.
+
+Workspace Members exposes an explicit shared-registration management panel
+when existing member-management presentation is available. It independently
+loads the server-authorized link list and supports issuing, copying, editing
+and revoking links with exact versions. The issued URL is creation-only and
+cleared on dismissal or actor/workspace replacement. The pinned historical
+Angular routes remain unchanged; the two components are embedded surfaces.
+English/Japanese labels and focused parsing/fragment cases were added.
+No QR rendering is included yet. Native browser acceptance and hosted checks
+remain required.
