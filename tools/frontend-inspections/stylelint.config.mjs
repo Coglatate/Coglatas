@@ -1,3 +1,9 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { nonSourceGlobs } from './scope.mjs';
+
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+
 export default {
   extends: ['stylelint-config-standard-scss'],
   customSyntax: 'postcss-scss',
@@ -6,20 +12,6 @@ export default {
   reportInvalidScopeDisables: true,
   reportNeedlessDisables: true,
   reportUnscopedDisables: true,
-  ignoreFiles: [
-    '**/node_modules/**',
-    '**/bin/**',
-    '**/obj/**',
-    '**/dist/**',
-    '**/.angular/**',
-    '**/coverage/**',
-    '**/TestResults/**',
-    '**/test-results/**',
-    '**/playwright-report/**',
-    '**/.playwright/**',
-    '**/.qodana/**',
-    '**/storybook-static/**',
-    'src/Coglatas.Web/wwwroot/**',
-    'coglatas-frontend/**'
-  ]
+  // Stylelint resolves ignoreFiles relative to the config, not the lint cwd.
+  ignoreFiles: nonSourceGlobs.map((pattern) => resolve(repoRoot, pattern))
 };

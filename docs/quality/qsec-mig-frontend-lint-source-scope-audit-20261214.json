@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "status": "NON_SOURCE_SCOPE_DEFECT_IDENTIFIED_AND_CORRECTED_HOSTED_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "11d21941386e37f0365418b15b586f8505d864be",
+  "sourceTreeSha": "9965cd1a1e5c62aa4cdfedcc00a85cf891d49f5c",
+  "reviewedMainSha": "d7a6f4fe83de9d4585b1456d17a5ea93c365dd11",
+  "observedCurrentMainSha": "5bb1e3de7508701e2bba0d4baf9e919f59e010a6",
+  "mainReconciliation": "PENDING; Main advanced by one trust-boundary-script-only commit during audit. No Main integration in this scoped change.",
+  "reason": "Stylelint 17.16.0 absolutizePaths resolves ignoreFiles against configDir (tools/frontend-inspections), so repository-root paths were ineffective; ESLint already excluded the legacy scaffold.",
+  "upstreamControl": {
+    "version": "17.16.0",
+    "files": [
+      "https://github.com/stylelint/stylelint/blob/17.16.0/lib/augmentConfig.mjs",
+      "https://github.com/stylelint/stylelint/blob/17.16.0/lib/isPathIgnored.mjs",
+      "https://github.com/stylelint/stylelint/blob/17.16.0/lib/standalone.mjs"
+    ]
+  },
+  "repositoryScopePolicy": [
+    "AGENTS.md",
+    "docs/frontend/platform-policy.md",
+    "Dockerfile",
+    "docs/quality/static-analysis-strategy.md"
+  ],
+  "candidate": {
+    "runId": 49238365140,
+    "artifactId": 16728710421,
+    "archiveSha256": "a9424ca1f79bac3c9cebea9747a6b7ef02d14739888980bb86f9ce8be6a7a557",
+    "eslintFiles": 886,
+    "eslintFindings": 97621,
+    "stylelintFiles": 113,
+    "stylelintFindings": 3026,
+    "legacyFiles": 5,
+    "legacyFindings": 20,
+    "activeStylelintFiles": 108,
+    "activeStylelintFindings": 3006,
+    "absoluteOverCeilingRules": 128
+  },
+  "mainControl": {
+    "runId": 49238365180,
+    "artifactId": 16728546641,
+    "archiveSha256": "b6d2de7cf8a327750d010be5a8c5a3b945b0b11ba12b530dc40bcbb10386a037",
+    "stylelintFindings": 3475,
+    "legacyFindings": 20,
+    "activeStylelintFindings": 3455
+  },
+  "archiveDigestsRecomputed": true,
+  "nativePathsAndWarningsRecounted": true,
+  "legacyStyles": [
+    {
+      "path": "coglatas-frontend/src/styles.scss",
+      "findings": 0
+    },
+    {
+      "path": "coglatas-frontend/src/app/app.scss",
+      "findings": 1
+    },
+    {
+      "path": "coglatas-frontend/src/stories/button.css",
+      "findings": 16
+    },
+    {
+      "path": "coglatas-frontend/src/stories/header.css",
+      "findings": 3
+    },
+    {
+      "path": "coglatas-frontend/src/stories/page.css",
+      "findings": 0
+    }
+  ],
+  "legacyRuleCounts": {
+    "rule-empty-line-before": 5,
+    "selector-class-pattern": 5,
+    "length-zero-no-unit": 3,
+    "color-function-alias-notation": 2,
+    "color-function-notation": 2,
+    "alpha-value-notation": 2,
+    "no-empty-source": 1
+  },
+  "scopeCorrection": {
+    "sharedRepositoryRelativeExclusions": [
+      "**/node_modules/**",
+      "**/bin/**",
+      "**/obj/**",
+      "**/dist/**",
+      "**/.angular/**",
+      "**/coverage/**",
+      "**/TestResults/**",
+      "**/test-results/**",
+      "**/playwright-report/**",
+      "**/.playwright/**",
+      "**/.qodana/**",
+      "**/storybook-static/**",
+      "src/Coglatas.Web/wwwroot/**",
+      "coglatas-frontend/**",
+      "artifacts/**",
+      ".tmp/**"
+    ],
+    "stylelintConfigRootAnchoring": true,
+    "stylelintDiscoveryPruning": true,
+    "firstPartyTestsAndOperationalScriptsRetained": true,
+    "existingEslintExactPathExceptionsPreserved": true,
+    "newExclusionsBasedOnObservedProductFindings": false,
+    "baselineChanged": false,
+    "baselineHistoricalScope": "NOT_EVALUATED; historical baseline may include legacy findings, so unchanged numeric ceilings do not prove equal per-rule active-source headroom.",
+    "projectedStylelintFindings": 3006,
+    "projectedStylelintOverCeilingRules": 2,
+    "projectionNotHostedResult": true
+  },
+  "validation": "Hosted actual scope regression and complete lint replay pending. Compare retained source file sets and native rule counts against the archived control before further qualification.",
+  "constraints": {
+    "releaseAdmission": "RELEASE_NO_GO",
+    "mainWrite": false,
+    "requiredChecksChanged": false,
+    "thresholdsChanged": false,
+    "pythonProductCoverageTarget": false,
+    "retiredAnalyzerExecution": false
+  }
+}

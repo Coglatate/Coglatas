@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ESLint } from 'eslint';
 import sarifFormatter from '@microsoft/eslint-formatter-sarif';
 import stylelint from 'stylelint';
+import { nonSourceGlobs } from './scope.mjs';
 
 const toolRoot = fileURLToPath(new URL('./', import.meta.url));
 const repoRoot = path.resolve(toolRoot, '../..');
@@ -167,6 +168,8 @@ const eslintFindingCount = eslintFindingRules.length + eslintFatalCount;
 const stylelintResult = await stylelint.lint({
   cwd: repoRoot,
   files: ['**/*.{css,scss}'],
+  // Prune non-source trees during discovery as well as in the config.
+  globbyOptions: { ignore: [...nonSourceGlobs] },
   configFile: path.join(toolRoot, 'stylelint.config.mjs'),
   formatter: 'verbose'
 });

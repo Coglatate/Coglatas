@@ -3,26 +3,14 @@ import js from '@eslint/js';
 import angular from 'angular-eslint';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { nonSourceGlobs } from './scope.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const frontendRoot = fileURLToPath(new URL('../../frontend/', import.meta.url));
 const repoScriptsProject = fileURLToPath(new URL('./tsconfig.repo-scripts.json', import.meta.url));
 
 const ignores = [
-  '**/node_modules/**',
-  '**/bin/**',
-  '**/obj/**',
-  '**/dist/**',
-  '**/.angular/**',
-  '**/coverage/**',
-  '**/TestResults/**',
-  '**/test-results/**',
-  '**/playwright-report/**',
-  '**/.playwright/**',
-  '**/.qodana/**',
-  '**/storybook-static/**',
-  'src/Coglatas.Web/wwwroot/**',
-  'coglatas-frontend/**',
+  ...nonSourceGlobs,
   'frontend/src/app/features/artifacts/report-reader-page/report-reader-page.component.html',
   'frontend/src/app/features/artifacts/report-reader-page/report-reader-page.component.spec.ts',
   'frontend/src/app/features/artifacts/report-reader-page/report-reader-page.component.ts'
