@@ -443,6 +443,49 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(restored.request().postDataJSON().expectedRevision).not.toBe(archived.request().postDataJSON().expectedRevision);
   await expect(restoreReview).toBeHidden();
   await expect(catalogueOption).toHaveCount(1);
+
+  checkpoint('group-survey-fixture');
+  const groupEventId = fixture('GROUP_EVENT_ID');
+  const groupTitle = 'Synthetic Group survey ' + suffix;
+  const groupCreated = await csrfAwareRequest(page.request, 'POST', formPath, {
+    data: { owner: { scopeType: 'group', scopeId: fixture('SURVEY_GROUP_ID') }, purpose: 'survey', title: groupTitle },
+  });
+  expect(groupCreated.status()).toBe(201);
+  const { data: groupSurvey } = await groupCreated.json() as { data: { id: string } };
+  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
+  await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
+  const groupOption = selectedForm.locator(`option[value="${groupSurvey.id}"]`);
+  await expect(groupOption).toHaveCount(1);
+  await selectedForm.selectOption(groupSurvey.id);
+
+  checkpoint('group-survey-archive');
+  await archive.press('Enter');
+  const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
+  await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  const [groupArchived] = await Promise.all([
+    observe(page, 'PATCH', groupLifecyclePath),
+    page.keyboard.press('Enter'),
+  ]);
+  expect(await readData<boolean>(groupArchived, 200)).toBe(true);
+  await expect(groupOption).toHaveCount(0);
+
+  checkpoint('group-survey-restore');
+  await summary.press('Enter');
+  const groupRestore = lifecycle.getByRole('listitem').filter({ hasText: groupTitle })
+    .getByRole('button', { name: restoreName, exact: true });
+  await groupRestore.press('Enter');
+  const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
+  await expect(groupRestoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(groupRestoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
+  const [groupRestored] = await Promise.all([
+    observe(page, 'PATCH', groupLifecyclePath),
+    page.keyboard.press('Enter'),
+  ]);
+  expect(await readData<boolean>(groupRestored, 200)).toBe(true);
+  await expect(groupOption).toHaveCount(1);
 });
 
 test('reschedules an Event and reorders its presentation agenda', async ({ page }, testInfo) => {
