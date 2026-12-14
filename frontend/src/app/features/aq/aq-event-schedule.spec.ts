@@ -18,6 +18,7 @@ const path = 'events/event/presentations';
 
 async function open(read = vi.fn().mockReturnValue(of({ items: [early] })),
   command = vi.fn(), eventScope = vi.fn().mockReturnValue(of(event))) {
+  let catchUp: () => Promise<void> = () => Promise.resolve();
   let invalidate: () => void = () => undefined;
   const updateEventDetails = vi.fn().mockReturnValue(of(event));
   TestBed.configureTestingModule({ providers: [
@@ -26,7 +27,7 @@ async function open(read = vi.fn().mockReturnValue(of({ items: [early] })),
     { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en-US' } },
     { provide: RealtimeFacade, useValue: {
       registerProtectedStateClearer: (_key: string, callback: () => void) => { invalidate = callback; return () => undefined; },
-      registerCatchUp: () => () => undefined,
+      registerCatchUp: (_key: string, callback: () => Promise<void>) => { catchUp = callback; return () => undefined; },
     } },
   ] });
   const harness = await RouterTestingHarness.create('/manage/event/schedule');
@@ -35,7 +36,7 @@ async function open(read = vi.fn().mockReturnValue(of({ items: [early] })),
   const button = (label: string) => [...root.querySelectorAll('button')].find(control => control.textContent?.trim() === label)!;
   const click = (label: string) => { button(label).click(); harness.detectChanges(); };
   await settle();
-  return { root, harness, settle, click, updateEventDetails, invalidate: () => { invalidate(); harness.detectChanges(); } };
+  return { root, harness, settle, click, updateEventDetails, catchUp: () => catchUp(), invalidate: () => { invalidate(); harness.detectChanges(); } };
 }
 
 function submit(form: HTMLFormElement): void {
@@ -58,6 +59,30 @@ it('edits only Event dates and reads a chronological agenda through the canonica
   await settle();
   expect(updateEventDetails).toHaveBeenCalledExactlyOnceWith('event', { endsAt: '2026-12-13T13:00:00.000Z' });
   expect(root.textContent).toContain('Event dates saved.');
+});
+
+it('keeps unsaved Event date edits mounted when realtime reconnects', async () => {
+  const refreshed = new Subject<{ items: typeof early[] }>();
+  const read = vi.fn().mockReturnValueOnce(of({ items: [early] })).mockReturnValueOnce(refreshed).mockReturnValue(of({ items: [early] }));
+  const { root, harness, click, settle, catchUp, updateEventDetails } = await open(read);
+  click('Edit event dates');
+  const form = root.querySelector('form')!;
+  const end = form.querySelector<HTMLInputElement>('input[name="end"]')!;
+  end.value = '2026-12-13T13:00';
+
+  const reconnect = catchUp();
+  harness.detectChanges();
+  try {
+    expect(root.querySelector('form')).toBe(form);
+  } finally {
+    refreshed.next({ items: [early] });
+    refreshed.complete();
+    await reconnect;
+  }
+  expect(end.value).toBe('2026-12-13T13:00');
+  submit(form);
+  await settle();
+  expect(updateEventDetails).toHaveBeenCalledExactlyOnceWith('event', { endsAt: '2026-12-13T13:00:00.000Z' });
 });
 
 it('applies the presentation row version and refreshes the agenda after rescheduling', async () => {
