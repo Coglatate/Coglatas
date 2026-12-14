@@ -341,7 +341,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.All(campaigns, campaign => Assert.False(campaign.IsPublished || campaign.IsEnabled));
             var targetIds = new[] { first.TargetId, second.TargetId };
             var codes = await db.Set<SurveyPublicCode>().Where(row => row.SurveyTargetId.HasValue &&
-                targetIds.Contains(row.SurveyTargetId.Value)).ToListAsync();
+                Enumerable.Contains(targetIds, row.SurveyTargetId.Value)).ToListAsync();
             Assert.Equal(2, codes.Count);
             Assert.All(codes, code =>
             {
