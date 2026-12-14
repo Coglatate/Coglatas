@@ -177,6 +177,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         var presentations = Rows<Presentation>().Where(row => row.EventId == eventId);
         var campaigns = Rows<SurveyCampaign>().Where(row => row.EventId == eventId);
         var targets = Rows<SurveyTarget>().Where(row => row.EventId == eventId);
+        var invitations = Rows<FeedbackViewerGrant>().Where(row => presentations.Any(presentation => presentation.Id == row.PresentationId));
         var rows = Rows<AuditLog>().Where(entry =>
             (entry.EntityId == eventId && entry.EntityType == nameof(ActivityEvent) &&
                 (Enumerable.Contains(actions.LegacyEvent, entry.Action) || entry.Action == actions.QrGeneration)) ||
@@ -187,9 +188,15 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                  (Enumerable.Contains(actions.Target, entry.Action) && targets.Any(row => row.Id == entry.EntityId)))) ||
             (entry.EntityType == nameof(SurveyCampaign) && entry.Action == actions.QrGeneration && campaigns.Any(row => row.Id == entry.EntityId)) ||
             (entry.EntityType == nameof(SurveyTarget) && (entry.Action == actions.QrGeneration || entry.Action == actions.LinkCopy) &&
-                targets.Any(row => row.Id == entry.EntityId)));
+                targets.Any(row => row.Id == entry.EntityId)) ||
+            (entry.EntityType == nameof(FeedbackViewerGrant) && Enumerable.Contains(actions.Invitation, entry.Action) &&
+                invitations.Any(row => row.Id == entry.EntityId)));
         return await PageAuditRows(rows, after, take)
-            .Select(row => new AqEventHistoryAudit(row.Id, row.CreatedAt, row.Action, row.ActorUserId, row.EntityId))
+            .Select(row => new AqEventHistoryAudit(row.Id, row.CreatedAt, row.Action,
+                row.EntityType == nameof(FeedbackViewerGrant) ? null : row.ActorUserId,
+                row.EntityType == nameof(FeedbackViewerGrant)
+                    ? invitations.Where(invitation => invitation.Id == row.EntityId).Select(invitation => (Guid?)invitation.PresentationId).FirstOrDefault()
+                    : row.EntityId))
             .ToListAsync(cancellationToken);
     }
 

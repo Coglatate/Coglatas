@@ -1507,6 +1507,8 @@ Survey archive and restore publish a Workspace-scoped catalogue invalidation onl
 
 The Event overview reads `GET /api/v1/core/events/{eventId}/management-history` to show recent management activity for the active or archived Event. The endpoint requires current AQ survey management authority and current Event management authority on every request. It returns an Event-scoped page in reverse chronological order, with `id`, `kind`, `recordedAtUtc`, `actorRef`, and `targetRef` on each item. Use the returned `nextCursor` with `cursor` to continue. Supported audit actions include Event creation and editing, AQ publication, archive and restore, feedback settings and appearance edits, presentation assignments and results settings, campaign and target configuration, public link issuance and revocation, QR generation, and reported survey link copies. Entries are limited to the Event and its own presentations, campaigns, and targets. The response excludes audit payloads, public codes, code-generation references, and survey answers. The historical API also supports previously soft-deleted archived Events under the same current authority checks.
 
+Feedback invitation lifecycle actions appear in Event history only when the manager also holds the current Workspace invitation-approval capability. These rows identify the affected presentation and omit the invitation reference, participant identities and reason. History cursors are bound to this authorization scope.
+
 ## Protected survey form history
 
 `GET /api/v1/core/forms/{formId}/history` returns a bounded page of canonical

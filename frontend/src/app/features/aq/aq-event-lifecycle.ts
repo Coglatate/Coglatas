@@ -11,7 +11,10 @@ type HistoryKind = 'created' | 'edited' | 'archived' | 'restored' | 'published' 
   'appearance-updated' | 'program-link-issued' | 'program-link-revoked' |
   'presentation-created' | 'presentation-edited' | 'presentation-assignments-updated' | 'presentation-results-settings-updated' |
   'campaign-created' | 'campaign-updated' | 'target-created' | 'target-updated' |
-  'survey-link-issued' | 'survey-link-revoked' | 'qr-generated' | 'survey-link-copied';
+  'survey-link-issued' | 'survey-link-revoked' | 'qr-generated' | 'survey-link-copied' |
+  'feedback-access-invited' | 'feedback-access-approved' | 'feedback-access-accepted' |
+  'feedback-access-declined' | 'feedback-access-revoked' | 'feedback-access-expired' |
+  'feedback-access-eligibility-ended';
 interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string; targetRef?: string }
 interface HistoryPage { items: HistoryEntry[]; nextCursor?: string }
 
@@ -35,6 +38,10 @@ const copy = {
       'target-created': 'Survey target created', 'target-updated': 'Survey target settings updated',
       'survey-link-issued': 'Survey link issued', 'survey-link-revoked': 'Survey link revoked',
       'qr-generated': 'QR code generated', 'survey-link-copied': 'Survey link copy reported',
+      'feedback-access-invited': 'Feedback access invited', 'feedback-access-approved': 'Feedback access approved',
+      'feedback-access-accepted': 'Feedback invitation accepted', 'feedback-access-declined': 'Feedback invitation declined',
+      'feedback-access-revoked': 'Feedback access revoked', 'feedback-access-expired': 'Feedback access expired',
+      'feedback-access-eligibility-ended': 'Feedback access eligibility ended',
     },
     archived: 'Event archived.', restored: 'Event restored as a draft.',
     failed: 'The Event lifecycle could not be changed. Review the refreshed state and try again.',
@@ -57,6 +64,10 @@ const copy = {
       'target-created': 'アンケートの割り当てを作成', 'target-updated': 'アンケートの割り当て設定を更新',
       'survey-link-issued': 'アンケートのリンクを発行', 'survey-link-revoked': 'アンケートのリンクを無効化',
       'qr-generated': 'QRコードを生成', 'survey-link-copied': 'アンケートリンクのコピーを記録',
+      'feedback-access-invited': 'フィードバックへのアクセスを招待', 'feedback-access-approved': 'フィードバックへのアクセスを承認',
+      'feedback-access-accepted': 'フィードバックの招待を承諾', 'feedback-access-declined': 'フィードバックの招待を辞退',
+      'feedback-access-revoked': 'フィードバックへのアクセスを取り消し', 'feedback-access-expired': 'フィードバックへのアクセスが期限切れ',
+      'feedback-access-eligibility-ended': 'フィードバックへのアクセス資格が終了',
     },
     archived: 'イベントをアーカイブしました。', restored: 'イベントを下書きとして復元しました。',
     failed: 'イベントの状態を変更できませんでした。更新後の状態を確認して再試行してください。',
