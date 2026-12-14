@@ -43,6 +43,8 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
                 Assert.Equal(before, await ReadHistoricalRowsAsync(database));
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database,
+                    """SELECT count(*) FROM survey_feedback_export_requests WHERE "PublicationVersionRef" IS NOT NULL"""));
+                Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database,
                     "SELECT count(*) FROM survey_published_headers"));
                 Assert.Equal(0, await PostgreSqlMigrationTestDatabase.ScalarAsync<long>(database, """
                     SELECT count(*) FROM workspace_survey_publications
@@ -174,7 +176,8 @@ public sealed class AqPopulatedMainMigrationPostgreSqlTests
                 UNION ALL SELECT 'published_survey_schemas', "Id", to_jsonb(item) - 'PublicBranchGraphVersionId'
                     FROM published_survey_schemas item
                 UNION ALL SELECT 'published_survey_schema_fields', "Id", to_jsonb(item) FROM published_survey_schema_fields item
-                UNION ALL SELECT 'survey_feedback_export_requests', "Id", to_jsonb(item) FROM survey_feedback_export_requests item
+                UNION ALL SELECT 'survey_feedback_export_requests', "Id", to_jsonb(item) - 'PublicationVersionRef'
+                    FROM survey_feedback_export_requests item
                 UNION ALL SELECT 'survey_feedback_export_artifact_reservations', "Id", to_jsonb(item)
                     FROM survey_feedback_export_artifact_reservations item
                 UNION ALL SELECT 'survey_feedback_export_stored_grants', "Id", to_jsonb(item)
