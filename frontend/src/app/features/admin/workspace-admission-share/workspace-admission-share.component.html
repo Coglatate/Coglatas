@@ -1,0 +1,43 @@
+<section class="admission-share" aria-labelledby="admission-share-heading">
+  <h2 id="admission-share-heading">Workspace join link</h2>
+  <p>Recipients must request membership. A current workspace administrator must review each request.</p>
+  @if (!permitted()) {
+    <p role="status">Link issuance is not available.</p>
+  } @else {
+    <fieldset [disabled]="busy()">
+      <legend>Link settings</legend>
+      <label>
+        Maximum requests
+        <input type="number" min="1" max="500" step="1" [ngModel]="limit()" (ngModelChange)="limit.set($event)" />
+      </label>
+      <label>
+        Valid for (days)
+        <input type="number" min="1" max="30" step="1" [ngModel]="days()" (ngModelChange)="days.set($event)" />
+      </label>
+      <p>Proposed role: Member. Manual approval required.</p>
+      <button type="button" [disabled]="!canPrepare()" (click)="requestIssue()" data-testid="admission-issue">Request link issuance</button>
+    </fieldset>
+    @if (busy()) {
+      <p role="status">Requesting link issuance…</p>
+    }
+    @if (share(); as issued) {
+      <section class="admission-result" aria-label="Issued join link" data-testid="admission-share-result">
+        <h3>Issued link and QR code</h3>
+        <p>Keep this response only as long as needed. Revoke the link if it should no longer accept requests.</p>
+        <img [src]="'data:image/png;base64,' + issued.pngBase64" alt="Workspace membership request QR code" />
+        <label>
+          Join link
+          <input type="text" readonly [value]="issued.url" data-testid="admission-issued-url" />
+        </label>
+        <p>Expires: {{ issued.expiresAtUtc }} · Maximum requests: {{ issued.requestLimit }}</p>
+        <div class="admission-actions">
+          <button type="button" (click)="copyLink()">Copy link</button>
+          <button type="button" (click)="dismiss()">Dismiss link</button>
+        </div>
+      </section>
+    }
+    @if (message()) {
+      <p role="status">{{ message() }}</p>
+    }
+  }
+</section>
