@@ -11,6 +11,7 @@ import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-dat
 import { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { CoglatasDateTimePickerComponent } from '../../../shared/ui/coglatas-date-time-picker/coglatas-date-time-picker.component';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
+import { InviteRosterImportComponent } from './invite-roster-import.component';
 
 type InvitePageStatus = 'loading' | 'ready' | 'empty' | 'permissionDenied' | 'error';
 type WorkspaceRoleName = 'Owner' | 'Admin' | 'Adviser' | 'Member' | 'ReadOnly';
@@ -75,7 +76,7 @@ const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-invite-admin-page',
   standalone: true,
-  imports: [FormsModule, CoglatasDateTimePickerComponent, CoglatasDialogComponent, AppDataGridComponent, AppEmptyStateComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent],
+  imports: [FormsModule, InviteRosterImportComponent, CoglatasDateTimePickerComponent, CoglatasDialogComponent, AppDataGridComponent, AppEmptyStateComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent],
   templateUrl: './invite-admin-page.component.html',
   styleUrl: './invite-admin-page.component.scss',
 })
