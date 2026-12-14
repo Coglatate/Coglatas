@@ -104,7 +104,10 @@ Storybook with SHA). The assembler only downloads publish and frontend inputs.
 `main-build-artifacts` retains its stable runtime name for deployment and
 cross-run admission, but contains only the gzip-compressed runtime image,
 image identity and producer stamps. Already-compressed runtime images use
-compression level 0; raw TARs use ZIP compression level 1. The reusable
+compression level 0; Main raw TARs use ZIP compression level 1. The PR
+`dotnet-release-build` producer retains compression level 0 because the
+independent SEC-ARCH `pr-dotnet-release-v1` profile requires ZIP_STORED
+members. This is a compatibility requirement, not a relaxed verifier. The reusable
 Release, frontend, OpenAPI and runtime outputs are retained for seven days;
 the intermediate backend publish input is retained for one day.
 
