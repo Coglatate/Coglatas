@@ -252,6 +252,7 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
         var item = new WorkspaceAdmissionReviewItem(linkId, Guid.NewGuid(), 1, 2);
         Assert.False(WorkspaceAdmissionReviewBatch.IsValid(null));
         Assert.False(WorkspaceAdmissionReviewBatch.IsValid([]));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item, null]));
         Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item, item]));
         Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item with { RequestId = Guid.Empty }]));
         Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item with { ExpectedRequestVersionNo = 0 }]));
