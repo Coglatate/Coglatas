@@ -452,8 +452,18 @@
     @if (workspace !== 'publication') {
     <section class="aq-management-section" aria-labelledby="aq-management-questions">
       <h2 id="aq-management-questions" #questionsHeading tabindex="-1">{{ copy.questions }}</h2>
-      @if (projectId()) {
+      @if (formCreateOwners().length) {
         <form (submit)="createForm($event)">
+          @if (formCreateOwners().length > 1) {
+            <label>{{ formOwnerCopy().label }}
+              <select [value]="formCreateScope()" [disabled]="busy()" data-testid="aq-form-create-owner"
+                (change)="formCreateScope.set($any($event.target).value)">
+                @for (owner of formCreateOwners(); track owner.scopeType) {
+                  <option [value]="owner.scopeType">{{ formOwnerCopy()[owner.scopeType] }}</option>
+                }
+              </select>
+            </label>
+          }
           <label>{{ controls.newFormName }} <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
           <label>{{ formDescriptionLabel }}
             <textarea [maxLength]="formDescriptionLimit" [value]="formDescription()" (input)="formDescription.set($any($event.target).value)"></textarea>

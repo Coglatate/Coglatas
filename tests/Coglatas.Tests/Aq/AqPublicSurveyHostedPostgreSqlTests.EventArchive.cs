@@ -287,7 +287,14 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             }
 
             using var active = await GetDataAsync(host.Client, list);
-            var review = Assert.Single(active.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            var catalogue = active.RootElement.GetProperty("data");
+            if (groupOwned)
+            {
+                var groupOwner = Assert.Single(catalogue.GetProperty("createOwners").EnumerateArray(),
+                    owner => owner.GetProperty("scopeType").GetString() == "group");
+                Assert.Equal(groupId, groupOwner.GetProperty("scopeId").GetGuid());
+            }
+            var review = Assert.Single(catalogue.GetProperty("items").EnumerateArray());
             using (var archive = await PatchAsync(host.Client, lifecycle,
                 new { state = "archived", expectedRevision = review.GetProperty("lifecycleRevision").GetString() }))
                 Assert.Equal(HttpStatusCode.OK, archive.StatusCode);

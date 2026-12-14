@@ -139,7 +139,9 @@ public sealed class AqManagementOpenApiTests
         Assert.True(JsonSchema(root, create.GetProperty("409")).TryGetProperty("error", out _));
         Assert.True(JsonSchema(root, create.GetProperty("413")).TryGetProperty("code", out _));
         Assert.True(create.GetProperty("415").GetProperty("content").TryGetProperty("application/problem+json", out _));
-        Assert.True(EnvelopeData(root, forms.GetProperty("get").GetProperty("responses"), "200").TryGetProperty("items", out _));
+        var eventCatalogue = EnvelopeData(root, forms.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(eventCatalogue.TryGetProperty("items", out _));
+        Assert.True(eventCatalogue.TryGetProperty("createOwners", out _));
         var workspaceAccess = paths.GetProperty("/api/v1/core/forms/workspace-access")
             .GetProperty("get").GetProperty("responses");
         var accessProperties = EnvelopeData(root, workspaceAccess, "200").EnumerateObject().ToArray();

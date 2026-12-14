@@ -447,14 +447,19 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('group-survey-fixture');
   const groupEventId = fixture('GROUP_EVENT_ID');
   const groupTitle = 'Synthetic Group survey ' + suffix;
-  const groupCreated = await csrfAwareRequest(page.request, 'POST', formPath, {
-    data: { owner: { scopeType: 'group', scopeId: fixture('SURVEY_GROUP_ID') }, purpose: 'survey', title: groupTitle },
-  });
-  expect(groupCreated.status()).toBe(201);
-  const { data: groupSurvey } = await groupCreated.json() as { data: { id: string } };
-  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
   await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  await page.getByTestId('aq-form-create-owner').selectOption('group');
+  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(groupTitle);
+  const [groupCreated] = await Promise.all([
+    observe(page, 'POST', formPath),
+    page.getByRole('button', { name: '共通フォームを追加', exact: true }).click(),
+  ]);
+  expect(groupCreated.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'group', scopeId: fixture('SURVEY_GROUP_ID') }, purpose: 'survey', title: groupTitle,
+  });
+  const groupSurvey = await readData<{ id: string }>(groupCreated, 201);
+  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
   const groupOption = selectedForm.locator(`option[value="${groupSurvey.id}"]`);
   await expect(groupOption).toHaveCount(1);
   await selectedForm.selectOption(groupSurvey.id);
