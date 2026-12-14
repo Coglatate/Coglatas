@@ -97,11 +97,26 @@ public sealed partial class AqSurveyManagementService
 
         if (state == "archived")
         {
-            if (!canManage || await HasAsync(actor, workspaceId, Manage, token))
+            if (!canManage)
                 return page;
+            var canReadArchivedResults = await HasAsync(actor, workspaceId, "feedback.read.managed", token);
+            var archivedPublications = canReadArchivedResults
+                ? (await store.ReadWorkspacePublicationStatesAsync(page.Value!.Items.Select(row => row.Id).ToArray(), now, token))
+                    .Select(row => row.FormId).ToHashSet()
+                : [];
+            if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+                return NotFound<AqManagementPage<AqFormSummary>>();
+            var canReadHistory = await HasAsync(actor, workspaceId, Manage, token);
+            canReadArchivedResults = canReadHistory && canReadArchivedResults &&
+                await HasAsync(actor, workspaceId, "feedback.read.managed", token);
             return Success(page.Value! with
             {
-                Items = page.Value!.Items.Select(row => row with { CanReadHistory = false, LifecycleRevision = null }).ToArray()
+                Items = page.Value!.Items.Select(row => row with
+                {
+                    CanReadHistory = canReadHistory,
+                    LifecycleRevision = canReadHistory ? row.LifecycleRevision : null,
+                    CanReadWorkspaceResponses = canReadArchivedResults && archivedPublications.Contains(row.Id) ? true : null,
+                }).ToArray()
             });
         }
         if (!canManage || page.Value!.Items.All(row => row.State == "draft"))

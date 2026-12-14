@@ -308,6 +308,12 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await page.getByRole('button', { name: `フォームの履歴 · ${title}`, exact: true }).click();
     const history = page.locator('app-aq-form-history');
     await expect(history.getByText('フォームをアーカイブ', { exact: false })).toBeVisible();
+    const archivedSummary = responseFor(page, 'GET', formPath + '/workspace-publication/summary');
+    await history.getByRole('button', { name: 'アーカイブ済みの回答集計', exact: true }).click();
+    const archivedResponse = await archivedSummary;
+    expect(new URL(archivedResponse.url()).searchParams.get('archivedHistory')).toBe('true');
+    expect(await read(await archivedResponse, 200)).toMatchObject({ responses: 1, canExportAggregate: false });
+    await expect(history.getByRole('status').filter({ hasText: '送信済みの回答 1 件' })).toBeVisible();
     await page.getByRole('button', { name: `フォームを復元 · ${title}`, exact: true }).click();
     const restoring = responseFor(page, 'PATCH', lifecyclePath);
     await confirmation.getByRole('button', { name: 'フォームを復元', exact: true }).click();

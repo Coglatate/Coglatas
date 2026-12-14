@@ -122,9 +122,9 @@ public sealed class AqWorkspaceSurveyResultsService(
 
     public async Task<Result<AqWorkspaceSurveySummary>> ReadSummaryAsync(
         Guid formId, Guid versionId, DateTimeOffset? submittedFrom, DateTimeOffset? submittedBefore,
-        bool exportAvailable, CancellationToken token)
+        bool exportAvailable, CancellationToken token, bool archivedHistory = false)
     {
-        var scope = await RequireScopeAsync(formId, versionId, token);
+        var scope = await RequireScopeAsync(formId, versionId, token, archivedHistory);
         if (!scope.IsSuccess)
             return Result<AqWorkspaceSurveySummary>.Failure(scope.ErrorDetail!);
         var (actor, workspaceId, publication, _) = scope.Value;
@@ -135,7 +135,14 @@ public sealed class AqWorkspaceSurveyResultsService(
             submittedFrom?.ToUniversalTime(), submittedBefore?.ToUniversalTime(), token);
         if (!await CanReadCurrentAsync(actor, workspaceId, token))
             return SurveyFeedbackService.NotFound<AqWorkspaceSurveySummary>();
-        var canExport = exportAvailable && await HasExportGrantAsync(actor, workspaceId, "aggregate", token);
+        if (archivedHistory)
+        {
+            var current = await RequireScopeAsync(formId, versionId, token, archivedHistory: true);
+            if (!current.IsSuccess || current.Value.Actor != actor || current.Value.WorkspaceId != workspaceId ||
+                current.Value.Publication.Id != publication.Id)
+                return SurveyFeedbackService.NotFound<AqWorkspaceSurveySummary>();
+        }
+        var canExport = !archivedHistory && exportAvailable && await HasExportGrantAsync(actor, workspaceId, "aggregate", token);
         var summary = SurveyFeedbackAggregation.Summarize(input.Summary);
         return Result<AqWorkspaceSurveySummary>.Success(new(summary.Responses, summary.Questions, canExport, input.Trend));
     }
@@ -161,7 +168,7 @@ public sealed class AqWorkspaceSurveyResultsService(
     }
 
     private async Task<Result<(FeedbackActor Actor, Guid WorkspaceId, WorkspaceSurveyPublication Publication, FormVersion Version)>> RequireScopeAsync(
-        Guid formId, Guid versionId, CancellationToken token)
+        Guid formId, Guid versionId, CancellationToken token, bool archivedHistory = false)
     {
         if (versionId == Guid.Empty)
         {
@@ -170,7 +177,7 @@ public sealed class AqWorkspaceSurveyResultsService(
                 : SurveyFeedbackService.Invalid<(FeedbackActor, Guid, WorkspaceSurveyPublication, FormVersion)>();
         }
 
-        var scope = await RequirePublicationScopeAsync(formId, token);
+        var scope = await RequirePublicationScopeAsync(formId, token, archivedHistory);
         if (!scope.IsSuccess)
             return Result<(FeedbackActor, Guid, WorkspaceSurveyPublication, FormVersion)>.Failure(scope.ErrorDetail!);
 
@@ -182,15 +189,18 @@ public sealed class AqWorkspaceSurveyResultsService(
     }
 
     private async Task<Result<(FeedbackActor Actor, Guid WorkspaceId, WorkspaceSurveyPublication Publication)>> RequirePublicationScopeAsync(
-        Guid formId, CancellationToken token)
+        Guid formId, CancellationToken token, bool archivedHistory = false)
     {
         var actor = await authorization.ReadActorAsync(token);
         if (actor is null)
             return SurveyFeedbackService.AuthenticationRequired<(FeedbackActor, Guid, WorkspaceSurveyPublication)>();
 
         var form = await forms.FindAsync<FormDefinition>(item => item.Id == formId &&
-            item.Purpose == FormPurpose.Survey && item.DeletedAt == null && item.Status != FormStatus.Archived, token);
-        if (form?.WorkspaceId is not { } workspaceId || !await CanReadAsync(actor, workspaceId, token))
+            item.Purpose == FormPurpose.Survey && item.DeletedAt == null &&
+            (archivedHistory ? item.Status == FormStatus.Archived : item.Status != FormStatus.Archived), token);
+        if (form?.WorkspaceId is not { } workspaceId || !await CanReadAsync(actor, workspaceId, token) ||
+            (archivedHistory && !await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "survey.manage",
+                CapabilityScopeType.Workspace, workspaceId, token)))
             return SurveyFeedbackService.NotFound<(FeedbackActor, Guid, WorkspaceSurveyPublication)>();
 
         var publication = await forms.FindAsync<WorkspaceSurveyPublication>(item => item.FormDefinitionId == formId, token);
