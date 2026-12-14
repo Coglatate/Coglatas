@@ -139,6 +139,8 @@ try {
       console.log('AQ failed case: ' + item.project + '; ' + item.title + '; ' + item.status
         + (item.line === undefined ? '' : '; test source line: ' + item.line)
         + (item.checkpoint === undefined ? '' : '; checkpoint: ' + item.checkpoint)
-        + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus));
+        + (item.httpStatus === undefined ? '' : '; workspace draft HTTP: ' + item.httpStatus)
+        + (item.catalogueHttpStatus === undefined ? '' : '; recovery catalogue GET HTTP: ' + item.catalogueHttpStatus)
+        + (item.draftHttpStatus === undefined ? '' : '; recovery draft GET HTTP: ' + item.draftHttpStatus));
   }
 }
