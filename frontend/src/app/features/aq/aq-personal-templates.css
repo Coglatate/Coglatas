@@ -12,6 +12,11 @@
   align-items: center;
   gap: .6rem;
 }
+.template-manager > .actions [aria-pressed="true"] {
+  border-color: var(--coglatas-color-action-primary);
+  background: var(--coglatas-color-bg-surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--coglatas-color-action-primary);
+}
 .back { min-block-size: 2.75rem; width: fit-content; }
 .template-manager svg { inline-size: 1.15rem; block-size: 1.15rem; flex-shrink: 0; }
 .page-header { justify-content: space-between; margin-block: .6rem 1.5rem; }
