@@ -48,7 +48,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 {
                     (foreign.Client, history),
                     (host.Client, active),
-                    (host.Client, publicationPath + "/responses"),
+                    (host.Client, $"{publicationPath}/responses?versionId={version.Id:D}"),
                     (host.Client, $"{publicationPath}/summary?versionId={Guid.NewGuid():D}&archivedHistory=true"),
                 })
                 {
