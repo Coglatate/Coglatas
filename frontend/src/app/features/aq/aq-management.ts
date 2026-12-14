@@ -8,6 +8,7 @@ import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJo
 import { AqEventLifecycleControls } from './aq-event-lifecycle';
 import { AqProjectFormLifecycle } from './aq-project-form-lifecycle';
 import { AqEventOverview } from './aq-event-overview';
+import { AqEventTemplatePicker, type AqEventTemplateChoice } from './aq-event-template-picker';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
@@ -391,7 +392,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqProjectFormLifecycle, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqEventTemplatePicker, AqProjectFormLifecycle, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css'],
   templateUrl: './aq-management.html',
 })
@@ -540,7 +541,7 @@ export class AqManagement {
   protected readonly archivedLifecycle = signal(false);
   protected readonly lifecycleWorkspace = signal('');
   protected readonly surveyCatalogueRevision = signal(0);
-  private readonly catalogueWorkspace = computed(() =>
+  protected readonly catalogueWorkspace = computed(() =>
     this.eventScope()?.relatedScope?.workspaceId ?? this.lifecycleWorkspace());
   protected readonly reviewingEventPublication = signal(false);
   protected readonly eventPublicationUncertain = signal(false);
@@ -563,6 +564,10 @@ export class AqManagement {
   }
   protected readonly presentationFeedbackTemplate = AQ_PRESENTATION_FEEDBACK_TEMPLATE;
   protected readonly standardTemplateVersion = signal('');
+  protected readonly eventLibraryTemplate = signal<AqEventTemplateChoice | null>(null);
+  protected readonly eventTemplateLibraryLabel = computed(() => this.i18n.locale() === 'ja'
+    ? 'テンプレートライブラリ' : 'Template library');
+  private eventTemplateIntent?: { fingerprint: string; intentId: string };
   protected readonly copyFormTitle = signal<string | null>(null);
   protected readonly loadedCommonVersionId = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
@@ -849,6 +854,7 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.eventTemplateIntent = undefined;
       this.lifecycleWorkspace.set('');
       this.focusEvaluationOnLoad = route.snapshot.fragment === 'aq-management-questions';
       this.receptionStart.set('');
@@ -859,7 +865,7 @@ export class AqManagement {
       this.presentationSearchText.set('');
       this.presentationSearch.set('');
       this.projectId.set('');
-      this.standardTemplateVersion.set('');
+      this.selectFormTemplate('');
       this.selectForm('');
       this.preview.set(null);
       this.programCode.set('');
@@ -1082,7 +1088,8 @@ export class AqManagement {
     this.formCreateScope.set('project');
     this.formTitle.set('');
     this.formDescription.set('');
-    this.standardTemplateVersion.set('');
+    this.selectFormTemplate('');
+    this.eventTemplateIntent = undefined;
     this.preview.set(null);
     this.programCode.set('');
     this.clearPresentationSearch();
@@ -1762,6 +1769,11 @@ export class AqManagement {
     }, this.previewKey), '名簿を取り込みました。', () => this.preview.set(null));
   }
 
+  protected selectFormTemplate(value: string): void {
+    this.eventLibraryTemplate.set(null);
+    this.standardTemplateVersion.set(value);
+  }
+
   protected createForm(event: Event): void {
     event.preventDefault();
     const title = this.formTitle().trim();
@@ -1769,11 +1781,22 @@ export class AqManagement {
     const template = this.standardTemplateVersion();
     const description = this.formDescription().trim();
     if (!title || !owner || description.length > this.formDescriptionLimit) return;
-    const request = surveyFormCreateBody(owner.scopeType, owner.scopeId, title, template, description);
+    const library = template === 'library' ? this.eventLibraryTemplate() : null;
+    if (template === 'library' && (!library || !this.catalogueWorkspace())) return;
+    const base = surveyFormCreateBody(owner.scopeType, owner.scopeId, title, library ? undefined : template, description);
+    let request: typeof base & { template?: AqEventTemplateChoice & { intentId: string } } = base;
+    if (library) {
+      const fingerprint = JSON.stringify([this.id, base, library]);
+      if (this.eventTemplateIntent?.fingerprint !== fingerprint) {
+        this.eventTemplateIntent = { fingerprint, intentId: createCryptographicUuid() };
+      }
+      request = { ...base, template: { ...library, intentId: this.eventTemplateIntent.intentId } };
+    }
     this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', request), this.controls.commonFormAdded, created => {
       this.formTitle.set('');
       this.formDescription.set('');
-      this.standardTemplateVersion.set('');
+      this.selectFormTemplate('');
+      this.eventTemplateIntent = undefined;
       if (template) {
         this.forms.replace({
           items: [...this.forms.items().filter(form => form.id !== created.id), { id: created.id, title, versionNo: created.versionNo, description: request.description }],

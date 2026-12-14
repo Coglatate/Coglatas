@@ -470,16 +470,27 @@
           </label>
           <label>{{ copy.formTemplate }}
             <select data-testid="aq-standard-template" [disabled]="busy()"
-              (change)="standardTemplateVersion.set($any($event.target).value)">
+              (change)="selectFormTemplate($any($event.target).value)">
               <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
               <optgroup [label]="copy.standardTemplates">
                 <option [value]="presentationFeedbackTemplate" [selected]="standardTemplateVersion() === presentationFeedbackTemplate">
                   {{ copy.presentationFeedbackTemplate }}
                 </option>
               </optgroup>
+              @if (catalogueWorkspace()) {
+                <option value="library" [selected]="standardTemplateVersion() === 'library'">{{ eventTemplateLibraryLabel() }}</option>
+              }
             </select>
           </label>
-          <button type="submit" [disabled]="busy()">{{ controls.addCommonForm }}</button>
+          @if (standardTemplateVersion() === 'library') {
+            @if (catalogueWorkspace(); as workspaceId) {
+              <app-aq-event-template-picker [workspaceId]="workspaceId" [disabled]="busy()"
+                (selection)="eventLibraryTemplate.set($event)" />
+            }
+          }
+          <button type="submit" [disabled]="busy() || (standardTemplateVersion() === 'library' && !eventLibraryTemplate())">
+            {{ controls.addCommonForm }}
+          </button>
         </form>
       }
       <label>{{ controls.commonForm }}

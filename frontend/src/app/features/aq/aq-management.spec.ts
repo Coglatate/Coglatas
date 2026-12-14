@@ -705,6 +705,62 @@ describe('AqManagement workspace navigation', () => {
     expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
   });
 
+  it('creates an Event draft from a previewed library version and reuses the intent after a failed request', async () => {
+    eventScope.mockReturnValue(of({ projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'survey-templates': return of({ items: [
+          { id: 'personal', title: 'My survey', scope: 'personal' },
+          { id: 'workspace', title: 'Team survey', scope: 'workspace' },
+          { id: 'tenant', title: 'Organization survey', scope: 'tenant' },
+        ] });
+        case 'survey-templates/tenant/versions': return of({ items: [
+          { id: 'version2', title: 'Organization survey', versionNo: 2 },
+        ] });
+        case 'survey-templates/tenant/versions/version2':
+          return of({ id: 'version2', title: 'Organization survey', versionNo: 2, fields });
+        default: return readDefault(path);
+      }
+    });
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of({ id: 'instantiated', state: 'draft', versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-standard-template', 'library');
+    const picker = harness.routeNativeElement!.querySelector('app-aq-event-template-picker')!;
+    const form = picker.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = 'Organization feedback';
+    title.dispatchEvent(new Event('input'));
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    expect(read).toHaveBeenCalledWith('survey-templates', { scopeType: 'all', scopeId: 'workspace' });
+    expect([...picker.querySelectorAll('select option')].slice(1).map(option => option.textContent)).toEqual([
+      'My survey · 個人', 'Team survey · ワークスペース', 'Organization survey · テナント',
+    ]);
+    const pick = (index: number, value: string) => {
+      const field = picker.querySelectorAll('select')[index];
+      field.value = value;
+      field.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+    pick(0, 'tenant');
+    expect(submit.disabled).toBe(true);
+    pick(1, 'version2');
+    expect(picker.querySelector('details li')?.textContent).toBe('First');
+    expect(submit.disabled).toBe(false);
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Organization feedback',
+      template: { templateId: 'tenant', templateVersionId: 'version2', intentId: expect.any(String) },
+    });
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+    expect(harness.routeNativeElement!.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value)
+      .toBe('instantiated');
+  });
+
   it('duplicates only the loaded published common version into a named draft in the current project', async () => {
     const copied = { ...fields[0], fieldKey: 'copied-question', label: 'Copied draft question' };
     read.mockImplementation(path => path === 'forms/copied/question-draft'
