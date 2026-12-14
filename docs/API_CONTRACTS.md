@@ -1509,6 +1509,8 @@ The Event overview reads `GET /api/v1/core/events/{eventId}/management-history` 
 
 Feedback invitation lifecycle actions appear in Event history only when the manager also holds the current Workspace invitation-approval capability. These rows identify the affected presentation and omit the invitation reference, participant identities and reason. History cursors are bound to this authorization scope.
 
+Event managers with current managed-feedback read authority can see moderation activity in Event history when they also hold the Workspace moderation grant. Submission void history requires the Workspace submission-void grant. These entries identify the affected presentation and omit actor identities, private report and submission references, reasons and answer contents. Pagination is scoped to the current grants.
+
 ## Protected survey form history
 
 `GET /api/v1/core/forms/{formId}/history` returns a bounded page of canonical
