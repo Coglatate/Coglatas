@@ -32,7 +32,7 @@ public sealed class WorkspaceAdmissionMembershipStager(AppDbContext db, ICurrent
     public const string RequiredAuditAction = "Security.WorkspaceAdmissionMembershipGranted";
 
     public async Task<bool> StageAsync(Guid tenantId, Guid workspaceId,
-        IReadOnlyList<WorkspaceAdmissionMembershipIntent>? intents, CancellationToken cancellationToken = default)
+        IReadOnlyList<WorkspaceAdmissionMembershipIntent?>? intents, CancellationToken cancellationToken = default)
     {
         if (!db.Database.IsNpgsql() || db.Database.CurrentTransaction is null ||
             tenantId == Guid.Empty || workspaceId == Guid.Empty || db.ActiveTenantId != tenantId ||
@@ -42,8 +42,9 @@ public sealed class WorkspaceAdmissionMembershipStager(AppDbContext db, ICurrent
             actorId == Guid.Empty || sessionId == Guid.Empty || intents is null || intents.Count is < 1 or > 50)
             return false;
 
-        var selections = intents.ToArray();
-        if (selections.Any(item => item is null || item.RequestId == Guid.Empty ||
+        var selections = intents.OfType<WorkspaceAdmissionMembershipIntent>().ToArray();
+        if (selections.Length != intents.Count ||
+            selections.Any(item => item.RequestId == Guid.Empty ||
                 item.ApplicantUserId == Guid.Empty || item.ApplicantUserId == actorId) ||
             selections.Select(item => item.RequestId).Distinct().Count() != selections.Length ||
             selections.Select(item => item.ApplicantUserId).Distinct().Count() != selections.Length)
