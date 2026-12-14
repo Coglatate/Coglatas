@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Files;
@@ -400,6 +401,15 @@ public sealed class RealtimeDispatchDeliveryTests
         Assert.All(fixture.Targets.Calls, call => Assert.Equal(cancellation.Token, call.Token));
         Assert.All(fixture.Files.Reads, call => Assert.Equal(cancellation.Token, call.Token));
         Assert.All(fixture.FileAuthority.Calls, call => Assert.Equal(cancellation.Token, call.Token));
+    }
+
+    // Reuse only the synthetic resource dependencies; the caller supplies
+    // the actual persisted session authority for integration tests.
+    internal static RealtimeDispatchAuthorizer CreateWithPersistedSessions(IUserSessionService sessions)
+    {
+        var fixture = new Fixture();
+        return new RealtimeDispatchAuthorizer(sessions, fixture.Resources, fixture.Resources,
+            fixture.Resources, fixture.Files, fixture.FileAuthority, fixture.Notifications, fixture.Targets);
     }
 
     private sealed class Fixture

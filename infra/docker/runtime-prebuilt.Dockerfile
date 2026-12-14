@@ -54,10 +54,14 @@ RUN set -eu; \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 
 # Match the full production image permission contract, even for owner-only artifacts.
-COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/publish/ ./
+COPY --chown=0:app artifacts/main-runtime/publish/ ./
 RUN rm -rf /app/wwwroot && mkdir -p /app/wwwroot
-COPY --chown=0:app --chmod=u=rwX,g=rX,o= artifacts/main-runtime/frontend/ /app/wwwroot/
+COPY --chown=0:app artifacts/main-runtime/frontend/ /app/wwwroot/
 
+# Preserve source executable bits until GNU chmod can evaluate X. Symbolic
+# BuildKit COPY chmod can flatten directories and executables to 0640.
+# Normalize only the application payload; retain private writable data/keys.
+RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} + && find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type f -exec chmod u=rwX,g=rX,o= {} +
 # BuildKit symbolic COPY chmod can omit directory search bits. Normalize
 # only the static payload directories; never grant the app user write access.
 RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +

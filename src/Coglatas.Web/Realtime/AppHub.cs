@@ -13,12 +13,18 @@ public sealed class AppHub(
     RealtimeDiagnostics diagnostics,
     IOptions<RealtimeOptions> options,
     ICurrentTenantAccessor currentTenant,
-    ILogger<AppHub> logger) : Hub
+    ILogger<AppHub> logger,
+    FederatedRealtimeSessionMonitor? sessionMonitor = null) : Hub
 {
     public override async Task OnConnectedAsync()
     {
-        if (!InitializeTenantFromConnection() ||
-            await authorizer.ValidateConnectionAsync(Context.User, Context.ConnectionAborted) is null)
+        var connection = Context;
+        var authority = InitializeTenantFromConnection()
+            ? await authorizer.ValidateConnectionAsync(connection.User, connection.ConnectionAborted)
+            : null;
+        if (authority is null ||
+            (sessionMonitor is not null && !await sessionMonitor.TryTrackAsync(connection.ConnectionId, authority,
+                currentTenant.TenantSlug!, connection.Abort, connection.ConnectionAborted)))
         {
             logger.LogWarning("Realtime connection denied: {Reason}", "ConnectionAuthenticationDenied");
             diagnostics.RecordSubscriptionDenial();
@@ -31,6 +37,7 @@ public sealed class AppHub(
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        sessionMonitor?.Untrack(Context.ConnectionId);
         registry.RemoveConnection(Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }

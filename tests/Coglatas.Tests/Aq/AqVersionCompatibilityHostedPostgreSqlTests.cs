@@ -917,9 +917,48 @@ public sealed class AqVersionCompatibilityHostedPostgreSqlTests
                 await ReadAsync(retry, HttpStatusCode.OK);
             }
 
+            // A rejected downgrade is not necessarily atomic across migrations:
+            // later migrations can already have been removed before this guard fails.
+            // Inspect the archive using SQL that is valid at the guarded schema,
+            // then restore the current model before making another hosted request.
+            const string archiveSql = """
+                SELECT to_jsonb(d)::text FROM survey_question_drafts d
+                WHERE "FormDefinitionId" = @form AND "ArchivedAtUtc" IS NOT NULL
+                """;
+            const string historySql = """
+                SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId" COLLATE "C"
+                """;
+            const string localSessionsSql = """
+                SELECT jsonb_agg(to_jsonb(s) - ARRAY['FederatedConnectionId','FederatedConnectionRevision',
+                    'FederatedIssuer','FederatedSubject'] ORDER BY "Id")::text FROM sessions s
+                """;
+            var archivedBefore = Assert.Single(await PostgreSqlMigrationTestDatabase.QueryAsync(
+                database, archiveSql, reader => reader.GetString(0), ("form", survey.Definition.Id)));
+            var migrationsBefore = await PostgreSqlMigrationTestDatabase.QueryAsync(
+                database, historySql, reader => reader.GetString(0));
+            var sessionsBefore = await PostgreSqlMigrationTestDatabase.ScalarAsync<string>(database, localSessionsSql);
+            Assert.False(string.IsNullOrWhiteSpace(sessionsBefore));
+
             var downgrade = await Assert.ThrowsAsync<PostgresException>(() => PostgreSqlMigrationTestDatabase.MigrateAsync(
                 database, "20261129092355_AddPublishedSurveyCompanions"));
             Assert.Contains("Cannot downgrade AQ drafts", downgrade.MessageText);
+            Assert.Equal(archivedBefore, Assert.Single(await PostgreSqlMigrationTestDatabase.QueryAsync(
+                database, archiveSql, reader => reader.GetString(0), ("form", survey.Definition.Id))));
+            Assert.Equal(sessionsBefore,
+                await PostgreSqlMigrationTestDatabase.ScalarAsync<string>(database, localSessionsSql));
+            var migrationsAfterRejection = await PostgreSqlMigrationTestDatabase.QueryAsync(
+                database, historySql, reader => reader.GetString(0));
+            Assert.Contains("20261130135344_ArchiveSurveyQuestionDrafts", migrationsAfterRejection);
+            Assert.All(migrationsAfterRejection, migration => Assert.Contains(migration, migrationsBefore));
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database);
+            Assert.Equal(migrationsBefore, await PostgreSqlMigrationTestDatabase.QueryAsync(
+                database, historySql, reader => reader.GetString(0)));
+            Assert.Equal(archivedBefore, Assert.Single(await PostgreSqlMigrationTestDatabase.QueryAsync(
+                database, archiveSql, reader => reader.GetString(0), ("form", survey.Definition.Id))));
+            Assert.Equal(sessionsBefore,
+                await PostgreSqlMigrationTestDatabase.ScalarAsync<string>(database, localSessionsSql));
+
             using var restored = await SendAsync(host.Client, HttpMethod.Put, draftRoute, restore);
             var newRevision = (await ReadAsync(restored, HttpStatusCode.OK)).GetProperty("data").GetProperty("revision").GetInt64();
             Assert.Equal(archive.StatusCode == HttpStatusCode.OK ? 2 : 3, newRevision);

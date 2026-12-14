@@ -12,9 +12,18 @@
     @if (canShowForm() && vm.email) {
       <app-invite-registration-form
         [email]="vm.email"
-        [submitDisabled]="vm.submitDisabled"
+        [submitDisabled]="vm.submitDisabled || isGoogleSubmitting()"
         (registerInvite)="submitRegistration($event)"
       />
+      @if (googleSignIn.available()) {
+        <button type="button" class="invite-registration-page__google" data-testid="invite-google"
+          [disabled]="vm.submitDisabled || isGoogleSubmitting()" (click)="startGoogleRegistration()">
+          {{ isGoogleSubmitting() ? i18n.translate('login.googleStarting') : i18n.translate('login.googleRegistration') }}
+        </button>
+      }
+      @if (googleError()) {
+        <p class="invite-registration-page__google-error" role="alert" data-testid="invite-google-error">{{ googleError() }}</p>
+      }
     }
   </section>
 </main>

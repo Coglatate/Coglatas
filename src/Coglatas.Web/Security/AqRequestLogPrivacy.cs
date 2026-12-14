@@ -87,6 +87,8 @@ public static class AqRequestLogPrivacy
 
         var end = value.IndexOfAny(['?', '#']);
         var path = new PathString(end < 0 ? value : value[..end]);
+        if (path == GoogleOidcHost.StartPath || path == GoogleOidcHost.CallbackPath)
+            return path.Value;
         if (path.StartsWithSegments("/api/v1/public/surveys"))
             return AqPublicRoutes.IsSurveySubmission(path)
                 ? "/api/v1/public/surveys/{code}/submissions"
@@ -103,9 +105,12 @@ public static class AqRequestLogPrivacy
     private sealed class RedactedRequestState : IReadOnlyList<KeyValuePair<string, object?>>
     {
         private readonly List<KeyValuePair<string, object?>> _fields;
+        private readonly string _messagePrefix;
 
         public RedactedRequestState(string route, IReadOnlyList<KeyValuePair<string, object?>> original)
         {
+            _messagePrefix = route.StartsWith("/api/auth/google/", StringComparison.Ordinal)
+                ? "Federated auth HTTP request " : "AQ HTTP request ";
             _fields = [new("RequestPath", route)];
             foreach (var field in original)
             {
@@ -120,7 +125,7 @@ public static class AqRequestLogPrivacy
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
         public override string ToString() =>
-            "AQ HTTP request " + string.Join(" ", _fields.Select(field => $"{field.Key}={field.Value}"));
+            _messagePrefix + string.Join(" ", _fields.Select(field => $"{field.Key}={field.Value}"));
 
         private static bool IsSafe(KeyValuePair<string, object?> field) => field.Key switch
         {

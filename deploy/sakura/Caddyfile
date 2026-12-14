@@ -1,6 +1,6 @@
 {
 	log default {
-		exclude http.log.error.aq_private
+		exclude http.log.error.aq_private http.log.error.oidc_private
 	}
 	log aq_private {
 		include http.log.error.aq_private
@@ -11,21 +11,32 @@
 			}
 		}
 	}
+	log oidc_private {
+		include http.log.error.oidc_private
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
 }
 
 https://{$COGLATAS_PUBLIC_HOST:localhost} {
-	# Keep access logging disabled. Route AQ proxy errors to a sink that omits
-	# the request object while keeping the status, duration and error details.
+	# Keep access logging disabled. Route private AQ and Google OIDC proxy
+	# errors to sinks that omit the request object (including URI and headers).
 	log {
 		output discard
 	}
 	log_skip
 	@aq_entry path /api/v1/public/surveys /api/v1/public/surveys/* /api/v1/public/events /api/v1/public/events/* /app/aq/surveys /app/aq/surveys/* /app/aq/events /app/aq/events/* /app/aq/feedback /app/aq/feedback/* /app/aq/manage /app/aq/manage/*
 	@aq_core path_regexp aq_core (?i)^/api/v1/core/(?:feedback|feedback-invitations|forms|presentations|presentation-feedback-exports|survey-campaigns|survey-targets|me/(?:presentation-feedback|feedback-invitations)|events/[^/]+/(?:presentations|program-code|feedback-settings|survey-campaigns|feedback-summary|feedback-invitations|feedback-invitation-policy))(?:/|$)
+	@oidc_private path_regexp oidc_private (?i)^/api/auth/google(?:/|$)
 	route {
 		log_name ""
 		log_name @aq_entry aq_private
 		log_name @aq_core aq_private
+		log_name @oidc_private oidc_private
 		reverse_proxy web:8080
 	}
 }

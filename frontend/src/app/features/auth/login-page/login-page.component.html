@@ -41,10 +41,20 @@
           <p class="login-page__error" role="alert" data-testid="login-error">{{ errorMessage() }}</p>
         }
 
-        <button type="submit" data-testid="login-submit" [disabled]="isSubmitting()">
+        <button type="submit" data-testid="login-submit" [disabled]="isSubmitting() || isGoogleSubmitting()">
           {{ isSubmitting() ? i18n.translate('login.submitting') : i18n.translate('login.submit') }}
         </button>
       </form>
+
+      @if (googleSignIn.available()) {
+        <button type="button" class="login-page__google" data-testid="login-google"
+          [disabled]="isSubmitting() || isGoogleSubmitting()" (click)="startGoogle()">
+          {{ isGoogleSubmitting() ? i18n.translate('login.googleStarting') : i18n.translate('login.google') }}
+        </button>
+      }
+      @if (googleError()) {
+        <p class="login-page__error" role="alert" data-testid="login-google-error">{{ googleError() }}</p>
+      }
     </section>
     <aside class="login-page__brand-panel" aria-labelledby="login-brand-title">
       <h2 id="login-brand-title">{{ i18n.translate('login.brandTitle') }}</h2>

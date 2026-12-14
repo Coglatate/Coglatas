@@ -1,4 +1,5 @@
 using Coglatas.Application;
+using Coglatas.Application.Auth;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Domain.Enums;
@@ -52,16 +53,18 @@ if (browserSmokeResponseGateEnabled)
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();
 }
 
+using var dataProtectionCertificates = DataProtectionCertificateConfiguration.Load(builder.Configuration);
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
 if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
 {
     var keysDirectory = Path.GetFullPath(dataProtectionKeysPath);
     Directory.CreateDirectory(keysDirectory);
-    builder.Services.AddDataProtection()
+    var dataProtection = builder.Services.AddDataProtection()
         .PersistKeysToFileSystem(new DirectoryInfo(keysDirectory));
+    dataProtectionCertificates?.Configure(dataProtection);
 }
 
-builder.Services
+var authentication = builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -69,6 +72,8 @@ builder.Services
         HttpSecurityPolicy.ConfigureAuthenticationCookie(options, security);
         options.EventsType = typeof(DbSessionCookieAuthenticationEvents);
     });
+
+var googleOidc = GoogleOidcHost.Configure(authentication, builder.Configuration);
 
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR();
@@ -80,6 +85,8 @@ builder.Services.AddScoped<ITaskDeadlineDigestScheduler, TaskDeadlineDigestSched
 builder.Services.AddScoped<ITaskDeadlineDigestGenerator, TaskDeadlineDigestGenerator>();
 builder.Services.AddScoped<ITaskDeadlineDigestFailureHandler, TaskDeadlineDigestFailureHandler>();
 builder.Services.AddSingleton<HubSubscriptionRegistry>();
+builder.Services.AddSingleton<FederatedRealtimeSessionMonitor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FederatedRealtimeSessionMonitor>());
 builder.Services.AddSingleton<RealtimeDiagnostics>();
 builder.Services.AddSingleton<IRealtimeConnectionInvalidator, RealtimeConnectionInvalidator>();
 builder.Services.AddScoped<IHubSubscriptionAuthorizer, HubSubscriptionAuthorizer>();
@@ -97,6 +104,7 @@ if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(builder.Configurat
 }
 
 var app = builder.Build();
+dataProtectionCertificates?.ValidateExistingKeys(app.Services);
 
 if (ForwardedHeadersConfiguration.ShouldTrustForwardedHeaders(app.Configuration))
 {
@@ -295,6 +303,7 @@ if (browserSmokeResponseGateEnabled)
 }
 
 app.MapControllers();
+GoogleOidcHost.Map(app, googleOidc);
 var securityCiAuthorizationProbeEnabled =
     (app.Configuration.GetValue<bool>("SecurityCiFixture:Enabled") ||
      app.Configuration.GetValue<bool>("COGLATAS_SECURITY_CI_FIXTURE_ENABLED")) &&
@@ -321,18 +330,26 @@ if (browserSmokeResponseGateEnabled)
 // Runtime flags are loaded as a same-origin external script so the Angular
 // bootstrap remains compatible with the production CSP (script-src 'self').
 app.MapGet("/api/ui/runtime-config.js", async (
+    HttpContext context,
     IFeatureFlagService featureFlags,
     Coglatas.Application.Forms.PublicSurveys.AqPublicAttemptPolicy attemptPolicy,
+    ICurrentTenant tenant,
+    IFederatedIdentityRepository identities,
+    IUnitOfWork unitOfWork,
     CancellationToken cancellationToken) =>
 {
     var flags = new Dictionary<string, bool>(StringComparer.Ordinal)
     {
         ["realtime.signalR"] = await featureFlags.IsEnabledAsync(FeatureKeys.RealtimeSignalR, cancellationToken),
         ["tasks.kanbanV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.KanbanV1, cancellationToken),
-        ["tasks.ganttV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.GanttV1, cancellationToken)
+        ["tasks.ganttV1"] = await featureFlags.IsEnabledAsync(FeatureKeys.GanttV1, cancellationToken),
+        ["authentication.google"] = await GoogleOidcHost.IsAvailableAsync(
+            context, googleOidc, tenant, identities, unitOfWork, cancellationToken)
     };
     if (attemptPolicy.Enabled)
         flags["aq.syntheticAttemptReferences"] = true;
+    // This presentation hint is tenant- and session-dependent.
+    context.Response.Headers.CacheControl = "no-store";
     return Results.Text(
         $"window.__COGLATAS_FEATURE_FLAGS__ = {JsonSerializer.Serialize(flags)};",
         "text/javascript; charset=utf-8");

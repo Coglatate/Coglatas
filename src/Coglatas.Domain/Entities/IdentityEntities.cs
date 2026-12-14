@@ -21,6 +21,10 @@ public sealed class Session : AuditableEntity
 {
     public Guid UserId { get; set; }
     public Guid AccountGeneration { get; set; }
+    public Guid? FederatedConnectionId { get; set; }
+    public Guid? FederatedConnectionRevision { get; set; }
+    public string? FederatedIssuer { get; set; }
+    public string? FederatedSubject { get; set; }
     public string SessionKeyHash { get; set; } = string.Empty;
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }

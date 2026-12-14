@@ -5,6 +5,9 @@ import { provideRouter, Router } from '@angular/router';
 
 import { routes } from '../../../app.routes';
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { GoogleSignInService } from '../../../core/auth/google-sign-in.service';
+import { FrontendFeatureFlagsService } from '../../../core/feature-flags/frontend-feature-flags.service';
+import { Subject } from 'rxjs';
 import { LoginPageComponent } from './login-page.component';
 
 const renderPage = (): ComponentFixture<LoginPageComponent> => {
@@ -103,6 +106,32 @@ describe('LoginPageComponent', () => {
     expect(element.querySelectorAll('button').length).toBe(1);
     TestBed.inject(HttpTestingController).expectNone('/api/security/csrf-token');
     TestBed.inject(HttpTestingController).expectNone('/api/auth/login');
+  });
+
+  it('offers Google only for an available connection and excludes concurrent password login', () => {
+    const flags = TestBed.inject(FrontendFeatureFlagsService);
+    flags.setForTesting({});
+    const fixture = renderPage();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('[data-testid="login-google"]')).toBeNull();
+
+    flags.setForTesting({ 'authentication.google': true });
+    const pending = new Subject<void>();
+    const begin = vi.spyOn(TestBed.inject(GoogleSignInService), 'begin').mockReturnValue(pending);
+    fixture.detectChanges();
+    click(fixture, '[data-testid="login-google"]');
+    expect(begin).toHaveBeenCalledExactlyOnceWith();
+    expect(element.querySelector<HTMLButtonElement>('[data-testid="login-google"]')?.disabled).toBe(true);
+    expect(element.querySelector<HTMLButtonElement>('[data-testid="login-submit"]')?.disabled).toBe(true);
+    fixture.componentInstance.startGoogle();
+    fixture.componentInstance.submit();
+    expect(begin).toHaveBeenCalledOnce();
+    TestBed.inject(HttpTestingController).expectNone('/api/auth/login');
+
+    pending.error(new Error('synthetic failure'));
+    fixture.detectChanges();
+    expect(element.querySelector('[data-testid="login-google-error"]')).not.toBeNull();
+    expect(element.querySelector<HTMLButtonElement>('[data-testid="login-google"]')?.disabled).toBe(false);
   });
 
   it('shows a generic error when login is rejected', async () => {

@@ -10,6 +10,7 @@ internal static class SecurityArchitectureRlsRelationCatalogue
     private const string HistoricalMigration = "20261101062657_StabilizeLogicalRecoveryConstraintExpressions";
     private const string FoundationVersion = "aq-foundation-v2";
     private const string FeedbackVersion = "aq-feedback-v3";
+    private const string FederationMigration = "20261208100000_AddFederatedIdentityPersistence";
     private const string DraftsVersion = "aq-question-drafts-v4";
     private const string ScopedTemplatesVersion = "aq-scoped-templates-v5";
     private const string BranchReviewSnapshotsVersion = "aq-branch-review-snapshots-v6";
@@ -375,6 +376,17 @@ internal static class SecurityArchitectureRlsRelationCatalogue
             Assert.Equal(StoredExportGrantVersion, version);
             version = WorkspaceSurveyVersion;
             expected = expected.Append(new Relation(WorkspaceSurveyTable.Name, "r", "uuid"));
+        }
+
+        // Federation is independent of the AQ catalogue progression. Keep the
+        // AQ version and its source/policy expectations intact across both
+        // fresh migration order and upgrades of an existing AQ database.
+        if (migrations.Contains(FederationMigration))
+        {
+            Assert.Contains(FeedbackMigration, migrations);
+            expected = expected
+                .Append(new Relation("federated_identity_connections", "r", "uuid"))
+                .Append(new Relation("federated_identity_links", "r", null));
         }
 
         var actual = await PostgreSqlMigrationTestDatabase.QueryAsync(database, """

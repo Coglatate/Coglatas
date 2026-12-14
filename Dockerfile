@@ -121,7 +121,11 @@ RUN set -eu; \
     && test ! -e /usr/bin/pebble \
     && install -d -m 0700 -o "$APP_UID" /app/storage/uploads /app/data/protection-keys
 # Normalize publish metadata from restrictive host umasks without granting app write access.
-COPY --from=build --chown=0:app --chmod=u=rwX,g=rX,o= /app/publish .
+COPY --from=build --chown=0:app /app/publish .
+# Preserve source executable bits until GNU chmod can evaluate X. Symbolic
+# BuildKit COPY chmod can flatten directories and executables to 0640.
+# Normalize only the application payload; retain private writable data/keys.
+RUN find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type d -exec chown 0:app {} + -exec chmod 0750 {} + && find /app -mindepth 1 \( -path /app/storage -o -path /app/data \) -prune -o -type f -exec chmod u=rwX,g=rX,o= {} +
 # BuildKit symbolic COPY chmod can omit directory search bits. Normalize
 # only the static payload directories; never grant the app user write access.
 RUN find /app/wwwroot -type d -exec chgrp app {} + -exec chmod 0750 {} +
