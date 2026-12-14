@@ -208,7 +208,7 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
-  it('returns focus to the archive summary when a catalogue update invalidates a Survey review', async () => {
+  it('keeps a restore review open across unrelated catalogue updates and returns focus when its revision changes', async () => {
     const row = { id: 'archived', title: 'Research form', lifecycleRevision: 'old-revision' };
     let archived = [row];
     read.mockImplementation((path, params) => path === 'forms' && params?.['state'] === 'archived'
@@ -228,13 +228,22 @@ describe('AqManagement workspace navigation', () => {
     harness.detectChanges();
     expect(dialog.open).toBe(true);
 
-    archived = [];
+    const confirm = dialog.querySelectorAll('button')[1];
+    confirm.focus();
+    archived = [row, { ...row, id: 'unrelated', title: 'Unrelated archive' }];
+    durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
+    harness.detectChanges();
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(confirm);
+    expect(command).not.toHaveBeenCalled();
+
+    archived = [{ ...row, lifecycleRevision: 'new-revision' }];
     durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
     harness.detectChanges();
     expect(dialog.open).toBe(false);
     expect(document.activeElement).toBe(details.querySelector('summary'));
     expect(control.querySelector('[role=status]')?.textContent).toContain('The Survey catalogue changed.');
-    expect(details.textContent).not.toContain('Research form');
+    expect(details.textContent).toContain('Research form');
     expect(command).not.toHaveBeenCalled();
   });
 

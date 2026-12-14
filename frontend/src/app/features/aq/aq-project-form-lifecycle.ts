@@ -115,7 +115,14 @@ export class AqProjectFormLifecycle {
       this.catalogueRevision();
       const sameEvent = eventId === this.loadedEventId;
       if (sameEvent && untracked(this.busy)) return;
-      const reviewChanged = sameEvent && untracked(() => this.review() !== null);
+      const checked = untracked(this.review);
+      if (sameEvent && checked && !checked.archive && this.archivesOpen) {
+        ++this.generation;
+        this.readState.set('idle');
+        untracked(() => this.readArchives(true));
+        return;
+      }
+      const reviewChanged = sameEvent && checked !== null;
       this.loadedEventId = eventId;
       this.clear(reviewChanged ? untracked(this.archiveSummary)?.nativeElement : undefined);
       if (reviewChanged) this.outcome.set('reviewChanged');
@@ -128,21 +135,27 @@ export class AqProjectFormLifecycle {
     if (this.archivesOpen && this.readState() === 'idle') this.readArchives();
   }
 
-  protected readArchives(): void {
+  protected readArchives(refresh = false): void {
     const id = this.eventId();
     if (!id || this.readState() === 'loading') return;
     const generation = this.generation;
-    const cursor = this.cursor();
+    const cursor = refresh ? undefined : this.cursor();
     this.readState.set('loading');
     this.api.read<ArchivedPage>('forms', { eventId: id, state: 'archived', ...(cursor ? { cursor } : {}) })
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: page => {
           if (generation !== this.generation || id !== this.eventId()) return;
           this.rows.update(rows => {
-            const byId = new Map(rows.map(row => [row.id, row]));
+            const byId = new Map((refresh ? [] : rows).map(row => [row.id, row]));
             for (const row of page.items) byId.set(row.id, row);
             return [...byId.values()];
           });
+          const checked = this.review();
+          if (refresh && checked && !checked.archive && !page.items.some(row =>
+            row.id === checked.row.id && row.lifecycleRevision === checked.row.lifecycleRevision)) {
+            this.dismissReview(this.archiveSummary()?.nativeElement);
+            this.outcome.set('reviewChanged');
+          }
           this.cursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
           this.readState.set('ready');
         },
