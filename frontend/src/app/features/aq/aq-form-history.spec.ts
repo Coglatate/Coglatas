@@ -40,6 +40,8 @@ describe('AQ protected form history', () => {
         fields: [{ fieldKey: 'key', label: 'Original question', constraints: { labelTranslations: { ja: '元の質問' } } }],
       });
       if (query?.cursor) return of({ items: [{ id: 'b', recordedAtUtc, kind: 'draft-archived', draftRevision: 7 }] });
+      if (query?.category === 'draft-lifecycle')
+        return of({ items: [{ id: 'r', recordedAtUtc, kind: 'draft-restored', draftRevision: 8 }] });
       if (query?.category) return of({ items: [{ id: 'c', recordedAtUtc, kind: 'published', publicationId: 'pinned' }] });
       return of({
         items: [{ id: 'a', recordedAtUtc, kind: 'created', actorRef: 'operator-ref' }],
@@ -58,6 +60,13 @@ describe('AQ protected form history', () => {
     expect(root.textContent).not.toContain('Operator operator-ref');
 
     const filter = root.querySelector('select')!;
+    filter.value = 'draft-lifecycle';
+    filter.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(historyRoute, { category: 'draft-lifecycle' });
+    expect(root.textContent).toContain('Draft restored');
+    expect(root.textContent).toContain('Draft revision 8');
+
     filter.value = 'publication';
     filter.dispatchEvent(new Event('change'));
     fixture.detectChanges();

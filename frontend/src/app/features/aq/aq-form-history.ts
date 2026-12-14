@@ -26,6 +26,7 @@ interface Publication {
 const historyCopy = {
   en: {
     history: 'Form history', category: 'History filter', all: 'All', draft: 'Drafts', provenance: 'Creation',
+    draftLifecycle: 'Archived and restored drafts',
     publication: 'Publications', loading: 'Loading history…', failed: 'Could not load the form history.',
     publicationFailed: 'Could not load the published questions.', retry: 'Retry',
     empty: 'No entries in this history.', first: 'First page', next: 'Next page', questions: 'Published questions',
@@ -40,6 +41,7 @@ const historyCopy = {
   },
   ja: {
     history: 'フォームの履歴', category: '履歴の絞り込み', all: 'すべて', draft: '下書き', provenance: '作成経緯',
+    draftLifecycle: '下書きのアーカイブと復元',
     publication: '公開版', loading: '履歴を読み込み中…', failed: 'フォームの履歴を取得できませんでした。',
     publicationFailed: '公開された設問を取得できませんでした。', retry: '再読み込み',
     empty: '履歴がありません。', first: '最初のページ', next: '次のページ', questions: '公開された設問',
@@ -73,6 +75,7 @@ const historyCopy = {
             <option value="">{{ copy.all }}</option>
             <option value="provenance">{{ copy.provenance }}</option>
             <option value="draft">{{ copy.draft }}</option>
+            <option value="draft-lifecycle">{{ copy.draftLifecycle }}</option>
             <option value="publication">{{ copy.publication }}</option>
           </select>
         </label>
