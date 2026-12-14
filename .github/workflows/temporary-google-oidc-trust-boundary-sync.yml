@@ -1,0 +1,120 @@
+name: Google OIDC upstream trust-boundary synchronization (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-trust-boundary-sync-20261214']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  trust-boundary-sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Independently verify the successful prior exact-image recovery receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          directory="$(mktemp -d)"
+          trap 'rm -rf "$directory"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49237602709" > "$directory/run.json"
+          jq -e '.status == "completed" and .conclusion == "success" and .event == "push" and .head_sha == "ab2fbfd24f8a0af9b6b6afc1f1993705e07f24c7"' "$directory/run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49237602709/artifacts" > "$directory/artifacts.json"
+          jq -e '[.artifacts[] | select(.id == 16728916299 and .name == "google-oidc-encrypted-recovery" and .expired == false and .digest == "sha256:f2c739f7e7fa7c615d33ccd9f34bd374c1c67930a653466006cca07e09c6168e")] | length == 1' "$directory/artifacts.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16728916299/zip" > "$directory/receipt.zip"
+          printf '%s  %s\n' 'f2c739f7e7fa7c615d33ccd9f34bd374c1c67930a653466006cca07e09c6168e' "$directory/receipt.zip" | sha256sum --check
+          python3 - "$directory/receipt.zip" <<'PY'
+          import json
+          import sys
+          import zipfile
+          from pathlib import PurePosixPath
+
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              entries = archive.infolist()
+              assert len(entries) == 1 and PurePosixPath(entries[0].filename).name == 'receipt.json'
+              assert 0 < entries[0].file_size <= 65536
+              receipt = json.loads(archive.read(entries[0]))
+          expected_cases = {
+              'source_active_and_revoked_sessions_with_encrypted_ring',
+              'encrypted_backup_wrong_credential_and_integrity_controls',
+              'independent_database_and_private_key_volume_restore',
+              'missing_reader_denied_and_restored_encrypted_ring_unchanged',
+              'restored_active_session_csrf_and_prior_revocation_preserved',
+              'wrong_ring_denied_and_restore_revocation_does_not_mutate_source',
+          }
+          assert receipt['schemaVersion'] == 1
+          assert receipt['scope'] == 'ACTUAL_PR_IMAGE_SYNTHETIC_ENCRYPTED_DATABASE_AND_KEY_RING_RECOVERY_ONLY'
+          assert receipt['candidateSha'] == '59175968e980c98af1a57baa74c1b85a895853e5'
+          assert receipt['producerRunId'] == 49235945409
+          assert receipt['producerArtifactId'] == 16727353044
+          assert receipt['producerSourceSha'] == 'b8c56bc89479047f7a54641673692780411ac6d8'
+          assert receipt['producerArchiveSha256'] == '4f66fdde8e72e6880fef196182b6d267ec041e7171afd66af60e0a9742a58b44'
+          assert receipt['runtimeImageId'] == 'sha256:e6ecd7f3fbcb916c23438b2292f56e2be9c9eff1ca4248513833da4341afb157'
+          assert type(receipt['runtimeUid']) is int and receipt['runtimeUid'] > 0
+          assert set(receipt['cases']) == expected_cases and all(v is True for v in receipt['cases'].values())
+          assert receipt['backupCipher'] == 'GPG-AES256'
+          for key in ('distinctPostgreSqlContainers', 'distinctKeyVolumes'):
+              assert receipt[key] is True
+          for key in ('certificateFilesInBackup', 'backupPayloadUploaded', 'providerNetwork',
+                      'externalTlsTerminationQualified', 'productionKeyEncryptionQualified'):
+              assert receipt[key] is False
+          assert (receipt['sourceSessions'], receipt['sourceRevoked'],
+                  receipt['restoredSessions'], receipt['restoredRevokedAfterLogout']) == (2, 1, 2, 2)
+          assert receipt['release'] == 'RELEASE_NO_GO'
+          print('Independently rehashed prior recovery ZIP and verified all six receipt controls; no qualification of the new merge tree implied.')
+          PY
+      - name: Reconstruct exact disjoint upstream merge and verify unchanged product delta
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base='d7a6f4fe83de9d4585b1456d17a5ea93c365dd11'
+          candidate='59175968e980c98af1a57baa74c1b85a895853e5'
+          upstream='5bb1e3de7508701e2bba0d4baf9e919f59e010a6'
+          test "$(git rev-parse "$candidate^{tree}")" = 'c975348b9bccfbea0b9a05f4664a470035ec728b'
+          test "$(git merge-base "$candidate" "$upstream")" = "$base"
+          test "$(git rev-list --count "$base..$upstream")" = 1
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-trust-boundary-sync.yml'
+          directory="$(mktemp -d)"
+          worktree="$directory/checkout [with spaces]"
+          trap 'git worktree remove --force "$worktree" >/dev/null 2>&1 || true; rm -rf "$directory"' EXIT
+          printf '%s\n' \
+            scripts/ci/check-workflow-trust-boundaries-upper-bound.rb \
+            scripts/ci/check-workflow-trust-boundaries.rb \
+            scripts/ci/test-workflow-trust-boundaries-upper-bound.rb \
+            scripts/ci/workflow-trust-boundaries-lib.rb | sort > "$directory/expected"
+          git diff --name-only --no-renames "$base" "$upstream" | sort > "$directory/upstream"
+          git diff --name-only --no-renames "$base" "$candidate" | sort > "$directory/product"
+          diff -u "$directory/expected" "$directory/upstream"
+          test "$(wc -l < "$directory/product")" -eq 69
+          test -z "$(comm -12 "$directory/upstream" "$directory/product")"
+          git worktree add --detach "$worktree" "$candidate"
+          git -C "$worktree" -c user.name='Synthetic verification' -c user.email='fixture@example.test' merge --no-commit --no-ff "$upstream"
+          test -z "$(git -C "$worktree" ls-files -u)"
+          tree="$(git -C "$worktree" write-tree)"
+          git diff --name-only --no-renames "$candidate" "$tree" | sort > "$directory/merged"
+          diff -u "$directory/expected" "$directory/merged"
+          while IFS= read -r path; do
+            test "$(git ls-tree "$upstream" -- "$path")" = "$(git ls-tree "$tree" -- "$path")"
+            git ls-tree "$tree" -- "$path"
+          done < "$directory/expected"
+          git diff --raw --no-abbrev --no-renames "$base" "$candidate" > "$directory/prior-delta"
+          git diff --raw --no-abbrev --no-renames "$upstream" "$tree" > "$directory/merged-delta"
+          diff -u "$directory/prior-delta" "$directory/merged-delta"
+          git diff --exit-code "$candidate" "$tree" -- .github/workflows src frontend tests
+          printf 'EXACT_UPSTREAM_MERGE_TREE=%s\nPINNED_MAIN=%s\nPRIOR_HEAD=%s\n' "$tree" "$upstream" "$candidate"
+          (
+            cd "$worktree"
+            ruby --version
+            ruby scripts/ci/test-workflow-trust-boundaries-upper-bound.rb
+            ruby scripts/ci/check-workflow-trust-boundaries-upper-bound.rb "$worktree"
+            git diff --exit-code "$tree" --
+            test -z "$(git ls-files --others --exclude-standard)"
+          )
+          echo 'Exact upstream blobs and all prior product delta blobs/modes preserved; trust-boundary fixtures and repository validation passed.'
