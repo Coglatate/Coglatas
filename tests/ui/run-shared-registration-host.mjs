@@ -84,12 +84,12 @@ try {
     const browserPath = join(control, 'result.json');
     const stat = lstatSync(browserPath);
     assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 65536 && stat.uid === process.getuid());
-    browser = JSON.parse(read(browserPath));
     assert.ok((stat.mode & 0o777) === 0o600 && stat.nlink === 1);
+    browser = JSON.parse(read(browserPath));
     if (['ADMISSION', 'FIXTURE_LOGIN', 'RECEIPT', 'CLEANUP', ...phases].includes(browser.phase))
       receipt.browserPhase = browser.phase;
     if (profiles.includes(browser.profile)) receipt.browserProfile = browser.profile;
-  } catch { /* A missing private result never supplies acceptance evidence. */ }
+  } catch { browser = undefined; } // Invalid or missing private results cannot supply evidence.
   phase = 'RECEIPT';
   assert.equal(outcome.signal, null);
   assert.equal(outcome.code, 0, 'Harness failure or incomplete cleanup');
