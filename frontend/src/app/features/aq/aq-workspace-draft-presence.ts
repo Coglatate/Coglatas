@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { EMPTY, catchError, exhaustMap, of, take, timer } from 'rxjs';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { EMPTY, catchError, distinctUntilChanged, merge, of, switchMap, take, timer } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
@@ -61,6 +62,10 @@ export class AqWorkspaceDraftPresence {
   private readonly owner = createLocalOpaqueId('aq-editor-presence');
   private readonly routeAuthorized = signal(0);
   private readonly i18n = inject(I18nService);
+  private readonly activity = toObservable(computed(() => ({
+    questionKey: this.questionKey(), saveState: this.saveState(),
+  }))).pipe(distinctUntilChanged((previous, next) =>
+    previous.questionKey === next.questionKey && previous.saveState === next.saveState));
   protected readonly copy = computed(() => labels[this.i18n.locale()]);
   protected readonly collaborators = signal<Collaborator[]>([]);
   protected readonly visible = computed(() => this.collaborators().slice(0, 6).map(collaborator => ({
@@ -93,13 +98,13 @@ export class AqWorkspaceDraftPresence {
       this.collaborators.set([]);
       if (!this.realtime.isSynchronized()) return;
 
-      const refresh = timer(0, 15_000).pipe(exhaustMap(() => {
+      const refresh = untracked(() => merge(this.activity, timer(15_000, 15_000)).pipe(switchMap(() => {
         const binding = this.realtime.workspaceEditorPresenceBinding(workspaceId);
         if (!binding) return of([]);
         return this.api.command<Collaborator[]>('PUT', path, {
           ...binding, saveState: this.saveState(), questionKey: this.questionKey(),
         }).pipe(catchError(() => of([])));
-      })).subscribe(collaborators => this.collaborators.set(collaborators));
+      })).subscribe(collaborators => this.collaborators.set(collaborators)));
       onCleanup(() => refresh.unsubscribe());
     });
   }

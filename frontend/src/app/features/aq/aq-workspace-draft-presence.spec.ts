@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -59,6 +59,36 @@ describe('Workspace editor presence', () => {
       connectionId: 'session-connection', sequence: 2, saveState: 'left',
     });
     expect(leaveSubscription).toHaveBeenCalledOnce();
+  });
+
+  it('renews on distinct editor activity before the heartbeat and ignores superseded roster responses', () => {
+    const { fixture, command } = render([]);
+    const pending = new Subject<unknown[]>();
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    const path = 'workspaces/workspace/survey-forms/form/editor-presence';
+    expect(command).toHaveBeenCalledTimes(1);
+
+    command.mockReturnValueOnce(pending);
+    fixture.componentRef.setInput('saveState', 'saving');
+    fixture.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      connectionId: 'session-connection', sequence: 2, questionKey: 'first', saveState: 'saving',
+    });
+
+    fixture.componentRef.setInput('saveState', 'idle');
+    fixture.componentRef.setInput('questionKey', 'second');
+    fixture.detectChanges();
+    expect(command).toHaveBeenLastCalledWith('PUT', path, {
+      connectionId: 'session-connection', sequence: 3, questionKey: 'second', saveState: 'idle',
+    });
+
+    pending.next([{ userId: 'departed', displayName: 'Departed editor', questionKey: null, saveState: 'idle' }]);
+    fixture.componentRef.setInput('questions', [{ fieldKey: 'second', label: 'New draft text', type: 'text', required: false }]);
+    fixture.componentRef.setInput('questionKey', 'second');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Departed editor');
+    expect(command).toHaveBeenCalledTimes(3);
   });
 
   it('clears collaborators when the current presence request is denied or transport disconnects', () => {
