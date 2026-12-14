@@ -28,7 +28,7 @@ describe('Workspace Survey results workspaces', () => {
   const rootPath = 'forms/survey/workspace-publication/';
   const entry = { id: 'first', submittedAt: '2026-12-13T10:00:00Z', status: 'submitted', versionId: 'old', versionNo: 1 };
 
-  it('pages through server results and uses the immutable detail projection', () => {
+  it('pages through server results and uses the immutable detail projection', async () => {
     const read = vi.fn((path: string, params?: { cursor?: string }) => {
       if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
       if (path.endsWith('/responses/first')) return of({
@@ -43,8 +43,12 @@ describe('Workspace Survey results workspaces', () => {
     });
     const { fixture, root, button } = render('responses', read);
     expect(read).toHaveBeenCalledWith(rootPath + 'response-catalogue', { pageSize: '25' });
-    button('View response').click();
+    const trigger = button('View response');
+    trigger.focus();
+    trigger.click();
     fixture.detectChanges();
+    await fixture.whenStable();
+    expect(root.ownerDocument.activeElement).toBe(root.querySelector('.detail h4'));
     expect(read).toHaveBeenCalledWith(rootPath + 'responses/first');
     expect(root.textContent).toContain('Original question');
     expect(root.textContent).toContain('Original option');
@@ -54,6 +58,9 @@ describe('Workspace Survey results workspaces', () => {
     expect(root.textContent).not.toContain('private-key');
     expect(root.textContent).not.toContain('Hidden question');
     expect(root.textContent).not.toContain('hidden content');
+    button('Close details').click();
+    fixture.detectChanges();
+    expect(root.ownerDocument.activeElement).toBe(trigger);
     button('Next').click();
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith(rootPath + 'response-catalogue', { pageSize: '25', cursor: 'cursor' });
