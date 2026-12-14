@@ -131,8 +131,10 @@ export class AqWorkspaceResults {
   }
 
   protected loadVersions(cursor?: string): void {
+    if (cursor && this.versionsBusy()) return;
     const formId = this.formId();
     const generation = ++this.versionsGeneration;
+    const recoveringVersions = this.versionError() && this.error() === 'unavailable';
     if (!cursor) {
       this.versions.set([]);
       this.versionCursor.set(undefined);
@@ -143,14 +145,38 @@ export class AqWorkspaceResults {
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: page => {
           if (generation !== this.versionsGeneration || formId !== this.formId()) return;
-          this.versions.update(items => cursor ? [...items, ...page.items] : page.items);
-          this.versionCursor.set(page.nextCursor);
+          this.versions.update(items => {
+            const byId = new Map(cursor ? items.map(item => [item.id, item]) : []);
+            for (const version of page.items) byId.set(version.id, version);
+            return [...byId.values()];
+          });
+          this.versionCursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
           this.versionsBusy.set(false);
-          if (!cursor && this.mode() === 'analytics' && page.items[0]) this.chooseVersion(page.items[0].id);
+          if (!cursor && this.mode() === 'analytics' && page.items[0]) {
+            this.chooseVersion(page.items[0].id);
+          } else if (recoveringVersions) {
+            this.loadFirstPage();
+          }
         },
-        error: () => {
+        error: error => {
           if (generation !== this.versionsGeneration || formId !== this.formId()) return;
           this.versionsBusy.set(false);
+          const { httpStatus } = normalizeApiError(error);
+          if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+            this.pageGeneration++;
+            this.questionsGeneration++;
+            this.versions.set([]);
+            this.versionCursor.set(undefined);
+            this.selected.set('');
+            this.questions.set([]);
+            this.questionKey.set('');
+            this.exploredQuestion.set(null);
+            this.catalogue.set(null);
+            this.summary.set(null);
+            this.closeDetail();
+            this.busy.set(false);
+            this.error.set('unavailable');
+          }
           this.versionError.set(true);
         },
       });
