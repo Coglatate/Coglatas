@@ -42,6 +42,7 @@ public static class AqPublicRoutes
             ["events", _, "publish" or "lifecycle" or "management-history"] => true,
             ["events", _, "forms", _, "lifecycle"] => true,
             ["workspaces", _, "survey-forms" or "survey-appearance" or "scoped-survey-forms", ..] => true,
+            ["workspaces", _, "survey-targets", _, "editor-presence"] => true,
             ["me", "presentation-feedback" or "feedback-invitations", ..] => true,
             _ => false
         };
