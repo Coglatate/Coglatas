@@ -154,6 +154,11 @@ export const routes: Routes = [
           ).then((m) => m.WorkspaceResearchQuickCreatePageComponent)
       },
       {
+        path: 'workspaces/:workspaceId/survey-forms',
+        canActivate: [workspaceContextGuard],
+        loadComponent: () => import('./features/aq/aq-workspace-surveys').then(module => module.AqWorkspaceSurveys),
+      },
+      {
         path: 'workspaces/:workspaceId/projects',
         canActivate: [workspaceContextGuard],
         loadComponent: () =>
@@ -286,6 +291,13 @@ export const routes: Routes = [
         path: 'admin/audit',
         loadComponent: () =>
           import('./features/admin/audit-log-page/audit-log-page.component').then((m) => m.AuditLogPageComponent)
+      },
+      {
+        path: 'admin/capability-grants',
+        loadComponent: () =>
+          import('./features/admin/capability-grants/capability-grants.component').then(
+            (module) => module.CapabilityGrantsComponent
+          )
       },
       {
         path: 'admin/invites',

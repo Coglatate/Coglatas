@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Coglatas.Infrastructure.Persistence.SurveyFeedback;
 
-public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurveyFeedbackRepository
+public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurveyFeedbackRepository, IWorkspaceSurveyResultsRepository
 {
     public Task<PresentationFeedbackScope?> GetScopeAsync(Guid tenantId, Guid presentationId,
         CancellationToken cancellationToken) =>
@@ -52,10 +52,11 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
                select grant.InviterUserId).ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId,
-        string? fieldKey, string visibility, FeedbackPagePosition? after, int take, CancellationToken cancellationToken)
+        string? fieldKey, string visibility, FeedbackPagePosition? after, int take, string? versionRef,
+        CancellationToken cancellationToken)
     {
-        var questions = Values(tenantId, presentationId, fieldKey);
-        var submissions = Submissions(tenantId, presentationId);
+        var submissions = Submissions(tenantId, presentationId, versionRef);
+        var questions = Values(submissions, tenantId, fieldKey);
         if (visibility != "all")
         {
             questions = questions.Where(answer => answer.IsHidden == (visibility == "hidden"));
@@ -66,6 +67,21 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             submissions = submissions.Where(submission =>
                 questions.Any(answer => answer.SubmissionId == submission.Id));
         }
+        var responseRows = await ReadResponseRowsAsync(submissions, questions, after, take, cancellationToken);
+        return responseRows.Select(row => new SurveyFeedbackSnapshot(row.Id, presentationId, row.SubmittedAt, row.Answers)).ToArray();
+    }
+
+    public Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadWorkspaceResponsesAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, FeedbackPagePosition? after, int take, CancellationToken token)
+    {
+        var submissions = WorkspaceSubmissions(tenantId, publicationId, versionId);
+        return ReadResponseRowsAsync(submissions, Values(submissions, tenantId, null).Where(answer => !answer.IsHidden), after, take, token);
+    }
+
+    private static async Task<IReadOnlyList<WorkspaceSurveyResponseSnapshot>> ReadResponseRowsAsync(
+        IQueryable<FormSubmission> submissions, IQueryable<AnswerProjection> questions, FeedbackPagePosition? after,
+        int take, CancellationToken cancellationToken)
+    {
         if (after is not null)
         {
             submissions = submissions.Where(submission => submission.SubmittedAtUtc < after.SubmittedAt ||
@@ -85,24 +101,65 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             .ToListAsync(cancellationToken);
 
         var bySubmission = values.ToLookup(answer => answer.SubmissionId);
-        return rows.Select(row => new SurveyFeedbackSnapshot(row.Id, presentationId, row.SubmittedAtUtc,
+        return rows.Select(row => new WorkspaceSurveyResponseSnapshot(row.Id, row.SubmittedAtUtc,
             bySubmission[row.Id].Select(ToValue).ToArray())).ToArray();
     }
 
-    public async Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        CancellationToken cancellationToken)
+    public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
+        string? versionRef, CancellationToken cancellationToken)
+    {
+        var submissions = Submissions(tenantId, presentationId, versionRef);
+        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, fieldKey), cancellationToken);
+    }
+
+    public Task<FeedbackSummaryInput> ReadWorkspaceSummaryAsync(
+        Guid tenantId, Guid publicationId, Guid versionId, CancellationToken token)
+    {
+        var submissions = WorkspaceSubmissions(tenantId, publicationId, versionId);
+        return ReadSummarySnapshotAsync(submissions, Values(submissions, tenantId, null).Where(answer => !answer.IsHidden), token);
+    }
+
+    private async Task<FeedbackSummaryInput> ReadSummarySnapshotAsync(IQueryable<FormSubmission> submissions,
+        IQueryable<AnswerProjection> query, CancellationToken cancellationToken)
     {
         // The count and question cells must describe the same admitted responses
         // even if a guest submit, void or visibility decision commits mid-read.
         await using var snapshot = dbContext.Database.IsNpgsql()
             ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
             : null;
-        var total = await Submissions(tenantId, presentationId).LongCountAsync(cancellationToken);
-        var values = await Values(tenantId, presentationId, fieldKey).ToListAsync(cancellationToken);
+        var total = await submissions.LongCountAsync(cancellationToken);
+        var values = snapshot is null
+            ? (await query.ToListAsync(cancellationToken)).Select(ToValue).ToArray()
+            : await ReadSummaryValuesAsync(query, cancellationToken);
         if (snapshot is not null)
             await snapshot.CommitAsync(cancellationToken);
 
-        return new FeedbackSummaryInput(total, values.Select(ToValue).ToArray());
+        return new FeedbackSummaryInput(total, values);
+    }
+
+    private IQueryable<FormSubmission> WorkspaceSubmissions(Guid tenantId, Guid publicationId, Guid versionId) =>
+        dbContext.FormSubmissions.AsNoTracking().Where(submission => submission.TenantId == tenantId &&
+            submission.WorkspaceSurveyPublicationId == publicationId && submission.FormVersionId == versionId &&
+            submission.Status == FormSubmissionStatus.Submitted);
+
+    private static async Task<FeedbackValueSnapshot[]> ReadSummaryValuesAsync(
+        IQueryable<AnswerProjection> query, CancellationToken cancellationToken)
+    {
+        // The summary only needs presence for text, date and Boolean answers.
+        var cells = await (from answer in query
+            let presenceOnly = answer.FieldType == SurveyFieldType.Text || answer.FieldType == SurveyFieldType.Date
+                || answer.FieldType == SurveyFieldType.Boolean
+            select new
+            {
+                answer.Id, answer.FieldKey, answer.FieldType, answer.CompatibilityRootFieldId,
+                answer.IsHidden, answer.VisibilityVersionNo, answer.Label, answer.OptionsJson,
+                ValueJson = presenceOnly ? null : answer.ValueJson,
+                Present = presenceOnly && (answer.IsHidden || EF.Functions.JsonTypeof(answer.ValueJson) != "null"),
+            }).ToArrayAsync(cancellationToken);
+
+        return cells.Select(answer => new FeedbackValueSnapshot(answer.Id, answer.FieldKey, answer.FieldType.ToString(),
+            answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson ?? (answer.Present ? "true" : "null"),
+            answer.IsHidden, answer.VisibilityVersionNo, answer.Label, answer.OptionsJson)).ToArray();
     }
 
     private IQueryable<PresentationFeedbackScope> Scopes(Guid tenantId, Guid? presentationId = null) =>
@@ -118,20 +175,28 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
                 settings.PresentationId == presentation.Id && settings.ResultsStopped));
 
-    private IQueryable<FormSubmission> Submissions(Guid tenantId, Guid presentationId) =>
-        from submission in dbContext.Set<FormSubmission>().AsNoTracking()
-        join target in dbContext.Set<SurveyTarget>().AsNoTracking() on submission.SurveyTargetId equals target.Id
-        where submission.TenantId == tenantId && target.TenantId == tenantId &&
-            target.PresentationId == presentationId && !target.ResultsStopped &&
-            !dbContext.Set<EventFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
-                settings.EventId == target.EventId && settings.ResultsStopped) &&
-            !dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
-                settings.PresentationId == target.PresentationId && settings.ResultsStopped) &&
-            submission.Status == FormSubmissionStatus.Submitted
-        select submission;
+    private IQueryable<FormSubmission> Submissions(Guid tenantId, Guid presentationId, string? versionRef)
+    {
+        var submissions =
+            from submission in dbContext.Set<FormSubmission>().AsNoTracking()
+            join target in dbContext.Set<SurveyTarget>().AsNoTracking() on submission.SurveyTargetId equals target.Id
+            where submission.TenantId == tenantId && target.TenantId == tenantId &&
+                target.PresentationId == presentationId && !target.ResultsStopped &&
+                !dbContext.Set<EventFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
+                    settings.EventId == target.EventId && settings.ResultsStopped) &&
+                !dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
+                    settings.PresentationId == target.PresentationId && settings.ResultsStopped) &&
+                submission.Status == FormSubmissionStatus.Submitted
+            select submission;
 
-    private IQueryable<AnswerProjection> Values(Guid tenantId, Guid presentationId, string? fieldKey) =>
-        from submission in Submissions(tenantId, presentationId)
+        return versionRef is null ? submissions : submissions.Where(submission =>
+            dbContext.Set<PublishedSurveySchema>().Any(schema =>
+                schema.TenantId == tenantId && schema.SurveyTargetId == submission.SurveyTargetId &&
+                schema.Id == submission.PublishedSurveySchemaId && schema.VersionRef == versionRef));
+    }
+
+    private IQueryable<AnswerProjection> Values(IQueryable<FormSubmission> submissions, Guid tenantId, string? fieldKey) =>
+        from submission in submissions
         join answer in dbContext.Set<FormSubmissionValue>().AsNoTracking()
             on submission.Id equals answer.FormSubmissionId
         join field in dbContext.Set<FormFieldDefinition>().AsNoTracking() on answer.FormFieldDefinitionId equals field.Id
@@ -148,6 +213,7 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             CompatibilityRootFieldId = field.CompatibilityRootFieldId ?? field.Id,
             FieldKey = field.FieldKey,
             Label = field.Label,
+            OptionsJson = field.OptionsJson,
             FieldType = field.FieldType,
             ValueJson = hidden ? "true" : answer.ValueJson,
             SortOrder = field.SortOrder,
@@ -156,7 +222,7 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         };
 
     private static FeedbackValueSnapshot ToValue(AnswerProjection answer) =>
-        new(answer.Id, answer.FieldKey, answer.FieldType.ToString(), answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson, answer.IsHidden, answer.VisibilityVersionNo, Label: answer.Label);
+        new(answer.Id, answer.FieldKey, answer.FieldType.ToString(), answer.CompatibilityRootFieldId.ToString("D"), answer.ValueJson, answer.IsHidden, answer.VisibilityVersionNo, Label: answer.Label, OptionsJson: answer.OptionsJson);
 
     private sealed class AnswerProjection
     {
@@ -165,6 +231,7 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
         public Guid CompatibilityRootFieldId { get; init; }
         public required string FieldKey { get; init; }
         public required string Label { get; init; }
+        public required string OptionsJson { get; init; }
         public SurveyFieldType FieldType { get; init; }
         public required string ValueJson { get; init; }
         public int SortOrder { get; init; }

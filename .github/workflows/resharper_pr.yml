@@ -17,7 +17,7 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
-      RESHARPER_VERSION: "2026.2.2"
+      RESHARPER_VERSION: "2026.3.0.2"
 
     steps:
       - name: Checkout analyzed revision
@@ -175,9 +175,26 @@ jobs:
           print(f"projects_path={projects_path}")
           PY
 
-      - name: Restore NuGet packages for ReSharper project model
+      - name: Prepare ReSharper project model
+        id: model
         shell: bash
-        run: dotnet restore Coglatas.slnx --disable-parallel --verbosity minimal
+        run: |
+          set -euo pipefail
+          analysis_solution="Coglatas.slnx"
+          hook_project="scripts/performance/aq-loopback/hook/AqDiagnosticHook.csproj"
+
+          if [[ -f "$hook_project" ]]; then
+            # Keep relative project paths intact and keep the startup hook out of the Product build.
+            analysis_solution="$(mktemp --suffix=.slnx "$GITHUB_WORKSPACE/.Coglatas.InspectCode.XXXXXXXX")"
+            cp Coglatas.slnx "$analysis_solution"
+            dotnet sln "$analysis_solution" add --in-root "$hook_project"
+          fi
+
+          dotnet restore "$analysis_solution" --disable-parallel --verbosity minimal
+          if [[ -f "$hook_project" ]]; then
+            dotnet build "$hook_project" --configuration Release --no-restore --verbosity minimal
+          fi
+          echo "solution=$analysis_solution" >> "$GITHUB_OUTPUT"
 
       - name: Install ReSharper command-line tools
         shell: bash
@@ -191,13 +208,15 @@ jobs:
 
       - name: Run ReSharper InspectCode against shared build outputs
         shell: bash
+        env:
+          ANALYSIS_SOLUTION: ${{ steps.model.outputs.solution }}
         run: |
           set -euo pipefail
           sarif="$RUNNER_TEMP/resharper/inspectcode.sarif.json"
 
           args=(
             inspectcode
-            Coglatas.slnx
+            "$ANALYSIS_SOLUTION"
             --output="$sarif"
             --severity=WARNING
             --no-swea

@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+
+export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
+
+export const suites = Object.freeze({
+  authoring: Object.freeze([
+    'issues and revokes Workspace survey access through Tenant grant administration',
+    'renders pinned public sections and distributes the authorized target QR',
+    'authors and publishes all seven Workspace survey question types',
+    'selects a published Workspace template and opens an independent draft',
+    'creates independent Workspace drafts from the standard template version',
+    eventFirstUseCase,
+  ]),
+  public: Object.freeze([
+    'guest program and direct survey resolve to the same form and commit an answer',
+    'guest keeps an unconfirmed answer safe when replay succeeds',
+    'guest keeps an unconfirmed answer safe when replay expires',
+  ]),
+  protected: Object.freeze([
+    'feedback clears an old answer and rereads the current visibility on reconnect',
+  ]),
+  'cross-tenant': Object.freeze([
+    'authors and publishes a generic survey and Event common survey through the shared editor',
+  ]),
+  'workspace-survey': Object.freeze([
+    'publishes and runs a Workspace Survey through the public response and CSV lifecycle',
+  ]),
+});
+
+export const profiles = Object.freeze({
+  basic: Object.freeze(['authoring', 'public', 'protected']),
+  'cross-tenant': Object.freeze(['cross-tenant']),
+  'workspace-survey': Object.freeze(['workspace-survey']),
+});
+
+const profileScopes = Object.freeze({
+  basic: 'AQ_BASIC_BROWSER_SYNTHETIC',
+  'cross-tenant': 'AQ_CROSS_TENANT_BROWSER_SYNTHETIC',
+  'workspace-survey': 'AQ_WORKSPACE_SURVEY_BROWSER_SYNTHETIC',
+});
+
+export function suitesForProfile(profile) {
+  assert.ok(Object.hasOwn(profiles, profile), 'Unknown AQ browser profile');
+  return profiles[profile];
+}
+
+export function scopeForProfile(profile) {
+  suitesForProfile(profile);
+  return profileScopes[profile];
+}
+
+export function requiredCases(suite) {
+  assert.ok(Object.hasOwn(suites, suite), 'Unknown basic AQ suite');
+  return suites[suite].flatMap(title => projects.map(project => ({ suite, title, project })));
+}
+
+export function verifyPlaywrightReport(suite, report) {
+  assert.ok(Array.isArray(report.errors) && report.errors.length === 0, 'Unexpected runner errors');
+  const expected = requiredCases(suite);
+  const seen = [];
+  function walk(group) {
+    for (const spec of group.specs ?? []) {
+      for (const test of spec.tests ?? []) {
+        assert.equal(test.expectedStatus, 'passed', 'Unexpected test expectation');
+        assert.equal(test.status, 'expected', 'Unexpected test disposition');
+        assert.equal(test.results.length, 1, 'Missing execution or retry');
+        assert.equal(test.results[0].status, 'passed', 'Nonpassing browser execution');
+        assert.equal(test.results[0].retry, 0, 'Browser retry is not acceptance evidence');
+        seen.push({ suite, title: spec.title, project: test.projectName });
+      }
+    }
+    for (const child of group.suites ?? []) walk(child);
+  }
+  for (const group of report.suites ?? []) walk(group);
+  const keys = cases => cases.map(x => JSON.stringify(x)).sort();
+  assert.deepEqual(keys(seen), keys(expected), 'Selected cases are missing, duplicated, or unexpected');
+  assert.equal(report.stats.expected, expected.length);
+  for (const key of ['skipped', 'unexpected', 'flaky']) assert.equal(report.stats[key], 0);
+  return expected;
+}
+
+
+// Only checked-in case/project identities, fixed status values and bounded
+// source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
+const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
+const crossTenantCheckpoints = Object.freeze([
+  'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
+  'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
+  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
+]);
+
+const eventFirstUseCheckpoints = Object.freeze([
+  'event-first-use-login', 'event-first-use-tenant-join', 'event-first-use-workspace',
+  'event-first-use-project', 'event-first-use-grants', 'event-first-use-event-editing',
+  'event-first-use-survey-authoring', 'event-first-use-distribution', 'event-first-use-response',
+  'event-first-use-results', 'event-csv-receipt', 'event-csv-status',
+  'event-csv-grant', 'event-csv-content', 'event-csv-browser-save',
+  'event-first-use-close', 'event-first-use-revocation',
+  'event-first-use-revoke-command', 'event-first-use-revoke-denial',
+]);
+
+function isKnownCheckpoint(suite, title, checkpoint) {
+  if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
+  return suite === 'authoring' && title === eventFirstUseCase && eventFirstUseCheckpoints.includes(checkpoint);
+}
+
+function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
+  return suite === 'cross-tenant' && checkpoint === 'workspace-draft' &&
+    Number.isInteger(status) && status >= 200 && status <= 599 && status !== 201;
+}
+
+const failureFiles = Object.freeze({
+  authoring: 'survey-authoring.spec.ts',
+  'cross-tenant': 'survey-authoring.spec.ts',
+  public: 'public-survey.spec.ts',
+  protected: 'protected-feedback.spec.ts',
+  'workspace-survey': 'workspace-survey.spec.ts',
+});
+
+function boundedLine(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 10000 ? value : null;
+}
+
+function sourceLine(error, suite) {
+  const file = failureFiles[suite];
+  const location = error?.location;
+  if (typeof location?.file === 'string' &&
+      (location.file === file || location.file.endsWith('/' + file))) {
+    const line = boundedLine(location.line);
+    if (line !== null) return line;
+  }
+  if (typeof error?.stack !== 'string') return null;
+  for (const frame of error.stack.slice(0, 32768).split('\n')) {
+    // Do not expose any portion of the stack or path. Only extract the
+    // numeric line on the checked-in AQ test source.
+    const match = /(?:^|[/\\])(survey-authoring|public-survey|protected-feedback)\.spec\.ts:(\d{1,5}):\d+(?:\)|\s|$)/.exec(frame);
+    if (match && match[1] + '.spec.ts' === file) return boundedLine(Number(match[2]));
+  }
+  return null;
+}
+
+export function browserFailureSummary(suite, report) {
+  const expected = requiredCases(suite);
+  if (!report || !Array.isArray(report.suites)) return { suite, reason: 'report-unavailable', failures: [] };
+  const seen = [];
+  function walk(group) {
+    for (const spec of group.specs ?? []) {
+      for (const test of spec.tests ?? []) seen.push({ title: spec.title, test });
+    }
+    for (const child of group.suites ?? []) walk(child);
+  }
+  for (const group of report.suites) walk(group);
+  const failures = [];
+  for (const item of expected) {
+    const matches = seen.filter(row => row.title === item.title && row.test.projectName === item.project);
+    if (matches.length !== 1) {
+      failures.push({ title: item.title, project: item.project, status: matches.length === 0 ? 'missing' : 'invalid-result' });
+      continue;
+    }
+    const test = matches[0].test;
+    const result = test.results?.[0];
+    if (test.expectedStatus === 'passed' && test.status === 'expected' &&
+        test.results?.length === 1 && result?.status === 'passed' && result.retry === 0) continue;
+    const status = failureStatuses.includes(result?.status) ? result.status : 'invalid-result';
+    const line = sourceLine(result?.errors?.[0] ?? result?.error, suite);
+    const annotations = result?.annotations;
+    const checkpoint = Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === 'aq-journey-checkpoint')?.description : undefined;
+    const observedStatus = Array.isArray(annotations) ? annotations.findLast(annotation =>
+      annotation?.type === 'aq-workspace-draft-http-status')?.description : undefined;
+    const httpStatus = typeof observedStatus === 'string' && /^[2-5]\d{2}$/.test(observedStatus)
+      ? Number(observedStatus) : null;
+    failures.push({ title: item.title, project: item.project, status,
+      ...(line === null ? {} : { line }),
+      ...(isKnownCheckpoint(suite, item.title, checkpoint) ? { checkpoint } : {}),
+      ...(isWorkspaceDraftHttpStatus(suite, checkpoint, httpStatus) ? { httpStatus } : {}) });
+  }
+  return { suite, reason: report.errors?.length ? 'runner-error' : 'case-failure', failures };
+}
+
+// The host treats private result JSON as untrusted and reconstructs every
+// field before it emits diagnostic output. This does not qualify a run.
+export function validatedBrowserFailureSummary(value, profile) {
+  if (!value || !suitesForProfile(profile).includes(value.suite) ||
+      !['report-unavailable', 'runner-error', 'case-failure'].includes(value.reason) ||
+      !Array.isArray(value.failures)) return null;
+  const expected = requiredCases(value.suite);
+  if (value.failures.length > expected.length) return null;
+  const failures = [];
+  for (const item of value.failures) {
+    const match = expected.find(row => row.title === item?.title && row.project === item?.project);
+    if (!match || !failureStatuses.includes(item.status) ||
+        failures.some(row => row.title === match.title && row.project === match.project) ||
+        (item.line !== undefined && boundedLine(item.line) === null) ||
+        (item.checkpoint !== undefined && !isKnownCheckpoint(value.suite, match.title, item.checkpoint)) ||
+        (item.httpStatus !== undefined && !isWorkspaceDraftHttpStatus(value.suite, item.checkpoint, item.httpStatus))) return null;
+    failures.push({ title: match.title, project: match.project, status: item.status,
+      ...(item.line === undefined ? {} : { line: item.line }),
+      ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
+      ...(item.httpStatus === undefined ? {} : { httpStatus: item.httpStatus }) });
+  }
+  return { suite: value.suite, reason: value.reason, failures };
+}
+
+export function verifyBrowserReceipt(receipt, profile = 'basic') {
+  assert.equal(receipt.schemaVersion, 1);
+  assert.equal(receipt.scope, scopeForProfile(profile));
+  assert.equal(receipt.qualification, 'BOUNDED_PASS');
+  assert.equal(receipt.release, 'RELEASE_NO_GO');
+  assert.deepEqual(receipt.cases, suitesForProfile(profile).flatMap(requiredCases));
+  return receipt.cases.length;
+}
+
+export function selectSyntheticProject(projects, workspaceId, title = 'Browser Smoke Project') {
+  assert.ok(Array.isArray(projects), 'Unexpected project list contract');
+  const matching = projects.filter(project => project.title === title
+    && project.workspaceId === workspaceId);
+  assert.equal(matching.length, 1, 'Expected exactly one scoped synthetic project');
+  assert.match(matching[0].id, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+  return matching[0].id;
+}

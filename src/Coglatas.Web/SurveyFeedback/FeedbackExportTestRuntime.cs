@@ -1,0 +1,74 @@
+using Coglatas.Application.Common;
+using Coglatas.Application.SurveyFeedback.Csv;
+using Coglatas.Domain.Entities;
+using Npgsql;
+
+namespace Coglatas.Web.SurveyFeedback;
+
+/// <summary>
+/// Isolated hosted-test composition. The production composition root does not
+/// register this service, and no fixture registers a scheduler.
+/// </summary>
+public sealed class FeedbackExportTestRuntime(FeedbackCsvService exports, IFeedbackExportEnrollment enrollment,
+    IFeedbackExportExecutionStore executions, FeedbackExportStoredGrantIssuer grants,
+    FeedbackExportStoredDelivery delivery, IFeedbackExportStoredMutationBoundary mutations)
+{
+    public Task<Result<FeedbackCsvRequestReceipt>> CreateAsync(Guid id, FeedbackCsvRequest request,
+        string? key, string receiptId, CancellationToken token) =>
+        exports.RequestStoredAsync(id, request, key, receiptId, enrollment, token);
+
+    public Task<Result<FeedbackCsvStatus>> StatusAsync(Guid id, CancellationToken token) =>
+        RouteAsync(id, key => exports.StoredStatusAsync(key, executions, token), () => exports.StatusAsync(id, token), token);
+
+    public Task<Result<FeedbackCsvGrantResponse>> GrantAsync(Guid id, string? key, string receiptId,
+        CancellationToken token) =>
+        RouteAsync(id, execution => grants.IssueAsync(execution, key, receiptId, token),
+            () => exports.GrantAsync(id, key, receiptId, token), token);
+
+    public Task<Result<FeedbackCsvFile>> DownloadAsync(Guid id, Guid grantId, FeedbackExportFormat format,
+        CancellationToken token) =>
+        RouteAsync(id, key => delivery.DownloadAsync(key, grantId, ArtifactFormat(format), token),
+            () => exports.DownloadAsync(id, grantId, format, token), token);
+
+    public Task<Result<FeedbackExportCancellationReceipt>> CancelAsync(Guid id, CancellationToken token) =>
+        exports.CancelStoredAsync(id, mutations, token);
+
+    private async Task<Result<T>> RouteAsync<T>(Guid id, Func<FeedbackExportExecutionKey, Task<Result<T>>> stored,
+        Func<Task<Result<T>>> legacy, CancellationToken token)
+    {
+        var key = await exports.FindStoredKeyAsync(id, token);
+        if (!key.IsSuccess)
+            return Result<T>.Failure(key.ErrorDetail!);
+        return key.Value is { } execution ? await stored(execution) : await legacy();
+    }
+
+    private static SurveyFeedbackExportArtifactFormat ArtifactFormat(FeedbackExportFormat format) => format switch
+    {
+        FeedbackExportFormat.Json => SurveyFeedbackExportArtifactFormat.Json,
+        FeedbackExportFormat.Xlsx => SurveyFeedbackExportArtifactFormat.Xlsx,
+        FeedbackExportFormat.Pdf => SurveyFeedbackExportArtifactFormat.Pdf,
+        FeedbackExportFormat.Csv => SurveyFeedbackExportArtifactFormat.Csv,
+        _ => throw new ArgumentOutOfRangeException(nameof(format))
+    };
+
+    /// <summary>
+    /// Opt in from the fixture that owns this temporary database and storage root.
+    /// The database must remain exclusive to compatible fixture hosts until dropped.
+    /// </summary>
+    public static void Add(IServiceCollection services, IHostEnvironment environment,
+        IConfiguration configuration, string fixtureRoot)
+    {
+        const string databasePrefix = "coglatas_taskv1_migration_";
+        var database = new NpgsqlConnectionStringBuilder(configuration.GetConnectionString("DefaultConnection")).Database;
+        if (!environment.IsEnvironment("Test") || !OperatingSystem.IsLinux() || database is null ||
+            !database.StartsWith(databasePrefix, StringComparison.Ordinal) ||
+            !Guid.TryParseExact(database.AsSpan(databasePrefix.Length), "N", out _) ||
+            !Path.IsPathFullyQualified(fixtureRoot))
+        {
+            throw new InvalidOperationException("Durable export test composition requires an isolated Linux test fixture.");
+        }
+
+        WorkspaceSurveyExportRuntime.Add(services, Path.Combine(fixtureRoot, "durable-feedback-exports"));
+        services.AddScoped<FeedbackExportTestRuntime>();
+    }
+}

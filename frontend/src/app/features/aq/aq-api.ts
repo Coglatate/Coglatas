@@ -1,15 +1,24 @@
+import type { AqSurveyTheme } from './aq-survey-theme';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
+import type { AppLocale } from '../../core/i18n/i18n.service';
 
 export type AnswerValue = string | number | boolean | string[];
+export type SurveyLabelTranslations = Partial<Record<AppLocale, string>>;
+export interface SurveySection {
+  sectionKey: string;
+  label: string;
+  labelTranslations?: SurveyLabelTranslations;
+}
+
 export interface SurveyField {
   fieldKey: string;
   label: string;
   type: 'text' | 'number' | 'scale' | 'date' | 'boolean' | 'singleChoice' | 'multipleChoice';
   required: boolean;
-  options?: { optionKey: string; label: string }[];
+  options?: { optionKey: string; label: string; labelTranslations?: SurveyLabelTranslations }[];
   constraints?: {
     minLength?: number;
     maxLength?: number;
@@ -20,9 +29,21 @@ export interface SurveyField {
     maximumDate?: string;
     minChoices?: number;
     maxChoices?: number;
+    choiceOrderVersion?: number;
+    section?: SurveySection;
+    labelTranslations?: SurveyLabelTranslations;
   };
 }
+export type ReceptionReason = 'responseCapacityExhausted' | 'notStarted' | 'windowExpired' | 'manualStop' | 'deactivated';
+
+export interface PublicSurveyAttempt {
+  reference: string;
+  orderAlgorithmVersion: number;
+  orderSeed: string;
+  expiresAtUtc: string;
+}
 export interface PublicSurvey {
+  attempt?: PublicSurveyAttempt;
   title: string;
   versionRef: string;
   schemaDigest: string;
@@ -30,8 +51,12 @@ export interface PublicSurvey {
   nameMode: 'anonymous' | 'optionalName' | 'requiredName';
   accountOptInAvailable: boolean;
   receptionState: 'open' | 'closed';
+  receptionReason?: ReceptionReason;
+  requiresConfirmation?: boolean;
   localMarkerKey: string;
   notice: string;
+  descriptionMarkdown?: string;
+  theme?: AqSurveyTheme;
 }
 export interface ProgramEntry {
   surveyEntryRef: string;
@@ -41,13 +66,22 @@ export interface ProgramEntry {
   venue?: string;
   presenterDisplayNames?: string[];
 }
+export interface ProgramFilters {
+  search?: string;
+  venue?: string;
+  from?: string;
+  until?: string;
+}
+
 export interface Program {
+  filters?: ('search' | 'venue' | 'time')[];
   title?: string;
   timeZone?: string;
   presentations: ProgramEntry[];
   nextCursor?: string;
 }
 export interface Submission {
+  attemptReference?: string;
   versionRef: string;
   schemaDigest: string;
   answers: { fieldKey: string; value: AnswerValue }[];
@@ -56,6 +90,20 @@ export interface Submission {
 }
 export interface Page<T> { items: T[]; nextCursor?: string }
 interface Envelope<T> { data: T }
+export interface AqEventScope {
+  id?: string;
+  projectId?: string;
+  status?: string | number;
+  canManage?: boolean;
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  startsAt?: string;
+  endsAt?: string;
+}
+
+export type AqEventDetailsPatch = Partial<Pick<AqEventScope, 'title' | 'description' | 'location' | 'startsAt' | 'endsAt'>>;
+
 export interface ManageableEventCandidate {
   id: string;
   title: string;
@@ -68,22 +116,32 @@ export function aqSegment(value: string): string {
   return encodeURIComponent(value);
 }
 
+export const AQ_PRESENTATION_FEEDBACK_TEMPLATE = 'presentation-feedback-v1';
+
+export function surveyFormCreateBody(scopeType: 'workspace' | 'project', scopeId: string, title: string,
+  standardTemplateVersion?: string, description?: string) {
+  return { owner: { scopeType, scopeId }, purpose: 'survey', title,
+    ...(standardTemplateVersion ? { standardTemplateVersion } : {}),
+    ...(description ? { description } : {}) };
+}
+
 @Injectable({ providedIn: 'root' })
 export class AqApi {
   private readonly http = inject(HttpClient);
   private readonly publicHttp = new HttpClient(inject(HttpBackend));
   private readonly csrf = inject(CsrfTokenService);
 
-  program(code: string, cursor?: string): Observable<Program> {
+  program(code: string, cursor?: string, filters?: ProgramFilters): Observable<Program> {
     return this.publicHttp.get<Envelope<Program>>(
       '/api/v1/public/events/' + aqSegment(code) + '/presentations',
-      { withCredentials: true, params: cursor ? { cursor } : {} },
+      { withCredentials: true, params: { ...filters, ...(cursor ? { cursor } : {}) } },
     ).pipe(map(response => response.data));
   }
 
-  form(code: string): Observable<PublicSurvey> {
+  form(code: string, requestAttempt = false): Observable<PublicSurvey> {
     return this.publicHttp.get<Envelope<PublicSurvey>>('/api/v1/public/surveys/' + aqSegment(code), {
       withCredentials: true,
+      ...(requestAttempt ? { params: { attemptProtocol: '1' } } : {}),
     }).pipe(map(response => response.data));
   }
 
@@ -116,8 +174,31 @@ export class AqApi {
     return this.http.get<EventListPage>('/api/events', { params: { page, pageSize: 25 } });
   }
 
-  eventScope(id: string): Observable<{ projectId?: string }> {
-    return this.http.get<{ projectId?: string }>('/api/events/' + aqSegment(id));
+  eventScope(id: string): Observable<AqEventScope> {
+    return this.http.get<AqEventScope>('/api/events/' + aqSegment(id));
+  }
+
+  updateEventDetails(id: string, body: AqEventDetailsPatch): Observable<AqEventScope> {
+    return this.http.patch<AqEventScope>('/api/events/' + aqSegment(id), body).pipe(map(receipt => {
+      if (receipt?.id !== id) throw new Error('The Event update receipt did not match the request.');
+      return receipt;
+    }));
+  }
+
+  publishDraftEvent(id: string, projectId: string): Observable<void> {
+    return this.command<{ id: string; projectId: string; status: string }>('POST',
+      'events/' + aqSegment(id) + '/publish', {}).pipe(map(receipt => {
+      if (receipt?.id !== id || receipt.projectId !== projectId || receipt.status !== 'published')
+        throw new Error('The Event publication receipt did not match the request.');
+    }));
+  }
+
+  projectWorkspaceMembers(projectId: string): Observable<{ userId: string; displayName: string }[]> {
+    return this.http.get<{ workspaceId: string }>('/api/projects/' + aqSegment(projectId)).pipe(
+      switchMap(project => this.http.get<{ userId: string; displayName: string }[]>(
+        '/api/workspaces/' + aqSegment(project.workspaceId) + '/members',
+      )),
+    );
   }
 
   read<T>(path: string, params: Record<string, string> = {}): Observable<T> {
@@ -131,7 +212,7 @@ export class AqApi {
     }).pipe(map(response => response.data));
   }
 
-  download(path: string, params: Record<string, string> = {}): Observable<Blob> {
+  download(path: string, params: Record<string, string | readonly string[]> = {}): Observable<Blob> {
     return this.http.get('/api/v1/core/' + path, { params, responseType: 'blob' });
   }
 }
