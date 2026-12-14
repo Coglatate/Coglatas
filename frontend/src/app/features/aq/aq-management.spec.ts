@@ -106,6 +106,9 @@ describe('AqManagement workspace navigation', () => {
             return () => {};
           },
           registerSubscription: () => () => {},
+          authorizationRevision: signal(0),
+          isSynchronized: signal(false),
+          workspaceEditorPresenceBinding: () => undefined,
           initialSynchronizationSettled: signal(false),
           durableEvents$,
         } },

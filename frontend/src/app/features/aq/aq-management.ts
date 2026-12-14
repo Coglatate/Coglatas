@@ -26,6 +26,7 @@ import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqDraftInspector } from './aq-draft-inspector';
 import { AqDraftQuestionCard } from './aq-draft-question-card';
+import { AqWorkspaceDraftPresence } from './aq-workspace-draft-presence';
 import { AqWorkspaceDraftOutline } from './aq-workspace-draft-outline';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
@@ -393,7 +394,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqEventTemplatePicker, AqProjectFormLifecycle, AqBranchReviewHistory, AqDraftInspector, AqDraftQuestionCard, AqWorkspaceDraftOutline, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDropList, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqEventTemplatePicker, AqProjectFormLifecycle, AqBranchReviewHistory, AqDraftInspector, AqDraftQuestionCard, AqWorkspaceDraftOutline, AqWorkspaceDraftPresence, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDropList, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css', './aq-editor-layout.css', './aq-event-editor.css'],
   templateUrl: './aq-management.html',
 })

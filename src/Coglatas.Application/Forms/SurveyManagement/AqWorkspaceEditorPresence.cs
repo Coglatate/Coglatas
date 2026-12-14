@@ -8,13 +8,19 @@ public sealed partial class AqSurveyManagementService
     public async Task<bool> CanShareWorkspaceEditorPresenceAsync(
         Guid tenantId, Guid actor, Guid workspaceId, Guid formId, CancellationToken token)
     {
-        if (tenantId != currentTenant.TenantId || formId == Guid.Empty ||
-            !await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
+        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false } ||
+            tenantId != currentTenant.TenantId || workspaceId == Guid.Empty || formId == Guid.Empty)
             return false;
 
-        return await store.FindAsync<FormDefinition>(form => form.Id == formId && form.TenantId == tenantId &&
-            form.WorkspaceId == workspaceId && form.Purpose == FormPurpose.Survey &&
-            form.Status != FormStatus.Archived && form.DeletedAt == null, token) is not null;
+        var form = await store.FindAsync<FormDefinition>(form => form.Id == formId && form.TenantId == tenantId &&
+            form.Purpose == FormPurpose.Survey && form.Status != FormStatus.Archived && form.DeletedAt == null, token);
+        if (form is null)
+            return false;
+
+        var parentWorkspace = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
+        return parentWorkspace == workspaceId &&
+            await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token) &&
+            await HasAsync(actor, workspaceId, EditQuestions, token);
     }
 
     public async Task<IReadOnlySet<string>> ReadWorkspaceEditorPresenceQuestionsAsync(

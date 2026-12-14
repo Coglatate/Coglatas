@@ -659,6 +659,14 @@
           <button type="button" data-testid="aq-redo-question-edit" [disabled]="busy() || !questionRedo().length"
             (click)="redoQuestionEdit()">{{ copy.redoQuestionEdit }}</button>
         </div>
+        @if (catalogueWorkspace(); as presenceWorkspace) {
+          @if (editingKind() === 'common' && formId() && questionDraftStatus() !== 'loading') {
+            @let activity = questionDraftStatus();
+            <app-aq-workspace-draft-presence [workspaceId]="presenceWorkspace" [formId]="formId()" [questions]="fields()"
+              [questionKey]="activity === 'saving' || activity === 'unsaved' ? eventActiveQuestion()?.field?.fieldKey : undefined"
+              [saveState]="activity === 'saving' ? 'saving' : activity === 'unsaved' || activity === 'conflict' ? 'editing' : 'idle'" />
+          }
+        }
         <div class="aq-editor-shell" data-testid="aq-event-editor">
           <div class="aq-authoring-layout" [class.aq-properties-open]="eventPropertiesOpen()"
             (keydown.escape)="dismissEventProperties($event)">
