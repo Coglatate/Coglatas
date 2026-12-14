@@ -9,7 +9,7 @@ public sealed record AqEventLifecycle(string Title, string State, string Revisio
 public sealed record AqEventManagementHistoryItem(Guid Id, DateTimeOffset RecordedAtUtc, string Kind, Guid? ActorRef, Guid? TargetRef);
 public sealed record AqEventHistoryAudit(Guid Id, DateTimeOffset RecordedAtUtc, string Action, Guid? ActorRef, Guid? TargetRef);
 public sealed record AqEventHistoryActions(string[] Event, string[] LegacyEvent, string[] Presentation, string[] Campaign, string[] Target,
-    string QrGeneration, string LinkCopy);
+    string QrGeneration, string LinkCopy, string[] Invitation);
 public sealed record AqChangeEventLifecycleRequest(string State, string ExpectedRevision);
 
 public sealed partial class AqSurveyManagementService
@@ -27,6 +27,8 @@ public sealed partial class AqSurveyManagementService
         if (!scope.IsSuccess)
             return Failure<AqManagementPage<AqEventManagementHistoryItem>>(scope.ErrorDetail!);
 
+        var current = scope.Value!;
+        var canReadInvitations = await HasAsync(current.Actor, current.Project.WorkspaceId, "feedback.invite.approve", token);
         var actions = new AqEventHistoryActions(
             Event: ["aq.event.archive", "aq.event.restore", "aq.event.publish", "aq.event.settings.update",
                 "aq.event.appearance.update", "aq.program.code.rotate", "aq.program.code.revoke"],
@@ -34,8 +36,13 @@ public sealed partial class AqSurveyManagementService
             Presentation: ["aq.presentation.create", "aq.presentation.update", "aq.presentation.assignments.update", "aq.presentation.results.update"],
             Campaign: ["aq.campaign.create", "aq.campaign.settings.update"],
             Target: ["aq.target.create", "aq.target.settings.update", "aq.target.code.rotate", "aq.target.code.revoke"],
-            QrGeneration: QrGenerationAction, LinkCopy: TargetLinkCopyAction);
-        const string query = "event-management-history";
+            QrGeneration: QrGenerationAction, LinkCopy: TargetLinkCopyAction,
+            Invitation: canReadInvitations
+                ? ["FeedbackInvitation.Issued", "FeedbackInvitation.approve", "FeedbackInvitation.accept",
+                   "FeedbackInvitation.decline", "FeedbackInvitation.revoke", "FeedbackInvitation.Expired",
+                   "FeedbackInvitation.EligibilityEnded"]
+                : []);
+        var query = canReadInvitations ? "event-management-history:invitations" : "event-management-history";
         if (pageSize is < 1 or > 100 || !TryReadCursor<AuditLog>(cursor, eventId, out var after, query))
             return Invalid<AqManagementPage<AqEventManagementHistoryItem>>("The cursor or page size is invalid.");
 
@@ -69,6 +76,13 @@ public sealed partial class AqSurveyManagementService
             "aq.target.code.revoke" => "survey-link-revoked",
             QrGenerationAction => "qr-generated",
             TargetLinkCopyAction => "survey-link-copied",
+            "FeedbackInvitation.Issued" => "feedback-access-invited",
+            "FeedbackInvitation.approve" => "feedback-access-approved",
+            "FeedbackInvitation.accept" => "feedback-access-accepted",
+            "FeedbackInvitation.decline" => "feedback-access-declined",
+            "FeedbackInvitation.revoke" => "feedback-access-revoked",
+            "FeedbackInvitation.Expired" => "feedback-access-expired",
+            "FeedbackInvitation.EligibilityEnded" => "feedback-access-eligibility-ended",
             _ => throw new InvalidOperationException("Unexpected Event management audit action."),
         }, entry.ActorRef, entry.TargetRef);
 

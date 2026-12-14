@@ -160,7 +160,10 @@ describe('AqManagement workspace navigation', () => {
       if (path === 'events/event/lifecycle') return of({ title: 'Historical event', state: 'archived', revision: 'a' });
       if (path === 'events/event/management-history') {
         return params?.['cursor']
-          ? of({ items: [{ id: '1', kind: 'qr-generated', recordedAtUtc, targetRef: 'campaign-id' }] })
+          ? of({ items: [
+            { id: '1', kind: 'qr-generated', recordedAtUtc, targetRef: 'campaign-id' },
+            { id: '3', kind: 'feedback-access-revoked', recordedAtUtc, targetRef: 'presentation-id' },
+          ] })
           : of({ items: [{ id: '2', kind: 'archived', recordedAtUtc, actorRef: 'operator-id' }], nextCursor: 'older' });
       }
       return readDefault(path);
@@ -179,7 +182,9 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('events/event/management-history', { cursor: 'older' });
     expect(details.textContent).toContain('QR code generated');
     expect(details.textContent).toContain('campaign-id');
-    expect(details.querySelectorAll('li')).toHaveLength(2);
+    expect(details.textContent).toContain('Feedback access revoked');
+    expect(details.textContent).toContain('presentation-id');
+    expect(details.querySelectorAll('li')).toHaveLength(3);
   });
 
   it.each([false, true])('rechecks a pending Event archive review after catch-up (new revision: %s)', async changedRevision => {
