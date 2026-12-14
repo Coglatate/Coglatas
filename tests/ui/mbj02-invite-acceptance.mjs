@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { request } from '@playwright/test';
+import { chromium, expect, request, webkit } from '@playwright/test';
 
 const baseURL = requiredEnv('PLAYWRIGHT_BASE_URL');
 const adminEmail = requiredSyntheticEmail('COGLATAS_MBJ02_ADMIN_EMAIL');
@@ -105,6 +106,19 @@ try {
     const currentUser = await readJson(me, 'accepted session current-user response');
     requireEqual(currentUser.userId, inviteeUserId, 'accepted session user id');
     requireEqual(currentUser.email, inviteeEmail, 'accepted session email');
+
+    const memberCsrf = await getCsrf(invited, 'bulk-member-denial-csrf');
+    const memberBulk = await invited.post('/api/admin/invites/bulk', {
+      data: {
+        workspaceId,
+        emails: [`mbj02-bulk-denied-${randomUUID()}@example.test`],
+        role: workspaceRoleMember,
+        expiresAt: null
+      },
+      headers: { [memberCsrf.headerName]: memberCsrf.token }
+    });
+    record('bulk-member-denied', 'POST', '/api/admin/invites/bulk', memberBulk.status());
+    requireStatus(memberBulk, 403, 'ordinary member bulk creation denial');
 
     evidence.accepted = {
       inviteId: acceptedInviteId,
@@ -283,6 +297,9 @@ try {
     await crossTenantAnonymous.dispose();
   }
 
+  await verifyBulkInvites(admin, createCsrf, workspaceId);
+  await verifyCsvBrowserInvites(admin, workspaceId);
+
   evidence.administratorUserId = adminUserId;
   evidence.crossTenantWorkspaceId = crossTenantWorkspaceId;
 
@@ -315,6 +332,236 @@ async function getCsrf(api, name) {
     token: requiredString(body, 'token', `${name} response`),
     headerName: requiredString(body, 'headerName', `${name} response`)
   };
+}
+
+async function verifyBulkInvites(api, csrf, workspaceId) {
+  const firstEmail = `mbj02-bulk-${randomUUID()}@example.test`;
+  const secondEmail = `mbj02-bulk-${randomUUID()}@example.test`;
+  const invalidBatchEmail = `mbj02-bulk-invalid-${randomUUID()}@example.test`;
+  const headers = { [csrf.headerName]: csrf.token };
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const bulkData = { workspaceId, role: workspaceRoleMember, expiresAt };
+
+  const invalid = await api.post('/api/admin/invites/bulk', {
+    data: { ...bulkData, emails: [invalidBatchEmail, 'not-an-email'] }, headers
+  });
+  record('bulk-invalid-batch-rejected', 'POST', '/api/admin/invites/bulk', invalid.status());
+  requireStatus(invalid, 400, 'invalid bulk batch');
+
+  const response = await api.post('/api/admin/invites/bulk', {
+    data: { ...bulkData, emails: [firstEmail, secondEmail, firstEmail.toUpperCase()] }, headers
+  });
+  record('bulk-create', 'POST', '/api/admin/invites/bulk', response.status(), '[invite tokens redacted]');
+  requireStatus(response, 200, 'bulk invitation creation');
+  const created = await readJson(response, 'bulk creation response');
+  requireArray(created, 'bulk creation response');
+  requireEqual(created.length, 2, 'bulk distinct invite count');
+
+  const first = created.find((invite) => invite?.email === firstEmail);
+  const second = created.find((invite) => invite?.email === secondEmail);
+  if (!first || !second) {
+    throw new Error('Bulk response did not preserve recipient identity.');
+  }
+  const firstId = requiredString(first, 'id', 'first bulk invite');
+  const secondId = requiredString(second, 'id', 'second bulk invite');
+  const firstToken = extractInviteToken(first, 'first bulk invite');
+  const secondToken = extractInviteToken(second, 'second bulk invite');
+  if (firstId === secondId || firstToken === secondToken) {
+    throw new Error('Bulk response did not issue distinct invite identities and credentials.');
+  }
+  for (const invite of [first, second]) {
+    requireEqual(invite.workspaceId, workspaceId, 'bulk Workspace');
+    requireEqual(invite.role, 'Member', 'bulk role');
+    requireEqual(Date.parse(invite.expiresAt), Date.parse(expiresAt), 'bulk expiration');
+  }
+
+  const list = await api.get('/api/admin/invites?page=1&pageSize=100');
+  record('bulk-list-no-credentials', 'GET', '/api/admin/invites', list.status());
+  requireStatus(list, 200, 'bulk invitation list');
+  const page = await readJson(list, 'bulk invitation list');
+  requireArray(page.items, 'bulk invitation list items');
+  const listedIds = new Set(page.items.map((invite) => invite?.id));
+  if (!listedIds.has(firstId) || !listedIds.has(secondId)) {
+    throw new Error('Bulk invitations were not present in the isolated invitation list.');
+  }
+  if (page.items.some((invite) => invite?.email === invalidBatchEmail)) {
+    throw new Error('Rejected bulk batch left a partial invitation.');
+  }
+  if (page.items.some((invite) => invite?.inviteToken || invite?.inviteUrl)) {
+    throw new Error('Invitation listing unexpectedly exposed a creation credential.');
+  }
+
+  const anonymous = await newApiContext();
+  try {
+    for (const [token, email] of [[firstToken, firstEmail], [secondToken, secondEmail]]) {
+      const validation = await anonymous.get(`/api/invites/validate?token=${encodeURIComponent(token)}`);
+      record('bulk-recipient-validate', 'GET', '/api/invites/validate?token=[redacted]', validation.status());
+      requireStatus(validation, 200, 'bulk recipient validation');
+      const body = await readJson(validation, 'bulk recipient validation');
+      if (body.valid !== true || body.email !== email || body.role !== 'Member') {
+        throw new Error('Bulk validation did not preserve the correct recipient and role.');
+      }
+    }
+
+    const revoke = await api.post(`/api/admin/invites/${firstId}/revoke`, { headers });
+    record('bulk-first-revoke', 'POST', '/api/admin/invites/{id}/revoke', revoke.status());
+    requireStatus(revoke, 200, 'bulk first invite revoke');
+    const denied = await anonymous.get(`/api/invites/validate?token=${encodeURIComponent(firstToken)}`);
+    record('bulk-revoked-validation-denied', 'GET', '/api/invites/validate?token=[redacted]', denied.status());
+    requireStatus(denied, 404, 'revoked bulk invite validation');
+    const retained = await anonymous.get(`/api/invites/validate?token=${encodeURIComponent(secondToken)}`);
+    record('bulk-other-invite-retained', 'GET', '/api/invites/validate?token=[redacted]', retained.status());
+    requireStatus(retained, 200, 'other bulk invite remains valid');
+  } finally {
+    await anonymous.dispose();
+  }
+
+  const cleanup = await api.post(`/api/admin/invites/${secondId}/revoke`, { headers });
+  record('bulk-second-revoke', 'POST', '/api/admin/invites/{id}/revoke', cleanup.status());
+  requireStatus(cleanup, 200, 'bulk second invite cleanup');
+}
+
+async function verifyCsvBrowserInvites(api, workspaceId) {
+  // Reuse the authenticated synthetic Admin cookie in memory. Do not write
+  // storage state, traces, screenshots, token-bearing URLs or response bodies.
+  const storageState = await api.storageState();
+  for (const profile of [
+    { name: 'chromium-desktop-keyboard', engine: chromium, viewport: { width: 1280, height: 900 } },
+    { name: 'webkit-narrow-keyboard', engine: webkit, viewport: { width: 390, height: 844 } }
+  ]) {
+    const browser = await profile.engine.launch();
+    let phase = 'context';
+    try {
+      const context = await browser.newContext({
+        baseURL,
+        storageState,
+        viewport: profile.viewport,
+        extraHTTPHeaders: { 'X-Tenant-Slug': 'default' }
+      });
+      await context.addInitScript(() => localStorage.setItem('coglatas.locale', 'en'));
+      const page = await context.newPage();
+      page.setDefaultTimeout(30_000);
+      let posts = 0;
+      const isBulk = (request) => request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/api/admin/invites/bulk';
+      page.on('request', (request) => { if (isBulk(request)) posts += 1; });
+
+      phase = 'real-admin-page';
+      await page.goto('/app/admin/invites', { waitUntil: 'domcontentloaded' });
+      const open = page.getByTestId('invite-admin-open-bulk');
+      await expect(open).toBeEnabled({ timeout: 30_000 });
+      const firstEmail = 'mbj02-csv-' + randomUUID() + '@example.test';
+      const secondEmail = 'mbj02-csv-' + randomUUID() + '@example.test';
+      const expectedEmails = [firstEmail, secondEmail];
+      const csv = 'name,email\r\n"Example, first",' + firstEmail + '\r\nSecond,' + secondEmail +
+        '\r\nDuplicate,' + firstEmail.toUpperCase() + '\r\n';
+
+      phase = 'preview-discard-keyboard';
+      await open.focus();
+      await open.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Create bulk invites' });
+      const picker = dialog.getByTestId('invite-roster-file');
+      const confirm = dialog.getByRole('button', { name: 'Create bulk invites', exact: true });
+      await picker.setInputFiles({ name: 'synthetic-roster.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+      await expect(dialog.getByTestId('invite-roster-preview').getByRole('listitem')).toHaveCount(2);
+      await expect(confirm).toBeDisabled();
+      await dialog.getByRole('button', { name: 'Discard preview' }).press('Enter');
+      await expect(dialog.getByTestId('invite-roster-preview')).toHaveCount(0);
+      await expect(confirm).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      if (posts !== 0) throw new Error('Preview or discard submitted a command.');
+
+      phase = 'preview-apply';
+      await open.press('Enter');
+      await picker.setInputFiles({ name: 'synthetic-roster.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+      await expect(dialog.getByTestId('invite-roster-preview').getByRole('listitem')).toHaveText(expectedEmails);
+      await expect(confirm).toBeDisabled();
+      await dialog.getByTestId('invite-roster-apply').press('Enter');
+      await expect(dialog.getByTestId('invite-admin-bulk-emails')).toHaveValue(expectedEmails.join('\n'));
+      await expect(confirm).toBeEnabled();
+      if (posts !== 0) throw new Error('Applying a preview issued a command.');
+
+      phase = 'real-bulk-command';
+      const [response] = await Promise.all([
+        page.waitForResponse((response) => isBulk(response.request()), { timeout: 30_000 }),
+        confirm.press('Enter')
+      ]);
+      record('csv-' + profile.name + '-bulk-command', 'POST', '/api/admin/invites/bulk', response.status());
+      requireStatus(response, 200, 'browser CSV bulk creation');
+      const submitted = response.request().postDataJSON();
+      if (posts !== 1 || submitted.workspaceId !== workspaceId || submitted.role !== workspaceRoleMember ||
+          JSON.stringify(submitted.emails) !== JSON.stringify(expectedEmails)) {
+        throw new Error('Browser did not submit the explicitly applied recipient selection.');
+      }
+
+      const created = await readJson(response, 'browser bulk response');
+      requireArray(created, 'browser bulk response');
+      if (created.length !== 2 || new Set(created.map((item) => item.id)).size !== 2 ||
+          new Set(created.map((item) => item.inviteUrl)).size !== 2) {
+        throw new Error('Bulk creation response did not contain two distinct links.');
+      }
+
+      phase = 'recipient-bound-rendering';
+      const results = page.getByTestId('invite-admin-bulk-results');
+      await expect(results.getByRole('listitem')).toHaveCount(2);
+      for (const email of expectedEmails) {
+        const invite = created.find((item) => item.email === email);
+        if (!invite || invite.workspaceId !== workspaceId || invite.role !== 'Member') {
+          throw new Error('Browser issuance returned a mismatched recipient or Workspace.');
+        }
+        const token = extractInviteToken(invite, 'browser invite response');
+        if (!/^[a-f0-9]{64}$/u.test(token)) throw new Error('Unexpected invite credential shape.');
+        const row = results.getByRole('listitem').filter({ has: page.getByText(email, { exact: true }) });
+        await expect(row).toHaveCount(1);
+        const rendered = await row.locator('.admin-invites__created-url').textContent();
+        if (rendered?.trim() !== invite.inviteUrl) {
+          throw new Error('The one-time link is not attached to its intended recipient.');
+        }
+      }
+
+      phase = 'dismiss-and-persist';
+      await results.getByRole('button', { name: 'Dismiss links' }).press('Enter');
+      await expect(results).toHaveCount(0);
+      const visible = await page.locator('body').innerText();
+      if (created.some((item) => visible.includes(item.inviteUrl))) {
+        throw new Error('Dismissal left a creation credential visible.');
+      }
+      const list = await api.get('/api/admin/invites?page=1&pageSize=100');
+      requireStatus(list, 200, 'browser-created invite list');
+      const listed = await readJson(list, 'browser-created invite list');
+      requireArray(listed.items, 'browser-created invite list items');
+      if (created.some((item) => !listed.items.some((row) => row.id === item.id && row.email === item.email)) ||
+          listed.items.some((row) => row.inviteToken || row.inviteUrl || row.tokenHash)) {
+        throw new Error('Persisted invitation metadata or secret omission is incorrect.');
+      }
+
+      const csrf = await getCsrf(api, 'csv-' + profile.name + '-cleanup-csrf');
+      for (const invite of created) {
+        const id = requiredString(invite, 'id', 'browser-created invite');
+        const revoked = await api.post('/api/admin/invites/' + encodeURIComponent(id) + '/revoke',
+          { headers: { [csrf.headerName]: csrf.token } });
+        requireStatus(revoked, 200, 'browser-created invite cleanup');
+      }
+
+      evidence.steps.push({
+        name: 'csv-' + profile.name + '-journey',
+        previewCount: 2,
+        duplicateCount: 1,
+        postedCount: posts,
+        recipientAssociationVerified: true,
+        metadataPersistenceVerified: true,
+        dismissed: true
+      });
+      await context.close();
+    } catch {
+      // Playwright diagnostics can contain DOM or response text. Keep the
+      // protected fixture's credentials out of the ordinary evidence/log.
+      throw new Error('MBJ-02 real CSV browser journey failed in ' + profile.name + ' at ' + phase + '.');
+    } finally {
+      await browser.close();
+    }
+  }
 }
 
 async function createInvite(api, csrf, data, stepName) {
