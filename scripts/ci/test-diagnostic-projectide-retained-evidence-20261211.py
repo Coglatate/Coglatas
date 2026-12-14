@@ -9,7 +9,7 @@ SPEC.loader.exec_module(audit)
 
 class ProducerSourceTests(unittest.TestCase):
     def test_supplemental_producers_require_exact_head_not_merge(self):
-        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry", "2228-r09-entry", "2228-r09-parity", "2550-r06-container", "2228-r09-sha-entry", "2228-r09-sha-parity"):
+        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry", "2228-r09-entry", "2228-r09-parity", "2550-r06-container", "2228-r09-sha-entry", "2228-r09-sha-parity", "3047-terminal-entry"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["head"], candidate)
