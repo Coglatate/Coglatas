@@ -383,12 +383,17 @@ test('authors and publishes a generic survey and Event common survey through the
 
   checkpoint('presentation-draft');
   const targetPath = `${core}/survey-targets/${target.id}`;
+  const saveSupplemental = page.getByTestId('aq-save-question-draft');
+  await expect(saveSupplemental).toBeEnabled();
   const targetSave = observe(page, 'PUT', targetPath + '/question-draft');
-  await page.getByTestId('aq-save-question-draft').press('Enter');
+  await saveSupplemental.press('Enter');
   const supplementalDraft = await readData<{ revision: number }>(await targetSave, 200);
   await page.getByTestId('aq-event-editor').getByRole('button', { name: '公開管理', exact: true }).click();
+  const publishSupplemental = page.getByTestId('aq-publish-target');
+  await expect(publishSupplemental).toBeVisible();
+  await expect(publishSupplemental).toBeEnabled();
   const supplementalPublish = observe(page, 'POST', targetPath + '/question-set-versions');
-  await page.getByTestId('aq-publish-target').press('Enter');
+  await publishSupplemental.press('Enter');
   const supplementalResponse = await supplementalPublish;
   const supplementalVersion = await readData<{ id: string }>(supplementalResponse, 201);
   expect(supplementalResponse.request().postDataJSON()).toMatchObject({
