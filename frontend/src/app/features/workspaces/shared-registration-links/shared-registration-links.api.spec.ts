@@ -1,4 +1,4 @@
-import { parseIssuedRegistrationUrl, parseRegistrationMutation, parseRegistrationPage,
+import { parseIssuedRegistrationQr, parseIssuedRegistrationUrl, parseRegistrationMutation, parseRegistrationPage,
   validRegistrationSettings } from './shared-registration-links.api';
 
 const workspaceId = '00000000-0000-4000-8000-000000000001';
@@ -25,6 +25,16 @@ describe('shared registration metadata boundary', () => {
       .toBe(origin + '/app/register/invite#shared=' + token);
     expect(parseIssuedRegistrationUrl({ data: { link: row, token } }, workspaceId, 20, origin)).toBeNull();
     expect(parseIssuedRegistrationUrl({ data: { link, token } }, workspaceId, 10, origin)).toBeNull();
+  });
+
+  it('accepts only a bounded creation-only PNG for the exact local share URL', () => {
+    const url = 'https://portal.example.test/app/register/invite#shared=' + token;
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+    expect(parseIssuedRegistrationQr({ data: { share: { url, pngBase64 } } }, url))
+      .toBe('data:image/png;base64,' + pngBase64);
+    expect(parseIssuedRegistrationQr({ data: { share: { url: url.replace('portal', 'other'), pngBase64 } } }, url)).toBeNull();
+    expect(parseIssuedRegistrationQr({ data: { share: { url, pngBase64: 'https://other.example.test/image' } } }, url)).toBeNull();
+    expect(parseIssuedRegistrationQr({ data: { share: null } }, url)).toBeNull();
   });
 
   it('requires a newer exact link version and integer settings', () => {

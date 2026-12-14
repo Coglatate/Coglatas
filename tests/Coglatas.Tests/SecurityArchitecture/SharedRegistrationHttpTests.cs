@@ -44,6 +44,11 @@ public sealed class SharedRegistrationHttpTests
             Assert.Equal(workspaceId, link.GetProperty("workspaceId").GetGuid());
             Assert.Equal(0, link.GetProperty("registrationCount").GetInt32());
             Assert.Matches("^[a-f0-9]{64}$", token);
+            var share = data.GetProperty("share");
+            var shareUrl = share.GetProperty("url").GetString()!;
+            Assert.Equal(app.Address.GetLeftPart(UriPartial.Authority) + "/app/register/invite#shared=" + token, shareUrl);
+            Assert.True(Convert.FromBase64String(share.GetProperty("pngBase64").GetString()!)
+                .SequenceEqual(Coglatas.Web.Models.AqQrDocuments.Png(shareUrl)));
 
             using var noCsrf = CreateClient(app.Address, SecurityCiFixtureSeed.TenantASlug);
             using var csrfDenied = await noCsrf.PostAsJsonAsync(RegisterPath,

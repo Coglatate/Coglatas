@@ -18,15 +18,19 @@
           {{ i18n.translate('sharedRegistration.link') }}
           <input type="text" readonly [value]="shareUrl() ?? ''" data-testid="shared-registration-url" />
         </label>
+        @if (shareQr(); as qr) {
+          <img class="share-qr" [src]="qr" [alt]="i18n.translate('sharedRegistration.qr')" data-testid="shared-registration-qr" />
+          <a [href]="qr" download="coglatas-registration-qr.png">{{ i18n.translate('sharedRegistration.downloadQr') }}</a>
+        }
         <div class="actions">
           <button type="button" (click)="copy()">{{ i18n.translate(copied() ? 'sharedRegistration.copied' : 'sharedRegistration.copy') }}</button>
-          <button type="button" (click)="dismissShare()">{{ i18n.translate('sharedRegistration.dismiss') }}</button>
+          <button type="button" (click)="dismissShare()" data-testid="shared-registration-dismiss">{{ i18n.translate('sharedRegistration.dismiss') }}</button>
         </div>
       } @else {
         @if (revokeTarget()) {
           <p role="alert">{{ i18n.translate('sharedRegistration.confirmRevoke') }}</p>
           <div class="actions">
-            <button type="button" (click)="revoke()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
+            <button type="button" (click)="revoke()" data-testid="shared-registration-confirm-revoke">{{ i18n.translate('sharedRegistration.revoke') }}</button>
             <button type="button" (click)="cancelEdit()">{{ i18n.translate('sharedRegistration.cancel') }}</button>
           </div>
         } @else {
@@ -60,7 +64,7 @@
         }
         <ul class="link-list">
           @for (row of rows(); track row.linkId) {
-            <li>
+            <li [attr.data-testid]="'shared-registration-row-' + row.linkId">
               <strong>{{ i18n.translate('sharedRegistration.count', { used: row.registrationCount, limit: row.registrationLimit }) }}</strong>
               <span>{{ i18n.translate('sharedRegistration.expiry', { date: i18n.formatDateTime(row.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</span>
               @if (row.revokedAtUtc) {
@@ -69,8 +73,8 @@
                 <span>{{ i18n.translate('sharedRegistration.expired') }}</span>
               }
               <div class="actions">
-                <button type="button" (click)="beginEdit(row)" [disabled]="!isOpen(row) || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.edit') }}</button>
-                <button type="button" (click)="beginRevoke(row)" [disabled]="!!row.revokedAtUtc || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
+                <button type="button" (click)="beginEdit(row)" data-testid="shared-registration-edit"> [disabled]="!isOpen(row) || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.edit') }}</button>
+                <button type="button" (click)="beginRevoke(row)" data-testid="shared-registration-revoke"> [disabled]="!!row.revokedAtUtc || !!editTarget() || !!revokeTarget()">{{ i18n.translate('sharedRegistration.revoke') }}</button>
               </div>
             </li>
           }
