@@ -264,8 +264,12 @@ test('authors and publishes a generic survey and Event common survey through the
   checkpoint('event-draft');
   const eventFormTitle = await openEventReception(page, eventId);
   await eventFormTitle.fill(eventTitle);
+  const createEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
+  await expect(createEventForm).toBeEnabled();
+  await createEventForm.focus();
+  await expect(createEventForm).toBeFocused();
   const eventCreate = observe(page, 'POST', formPath);
-  await page.getByRole('button', { name: '共通フォームを追加', exact: true }).click();
+  await createEventForm.press('Enter');
   const eventCreated = await eventCreate;
   const eventForm = await readData<{ id: string }>(eventCreated, 201);
   expect(eventCreated.request().postDataJSON()).toEqual({
@@ -277,9 +281,14 @@ test('authors and publishes a generic survey and Event common survey through the
   const eventRow = page.locator('app-aq-common-question-row');
   await editWithKeyboard(eventRow, 'Event common review', () => openQuestionProperties(page.getByTestId('aq-event-editor'), 1));
   const eventDraftPath = `${formPath}/${eventForm.id}/question-draft`;
+  const saveEventDraft = page.getByTestId('aq-event-editor').getByTestId('aq-save-question-draft');
+  await expect(saveEventDraft).toBeEnabled();
+  await saveEventDraft.focus();
+  await expect(saveEventDraft).toBeFocused();
   const eventSave = observe(page, 'PUT', eventDraftPath);
-  await page.getByTestId('aq-save-question-draft').click();
+  await saveEventDraft.press('Enter');
   const eventDraft = await readData<{ revision: number }>(await eventSave, 200);
+  expect(eventDraft.revision).toBeGreaterThan(0);
 
   checkpoint('foreign-denials');
   const foreign = await browser.newContext({
