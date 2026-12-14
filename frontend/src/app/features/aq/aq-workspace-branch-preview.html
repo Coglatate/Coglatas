@@ -5,6 +5,15 @@
       <p>{{ labels().note }}</p>
       @if (disabled()) { <p role="status">{{ labels().draftRequired }}</p> }
     </header>
+    @if (visibleIssues().length) {
+      <section class="aq-branch-issues" role="status">
+        <h4>{{ proposedIssues().length ? labels().invalidProposal : labels().structureHeading }}</h4>
+        <ul>
+          @for (issue of visibleIssues(); track $index) { <li>{{ issueLabel(issue) }}</li> }
+        </ul>
+      </section>
+    }
+    @if (!canRewriteSavedRules()) { <p role="status">{{ labels().preserveRules }}</p> }
     <section class="aq-branch-map">
       <div class="aq-branch-heading">
         <h4>{{ labels().routes }}</h4>
@@ -70,7 +79,7 @@
                   </li>
                 }
               }
-              <li><span>{{ node.rule?.transitions?.length ? labels().otherwise : labels().always }}</span>
+              <li class="aq-branch-fallback"><span>{{ node.rule?.transitions?.length ? labels().otherwise : labels().always }}</span>
                 <span aria-hidden="true">→</span><strong>{{ node.defaultLabel }}</strong></li>
             </ul>
             @if (node.rule) {
@@ -89,15 +98,6 @@
         }
       </ol>
     </section>
-    @if (visibleIssues().length) {
-      <section class="aq-branch-issues" role="status">
-        <h4>{{ proposedIssues().length ? labels().invalidProposal : labels().structureHeading }}</h4>
-        <ul>
-          @for (issue of visibleIssues(); track $index) { <li>{{ issueLabel(issue) }}</li> }
-        </ul>
-      </section>
-    }
-    @if (!canRewriteSavedRules()) { <p role="status">{{ labels().preserveRules }}</p> }
     <section class="aq-branch-controls">
       <h4>{{ labels().author }}</h4>
       @if (expressionEdit(); as edit) {
@@ -109,7 +109,7 @@
           @if (expressionStale()) { <p role="status">{{ labels().staleEdit }}</p> }
           @if (edit.target) { <p role="status">{{ labels().expressionGroupSelected }}</p> }
           <div class="aq-branch-actions">
-            <button type="button" [disabled]="disabled() || loading() || expressionStale() || !expressionChanged()"
+            <button type="button" class="aq-branch-primary" [disabled]="disabled() || loading() || expressionStale() || !expressionChanged()"
               (click)="saveExpression()">{{ labels().saveExpression }}</button>
             <button type="button" (click)="closeExpression()">{{ labels().cancel }}</button>
           </div>
@@ -179,7 +179,7 @@
             }
           </select>
         </label>
-        <button type="button" [disabled]="editingBlocked() || !canRewriteSavedRules() || !fallbackChanged()"
+        <button type="button" class="aq-branch-primary" [disabled]="editingBlocked() || !canRewriteSavedRules() || !fallbackChanged()"
           (click)="saveFallback()">{{ labels().saveDefault }}</button>
       }
       <fieldset [disabled]="disabled()">
@@ -261,7 +261,7 @@
           }
         </select>
       </label>
-      <button type="button" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && (editingBlocked() || !canAppendTransition()))"
+      <button type="button" class="aq-branch-primary" [disabled]="disabled() || !selectedPredicate() || !selectedDestination() || (designer() && (editingBlocked() || !canAppendTransition()))"
         (click)="saveRule()">{{ labels().save }}</button>
     }
   } @else if (!fields().length && !replacement()) {
