@@ -104,6 +104,33 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
+  it('loads and pages archived Event history only after opening it', async () => {
+    const recordedAtUtc = '2026-12-01T12:00:00Z';
+    read.mockImplementation((path, params) => {
+      if (path === 'events/event/lifecycle') return of({ title: 'Historical event', state: 'archived', revision: 'a' });
+      if (path === 'events/event/management-history') {
+        return params?.['cursor']
+          ? of({ items: [{ id: '1', kind: 'published', recordedAtUtc }] })
+          : of({ items: [{ id: '2', kind: 'archived', recordedAtUtc, actorRef: 'operator-id' }], nextCursor: 'older' });
+      }
+      return readDefault(path);
+    });
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const details = harness.routeNativeElement!.querySelector<HTMLDetailsElement>('app-aq-event-lifecycle details')!;
+    expect(read).not.toHaveBeenCalledWith('events/event/management-history', expect.anything());
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+    expect(details.textContent).toContain('Event archived');
+    expect(details.textContent).toContain('operator-id');
+    details.querySelector('button')!.click();
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith('events/event/management-history', { cursor: 'older' });
+    expect(details.textContent).toContain('Event published');
+    expect(details.querySelectorAll('li')).toHaveLength(2);
+  });
+
   it('reviews the exact Event revision and restores an archived Event as draft', async () => {
     let state = { title: 'Historical event', state: 'archived', revision: 'reviewed-archive' };
     read.mockImplementation(path => path === 'events/event/lifecycle' ? of(state) : readDefault(path));

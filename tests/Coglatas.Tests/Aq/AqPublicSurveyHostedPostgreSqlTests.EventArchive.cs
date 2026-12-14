@@ -73,6 +73,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var survey = await SeedAsync(database, host, project, activity);
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             var route = $"/api/v1/core/events/{activity.Id:D}/lifecycle";
+            var historyRoute = $"/api/v1/core/events/{activity.Id:D}/management-history";
             var programRoute = $"/api/v1/public/events/{survey.ProgramCode}/presentations";
             var formRoute = SurveyRoute + survey.TargetCode;
             using (var denied = await guest.GetAsync(route))
@@ -89,6 +90,10 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
             using (var closed = await guest.GetAsync(formRoute))
                 await AssertErrorAsync(closed, HttpStatusCode.NotFound, "NotFound");
+            using (var archivedHistory = await GetDataAsync(host.Client, historyRoute))
+                Assert.Contains(archivedHistory.RootElement.GetProperty("data").GetProperty("items").EnumerateArray(),
+                    item => item.GetProperty("kind").GetString() == "archived" &&
+                        item.GetProperty("actorRef").GetGuid() == host.Actor.Id);
             using (var stale = await PatchAsync(host.Client, route, new { state = "draft", expectedRevision = revision }))
                 Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 
@@ -122,6 +127,25 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             Assert.False(settings.IsProgramPublished);
             Assert.Equal(2, await db.AuditLogs.CountAsync(row => row.TenantId == host.Tenant.Id &&
                 row.EntityId == activity.Id && (row.Action == "aq.event.archive" || row.Action == "aq.event.restore")));
+
+            using var latestHistory = await GetDataAsync(host.Client, historyRoute + "?pageSize=1");
+            var historyData = latestHistory.RootElement.GetProperty("data");
+            var latest = Assert.Single(historyData.GetProperty("items").EnumerateArray());
+            Assert.Equal("restored", latest.GetProperty("kind").GetString());
+            Assert.Equal(host.Actor.Id, latest.GetProperty("actorRef").GetGuid());
+            Assert.DoesNotContain("metadataJson", latest.GetRawText(), StringComparison.OrdinalIgnoreCase);
+            var olderPath = historyRoute + "?pageSize=1&cursor=" +
+                Uri.EscapeDataString(historyData.GetProperty("nextCursor").GetString()!);
+            using (var olderHistory = await GetDataAsync(host.Client, olderPath))
+                Assert.Equal("archived", Assert.Single(olderHistory.RootElement.GetProperty("data")
+                    .GetProperty("items").EnumerateArray()).GetProperty("kind").GetString());
+
+            var grant = await db.Set<CapabilityGrant>().SingleAsync(row => row.TenantId == host.Tenant.Id &&
+                row.SubjectUserId == host.Actor.Id && row.ScopeId == project.WorkspaceId && row.CapabilityKey == "survey.manage");
+            grant.RevokedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            using var deniedHistory = await host.Client.GetAsync(olderPath);
+            await AssertErrorAsync(deniedHistory, HttpStatusCode.NotFound, "NotFound");
         });
 
     [PostgreSqlFact]

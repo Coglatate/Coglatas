@@ -126,6 +126,11 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> EventLifecycle(Guid eventId, CancellationToken ct) =>
         Respond(await service.ReadEventLifecycleAsync(eventId, ct));
 
+    [HttpGet("events/{eventId:guid}/management-history")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqEventManagementHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> EventManagementHistory(Guid eventId, CancellationToken ct, string? cursor = null,
+        int pageSize = 25) => Respond(await service.ReadEventManagementHistoryAsync(eventId, cursor, pageSize, ct));
+
     [HttpPatch("events/{eventId:guid}/lifecycle")]
     [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]

@@ -168,6 +168,19 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             ((entry.EntityId == formId && Enumerable.Contains(formActions, entry.Action)) ||
                 (Enumerable.Contains(publicationActions, entry.Action) &&
                     versions.Any(version => version.Id == entry.EntityId && version.TenantId == entry.TenantId))));
+        return await PageAuditRowsAsync(rows, after, take, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<AuditLog>> PageEventManagementHistoryAsync(Guid eventId, string[] aqActions,
+        string[] eventActions, Guid? after, int take, CancellationToken cancellationToken) =>
+        PageAuditRowsAsync(Rows<AuditLog>().Where(entry => entry.EntityId == eventId &&
+            (entry.EntityType == "AqSurveyManagement" && Enumerable.Contains(aqActions, entry.Action) ||
+             entry.EntityType == "ActivityEvent" && Enumerable.Contains(eventActions, entry.Action))),
+            after, take, cancellationToken);
+
+    private static async Task<IReadOnlyList<AuditLog>> PageAuditRowsAsync(IQueryable<AuditLog> rows,
+        Guid? after, int take, CancellationToken cancellationToken)
+    {
         if (after is { } id)
         {
             var anchor = rows.Where(entry => entry.Id == id);
