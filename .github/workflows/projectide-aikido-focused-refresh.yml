@@ -18,7 +18,7 @@ jobs:
       - name: Checkout exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
+          ref: 'be744fec91594ff5062124b01942295edc1e1048'
           persist-credentials: false
       - name: Exercise cold and warm Compose and incompatible synthetic data refusal
         shell: bash
@@ -26,8 +26,8 @@ jobs:
           IDENTITY: ${{ matrix.identity }}
         run: |
           set -Eeuo pipefail
-          test "$(git rev-parse HEAD)" = '700f314f4e1da797f427ccd81201703611cbba2c'
-          test "$(git rev-parse HEAD^{tree})" = 'f257278ab1ff7c0241c84966ec2f108f2666bfe6'
+          test "$(git rev-parse HEAD)" = 'be744fec91594ff5062124b01942295edc1e1048'
+          test "$(git rev-parse HEAD^{tree})" = 'da9b159fdb94af50e1f635e8630c41cfbfbc0f0a'
           git diff --exit-code HEAD --
           evidence="$(mktemp -d "$RUNNER_TEMP/q2550-evidence.XXXXXXXX")"
           receipt="$evidence/receipt.txt"
@@ -139,7 +139,7 @@ jobs:
       - name: Checkout exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
+          ref: 'be744fec91594ff5062124b01942295edc1e1048'
           persist-credentials: false
       - name: Set up exact .NET SDK
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
@@ -149,8 +149,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          test "$(git rev-parse HEAD)" = '700f314f4e1da797f427ccd81201703611cbba2c'
-          test "$(git rev-parse HEAD^{tree})" = 'f257278ab1ff7c0241c84966ec2f108f2666bfe6'
+          test "$(git rev-parse HEAD)" = 'be744fec91594ff5062124b01942295edc1e1048'
+          test "$(git rev-parse HEAD^{tree})" = 'da9b159fdb94af50e1f635e8630c41cfbfbc0f0a'
           git diff --exit-code HEAD --
           evidence="$(mktemp -d "$RUNNER_TEMP/q2550-prebuilt.XXXXXXXX")"
           receipt="$evidence/receipt.txt"
@@ -212,14 +212,14 @@ jobs:
       - name: Checkout exact non-root candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
+          ref: 'be744fec91594ff5062124b01942295edc1e1048'
           persist-credentials: false
       - name: Exercise actual cache-name and identity logic with synthetic Docker calls
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '700f314f4e1da797f427ccd81201703611cbba2c'
-          test "$(git rev-parse HEAD^{tree})" = 'f257278ab1ff7c0241c84966ec2f108f2666bfe6'
+          test "$(git rev-parse HEAD)" = 'be744fec91594ff5062124b01942295edc1e1048'
+          test "$(git rev-parse HEAD^{tree})" = 'da9b159fdb94af50e1f635e8630c41cfbfbc0f0a'
           node --version
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
