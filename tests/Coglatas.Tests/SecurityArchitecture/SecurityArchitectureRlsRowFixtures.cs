@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -23,7 +24,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var types = db.Model.GetEntityTypes().Where(type => type.GetTableName() is not null
-            && !SurveySourceTypes.Contains(type.ClrType)).ToArray();
+            && !SurveySourceTypes.Contains(type.ClrType)
+            && type.ClrType != typeof(SharedRegistrationLink)).ToArray();
         var rows = types.ToDictionary(type => type, Create);
         foreach (var (type, row) in rows)
         {
@@ -53,6 +55,21 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         foreach (var (type, row) in rows)
             if (type.FindProperty("TenantId") is { } property) Set(property, row, tenant);
         ConfigureSourceInvariants(byTable, tenant);
+        // Shared links have a validated factory, a unique hash, and a composite scope FK.
+        // Historical source schemas do not contain this relation; never synthesize it there.
+        if (await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+            "SELECT to_regclass('public.shared_registration_links') IS NOT NULL"))
+        {
+            var workspace = (Workspace)byTable["workspaces"];
+            var actor = (User)byTable["users"];
+            var now = DateTimeOffset.UtcNow;
+            var link = SharedRegistrationLink.Create(tenant, workspace.Id, actor.Id,
+                Convert.ToHexString(SHA256.HashData(tenant.ToByteArray())), 10, 7, now)
+                ?? throw new InvalidOperationException("Shared registration source fixture settings are invalid.");
+            link.CreatedAt = now;
+            rows.Add(db.Model.FindEntityType(typeof(SharedRegistrationLink))!, link);
+            byTable.Add("shared_registration_links", link);
+        }
         var runType = types.Single(type => type.ClrType == typeof(SecurityEvaluationRun));
         var ruleType = types.Single(type => type.ClrType == typeof(SecurityEvaluationRuleRecord));
         var context = SourceRevisionContext.Committed(new(new(new(tenant), new(((Project)byTable["projects"]).Id), BranchId.New()), RevisionId.New()));

@@ -80,3 +80,14 @@ Angular routes remain unchanged; the two components are embedded surfaces.
 English/Japanese labels and focused parsing/fragment cases were added.
 No QR rendering is included yet. Native browser acceptance and hosted checks
 remain required.
+
+## Hosted backend follow-up
+
+PR #3109 build passed and both native concurrent shared registration tests passed.
+PR #3111 additionally passed the real HTTP two-cookie-session and manager settings
+journey. The 19 failing RLS fixture tests originated in reflection-based source-row
+construction, not shared registration itself. This change creates a valid shared link
+through the domain factory only when its migrated relation exists, preserving the
+historical fixtures and testing the actual scoped row. Also remove the obsolete EF
+Storage import after the System.Transactions fix. Fresh RLS and InspectCode results
+remain pending; logical-recovery comparison is a separate open gate.
