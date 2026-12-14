@@ -56,7 +56,7 @@ public static class WorkspaceAdmissionReviewBatch
 {
     public const int MaximumItems = 50;
 
-    public static bool IsValid(IReadOnlyList<WorkspaceAdmissionReviewItem>? items)
+    public static bool IsValid(IReadOnlyList<WorkspaceAdmissionReviewItem?>? items)
     {
         if (items is null || items.Count is < 1 or > MaximumItems)
             return false;
@@ -151,14 +151,19 @@ public sealed class WorkspaceAdmissionCommands(ICurrentUser currentUser, ICurren
     /// durable review decisions, never membership or access.
     /// </summary>
     public async Task<bool> ReviewBatchAsync(Guid workspaceId, bool approve,
-        IReadOnlyList<WorkspaceAdmissionReviewItem>? items, CancellationToken cancellationToken = default)
+        IReadOnlyList<WorkspaceAdmissionReviewItem?>? items, CancellationToken cancellationToken = default)
     {
         var actor = WorkspaceAdmissionActor.Capture(currentUser, currentTenant);
-        if (actor is null || workspaceId == Guid.Empty || !WorkspaceAdmissionReviewBatch.IsValid(items))
+        if (actor is null || workspaceId == Guid.Empty || items is null ||
+            items.Count is < 1 or > WorkspaceAdmissionReviewBatch.MaximumItems)
             return false;
 
-        var capturedItems = items!.ToArray();
-        var reviewed = await store.TryReviewBatchAsync(actor, workspaceId, approve, capturedItems, cancellationToken);
+        var capturedItems = items.ToArray();
+        if (!WorkspaceAdmissionReviewBatch.IsValid(capturedItems))
+            return false;
+
+        var reviewed = await store.TryReviewBatchAsync(actor, workspaceId, approve,
+            capturedItems.OfType<WorkspaceAdmissionReviewItem>().ToArray(), cancellationToken);
         return reviewed && WorkspaceAdmissionActor.Capture(currentUser, currentTenant) == actor;
     }
 }
