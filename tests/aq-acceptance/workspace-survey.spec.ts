@@ -743,8 +743,13 @@ test('preserves independent Workspace edits, resolves competing changes and rech
       .filter({ hasText: 'Synthetic Workspace Editor' }).filter({ hasText: 'survey.questions.edit' });
     await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
     const revoked = responseFor(page, 'POST', grantPath + '/' + access.id + '/revoke');
+    // Revocation invalidation is delivered by the outbox, after the mutation response.
+    const protectedFormPath = '/api/v1/core/workspaces/' + workspace.id + '/survey-forms/' + id;
+    const deniedAfterRevocation = editor.waitForResponse(response => response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === protectedFormPath && response.status() === 404, { timeout: 25_000 });
     await page.getByRole('button', { name: '取り消しを確定' }).click();
     expect((await revoked).status()).toBe(200);
+    expect((await deniedAfterRevocation).status()).toBe(404);
     await expect(question(editor, 1)).toHaveCount(0);
     await expect.poll(async () => (await editor.request.get(draftPath)).status()).toBe(404);
   } finally {
