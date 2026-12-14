@@ -54,6 +54,10 @@ public sealed class AqCsrfResponseContractTests
         await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/{Guid.NewGuid():D}/publish");
         await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/malformed-resource-id/publish");
 
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{route}/malformed-resource-id/lifecycle");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{route}/{Guid.NewGuid():D}/forms/malformed-resource-id/lifecycle");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"/api/v1/core/workspaces/{Guid.NewGuid():D}/scoped-survey-forms/malformed-resource-id/lifecycle");
+
         var presence = $"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms";
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/{Guid.NewGuid():D}/editor-presence");
         await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/malformed-resource-id/editor-presence");
