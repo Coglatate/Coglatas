@@ -73,6 +73,36 @@
   font-weight: 400;
 }
 
+.forms-recent { display: grid; gap: .5rem; }
+.forms-recent h3 { margin: 0; font-size: var(--coglatas-font-size-md); color: var(--coglatas-color-text-heading); }
+.forms-recent ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr));
+  gap: .5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.forms-recent li { display: grid; }
+.forms-recent a {
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  align-items: center;
+  gap: .15rem .5rem;
+  min-block-size: var(--coglatas-touch-target);
+  padding: .55rem .65rem;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: var(--coglatas-radius-md);
+  background: var(--coglatas-color-bg-surface);
+  color: var(--coglatas-color-text-heading);
+  font-weight: 600;
+  text-decoration: none;
+}
+.forms-recent a span { text-decoration: underline; }
+.forms-recent a:hover { background: var(--coglatas-color-bg-hover); }
+.forms-recent a svg { color: var(--coglatas-color-action-primary); }
+.forms-recent a small { grid-column: 2; color: var(--coglatas-color-text-secondary); font-weight: 400; }
+
 .forms-toolbar,
 .forms-empty {
   padding: 1rem;

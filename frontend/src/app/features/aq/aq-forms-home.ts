@@ -17,6 +17,7 @@ type Publication = 'draft' | 'published';
 type PublicState = 'awaitingLink' | 'open' | 'manualStop' | 'notStarted' | 'windowExpired';
 type Layout = 'cards' | 'list';
 type Sort = '' | 'title-asc' | 'title-desc' | 'recently-edited';
+const recentPageSize = '3';
 const layoutKey = 'coglatas.aq.forms.layout';
 interface FormSummary {
   readonly id: string;
@@ -52,7 +53,7 @@ const copy = {
     heading: 'Forms', summary: 'Create surveys and manage the forms in your workspace.',
     workspace: 'Workspace', select: 'Select a workspace', choose: 'Choose a workspace to see its forms.',
     workspaces: 'Open Workspaces', events: 'Presentation events', feedback: 'Presentation feedback',
-    permissions: 'Operator access', catalogue: 'Workspace forms', openCatalogue: 'Manage forms', create: 'New survey',
+    permissions: 'Operator access', recent: 'Recent forms', catalogue: 'Workspace forms', openCatalogue: 'Manage forms', create: 'New survey',
     creator: 'Creator', allCreators: 'Anyone', createdByMe: 'Created by me', createdOn: 'Created', editedOn: 'Last edited',
     search: 'Search by title or description', state: 'Publication status', all: 'All statuses',
     draft: 'Draft', published: 'Questions published', apply: 'Apply filters', clear: 'Clear filters',
@@ -75,7 +76,7 @@ const copy = {
     heading: 'フォーム', summary: 'アンケートを作成し、ワークスペースのフォームを管理します。',
     workspace: 'ワークスペース', select: 'ワークスペースを選択', choose: 'フォームを表示するワークスペースを選択してください。',
     workspaces: 'ワークスペースを開く', events: '発表イベント', feedback: '発表へのフィードバック',
-    permissions: '運営者の権限設定', catalogue: 'ワークスペースのフォーム', openCatalogue: 'フォームを管理', create: '新しいアンケート',
+    permissions: '運営者の権限設定', recent: '最近のフォーム', catalogue: 'ワークスペースのフォーム', openCatalogue: 'フォームを管理', create: '新しいアンケート',
     creator: '作成者', allCreators: 'すべての作成者', createdByMe: '自分が作成', createdOn: '作成日', editedOn: '最終編集日',
     search: '名前または説明で検索', state: '公開状態', all: 'すべての状態',
     draft: '下書き', published: '設問を公開済み', apply: '絞り込む', clear: '絞り込みを解除',
@@ -153,6 +154,12 @@ export class AqFormsHome {
   private readonly dateFormatter = computed(() => new Intl.DateTimeFormat(this.i18n.localeTag(), { dateStyle: 'medium' }));
   protected readonly canOpenCatalogue = computed(() => !!this.view()?.page);
   private activeRequest?: Subscription;
+  private recentRequest?: Subscription;
+  private readonly recent = signal<{ scope: string; items: readonly FormSummary[] } | null>(null);
+  protected readonly recentForms = computed(() => {
+    const recent = this.recent();
+    return recent?.scope === this.scope() && this.view()?.status !== 'denied' ? recent.items : [];
+  });
   private failedCursor?: string;
 
   constructor() {
@@ -165,8 +172,15 @@ export class AqFormsHome {
       this.canFilterReception.set(false);
       this.filters.set(emptyFilters);
       this.state.set(null);
-      if (scope) untracked(() => this.load());
-      onCleanup(() => this.activeRequest?.unsubscribe());
+      this.recent.set(null);
+      if (scope) untracked(() => {
+        this.loadRecent(scope);
+        this.load();
+      });
+      onCleanup(() => {
+        this.activeRequest?.unsubscribe();
+        this.recentRequest?.unsubscribe();
+      });
     });
   }
 
@@ -252,6 +266,21 @@ export class AqFormsHome {
     this.load(this.failedCursor);
   }
 
+  private loadRecent(scope: string): void {
+    const workspace = this.workspace();
+    if (!workspace) return;
+    this.recentRequest = this.api.read<Page<FormSummary>>(
+      'workspaces/' + aqSegment(workspace.id) + '/survey-forms', { pageSize: recentPageSize, sort: 'recently-edited' },
+    ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: page => {
+        if (scope === this.scope()) this.recent.set({ scope, items: page.items });
+      },
+      error: () => {
+        if (scope === this.scope()) this.recent.set(null);
+      },
+    });
+  }
+
   protected load(cursor?: string): void {
     const scope = this.scope();
     const workspace = this.workspace();
@@ -282,6 +311,8 @@ export class AqFormsHome {
         if (this.scope() !== scope) return;
         const { httpStatus } = normalizeApiError(error);
         if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.recentRequest?.unsubscribe();
+          this.recent.set(null);
           this.state.set({ scope, status: 'denied' });
           return;
         }

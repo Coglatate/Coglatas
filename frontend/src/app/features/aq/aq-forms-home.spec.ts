@@ -16,7 +16,7 @@ import { AqFormsHome } from './aq-forms-home';
 const form = { id: 'survey-a', title: 'One study', state: 'draft', description: 'Planning interview questions.' };
 
 describe('AQ Forms home', () => {
-  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards') {
+  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards', recentRead = vi.fn().mockReturnValue(of({ items: [] }))) {
     const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
@@ -35,7 +35,8 @@ describe('AQ Forms home', () => {
           { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
           { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
         ] }) } },
-        { provide: AqApi, useValue: { read } },
+        { provide: AqApi, useValue: { read: (path: string, query: Record<string, string>) =>
+          query['pageSize'] === '3' ? recentRead(path, query) : read(path, query) } },
       ],
     });
     const fixture = TestBed.createComponent(AqFormsHome);
@@ -60,6 +61,68 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('a[href="/workspaces/workspace-a/survey-templates"]')?.textContent?.trim())
       .toBe('Manage templates');
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
+  });
+
+  it('links to recently edited forms using the bounded Workspace projection', () => {
+    const lastEditedAtUtc = '2026-12-10T10:00:00Z';
+    const recentRead = vi.fn().mockReturnValue(of({ items: [
+      { ...form, id: 'recent-form', title: 'Edited study', lastEditedAtUtc },
+    ] }));
+    const { root, fixture, read } = render(undefined, 'cards', recentRead);
+
+    expect(recentRead).toHaveBeenCalledExactlyOnceWith('workspaces/workspace-a/survey-forms', {
+      pageSize: '3', sort: 'recently-edited',
+    });
+    const recent = root.querySelector('.forms-recent')!;
+    expect(recent.querySelector('a')?.getAttribute('href')).toBe('/workspaces/workspace-a/survey-forms/recent-form/edit');
+    expect(recent.querySelector('time')?.getAttribute('datetime')).toBe(lastEditedAtUtc);
+
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'new search';
+    search.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace-a/survey-forms', { search: 'new search' });
+    expect(root.querySelector('.forms-recent')).toBeNull();
+    expect(recentRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears recent links during actor authorization revalidation and rejects late prior results', () => {
+    const stale = new Subject<{ items: typeof form[] }>();
+    const recentRead = vi.fn()
+      .mockReturnValueOnce(of({ items: [{ ...form, id: 'initial', title: 'Initially visible' }] }))
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(of({ items: [{ ...form, id: 'current', title: 'Current workspace' }] }));
+    const read = vi.fn().mockReturnValue(of({ items: [form] }));
+    const { root, fixture, selection, authorizationRevision } = render(read, 'cards', recentRead);
+
+    expect(root.querySelector('.forms-recent')?.textContent).toContain('Initially visible');
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('.forms-recent')).toBeNull();
+
+    selection.set({ status: 'selected', workspaceId: 'workspace-b' });
+    fixture.detectChanges();
+    stale.next({ items: [{ ...form, id: 'late', title: 'Prior workspace' }] });
+    fixture.detectChanges();
+    expect(root.querySelector('.forms-recent')?.textContent).toContain('Current workspace');
+    expect(root.querySelector('.forms-recent')?.textContent).not.toContain('Prior workspace');
+    expect(root.querySelector('.forms-recent a')?.getAttribute('href')).toBe('/workspaces/workspace-b/survey-forms/current/edit');
+  });
+
+  it('removes recent links when the catalogue is denied', () => {
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const recentRead = vi.fn().mockReturnValue(of({ items: [form] }));
+    const { root, fixture } = render(read, 'cards', recentRead);
+
+    expect(root.querySelector('.forms-recent')).not.toBeNull();
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(root.querySelector('.forms-recent')).toBeNull();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('permission');
   });
 
   it('opens the contextual action disclosure and returns keyboard focus to its trigger on Escape', () => {
