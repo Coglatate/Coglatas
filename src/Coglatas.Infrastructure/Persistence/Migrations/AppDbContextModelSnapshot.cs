@@ -6772,6 +6772,75 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Coglatas.Domain.Entities.SharedRegistrationLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("IssuedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RegistrationCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RegistrationLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("VersionNo")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("IssuedByUserId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "WorkspaceId", "IssuedAtUtc", "Id")
+                        .HasDatabaseName("IX_shared_registration_links_scope_issue");
+
+                    b.ToTable("shared_registration_links", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_shared_registration_links_capacity", "\"RegistrationLimit\" >= 1 AND \"RegistrationLimit\" <= 500 AND \"RegistrationCount\" >= 0 AND \"RegistrationCount\" <= \"RegistrationLimit\" AND \"VersionNo\" > 0");
+
+                            t.HasCheckConstraint("CK_shared_registration_links_dates", "\"ExpiresAtUtc\" > \"IssuedAtUtc\" AND (\"RevokedAtUtc\" IS NULL OR \"RevokedAtUtc\" >= \"IssuedAtUtc\")");
+
+                            t.HasCheckConstraint("CK_shared_registration_links_hash", "\"TokenHash\" ~ '^[0-9A-F]{64}$'");
+                        });
+                });
+
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyFeedbackExportStoredGrant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9339,6 +9408,8 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("TenantId", "Id");
+
                     b.HasIndex("CreatedAt");
 
                     b.HasIndex("CreatedByUserId");
@@ -11375,6 +11446,28 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WorkspaceSurveyPublicationId", "TenantId", "FormDefinitionId")
                         .HasPrincipalKey("Id", "TenantId", "FormDefinitionId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Coglatas.Domain.Entities.SharedRegistrationLink", b =>
+                {
+                    b.HasOne("Coglatas.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coglatas.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("IssuedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coglatas.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "WorkspaceId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Coglatas.Domain.Entities.SurveyFeedbackExportStoredGrant", b =>

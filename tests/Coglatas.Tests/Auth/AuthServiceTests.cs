@@ -1,6 +1,7 @@
 using Coglatas.Application.Auth;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.MembershipAdmission;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Infrastructure.Security;
@@ -18,6 +19,91 @@ public sealed class AuthServiceTests
         Assert.True(hasher.VerifyPassword(hash, "CorrectHorse123"));
         Assert.False(hasher.VerifyPassword(hash, "wrong-password"));
         Assert.DoesNotContain("CorrectHorse123", hash, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SharedRegistrationLinkRegistersDistinctNewUsersAndStopsAtCapacity()
+    {
+        var fixture = AuthFixture.Create();
+        var token = new string('a', 64);
+        var link = fixture.AddSharedLink(token, 2, 7);
+        var first = await fixture.Service.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(token, "First", "first@example.invalid", "FirstPassword123"));
+        var duplicate = await fixture.Service.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(token, "Duplicate", "FIRST@example.invalid", "OtherPassword123"));
+        Assert.False(duplicate.IsSuccess);
+        Assert.Equal(1, link.RegistrationCount);
+        var second = await fixture.Service.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(token, "Second", "second@example.invalid", "SecondPassword123"));
+        var full = await fixture.Service.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(token, "Third", "third@example.invalid", "ThirdPassword123"));
+
+        Assert.True(first.IsSuccess);
+        Assert.True(second.IsSuccess);
+        Assert.NotEqual(first.Value!.UserId, second.Value!.UserId);
+        Assert.False(full.IsSuccess);
+        Assert.Equal(2, link.RegistrationCount);
+        Assert.Equal(2, fixture.Users.Count);
+        Assert.Equal(2, fixture.Sessions.Count);
+        Assert.Equal(2, fixture.TenantUsers.Count);
+        Assert.Equal(2, fixture.WorkspaceMembers.Count);
+        Assert.All(fixture.TenantUsers, member =>
+        {
+            Assert.Equal(link.TenantId, member.TenantId);
+            Assert.Equal(TenantUserRole.Member, member.Role);
+            Assert.Equal(TenantUserStatus.Active, member.Status);
+        });
+        Assert.All(fixture.WorkspaceMembers, member =>
+        {
+            Assert.Equal(link.WorkspaceId, member.WorkspaceId);
+            Assert.Equal(WorkspaceRole.Member, member.Role);
+            Assert.Equal(MembershipStatus.Active, member.Status);
+        });
+        Assert.All(fixture.Users.Values, user => Assert.Equal(SystemRole.User, user.SystemRole));
+        Assert.True(fixture.PasswordHasher.VerifyPassword(fixture.Users[first.Value!.UserId].PasswordHash, "FirstPassword123"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SharedRegistrationLinkRejectsRevokedOrExpiredLinksWithoutWrites(bool revoked)
+    {
+        var fixture = AuthFixture.Create();
+        var token = new string('b', 64);
+        var link = fixture.AddSharedLink(token, 10, 1);
+        if (revoked)
+            Assert.True(link.TryRevoke(link.VersionNo, fixture.Clock.UtcNow));
+        else
+            fixture.Clock.Advance(TimeSpan.FromDays(1));
+
+        var result = await fixture.Service.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(token, "Student", "new@example.invalid", "Password123"));
+        Assert.False(result.IsSuccess);
+        Assert.Equal(0, link.RegistrationCount);
+        Assert.Empty(fixture.Users);
+        Assert.Empty(fixture.Sessions);
+        Assert.Empty(fixture.TenantUsers);
+        Assert.Empty(fixture.WorkspaceMembers);
+    }
+
+    [Fact]
+    public async Task SharedRegistrationLinkCannotSignIntoOrModifyAnExistingAccount()
+    {
+        var fixture = AuthFixture.Create();
+        var token = new string('c', 64);
+        var link = fixture.AddSharedLink(token, 10, 7);
+        var user = fixture.AddUser("existing@example.invalid", "ExistingPassword123", UserStatus.Active);
+        var originalHash = user.PasswordHash;
+
+        var result = await fixture.Service.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(token, "Replacement", user.Email, "ExistingPassword123"));
+        Assert.False(result.IsSuccess);
+        Assert.Equal(originalHash, user.PasswordHash);
+        Assert.Equal("Student", user.DisplayName);
+        Assert.Equal(0, link.RegistrationCount);
+        Assert.Empty(fixture.Sessions);
+        Assert.Empty(fixture.TenantUsers);
+        Assert.Empty(fixture.WorkspaceMembers);
     }
 
     [Fact]
@@ -451,11 +537,13 @@ public sealed class AuthServiceTests
                 CurrentUser,
                 Clock,
                 new FakeUnitOfWork(),
-                securityOptions ?? new AuthSecurityOptions());
+                securityOptions ?? new AuthSecurityOptions(),
+                new FakeSharedRegistrationLinkRepository(SharedLinks));
         }
 
         public Dictionary<Guid, User> Users { get; } = [];
         private Dictionary<string, Invite> Invites { get; } = [];
+        private Dictionary<string, SharedRegistrationLink> SharedLinks { get; } = [];
         private Dictionary<Guid, Tenant> Tenants { get; } = [];
         private Dictionary<Guid, Workspace> Workspaces { get; } = [];
         public List<TenantUser> TenantUsers { get; } = [];
@@ -528,6 +616,16 @@ public sealed class AuthServiceTests
             return workspace;
         }
 
+        public SharedRegistrationLink AddSharedLink(string token, int limit, int days)
+        {
+            var scope = AddInvite("unused-single-recipient-token", "unused@example.invalid", Clock.UtcNow.AddDays(1));
+            var hash = new SharedRegistrationCredentials(TokenHasher).HashForLookup(token)!;
+            var link = SharedRegistrationLink.Create(scope.TenantId, scope.WorkspaceId, scope.InvitedByUserId,
+                hash, limit, days, Clock.UtcNow)!;
+            SharedLinks.Add(hash, link);
+            return link;
+        }
+
         public Invite AddInvite(
             string token,
             string email,
@@ -570,6 +668,30 @@ public sealed class AuthServiceTests
             Invites[invite.TokenHash] = invite;
             return invite;
         }
+    }
+
+    private sealed class FakeSharedRegistrationLinkRepository(Dictionary<string, SharedRegistrationLink> links)
+        : ISharedRegistrationLinkRepository
+    {
+        public Task<Result<T>> ExecuteAsync<T>(Func<CancellationToken, Task<Result<T>>> operation,
+            CancellationToken cancellationToken) => operation(cancellationToken);
+
+        public Task<IReadOnlyList<SharedRegistrationLinkMetadata>> ListMetadataAsync(Guid tenantId, Guid workspaceId,
+            int skip, int take, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SharedRegistrationLinkMetadata>>([]);
+
+        public Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(links.GetValueOrDefault(tokenHash));
+
+        public Task<SharedRegistrationLink?> FindManagedLinkForUpdateAsync(Guid tenantId, Guid workspaceId, Guid linkId,
+            CancellationToken cancellationToken) => Task.FromResult<SharedRegistrationLink?>(null);
+
+        public Task<bool> LockCurrentManagerAsync(WorkspaceAdmissionActor actor, Guid workspaceId,
+            CancellationToken cancellationToken) => Task.FromResult(false);
+
+        public Task AddAsync(SharedRegistrationLink link, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeUserRepository(Dictionary<Guid, User> users) : IUserRepository

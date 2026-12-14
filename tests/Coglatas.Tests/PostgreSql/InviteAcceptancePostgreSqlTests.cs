@@ -9,6 +9,7 @@ using Coglatas.Infrastructure.Audit;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Coglatas.Tests.PostgreSql;
 
@@ -387,10 +388,179 @@ public sealed class InviteAcceptancePostgreSqlTests
         });
     }
 
+    [PostgreSqlFact]
+    public async Task SharedRegistrationSerializesConcurrentDistinctUsersAtCapacity()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var token = new string('a', 64);
+            var link = await SeedSharedLinkAsync(database, graph, token, 2);
+
+            async Task<Result<LoginResponse>> RegisterAsync(string email)
+            {
+                await using var scope = CreateTenantScope(database, graph.Tenant);
+                return await CreateService(scope.Context, scope.CurrentTenant).RegisterBySharedLinkAsync(
+                    new SharedRegistrationRequest(token, "Student", email, InvitePassword));
+            }
+
+            var results = await Task.WhenAll(RegisterAsync("shared-first@example.invalid"),
+                RegisterAsync("shared-second@example.invalid"), RegisterAsync("shared-third@example.invalid"));
+
+            Assert.Equal(2, results.Count(result => result.IsSuccess));
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(2, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
+            Assert.Equal(2, await verify.Users.CountAsync(row => row.Email.StartsWith("shared-")));
+            Assert.Equal(2, await verify.WorkspaceMembers.CountAsync(row =>
+                row.WorkspaceId == graph.Workspace.Id && row.Role == WorkspaceRole.Member));
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationRejectsConcurrentDuplicateEmailWithoutConsumingExtraSlot()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var token = new string('b', 64);
+            var link = await SeedSharedLinkAsync(database, graph, token, 3);
+
+            async Task<Result<LoginResponse>> RegisterAsync(string email)
+            {
+                await using var scope = CreateTenantScope(database, graph.Tenant);
+                return await CreateService(scope.Context, scope.CurrentTenant).RegisterBySharedLinkAsync(
+                    new SharedRegistrationRequest(token, "Student", email, InvitePassword));
+            }
+
+            var results = await Task.WhenAll(RegisterAsync("shared-duplicate@example.invalid"),
+                RegisterAsync("SHARED-DUPLICATE@example.invalid"));
+            Assert.Single(results.Where(result => result.IsSuccess));
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(1, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
+            Assert.Equal(1, await verify.Users.CountAsync(row => row.NormalizedEmail == "SHARED-DUPLICATE@EXAMPLE.INVALID"));
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationCapacityCheckRetainsEveryDatabaseBoundary()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var link = await SeedSharedLinkAsync(database, graph, new string('c', 64), 1);
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+
+            Task<int> SetCapacityAsync(int limit, int count, long version) =>
+                verify.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE shared_registration_links
+                    SET "RegistrationLimit" = {limit}, "RegistrationCount" = {count}, "VersionNo" = {version}
+                    WHERE "Id" = {link.Id}
+                    """);
+
+            Assert.Equal(1, await SetCapacityAsync(1, 0, 1));
+            Assert.Equal(1, await SetCapacityAsync(500, 500, 2));
+
+            foreach (var (limit, count, version) in new (int, int, long)[]
+            {
+                (0, 0, 1), (501, 0, 1), (1, -1, 1), (1, 2, 1), (1, 0, 0), (1, 0, -1)
+            })
+            {
+                var rejected = await Assert.ThrowsAsync<PostgresException>(
+                    () => SetCapacityAsync(limit, count, version));
+                Assert.Equal(PostgresErrorCodes.CheckViolation, rejected.SqlState);
+                Assert.Equal("CK_shared_registration_links_capacity", rejected.ConstraintName);
+            }
+
+            var persisted = await verify.SharedRegistrationLinks.AsNoTracking()
+                .SingleAsync(row => row.Id == link.Id);
+            Assert.Equal(500, persisted.RegistrationLimit);
+            Assert.Equal(500, persisted.RegistrationCount);
+            Assert.Equal(2L, persisted.VersionNo);
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationWorkspaceKeyConsolidationPreservesExistingForeignKeys()
+    {
+        const string beforeMigration = "20261214145000_CanonicalizeSharedRegistrationCapacityCheck";
+        const string afterMigration = "20261214153000_ConsolidateWorkspaceTenantIdentityIndex";
+        const string legacyIndex = "UX_workspaces_TenantId_Id_wpc02d";
+        const string canonicalIndex = "AK_workspaces_TenantId_Id";
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeMigration);
+            var graph = await SeedInviteAsync(database);
+            var link = await SeedSharedLinkAsync(database, graph, new string('d', 64), 4);
+
+            Task<List<(string Relation, string Name, string Definition, string Index)>> ForeignKeysAsync() =>
+                PostgreSqlMigrationTestDatabase.QueryAsync(database, """
+                    SELECT r.relname, c.conname, pg_get_constraintdef(c.oid, false), i.relname
+                    FROM pg_constraint c
+                    JOIN pg_class r ON r.oid = c.conrelid
+                    JOIN pg_class i ON i.oid = c.conindid
+                    WHERE c.contype = 'f' AND c.confrelid = 'public.workspaces'::regclass
+                      AND i.relname IN ('UX_workspaces_TenantId_Id_wpc02d', 'AK_workspaces_TenantId_Id')
+                    ORDER BY r.relname COLLATE "C", c.conname COLLATE "C"
+                    """, reader => (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+
+            Task<long> IndexOidAsync(string index) => PostgreSqlMigrationTestDatabase.ScalarAsync<long>(
+                database, "SELECT coalesce(to_regclass(format('public.%I', @name))::oid::bigint, 0)",
+                ("name", index));
+
+            var prior = await ForeignKeysAsync();
+            Assert.Contains(prior, fk => fk.Relation == "workspace_task_workflow_defaults");
+            Assert.Contains(prior, fk => fk.Relation == "shared_registration_links");
+            Assert.All(prior, fk => Assert.Equal(legacyIndex, fk.Index));
+            var originalOid = await IndexOidAsync(legacyIndex);
+            Assert.True(originalOid > 0);
+            Assert.True(await IndexOidAsync(canonicalIndex) > 0);
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, afterMigration);
+            Assert.Equal(originalOid, await IndexOidAsync(canonicalIndex));
+            Assert.Equal(0L, await IndexOidAsync(legacyIndex));
+            var consolidated = await ForeignKeysAsync();
+            Assert.Equal(prior.Select(fk => (fk.Relation, fk.Name, fk.Definition)),
+                consolidated.Select(fk => (fk.Relation, fk.Name, fk.Definition)));
+            Assert.All(consolidated, fk => Assert.Equal(canonicalIndex, fk.Index));
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, beforeMigration);
+            Assert.True(await IndexOidAsync(legacyIndex) > 0);
+            Assert.True(await IndexOidAsync(canonicalIndex) > 0);
+            Assert.Equal(prior, await ForeignKeysAsync());
+
+            await PostgreSqlMigrationTestDatabase.MigrateAsync(database, afterMigration);
+            Assert.Equal(0L, await IndexOidAsync(legacyIndex));
+            Assert.Equal(consolidated, await ForeignKeysAsync());
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var persisted = await verify.SharedRegistrationLinks.AsNoTracking()
+                .SingleAsync(row => row.Id == link.Id);
+            Assert.Equal(4, persisted.RegistrationLimit);
+            Assert.Equal(graph.Workspace.Id, persisted.WorkspaceId);
+            Assert.False(verify.Database.HasPendingModelChanges());
+        });
+    }
+
+    private static async Task<SharedRegistrationLink> SeedSharedLinkAsync(string database, InviteGraph graph,
+        string token, int limit)
+    {
+        await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var hash = new SharedRegistrationCredentials(new Sha256TokenHasher()).HashForLookup(token)!;
+        var link = SharedRegistrationLink.Create(graph.Tenant.Id, graph.Workspace.Id, graph.Inviter.Id,
+            hash, limit, 7, Now)!;
+        context.SharedRegistrationLinks.Add(link);
+        await context.SaveChangesAsync();
+        return link;
+    }
+
     private static AuthService CreateService(AppDbContext context, CurrentTenantService currentTenant)
     {
         var currentUser = new AnonymousCurrentUser();
         var clock = new FixedClock(Now);
+        var unitOfWork = new EfUnitOfWork(context);
         return new AuthService(
             new UserRepository(context),
             new InviteRepository(context),
@@ -403,8 +573,9 @@ public sealed class InviteAcceptancePostgreSqlTests
             new DbAuditLogger(context, clock, currentUser, currentTenant),
             currentUser,
             clock,
-            new EfUnitOfWork(context),
-            new AuthSecurityOptions());
+            unitOfWork,
+            new AuthSecurityOptions(),
+            new SharedRegistrationLinkRepository(context, unitOfWork, clock));
     }
 
     private static TenantScope CreateTenantScope(string connectionString, Tenant tenant)

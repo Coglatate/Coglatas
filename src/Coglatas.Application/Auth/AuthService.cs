@@ -19,7 +19,8 @@ public sealed class AuthService(
     ICurrentUser currentUser,
     IClock clock,
     IUnitOfWork unitOfWork,
-    AuthSecurityOptions securityOptions) : IAuthService
+    AuthSecurityOptions securityOptions,
+    ISharedRegistrationLinkRepository? sharedRegistrationLinks = null) : IAuthService, ISharedRegistrationService
 {
     private const int MinimumPasswordLength = 8;
     private const string GenericLoginError = "Invalid email or password.";
@@ -154,6 +155,82 @@ public sealed class AuthService(
             }
 
             return await AcceptResolvedInviteAsync(invite, request.DisplayName, request.Password, transactionToken);
+        }, cancellationToken);
+    }
+
+    public async Task<Result<LoginResponse>> RegisterBySharedLinkAsync(SharedRegistrationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        const string denied = "Registration link or account is unavailable.";
+        if (sharedRegistrationLinks is null || currentUser.IsAuthenticated ||
+            string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Trim().Length > 120 ||
+            request.DisplayName.Contains('\0') || string.IsNullOrWhiteSpace(request.Email) ||
+            request.Email.Trim().Length > 320 || request.Email.Contains('\0') || !IsValidEmail(request.Email) ||
+            !IsValidPassword(request.Password) || request.Password.Length > 1024)
+            return Result<LoginResponse>.Failure(denied);
+
+        var tokenHash = new SharedRegistrationCredentials(tokenHasher).HashForLookup(request.Token);
+        if (tokenHash is null) return Result<LoginResponse>.Failure(denied);
+        var normalizedEmail = NormalizeEmail(request.Email);
+
+        return await sharedRegistrationLinks.ExecuteAsync(async ct =>
+        {
+            var link = await sharedRegistrationLinks.FindRegistrationLinkForUpdateAsync(tokenHash, ct);
+            if (link is null || !link.CanRegister(clock.UtcNow) || link.TenantId == Guid.Empty ||
+                link.WorkspaceId == Guid.Empty || link.IssuedByUserId == Guid.Empty ||
+                !string.Equals(link.TokenHash, tokenHash, StringComparison.Ordinal))
+                return Result<LoginResponse>.Failure(denied);
+
+            var tenant = await tenants.GetTenantAsync(link.TenantId, ct);
+            var workspace = await workspaces.GetByIdAsync(link.WorkspaceId, ct);
+            if (tenant is null || tenant.Id != link.TenantId || tenant.DeletedAt.HasValue ||
+                tenant.Status != TenantStatus.Active || workspace is null || workspace.Id != link.WorkspaceId ||
+                workspace.TenantId != link.TenantId || workspace.DeletedAt.HasValue ||
+                workspace.Status != WorkspaceStatus.Active ||
+                await users.GetByNormalizedEmailAsync(normalizedEmail, ct) is not null)
+                return Result<LoginResponse>.Failure(denied);
+
+            // A shared link authorizes enrollment only. It never proves email ownership, signs into
+            // an existing account, restores existing memberships or grants elevated roles.
+            var user = new User
+            {
+                DisplayName = request.DisplayName.Trim(),
+                Email = request.Email.Trim(),
+                NormalizedEmail = normalizedEmail,
+                PasswordHash = passwordHasher.HashPassword(request.Password),
+                SystemRole = SystemRole.User,
+                Status = UserStatus.Active
+            };
+            var now = clock.UtcNow;
+            if (currentUser.IsAuthenticated || !link.TryConsume(now))
+                return Result<LoginResponse>.Failure(denied);
+
+            await users.AddAsync(user, ct);
+            await tenants.AddTenantUserAsync(new TenantUser
+            {
+                TenantId = link.TenantId, UserId = user.Id, Role = TenantUserRole.Member,
+                Status = TenantUserStatus.Active, JoinedAt = now, InvitedByUserId = link.IssuedByUserId
+            }, ct);
+            await workspaces.AddMemberAsync(new WorkspaceMember
+            {
+                TenantId = link.TenantId, WorkspaceId = link.WorkspaceId, UserId = user.Id,
+                Role = WorkspaceRole.Member, Status = MembershipStatus.Active, JoinedAt = now
+            }, ct);
+
+            var session = CreateSession(user);
+            await sessions.AddAsync(session, ct);
+            var metadata = new Dictionary<string, object?>
+            {
+                ["userId"] = user.Id, ["linkId"] = link.Id,
+                ["tenantId"] = link.TenantId, ["workspaceId"] = link.WorkspaceId
+            };
+            await auditLogger.LogAsync(new AuditLogEntry(user.Id, "SharedRegistrationCompleted",
+                "SharedRegistrationLink", link.Id, "Shared link registration completed.",
+                WorkspaceId: link.WorkspaceId, TenantId: link.TenantId, Metadata: metadata), ct);
+            await auditLogger.LogSecurityAsync("SharedRegistrationCompleted", "Shared link registration completed.",
+                metadata, cancellationToken: ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result<LoginResponse>.Success(await ToLoginResponseAsync(user, session, ct));
         }, cancellationToken);
     }
 
