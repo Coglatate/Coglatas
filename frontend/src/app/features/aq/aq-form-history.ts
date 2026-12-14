@@ -6,7 +6,7 @@ import { AqDescriptionView } from './aq-description-view';
 import { localizedSurveyLabel, publishedSurveyInstructions } from './aq-content-localization';
 
 type HistoryKind = 'created' | 'duplicated' | 'template-instantiated' | 'draft-saved' | 'draft-archived'
-  | 'draft-restored' | 'published';
+  | 'draft-restored' | 'form-archived' | 'form-restored' | 'published';
 
 interface HistoryEntry {
   id: string;
@@ -35,7 +35,7 @@ const historyCopy = {
     actor: (ref: string) => `Operator ${ref}`,
     kinds: {
       created: 'Form created', duplicated: 'Form duplicated', 'template-instantiated': 'Form created from a template',
-      'draft-saved': 'Draft saved', 'draft-archived': 'Draft archived', 'draft-restored': 'Draft restored',
+      'draft-saved': 'Draft saved', 'draft-archived': 'Draft archived', 'draft-restored': 'Draft restored', 'form-archived': 'Form archived', 'form-restored': 'Form restored',
       published: 'Version published',
     },
   },
@@ -50,7 +50,7 @@ const historyCopy = {
     actor: (ref: string) => `操作者 ${ref}`,
     kinds: {
       created: 'フォームを作成', duplicated: 'フォームを複製', 'template-instantiated': 'テンプレートからフォームを作成',
-      'draft-saved': '下書きを保存', 'draft-archived': '下書きをアーカイブ', 'draft-restored': '下書きを復元',
+      'draft-saved': '下書きを保存', 'draft-archived': '下書きをアーカイブ', 'draft-restored': '下書きを復元', 'form-archived': 'フォームをアーカイブ', 'form-restored': 'フォームを復元',
       published: '版を公開',
     },
   },

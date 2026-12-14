@@ -37,9 +37,19 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     new AqPublishQuestionVersionRequest(1, "publish", [new("feedback", "Historical question", "text", true, null, null)],
                         null, null), HttpStatusCode.Created);
                 var publicationId = version.GetProperty("id").GetGuid();
-                foreach (var id in new[] { archivedPublished, archivedDraft, deleted })
+                var route = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
+                var lifecycle = $"{route}/{archivedPublished:D}/lifecycle";
+                var reviewed = await GetAsync(host.Client, $"{route}/{archivedPublished:D}");
+                var activeRevision = reviewed.GetProperty("lifecycleRevision").GetString()!;
+                using (var denied = await SendAsync(foreign.Client, HttpMethod.Patch, lifecycle,
+                    new AqChangeWorkspaceFormLifecycleRequest("archived", activeRevision)))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                Assert.True((await WriteAsync(host.Client, HttpMethod.Patch, lifecycle,
+                    new AqChangeWorkspaceFormLifecycleRequest("archived", activeRevision))).GetBoolean());
+
+                foreach (var id in new[] { archivedDraft, deleted })
                 {
-                    // Seed persisted historical states through the database, independently of archive commands.
+                    // Include historic archived and deleted rows created before the lifecycle command.
                     await db.Database.ExecuteSqlInterpolatedAsync(
                         $"""UPDATE form_definitions SET "Status" = 'Archived' WHERE "Id" = {id}""");
                 }
@@ -47,7 +57,6 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 deletedForm.MarkDeleted(DateTimeOffset.UtcNow);
                 await db.SaveChangesAsync();
 
-                var route = $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
                 var activeRows = await GetAsync(host.Client, route);
                 Assert.Equal(active, Assert.Single(activeRows.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
 
@@ -83,6 +92,27 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     using var response = await client.GetAsync(deniedPath);
                     Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
                 }
+
+                var archivedRevision = first.GetProperty("lifecycleRevision").GetString()!;
+                using (var stale = await SendAsync(host.Client, HttpMethod.Patch, lifecycle,
+                    new AqChangeWorkspaceFormLifecycleRequest("active", activeRevision)))
+                    Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+                Assert.True((await WriteAsync(host.Client, HttpMethod.Patch, lifecycle,
+                    new AqChangeWorkspaceFormLifecycleRequest("active", archivedRevision))).GetBoolean());
+                var restored = await GetAsync(host.Client, $"{route}/{archivedPublished:D}");
+                Assert.Equal(reviewed.GetProperty("versionNo").GetInt64(), restored.GetProperty("versionNo").GetInt64());
+                Assert.Equal("published", restored.GetProperty("state").GetString());
+                using (var replay = await SendAsync(host.Client, HttpMethod.Patch, lifecycle,
+                    new AqChangeWorkspaceFormLifecycleRequest("archived", activeRevision)))
+                    Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+                var historyRows = await GetAsync(host.Client, $"{forms}/{archivedPublished:D}/history");
+                var historyKinds = historyRows.GetProperty("items").EnumerateArray()
+                    .Select(row => row.GetProperty("kind").GetString()).ToArray();
+                Assert.Contains("form-archived", historyKinds);
+                Assert.Contains("form-restored", historyKinds);
+                Assert.True((await WriteAsync(host.Client, HttpMethod.Patch, lifecycle,
+                    new AqChangeWorkspaceFormLifecycleRequest("archived",
+                        restored.GetProperty("lifecycleRevision").GetString()!))).GetBoolean());
 
                 manageGrant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
