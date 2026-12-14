@@ -16,3 +16,9 @@ Classification remains IMPLEMENTATION_INCOMPLETE. Formal disposition remains REL
 ## Public Workspace Survey states
 
 [Review](./screenshots/respondent-review.png) · [Accepted](./screenshots/respondent-accepted.png) · [Interrupted submission](./screenshots/respondent-pending.png) · [Reception closed](./screenshots/respondent-closed.png)
+
+## Expanded Workspace layout observations
+
+The synthetic component fixtures covered seven viewport sizes, Japanese and English, Light and Dark, and Chromium and WebKit. All 280 observations had zero page overflow. The inspected Settings and Responses controls passed keyboard focus restoration.
+
+[Settings](./diagnostics/settings-expanded-layout.json) · [Publication](./diagnostics/publication-expanded-layout.json) · [Responses and Analytics](./diagnostics/results-expanded-layout.json)
