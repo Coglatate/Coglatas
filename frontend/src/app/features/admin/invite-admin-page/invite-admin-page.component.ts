@@ -12,6 +12,7 @@ import { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-dat
 import { CoglatasDateTimePickerComponent } from '../../../shared/ui/coglatas-date-time-picker/coglatas-date-time-picker.component';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
 
+type InviteCreateMode = 'single' | 'bulk';
 type InvitePageStatus = 'loading' | 'ready' | 'empty' | 'permissionDenied' | 'error';
 type WorkspaceRoleName = 'Owner' | 'Admin' | 'Adviser' | 'Member' | 'ReadOnly';
 type WorkspaceRoleValue = 0 | 1 | 2 | 3 | 4;
@@ -63,6 +64,8 @@ interface CreatedInviteDetails {
   readonly expiresAt: string;
 }
 
+const MAX_BULK_INVITES = 500;
+
 const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
   Owner: 0,
   Admin: 1,
@@ -93,6 +96,8 @@ export class InviteAdminPageComponent {
   readonly submitting = signal(false);
   readonly createdNotice = signal<string | null>(null);
   readonly createdInvite = signal<CreatedInviteDetails | null>(null);
+  readonly createdBulkInvites = signal<readonly CreatedInviteDetails[]>([]);
+  readonly createMode = signal<InviteCreateMode>('single');
   readonly createDialogOpen = signal(false);
   readonly revokeDialogOpen = signal(false);
   readonly revokeTarget = signal<InviteRow | null>(null);
@@ -106,12 +111,37 @@ export class InviteAdminPageComponent {
     { headerName: 'Actions', actions: (row) => [{ id: 'revoke', label: 'Revoke', row, destructive: true, disabled: row.status !== 'Pending', disabledReason: row.status === 'Pending' ? undefined : 'Only pending invites can be revoked.' }] },
   ];
 
-  readonly canSubmit = computed(
+  readonly bulkInviteEmails = computed(() => {
+    const seen = new Set<string>();
+    return this.bulkEmails()
+      .split(/[\n,;]/u)
+      .map((email) => email.trim())
+      .filter((email) => {
+        const key = email.toLowerCase();
+        if (!email || seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        return true;
+      });
+  });
+
+  private readonly canSubmitForWorkspace = computed(
     () =>
+      this.status() === 'ready' &&
       !this.submitting() &&
       this.selectedWorkspaceId().length > 0 &&
-      this.email().trim().length > 0 &&
       Number.isInteger(this.role())
+  );
+
+  readonly canSubmit = computed(
+    () => this.canSubmitForWorkspace() && this.email().trim().length > 0
+  );
+
+  readonly canSubmitBulk = computed(
+    () => this.canSubmitForWorkspace() &&
+      this.bulkInviteEmails().length > 0 &&
+      this.bulkInviteEmails().length <= MAX_BULK_INVITES
   );
 
   readonly roleOptions: readonly WorkspaceRoleOption[] = [
@@ -127,6 +157,10 @@ export class InviteAdminPageComponent {
   }
 
   load(): void {
+    if (this.submitting()) {
+      return;
+    }
+    this.clearCreatedInvites();
     this.status.set('loading');
     this.message.set(null);
     this.http.get<readonly WorkspaceDto[]>('/api/workspaces', { withCredentials: true }).subscribe({
@@ -148,14 +182,37 @@ export class InviteAdminPageComponent {
     });
   }
 
+  openCreateDialog(mode: InviteCreateMode): void {
+    if (this.status() !== 'ready' || this.submitting()) {
+      return;
+    }
+    this.message.set(null);
+    this.createMode.set(mode);
+    this.createDialogOpen.set(true);
+  }
+
+  confirmCreateInvite(): void {
+    if (this.createMode() === 'bulk') {
+      this.createBulkInvites();
+    } else {
+      this.createInvite();
+    }
+  }
+
+  clearCreatedInvites(): void {
+    this.createdInvite.set(null);
+    this.createdBulkInvites.set([]);
+    this.createdNotice.set(null);
+  }
+
   createInvite(): void {
     if (!this.canSubmit()) {
       return;
     }
 
     this.submitting.set(true);
-    this.createdNotice.set(null);
-    this.createdInvite.set(null);
+    this.message.set(null);
+    this.clearCreatedInvites();
     const body = {
       workspaceId: this.selectedWorkspaceId(),
       email: this.email().trim(),
@@ -168,6 +225,9 @@ export class InviteAdminPageComponent {
       .pipe(finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (invite) => {
+          if (this.status() !== 'ready') {
+            return;
+          }
           const created = toCreatedInviteDetails(invite, body.email);
           this.email.set('');
           this.createdInvite.set(created);
@@ -175,24 +235,50 @@ export class InviteAdminPageComponent {
           this.createDialogOpen.set(false);
           this.loadInvites();
         },
-        error: (error: unknown) => {
-          this.message.set(this.formatInviteError(error));
-          if (isHttpStatus(error, 401) || isHttpStatus(error, 403)) {
-            this.status.set('permissionDenied');
-          }
-        }
+        error: (error: unknown) => this.handleCreateError(error)
       });
   }
 
   createBulkInvites(): void {
-    const emails = this.bulkEmails().split(/[\n,;]/u).map((email) => email.trim()).filter(Boolean);
-    if (!this.canSubmit() || emails.length === 0) { this.message.set('Enter at least one email address.'); return; }
+    const emails = this.bulkInviteEmails();
+    if (!this.canSubmitBulk()) {
+      return;
+    }
     this.submitting.set(true);
-    this.http.post<readonly InviteDto[]>('/api/admin/invites/bulk', { workspaceId: this.selectedWorkspaceId(), emails, role: this.role(), expiresAt: this.toExpiresAtIso() }, { withCredentials: true })
-      .pipe(finalize(() => this.submitting.set(false))).subscribe({
-        next: (invites) => { this.bulkEmails.set(''); this.createdNotice.set(`${invites.length} invites created. Each URL is available only in the authorized one-time response.`); this.createDialogOpen.set(false); this.loadInvites(); },
-        error: (error: unknown) => this.message.set(this.formatInviteError(error)),
+    this.message.set(null);
+    this.clearCreatedInvites();
+
+    const body = {
+      workspaceId: this.selectedWorkspaceId(),
+      emails,
+      role: this.role(),
+      expiresAt: this.toExpiresAtIso()
+    };
+    this.http
+      .post<readonly InviteDto[]>('/api/admin/invites/bulk', body, { withCredentials: true })
+      .pipe(finalize(() => this.submitting.set(false)))
+      .subscribe({
+        next: (invites) => {
+          if (this.status() !== 'ready') {
+            return;
+          }
+          this.bulkEmails.set('');
+          this.createdBulkInvites.set(invites.map((invite) => toCreatedInviteDetails(invite, '')));
+          this.createdNotice.set(`${invites.length} invites created. Send each URL privately to its intended recipient.`);
+          this.createDialogOpen.set(false);
+          this.loadInvites();
+        },
+        error: (error: unknown) => this.handleCreateError(error)
       });
+  }
+
+  private handleCreateError(error: unknown): void {
+    this.message.set(this.formatInviteError(error));
+    if (isHttpStatus(error, 401) || isHttpStatus(error, 403)) {
+      this.clearCreatedInvites();
+      this.createDialogOpen.set(false);
+      this.status.set('permissionDenied');
+    }
   }
 
   requestRevoke(row: InviteRow): void { this.revokeTarget.set(row); this.revokeDialogOpen.set(true); }
@@ -209,7 +295,16 @@ export class InviteAdminPageComponent {
   handleGridAction(event: { actionId: string; row: InviteRow }): void { if (event.actionId === 'revoke') { this.requestRevoke(event.row); } }
 
   copyInviteUrl(): void {
-    const inviteUrl = this.createdInvite()?.inviteUrl;
+    this.copyUrl(this.createdInvite()?.inviteUrl);
+  }
+
+  copyBulkInviteUrl(invite: CreatedInviteDetails): void {
+    if (this.status() === 'ready' && invite.email && this.createdBulkInvites().includes(invite)) {
+      this.copyUrl(invite.inviteUrl);
+    }
+  }
+
+  private copyUrl(inviteUrl: string | undefined): void {
     if (!inviteUrl || typeof navigator === 'undefined' || !navigator.clipboard) {
       this.message.set('Copy is not available in this browser. Select and copy the invite URL.');
       return;
@@ -226,6 +321,8 @@ export class InviteAdminPageComponent {
       next: (response) => this.invites.set((response.items ?? []).map(toInviteRow)),
       error: (error: { status?: number }) => {
         if (error.status === 401 || error.status === 403) {
+          this.clearCreatedInvites();
+          this.createDialogOpen.set(false);
           this.status.set('permissionDenied');
           this.message.set('Admin access is required.');
         }
