@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnD
 
 import { I18nService, TranslationKey } from '../../../core/i18n/i18n.service';
 
-export type AdmissionReviewStatus = 'admission.review.pending' | 'admission.review.approved' | 'admission.review.rejected';
+export type AdmissionReviewStatus = 'Pending' | 'Approved' | 'Rejected';
 export type AdmissionReviewDecision = 'approve' | 'reject';
 
 export interface AdmissionReviewContext {
@@ -70,7 +70,7 @@ function validPage(page: AdmissionReviewPage | null, context: AdmissionReviewCon
         !validVersion(row.requestVersion) || !validVersion(row.linkVersion) ||
         !validUtc(row.requestedAtUtc) || !validUtc(row.reviewUntilUtc) ||
         Date.parse(row.requestedAtUtc) >= Date.parse(row.reviewUntilUtc) ||
-        !['admission.review.pending', 'admission.review.approved', 'admission.review.rejected'].includes(row.status) ||
+        !['Pending', 'Approved', 'Rejected'].includes(row.status) ||
         typeof row.reviewAllowed !== 'boolean' || ids.has(row.requestId.toLowerCase())) return false;
     ids.add(row.requestId.toLowerCase());
   }
@@ -78,7 +78,7 @@ function validPage(page: AdmissionReviewPage | null, context: AdmissionReviewCon
 }
 
 function canReviewRow(row: AdmissionReviewRow, now: number): boolean {
-  return row.status === 'admission.review.pending' && row.reviewAllowed && Date.parse(row.reviewUntilUtc) > now;
+  return row.status === 'Pending' && row.reviewAllowed && Date.parse(row.reviewUntilUtc) > now;
 }
 
 type ReviewPageIdentity = Pick<AdmissionReviewPage, 'workspaceId' | 'contextId' | 'pageId'>;
