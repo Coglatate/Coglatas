@@ -972,6 +972,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     expect((await priorForm.json()).data.schemaDigest).toBe(published.schemaDigest);
     expect((await replacementGuest.request.get(headerPath)).status()).toBe(200);
 
+    await page.getByTestId('aq-event-editor').getByRole('button', { name: '分岐', exact: true }).click();
     if (!await review.locator('details').evaluate(element => (element as HTMLDetailsElement).open)) {
       await review.locator('summary').click();
     }
@@ -1869,6 +1870,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('heading', { name: '評価フォーム', exact: true })).toBeVisible();
     await page.getByTestId('aq-common-form').selectOption(survey.id);
     await page.getByTestId('aq-form-version').selectOption(publishedVersion.id);
+    await page.getByTestId('aq-event-editor').getByRole('button', { name: '公開管理', exact: true }).click();
     const campaignCreation = observe(page, 'POST', eventPath + '/survey-campaigns');
     await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
     const campaign = await readData<{ id: string; eventId: string; formDefinitionId: string; published: boolean }>(
