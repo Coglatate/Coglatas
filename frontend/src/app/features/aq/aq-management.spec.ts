@@ -2253,7 +2253,7 @@ describe('AqManagement workspace navigation', () => {
         .find(item => item.textContent?.trim() === '発表一覧のQR画像を保存 ' + format.toUpperCase());
       expect(button()).toBeUndefined();
       programPublished = true;
-      [...harness.routeNativeElement!.querySelectorAll('button')].find(item => item.textContent?.trim() === '更新')!.click();
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-testid="aq-refresh-management"]')!.click();
       harness.detectChanges();
       button()!.click();
       expect(download).toHaveBeenCalledExactlyOnceWith('events/event/program-code/qr-export', { format });
