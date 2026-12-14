@@ -46,6 +46,7 @@ export class AqEventSchedule {
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly i18n = inject(I18nService);
+  private readonly eventDatesEditor = viewChild(AqEventDetailsEditor);
   private readonly agendaHeading = viewChild<ElementRef<HTMLHeadingElement>>('agendaHeading');
   private readonly editStart = viewChild<ElementRef<HTMLInputElement>>('editStart');
   private generation = 0;
@@ -80,7 +81,7 @@ export class AqEventSchedule {
       this.unavailable.set(true);
     }));
     this.destroy.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('event-schedule-catch-up'), async () => {
-      if (!this.saving() && !this.editing()) await this.load();
+      if (!this.saving() && !this.editing() && !this.eventDatesEditor()?.hasOpenEdit()) await this.load();
     }));
     inject(ActivatedRoute).paramMap.pipe(
       map(params => params.get('eventId') ?? ''), distinctUntilChanged(), takeUntilDestroyed(this.destroy),

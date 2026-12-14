@@ -1,4 +1,4 @@
-import { afterNextRender, Component, computed, DestroyRef, inject, Injector, NgZone, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, NgZone, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, finalize, forkJoin, map, Subscription, timer } from 'rxjs';
@@ -50,11 +50,15 @@ export class AqEventPresentations {
   private pageRequest?: Subscription;
   private writeRequest?: Subscription;
   private assignmentTrigger?: HTMLButtonElement;
+  private readonly createForm = viewChild<ElementRef<HTMLFormElement>>('createForm');
   protected readonly eventId = signal('');
   protected readonly scope = signal<AqEventScope | null>(null);
   protected readonly page = signal<Page<ManagedPresentation> | null>(null);
   protected readonly search = signal('');
   protected readonly loading = signal(false);
+  protected readonly refreshingWhileCreating = signal(false);
+  protected readonly creationBlocked = computed(() => this.saving() || this.unavailable() ||
+    !!this.activeAssignment() || (this.loading() && !this.refreshingWhileCreating()));
   protected readonly unavailable = signal(false);
   protected readonly pageFailed = signal(false);
   protected readonly assignmentUnavailable = signal(false);
@@ -77,7 +81,7 @@ export class AqEventPresentations {
       this.unavailable.set(true);
     }));
     this.destroy.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('event-presentations-catch-up'), async () => {
-      if (!this.saving() && !this.activeAssignment()) await this.load();
+      if (!this.saving() && !this.activeAssignment()) await this.load(this.hasActiveCreation());
     }));
     inject(NgZone).runOutsideAngular(() => {
       timer(30_000, 30_000).pipe(takeUntilDestroyed(this.destroy)).subscribe(() => this.now.set(Date.now()));
@@ -116,18 +120,22 @@ export class AqEventPresentations {
     input.focus();
   }
 
-  protected load(): Promise<void> {
+  protected load(preserveCreation = false): Promise<void> {
     const eventId = this.eventId();
     if (!eventId) return Promise.resolve();
 
     this.pageRequest?.unsubscribe();
-    this.page.set(null);
+    if (!preserveCreation) this.page.set(null);
+    this.refreshingWhileCreating.set(preserveCreation);
     this.unavailable.set(false);
     this.pageFailed.set(false);
     this.loading.set(true);
     return new Promise(resolve => {
       this.pageRequest = forkJoin({ scope: this.api.eventScope(eventId), page: this.readPage(eventId) })
-        .pipe(takeUntilDestroyed(this.destroy), finalize(resolve)).subscribe({
+        .pipe(takeUntilDestroyed(this.destroy), finalize(() => {
+          this.refreshingWhileCreating.set(false);
+          resolve();
+        })).subscribe({
           next: ({ scope, page }) => {
             if (scope.id !== eventId) {
               this.clear();
@@ -175,7 +183,7 @@ export class AqEventPresentations {
   protected create(event: Event, form: HTMLFormElement, title: string, venue: string, start: string, end: string): void {
     event.preventDefault();
     const eventId = this.eventId();
-    if (!this.scope() || this.saving() || this.loading() || this.unavailable() || this.activeAssignment()) return;
+    if (!this.scope() || this.creationBlocked()) return;
 
     const schedule = aqPresentationSchedule(title, venue, start, end);
     if (!schedule) {
@@ -245,6 +253,12 @@ export class AqEventPresentations {
   private isAccessLost(error: unknown): boolean {
     const { httpStatus } = normalizeApiError(error);
     return httpStatus === 401 || httpStatus === 403 || httpStatus === 404;
+  }
+
+  private hasActiveCreation(): boolean {
+    const form = this.createForm()?.nativeElement;
+    return !!form && (form.matches(':focus-within') ||
+      Array.from(form.querySelectorAll('input')).some(input => input.value !== ''));
   }
 
   private clear(): void {
