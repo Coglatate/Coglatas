@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -122,6 +123,47 @@ it('preserves catalogue cursors and clears a late summary when protected state i
 
   expect(root.querySelector('[role=alert]')?.textContent).toContain('Event analytics are unavailable.');
   expect(root.textContent).not.toMatch(/Protected title|Spring Event|99/);
+});
+
+it('keeps the current analytics and retries the same catalogue cursor after a transient pagination error', async () => {
+  const paging = new Subject();
+  const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Design')], nextCursor: 'next' }))
+    .mockReturnValueOnce(of({ responses: 17, questions: [] }))
+    .mockReturnValueOnce(paging)
+    .mockReturnValueOnce(of({ items: [row('second', 'Research')], nextCursor: 'later' }));
+  const { root, harness, select } = await open(read);
+  select('first');
+  const more = root.querySelector<HTMLButtonElement>('.aq-analytics-filter button')!;
+  more.focus();
+  more.click();
+  harness.detectChanges();
+  expect(more.getAttribute('aria-disabled')).toBe('true');
+  more.click();
+  expect(read).toHaveBeenCalledTimes(3);
+  paging.error(new HttpErrorResponse({ status: 503 }));
+  harness.detectChanges();
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('More presentations could not be loaded.');
+  expect(root.querySelector('.aq-analytics-count')?.textContent).toContain('Responses 17');
+  expect(root.textContent).toContain('Lifetime acceptances');
+  expect(document.activeElement).toBe(more);
+  more.click();
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('me/presentation-feedback', { pageSize: '100', cursor: 'next' });
+  expect(root.querySelector('[role=alert]')).toBeNull();
+  expect(root.textContent).toContain('Research');
+  expect(root.querySelector('select')?.value).toBe('first');
+});
+
+it.each([401, 403, 404])('clears protected analytics on catalogue pagination denial %s', async status => {
+  const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Protected title')], nextCursor: 'next' }))
+    .mockReturnValueOnce(of({ responses: 17, questions: [] }))
+    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })));
+  const { root, harness, select } = await open(read);
+  select('first');
+  root.querySelector<HTMLButtonElement>('.aq-analytics-filter button')!.click();
+  harness.detectChanges();
+  expect(root.querySelector('[role=alert]')?.textContent).toContain('Event analytics are unavailable.');
+  expect(root.textContent).not.toMatch(/Protected title|Spring Event|Lifetime acceptances|Responses 17/);
 });
 
 it('does not show a prior summary or expose a response link when the next presentation summary is denied', async () => {

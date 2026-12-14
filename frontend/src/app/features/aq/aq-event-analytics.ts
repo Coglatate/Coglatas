@@ -43,6 +43,7 @@ const copy = {
     accepted: 'Lifetime acceptances', exhaustedCampaigns: 'Campaigns at capacity', exhaustedTargets: 'Targets at capacity',
     selector: 'Presentation', choose: 'Select a presentation', more: 'Show more presentations',
     loading: 'Loading event analytics…', unavailable: 'Event analytics are unavailable.',
+    moreUnavailable: 'More presentations could not be loaded. Use Show more presentations to try again.',
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
     loadingSummary: 'Loading the presentation summary…', summaryUnavailable: 'The presentation summary is unavailable.', retrySummary: 'Retry presentation summary',
     eventResponses: 'Current Event responses', respondingPresentations: 'Presentations with responses',
@@ -68,6 +69,7 @@ const copy = {
     accepted: '累計受付件数', exhaustedCampaigns: '上限に達したキャンペーン', exhaustedTargets: '上限に達した受付対象',
     selector: '発表', choose: '発表を選択', more: '他の発表を表示',
     loading: 'イベント分析を読み込んでいます…', unavailable: 'イベント分析を取得できません。',
+    moreUnavailable: '追加の発表を取得できませんでした。「他の発表を表示」で再試行してください。',
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',
     loadingSummary: '発表の集計を読み込んでいます…', summaryUnavailable: '発表の集計を取得できません。', retrySummary: '発表の集計を再読み込み',
     eventResponses: '現在のイベント回答数', respondingPresentations: '回答がある発表数',
@@ -119,7 +121,7 @@ export class AqEventAnalytics {
     const capacity = this.capacity();
     return capacity?.capacityTotalsAgree === true ? this.formatCount(capacity.cumulativeAcceptedCount) : null;
   });
-  protected readonly catalogState = signal<'loading' | 'ready' | 'unavailable'>('loading');
+  protected readonly catalogState = signal<'loading' | 'ready' | 'page-unavailable' | 'unavailable'>('loading');
   protected readonly summaryState = signal<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
 
   constructor() {
@@ -191,7 +193,14 @@ export class AqEventAnalytics {
         this.catalogState.set('ready');
         if (!cursor) this.loadCapacity(id);
       },
-      error: () => this.fail(),
+      error: error => {
+        const status = normalizeApiError(error).httpStatus ?? 0;
+        if (cursor && (status === 0 || status === 408 || status === 429 || status >= 500)) {
+          this.catalogState.set('page-unavailable');
+          return;
+        }
+        this.fail();
+      },
     });
   }
 
