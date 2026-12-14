@@ -150,3 +150,21 @@ Add real Kestrel limit/isolation checks and a real migrated PostgreSQL test with
 capacity denial. The closed SEC-ARCH catalogue now explicitly requires 358
 cases, including the added native regression. Hosted results pending; no
 production activation or existing security boundary weakening is implied.
+
+
+## Same-run PR browser verification
+
+The licensed MBJ-02 command remains intact. Extract its shared-registration
+journey into a common module and add a dedicated Test-only PR browser lane,
+using the same-run .NET/Angular runtime and migrated disposable PostgreSQL.
+The lane uses the existing pinned Playwright image and functional Compose
+harness without licensed rebuilds or production credentials. Both desktop
+Chromium and narrow WebKit must establish two distinct users from one URL,
+verify the QR, reject a full link, edit and revoke it, reject the revoked link,
+and verify metadata privacy and button disablement. Only an exact finite
+receipt is uploaded; failure/missing/duplicate/stale cases cannot pass.
+The existing functional-fast aggregate requires the selected lane to succeed.
+The router selects relevant source/build owners, integration branch changes
+and unresolved diffs. Documentation-only changes remain exempt. No new
+ruleset status context or live branch-protection modification is introduced.
+Full hosted execution is pending. RELEASE_NO_GO remains unchanged.
