@@ -12,3 +12,7 @@ Representative before-and-after captures from synthetic Forms fixtures accompany
 | Public Workspace Survey | [Before](./screenshots/respondent-before.png) | [After](./screenshots/respondent-after.png) |
 
 Classification remains IMPLEMENTATION_INCOMPLETE. Formal disposition remains RELEASE_NO_GO.
+
+## Public Workspace Survey states
+
+[Review](./screenshots/respondent-review.png) · [Accepted](./screenshots/respondent-accepted.png) · [Interrupted submission](./screenshots/respondent-pending.png) · [Reception closed](./screenshots/respondent-closed.png)
