@@ -233,6 +233,6 @@ public sealed class AqPublishedHeaderNormalizerTests
         using var output = SKBitmap.Decode(normalized);
         Assert.Equal((8, 8), (output.Width, output.Height));
         var pixel = output.GetPixel(0, 0);
-        Assert.True(pixel.Blue > 220 && pixel.Red < 20);
+        Assert.True(pixel is { Blue: > 220, Red: < 20 });
     }
 }
