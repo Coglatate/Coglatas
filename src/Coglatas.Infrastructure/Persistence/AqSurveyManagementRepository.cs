@@ -6,6 +6,7 @@ using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Common;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -209,6 +210,28 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                     row.AcceptedResponseCount >= row.ResponseLimit),
                 group.Sum(row => (decimal)row.AcceptedResponseCount)))
             .ToArrayAsync(cancellationToken);
+    }
+
+    public async Task<AqEventFeedbackCountSnapshot> ReadEventFeedbackCountsAsync(Guid eventId, Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var readable = EfSurveyFeedbackRepository.ReadableTargets(db, currentTenant.TenantId);
+        var submissions = Rows<FormSubmission>().Where(row => row.Status == FormSubmissionStatus.Submitted);
+        var rows = from target in Rows<SurveyTarget>()
+                   join presentation in Rows<Presentation>() on target.PresentationId equals presentation.Id
+                   where target.EventId == eventId && presentation.EventId == eventId && presentation.ProjectId == projectId
+                   join response in submissions on target.Id equals response.SurveyTargetId into matching
+                   from response in matching.DefaultIfEmpty()
+                   select new
+                   {
+                       target.PresentationId,
+                       Readable = readable.Any(candidate => candidate.Id == target.Id),
+                       HasResponse = response != null
+                   };
+        return await rows.GroupBy(_ => 1).Select(group => new AqEventFeedbackCountSnapshot(
+            group.LongCount(row => row.Readable && row.HasResponse),
+            group.Where(row => row.Readable && row.HasResponse).Select(row => row.PresentationId).Distinct().LongCount(),
+            group.Any(row => !row.Readable))).SingleOrDefaultAsync(cancellationToken) ?? new(0, 0, false);
     }
 
     public async Task<long> LatestArchivedDraftRevisionAsync(Guid ownerId, bool forTarget, CancellationToken cancellationToken) =>

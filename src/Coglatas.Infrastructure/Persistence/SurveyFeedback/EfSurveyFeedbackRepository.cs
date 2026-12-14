@@ -297,17 +297,19 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
                 settings.PresentationId == presentation.Id && settings.ResultsStopped));
 
+    internal static IQueryable<SurveyTarget> ReadableTargets(AppDbContext context, Guid tenantId) =>
+        context.Set<SurveyTarget>().AsNoTracking().Where(target => target.TenantId == tenantId && !target.ResultsStopped &&
+            !context.Set<EventFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
+                settings.EventId == target.EventId && settings.ResultsStopped) &&
+            !context.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
+                settings.PresentationId == target.PresentationId && settings.ResultsStopped));
+
     private IQueryable<FormSubmission> Submissions(Guid tenantId, Guid presentationId, string? versionRef)
     {
         var submissions =
             from submission in dbContext.Set<FormSubmission>().AsNoTracking()
-            join target in dbContext.Set<SurveyTarget>().AsNoTracking() on submission.SurveyTargetId equals target.Id
-            where submission.TenantId == tenantId && target.TenantId == tenantId &&
-                target.PresentationId == presentationId && !target.ResultsStopped &&
-                !dbContext.Set<EventFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
-                    settings.EventId == target.EventId && settings.ResultsStopped) &&
-                !dbContext.Set<PresentationFeedbackSettings>().Any(settings => settings.TenantId == tenantId &&
-                    settings.PresentationId == target.PresentationId && settings.ResultsStopped) &&
+            join target in ReadableTargets(dbContext, tenantId) on submission.SurveyTargetId equals target.Id
+            where submission.TenantId == tenantId && target.PresentationId == presentationId &&
                 submission.Status == FormSubmissionStatus.Submitted
             select submission;
 

@@ -1666,10 +1666,14 @@ test('publishes an Event Survey, exports its results and closes reception throug
     const feedbackPath = `${core}/presentations/${presentation.id}`;
     const capacityRead = observe(page, 'GET', eventPath + '/survey-capacity-health');
     await page.getByRole('navigation', { name: '発表イベントのナビゲーション' }).getByRole('link', { name: '分析', exact: true }).click();
-    expect(await readData(await capacityRead, 200)).toMatchObject({ cumulativeAcceptedCount: '1', capacityTotalsAgree: true });
+    expect(await readData(await capacityRead, 200)).toMatchObject({
+      cumulativeAcceptedCount: '1', capacityTotalsAgree: true,
+      feedback: { responses: '1', respondingPresentations: '1', partial: false },
+    });
     const capacity = page.getByRole('region', { name: 'イベントの回答受付枠', exact: true });
-    await expect(capacity.getByText('累計受付件数', { exact: true })).toBeVisible();
-    await expect(capacity.getByText('1', { exact: true })).toBeVisible();
+    for (const label of ['累計受付件数', '現在のイベント回答数', '回答がある発表数']) {
+      await expect(capacity.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd')).toHaveText('1');
+    }
     await expect(page.getByRole('heading', { name: 'イベント分析', exact: true })).toBeVisible();
     const analyticsRead = observe(page, 'GET', feedbackPath + '/feedback-summary');
     await page.getByLabel('発表', { exact: true }).selectOption(presentation.id);
