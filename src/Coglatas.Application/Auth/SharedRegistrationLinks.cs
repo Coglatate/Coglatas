@@ -29,6 +29,9 @@ public interface ISharedRegistrationService
 /// </summary>
 public interface ISharedRegistrationLinkRepository
 {
+    Task<Result<T>> ExecuteAsync<T>(Func<CancellationToken, Task<Result<T>>> operation, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SharedRegistrationLinkMetadata>> ListMetadataAsync(Guid tenantId, Guid workspaceId,
+        int skip, int take, CancellationToken cancellationToken);
     Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash, CancellationToken cancellationToken);
     Task<SharedRegistrationLink?> FindManagedLinkForUpdateAsync(Guid tenantId, Guid workspaceId, Guid linkId,
         CancellationToken cancellationToken);
@@ -63,12 +66,33 @@ public sealed class SharedRegistrationLinkIssued(SharedRegistrationLinkMetadata 
     public string Token { get; } = token;
 }
 
+public sealed record SharedRegistrationLinkPage(IReadOnlyList<SharedRegistrationLinkMetadata> Items, bool HasMore);
+
 public sealed class SharedRegistrationLinkManager(
     ISharedRegistrationLinkRepository links, IUnitOfWork unitOfWork, ICurrentUser currentUser,
     ICurrentTenant currentTenant, IClock clock, ITokenHasher tokenHasher, IAuditLogger auditLogger)
 {
     private const string Unavailable = "Registration link is unavailable.";
     private readonly SharedRegistrationCredentials _credentials = new(tokenHasher);
+
+    public Task<Result<SharedRegistrationLinkPage>> ListAsync(Guid workspaceId, int page = 1, int pageSize = 25,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = WorkspaceAdmissionActor.Capture(currentUser, currentTenant);
+        if (actor is null || workspaceId == Guid.Empty || page is < 1 or > 10000 || pageSize is < 1 or > 50)
+            return Task.FromResult(Result<SharedRegistrationLinkPage>.Failure(Unavailable));
+
+        return links.ExecuteAsync(async ct =>
+        {
+            if (!await links.LockCurrentManagerAsync(actor, workspaceId, ct) || !IsCurrent(actor))
+                return Result<SharedRegistrationLinkPage>.Failure(Unavailable);
+
+            var rows = await links.ListMetadataAsync(actor.TenantId, workspaceId,
+                (page - 1) * pageSize, pageSize + 1, ct);
+            return Result<SharedRegistrationLinkPage>.Success(new SharedRegistrationLinkPage(
+                rows.Take(pageSize).ToArray(), rows.Count > pageSize));
+        }, cancellationToken);
+    }
 
     public Task<Result<SharedRegistrationLinkIssued>> IssueAsync(Guid workspaceId, int registrationLimit,
         int validForDays, CancellationToken cancellationToken = default)
@@ -78,7 +102,7 @@ public sealed class SharedRegistrationLinkManager(
             !SharedRegistrationLink.AreValidSettings(registrationLimit, validForDays))
             return Task.FromResult(Result<SharedRegistrationLinkIssued>.Failure(Unavailable));
 
-        return unitOfWork.ExecuteInTransactionAsync(async ct =>
+        return links.ExecuteAsync(async ct =>
         {
             if (!await links.LockCurrentManagerAsync(actor, workspaceId, ct) || !IsCurrent(actor))
                 return Result<SharedRegistrationLinkIssued>.Failure(Unavailable);
@@ -120,7 +144,7 @@ public sealed class SharedRegistrationLinkManager(
         if (actor is null || workspaceId == Guid.Empty || linkId == Guid.Empty)
             return Task.FromResult(Result<SharedRegistrationLinkMetadata>.Failure(Unavailable));
 
-        return unitOfWork.ExecuteInTransactionAsync(async ct =>
+        return links.ExecuteAsync(async ct =>
         {
             var link = await links.FindManagedLinkForUpdateAsync(actor.TenantId, workspaceId, linkId, ct);
             if (link is null || link.TenantId != actor.TenantId || link.WorkspaceId != workspaceId || link.Id != linkId ||

@@ -387,10 +387,78 @@ public sealed class InviteAcceptancePostgreSqlTests
         });
     }
 
+    [PostgreSqlFact]
+    public async Task SharedRegistrationSerializesConcurrentDistinctUsersAtCapacity()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var token = new string('a', 64);
+            var link = await SeedSharedLinkAsync(database, graph, token, 2);
+
+            async Task<Result<LoginResponse>> RegisterAsync(string email)
+            {
+                await using var scope = CreateTenantScope(database, graph.Tenant);
+                return await CreateService(scope.Context, scope.CurrentTenant).RegisterBySharedLinkAsync(
+                    new SharedRegistrationRequest(token, "Student", email, InvitePassword));
+            }
+
+            var results = await Task.WhenAll(RegisterAsync("shared-first@example.invalid"),
+                RegisterAsync("shared-second@example.invalid"), RegisterAsync("shared-third@example.invalid"));
+
+            Assert.Equal(2, results.Count(result => result.IsSuccess));
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(2, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
+            Assert.Equal(2, await verify.Users.CountAsync(row => row.Email.StartsWith("shared-")));
+            Assert.Equal(2, await verify.WorkspaceMembers.CountAsync(row =>
+                row.WorkspaceId == graph.Workspace.Id && row.Role == WorkspaceRole.Member));
+        });
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedRegistrationRejectsConcurrentDuplicateEmailWithoutConsumingExtraSlot()
+    {
+        var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(connectionString, async database =>
+        {
+            var graph = await SeedInviteAsync(database);
+            var token = new string('b', 64);
+            var link = await SeedSharedLinkAsync(database, graph, token, 3);
+
+            async Task<Result<LoginResponse>> RegisterAsync(string email)
+            {
+                await using var scope = CreateTenantScope(database, graph.Tenant);
+                return await CreateService(scope.Context, scope.CurrentTenant).RegisterBySharedLinkAsync(
+                    new SharedRegistrationRequest(token, "Student", email, InvitePassword));
+            }
+
+            var results = await Task.WhenAll(RegisterAsync("shared-duplicate@example.invalid"),
+                RegisterAsync("SHARED-DUPLICATE@example.invalid"));
+            Assert.Single(results.Where(result => result.IsSuccess));
+            await using var verify = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            Assert.Equal(1, (await verify.SharedRegistrationLinks.SingleAsync(row => row.Id == link.Id)).RegistrationCount);
+            Assert.Equal(1, await verify.Users.CountAsync(row => row.NormalizedEmail == "SHARED-DUPLICATE@EXAMPLE.INVALID"));
+        });
+    }
+
+    private static async Task<SharedRegistrationLink> SeedSharedLinkAsync(string database, InviteGraph graph,
+        string token, int limit)
+    {
+        await using var context = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+        var hash = new SharedRegistrationCredentials(new Sha256TokenHasher()).HashForLookup(token)!;
+        var link = SharedRegistrationLink.Create(graph.Tenant.Id, graph.Workspace.Id, graph.Inviter.Id,
+            hash, limit, 7, Now)!;
+        context.SharedRegistrationLinks.Add(link);
+        await context.SaveChangesAsync();
+        return link;
+    }
+
     private static AuthService CreateService(AppDbContext context, CurrentTenantService currentTenant)
     {
         var currentUser = new AnonymousCurrentUser();
         var clock = new FixedClock(Now);
+        var unitOfWork = new EfUnitOfWork(context);
         return new AuthService(
             new UserRepository(context),
             new InviteRepository(context),
@@ -403,8 +471,9 @@ public sealed class InviteAcceptancePostgreSqlTests
             new DbAuditLogger(context, clock, currentUser, currentTenant),
             currentUser,
             clock,
-            new EfUnitOfWork(context),
-            new AuthSecurityOptions());
+            unitOfWork,
+            new AuthSecurityOptions(),
+            new SharedRegistrationLinkRepository(context, unitOfWork, clock));
     }
 
     private static TenantScope CreateTenantScope(string connectionString, Tenant tenant)

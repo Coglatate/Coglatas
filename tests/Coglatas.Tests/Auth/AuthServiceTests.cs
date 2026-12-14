@@ -673,6 +673,13 @@ public sealed class AuthServiceTests
     private sealed class FakeSharedRegistrationLinkRepository(Dictionary<string, SharedRegistrationLink> links)
         : ISharedRegistrationLinkRepository
     {
+        public Task<Result<T>> ExecuteAsync<T>(Func<CancellationToken, Task<Result<T>>> operation,
+            CancellationToken cancellationToken) => operation(cancellationToken);
+
+        public Task<IReadOnlyList<SharedRegistrationLinkMetadata>> ListMetadataAsync(Guid tenantId, Guid workspaceId,
+            int skip, int take, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<SharedRegistrationLinkMetadata>>([]);
+
         public Task<SharedRegistrationLink?> FindRegistrationLinkForUpdateAsync(string tokenHash,
             CancellationToken cancellationToken) =>
             Task.FromResult(links.GetValueOrDefault(tokenHash));
