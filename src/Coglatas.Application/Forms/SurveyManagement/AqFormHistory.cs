@@ -53,7 +53,7 @@ public sealed partial class AqSurveyManagementService
 
     private async Task<Result<FormDefinition>> RequireFormHistoryAsync(Guid formId, CancellationToken token)
     {
-        var authorized = await RequireFormAsync(formId, token);
+        var authorized = await RequireFormAsync(formId, token, includeArchived: true);
         if (!authorized.IsSuccess)
             return authorized;
 

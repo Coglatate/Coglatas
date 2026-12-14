@@ -12,8 +12,9 @@ import { COGLATAS_WORKSPACE_PREFERENCE_STORAGE } from '../../core/workspace/work
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
 import { AqApi, Page, aqSegment } from './aq-api';
+import { AqFormHistory } from './aq-form-history';
 
-type Publication = 'draft' | 'published';
+type FormState = 'draft' | 'published' | 'archived';
 type PublicState = 'awaitingLink' | 'open' | 'manualStop' | 'notStarted' | 'windowExpired';
 type Layout = 'cards' | 'list';
 type Sort = '' | 'title-asc' | 'title-desc' | 'recently-edited';
@@ -23,7 +24,7 @@ interface FormSummary {
   readonly id: string;
   readonly title: string;
   readonly description?: string;
-  readonly state: Publication;
+  readonly state: FormState;
   readonly versionNo?: number;
   readonly createdByCurrentActor?: boolean;
   readonly canReadHistory?: boolean;
@@ -36,7 +37,7 @@ interface FormSummary {
 
 interface Filters {
   readonly search: string;
-  readonly state: Publication | '';
+  readonly state: FormState | '';
   readonly createdByMe: boolean;
   readonly reception: PublicState | '';
 }
@@ -55,8 +56,8 @@ const copy = {
     workspaces: 'Open Workspaces', events: 'Presentation events', feedback: 'Presentation feedback',
     permissions: 'Operator access', recent: 'Recent forms', catalogue: 'Workspace forms', openCatalogue: 'Manage forms', create: 'New survey',
     creator: 'Creator', allCreators: 'Anyone', createdByMe: 'Created by me', createdOn: 'Created', editedOn: 'Last edited',
-    search: 'Search by title or description', state: 'Publication status', all: 'All statuses',
-    draft: 'Draft', published: 'Questions published', apply: 'Apply filters', clear: 'Clear filters',
+    search: 'Search by title or description', state: 'Form status', all: 'All active statuses',
+    draft: 'Draft', published: 'Questions published', archived: 'Archived', apply: 'Apply filters', clear: 'Clear filters',
     layout: 'Catalogue layout', cards: 'Cards', list: 'List', loading: 'Loading forms…',
     workspaceLoading: 'Loading workspaces…', noWorkspace: 'No workspace is available.',
     workspaceError: 'Workspaces could not be loaded.',
@@ -78,8 +79,8 @@ const copy = {
     workspaces: 'ワークスペースを開く', events: '発表イベント', feedback: '発表へのフィードバック',
     permissions: '運営者の権限設定', recent: '最近のフォーム', catalogue: 'ワークスペースのフォーム', openCatalogue: 'フォームを管理', create: '新しいアンケート',
     creator: '作成者', allCreators: 'すべての作成者', createdByMe: '自分が作成', createdOn: '作成日', editedOn: '最終編集日',
-    search: '名前または説明で検索', state: '公開状態', all: 'すべての状態',
-    draft: '下書き', published: '設問を公開済み', apply: '絞り込む', clear: '絞り込みを解除',
+    search: '名前または説明で検索', state: 'フォームの状態', all: 'アーカイブされていないフォーム',
+    draft: '下書き', published: '設問を公開済み', archived: 'アーカイブ済み', apply: '絞り込む', clear: '絞り込みを解除',
     layout: '一覧の表示形式', cards: 'カード', list: 'リスト', loading: 'フォームを読み込み中…',
     workspaceLoading: 'ワークスペースを読み込み中…', noWorkspace: '利用できるワークスペースがありません。',
     workspaceError: 'ワークスペースを読み込めませんでした。',
@@ -98,7 +99,7 @@ const copy = {
 } as const;
 
 @Component({
-  imports: [RouterLink, LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
+  imports: [RouterLink, AqFormHistory, LucideCalendarDays, LucideEllipsis, LucideFileText, LucideLayoutGrid, LucideLibraryBig, LucideList, LucidePlus],
   templateUrl: './aq-forms-home.html',
   styleUrl: './aq-forms-home.css',
 })
@@ -140,7 +141,7 @@ export class AqFormsHome {
     return state?.scope === this.scope() ? state : null;
   });
   protected readonly search = signal('');
-  protected readonly publication = signal<Publication | ''>('');
+  protected readonly publication = signal<FormState | ''>('');
   protected readonly createdByMe = signal(false);
   protected readonly reception = signal<PublicState | ''>('');
   protected readonly canFilterReception = signal(false);
@@ -247,7 +248,8 @@ export class AqFormsHome {
   }
 
   protected setPublication(value: string): void {
-    this.publication.set(value === 'draft' || value === 'published' ? value : '');
+    this.publication.set(value === 'draft' || value === 'published' || value === 'archived' ? value : '');
+    if (value === 'archived') this.reception.set('');
   }
 
   protected setReception(value: string): void {

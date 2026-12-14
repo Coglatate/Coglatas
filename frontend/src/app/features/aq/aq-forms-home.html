@@ -104,9 +104,10 @@
             <option value="">{{ text.all }}</option>
             <option value="draft">{{ text.draft }}</option>
             <option value="published">{{ text.published }}</option>
+            <option value="archived">{{ text.archived }}</option>
           </select>
         </label>
-        @if (canFilterReception()) {
+        @if (canFilterReception() && publication() !== 'archived') {
           <label>{{ text.receptionFilter }}
             <select #receptionChoice [value]="reception()" (change)="setReception(receptionChoice.value)">
               <option value="">{{ text.allReception }}</option>
@@ -171,7 +172,11 @@
                   <div class="forms-item-heading">
                     <svg lucideFileText aria-hidden="true"></svg>
                     <h3>
-                      <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
+                      @if (form.state === 'archived') {
+                        {{ form.title }}
+                      } @else {
+                        <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">{{ form.title }}</a>
+                      }
                     </h3>
                   </div>
                   @if (form.description) { <p class="forms-description">{{ form.description }}</p> }
@@ -195,61 +200,66 @@
                     }
                   </div>
                   <div class="forms-item-facts">
-                    @if (form.state === 'published' && form.versionNo; as revision) {
+                    @if (form.state !== 'draft' && form.versionNo; as revision) {
                       <span>{{ text.revision }} {{ revision }}</span>
                     }
                     @if (form.state === 'published' && form.canReadWorkspaceResponses && form.workspaceSubmittedResponseCount !== undefined) {
                       <span>{{ responseCountLabel(form.workspaceSubmittedResponseCount) }}</span>
                     }
                   </div>
-                  <details class="forms-item-actions" name="workspace-form-actions" #actions
-                           (keydown.escape)="closeActions($event, actions, actionTrigger)">
-                    <summary #actionTrigger class="coglatas-button coglatas-button--secondary"
-                             [attr.aria-label]="text.actions + ' · ' + form.title" [attr.title]="text.actions">
-                      <svg lucideEllipsis aria-hidden="true"></svg>
-                    </summary>
-                    <ul>
-                      <li>
-                        <a tabindex="0" [attr.aria-label]="text.preview + ' · ' + form.title"
-                           [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                           [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
-                      </li>
-                      @if (form.canReadHistory) {
+                  @if (form.state !== 'archived') {
+                    <details class="forms-item-actions" name="workspace-form-actions" #actions
+                             (keydown.escape)="closeActions($event, actions, actionTrigger)">
+                      <summary #actionTrigger class="coglatas-button coglatas-button--secondary"
+                               [attr.aria-label]="text.actions + ' · ' + form.title" [attr.title]="text.actions">
+                        <svg lucideEllipsis aria-hidden="true"></svg>
+                      </summary>
+                      <ul>
                         <li>
-                          <a tabindex="0" [attr.aria-label]="text.settings + ' · ' + form.title"
+                          <a tabindex="0" [attr.aria-label]="text.preview + ' · ' + form.title"
                              [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                             [queryParams]="{ view: 'settings' }">{{ text.settings }}</a>
+                             [queryParams]="{ view: 'preview' }">{{ text.preview }}</a>
                         </li>
-                      }
-                      @if (form.state === 'published') {
                         @if (form.canReadHistory) {
                           <li>
-                            <a tabindex="0" [attr.aria-label]="text.publication + ' · ' + form.title"
+                            <a tabindex="0" [attr.aria-label]="text.settings + ' · ' + form.title"
                                [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                               [queryParams]="{ view: 'publication' }">{{ text.publication }}</a>
+                               [queryParams]="{ view: 'settings' }">{{ text.settings }}</a>
                           </li>
                         }
-                        @if (form.canReadWorkspaceResponses) {
+                        @if (form.state === 'published') {
+                          @if (form.canReadHistory) {
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.publication + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                                 [queryParams]="{ view: 'publication' }">{{ text.publication }}</a>
+                            </li>
+                          }
+                          @if (form.canReadWorkspaceResponses) {
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.responses + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                                 [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
+                            </li>
+                            <li>
+                              <a tabindex="0" [attr.aria-label]="text.analytics + ' · ' + form.title"
+                                 [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
+                                 [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
+                            </li>
+                          }
                           <li>
-                            <a tabindex="0" [attr.aria-label]="text.responses + ' · ' + form.title"
-                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                               [queryParams]="{ view: 'responses' }">{{ text.responses }}</a>
-                          </li>
-                          <li>
-                            <a tabindex="0" [attr.aria-label]="text.analytics + ' · ' + form.title"
-                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']"
-                               [queryParams]="{ view: 'analytics' }">{{ text.analytics }}</a>
+                            <a tabindex="0" [attr.aria-label]="text.duplicate + ' · ' + form.title"
+                               [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
+                               [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
                           </li>
                         }
-                        <li>
-                          <a tabindex="0" [attr.aria-label]="text.duplicate + ' · ' + form.title"
-                             [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', 'new']"
-                             [queryParams]="{ from: form.id }">{{ text.duplicate }}</a>
-                        </li>
-                      }
-                    </ul>
-                  </details>
+                      </ul>
+                    </details>
+                  }
                 </footer>
+                @if (form.state === 'archived' && form.canReadHistory) {
+                  <app-aq-form-history [formId]="form.id" [title]="form.title" />
+                }
               </li>
             }
           </ul>

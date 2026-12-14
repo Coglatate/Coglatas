@@ -52,7 +52,8 @@ public sealed partial class AqSurveyManagementService
             return NotFound<AqManagementPage<AqFormSummary>>();
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (query.Length > 100 || state is not (null or "draft" or "published") ||
+        if (query.Length > 100 || state is not (null or "draft" or "published" or "archived") ||
+            state == "archived" && reception is not null ||
             sort is not (null or "title-asc" or "title-desc" or "recently-edited") ||
             reception is not (null or "awaitingLink" or "open" or "manualStop" or "notStarted" or "windowExpired"))
             return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and supported catalogue filters.");
@@ -66,8 +67,10 @@ public sealed partial class AqSurveyManagementService
             : query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
         Expression<Func<FormDefinition, bool>> filter =
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
+                && (state == "archived" ? form.Status == FormStatus.Archived : form.Status != FormStatus.Archived)
                 && (!createdByMe || form.CreatedByUserId == actor)
-                && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
+                && (state != "published" || form.VersionNo > 1)
+                && (state != "draft" || form.VersionNo == 1)
                 && (query.Length == 0 || form.Title.ToLower().Contains(query)
                     || (form.Description != null && form.Description.ToLower().Contains(query)));
         if (reception is not null)
@@ -92,6 +95,15 @@ public sealed partial class AqSurveyManagementService
             LastEditedAtUtc = lastEdits.TryGetValue(row.Id, out var editedAt) ? editedAt.ToUniversalTime() : null,
         }).ToArray() });
 
+        if (state == "archived")
+        {
+            if (!canManage || await HasAsync(actor, workspaceId, Manage, token))
+                return page;
+            return Success(page.Value! with
+            {
+                Items = page.Value!.Items.Select(row => row with { CanReadHistory = false }).ToArray()
+            });
+        }
         if (!canManage || page.Value!.Items.All(row => row.State == "draft"))
             return page;
 
@@ -138,7 +150,8 @@ public sealed partial class AqSurveyManagementService
             return NotFound<AqFormSummary>();
 
         var form = await store.FindAsync<FormDefinition>(item => item.Id == formId &&
-            item.WorkspaceId == workspaceId && item.Purpose == FormPurpose.Survey && item.DeletedAt == null, token);
+            item.WorkspaceId == workspaceId && item.Purpose == FormPurpose.Survey && item.DeletedAt == null &&
+            item.Status != FormStatus.Archived, token);
         if (form is null || form.TenantId != currentTenant.TenantId)
             return NotFound<AqFormSummary>();
 
@@ -154,7 +167,7 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqManagementPage<AqFormSummary>>(result.ErrorDetail!);
         var project = result.Value!.Project;
         return await PageAsync<FormDefinition, AqFormSummary>(
-            form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
+            form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null && form.Status != FormStatus.Archived &&
                 (form.ProjectId == project.Id || form.WorkspaceId == project.WorkspaceId ||
                     project.GroupId != null && form.GroupId == project.GroupId),
             eventId, cursor, pageSize, ToFormSummary, cancellationToken);
@@ -759,12 +772,13 @@ public sealed partial class AqSurveyManagementService
             return Success(new AqVersionSummary(addition.Id, "published", addition.Number));
         }, cancellationToken);
 
-    private async Task<Result<FormDefinition>> RequireFormAsync(Guid formId, CancellationToken token)
+    private async Task<Result<FormDefinition>> RequireFormAsync(Guid formId, CancellationToken token, bool includeArchived = false)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<FormDefinition>(new("AuthenticationRequired", "Sign in to continue."));
         var form = await store.FindAsync<FormDefinition>(
-            x => x.Id == formId && x.Purpose == FormPurpose.Survey && x.DeletedAt == null, token);
+            x => x.Id == formId && x.Purpose == FormPurpose.Survey && x.DeletedAt == null &&
+                (includeArchived || x.Status != FormStatus.Archived), token);
         if (form is null || form.TenantId != currentTenant.TenantId)
             return NotFound<FormDefinition>();
         var parent = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
@@ -897,16 +911,20 @@ public sealed partial class AqSurveyManagementService
     }
 
     private static AqFormSummary ToWorkspaceFormSummary(FormDefinition form, Guid actor, bool canManage) =>
-        ToFormSummary(form) with
-        {
-            CanPublishFirstVersion = canManage && form.VersionNo == 1,
-            ConfirmationMessage = form.WorkspaceConfirmationMessage,
-            ContentSettings = form.ReadWorkspaceContentSettings(),
-            CanReadHistory = canManage,
-            CanEditPublishedMetadata = canManage && form.VersionNo > 1,
-            CreatedByCurrentActor = form.CreatedByUserId == actor,
-            CreatedAtUtc = form.CreatedAt.ToUniversalTime()
-        };
+        form.Status == FormStatus.Archived
+            ? new(form.Id, form.Title, "survey", "archived", form.VersionNo, Description: form.Description,
+                CanReadHistory: canManage, CreatedByCurrentActor: form.CreatedByUserId == actor,
+                CreatedAtUtc: form.CreatedAt.ToUniversalTime())
+            : ToFormSummary(form) with
+            {
+                CanPublishFirstVersion = canManage && form.VersionNo == 1,
+                ConfirmationMessage = form.WorkspaceConfirmationMessage,
+                ContentSettings = form.ReadWorkspaceContentSettings(),
+                CanReadHistory = canManage,
+                CanEditPublishedMetadata = canManage && form.VersionNo > 1,
+                CreatedByCurrentActor = form.CreatedByUserId == actor,
+                CreatedAtUtc = form.CreatedAt.ToUniversalTime()
+            };
 
     private static AqFormSummary ToFormSummary(FormDefinition item) =>
         new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
