@@ -22,7 +22,7 @@ internal static partial class SecurityArchitectureRlsRowFixtures
     internal sealed record Seed(Guid Tenant, Dictionary<string, object> Entities, RowSql? Insert = null);
 
     public static async Task<Seed> SeedAsync(string database, Guid tenant, string? insertTarget = null,
-        bool historicalForms = false, bool mainSurveyBaseline = false)
+        bool historicalForms = false, bool mainSurveyBaseline = false, bool seedSharedRegistration = true)
     {
         await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
         var types = db.Model.GetEntityTypes().Where(type => type.GetTableName() is not null
@@ -59,7 +59,8 @@ internal static partial class SecurityArchitectureRlsRowFixtures
         ConfigureSourceInvariants(byTable, tenant);
         // Shared links have a validated factory, a unique hash, and a composite scope FK.
         // Historical source schemas do not contain this relation; never synthesize it there.
-        if (await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
+        // A targeted older-migration probe may explicitly omit this unrelated fixture.
+        if (seedSharedRegistration && await PostgreSqlMigrationTestDatabase.ScalarAsync<bool>(database,
             "SELECT to_regclass('public.shared_registration_links') IS NOT NULL"))
         {
             var workspace = (Workspace)byTable["workspaces"];
