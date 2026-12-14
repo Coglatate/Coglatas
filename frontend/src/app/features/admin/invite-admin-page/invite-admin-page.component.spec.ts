@@ -2,10 +2,12 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
 import { InviteAdminPageComponent } from './invite-admin-page.component';
+import { InviteRosterImportComponent } from './invite-roster-import.component';
 
 describe('InviteAdminPageComponent', () => {
   let fixture: ComponentFixture<InviteAdminPageComponent>;
@@ -255,6 +257,76 @@ describe('InviteAdminPageComponent', () => {
     expect(component.createdBulkInvites()).toEqual([]);
     expect(component.createdNotice()).toBeNull();
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(link);
+  });
+
+  it('offers CSV only for bulk creation and requires resolving a preview before submitting', async () => {
+    component.openCreateDialog('single');
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.directive(InviteRosterImportComponent))).toBeNull();
+
+    component.openCreateDialog('bulk');
+    component.bulkEmails.set('previous@example.invalid');
+    fixture.detectChanges();
+    const picker = fixture.debugElement.query(By.directive(InviteRosterImportComponent))
+      .componentInstance as InviteRosterImportComponent;
+    const bytes = new TextEncoder().encode('name,email\nIgnored,first@example.invalid\nIgnored,second@example.invalid');
+    await picker.selectFile({ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer });
+    fixture.detectChanges();
+
+    expect(component.bulkEmails()).toBe('previous@example.invalid');
+    expect(component.canSubmitBulk()).toBe(false);
+    component.confirmCreateInvite();
+    httpMock.expectNone('/api/admin/invites/bulk');
+    httpMock.expectNone('/api/security/csrf-token');
+
+    picker.apply();
+    fixture.detectChanges();
+    expect(component.bulkEmails()).toBe('first@example.invalid\nsecond@example.invalid');
+    expect(component.canSubmitBulk()).toBe(true);
+    httpMock.expectNone('/api/admin/invites/bulk');
+
+    component.confirmCreateInvite();
+    httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-csv', headerName: 'X-CSRF-Token' });
+    const request = httpMock.expectOne('/api/admin/invites/bulk');
+    expect(request.request.body).toEqual({
+      workspaceId: 'workspace-a',
+      emails: ['first@example.invalid', 'second@example.invalid'],
+      role: 3,
+      expiresAt: null
+    });
+    request.flush([
+      { id: 'invite-a', email: 'first@example.invalid', role: 3, inviteUrl: 'https://portal.example.test/app/register/invite?token=csv-first' },
+      { id: 'invite-b', email: 'second@example.invalid', role: 3, inviteUrl: 'https://portal.example.test/app/register/invite?token=csv-second' }
+    ]);
+    httpMock.expectOne('/api/admin/invites').flush({ items: [] });
+    fixture.detectChanges();
+    expect(component.createdBulkInvites().map((invite) => invite.email)).toEqual(['first@example.invalid', 'second@example.invalid']);
+    expect(fixture.debugElement.query(By.directive(InviteRosterImportComponent))).toBeNull();
+  });
+
+  it('requires cancellation of a pending or failed roster import before submitting a pre-existing draft', async () => {
+    component.openCreateDialog('bulk');
+    component.bulkEmails.set('previous@example.invalid');
+    fixture.detectChanges();
+    const picker = fixture.debugElement.query(By.directive(InviteRosterImportComponent))
+      .componentInstance as InviteRosterImportComponent;
+
+    let complete: (bytes: ArrayBuffer) => void;
+    const pending = picker.selectFile({
+      size: 40,
+      arrayBuffer: () => new Promise<ArrayBuffer>((resolve) => { complete = resolve; })
+    });
+    expect(component.canSubmitBulk()).toBe(false);
+    component.confirmCreateInvite();
+    httpMock.expectNone('/api/admin/invites/bulk');
+    complete(new TextEncoder().encode('email\ninvalid-value').buffer);
+    await pending;
+    expect(component.canSubmitBulk()).toBe(false);
+    component.confirmCreateInvite();
+    httpMock.expectNone('/api/security/csrf-token');
+    picker.clear();
+    expect(component.canSubmitBulk()).toBe(true);
+    expect(component.bulkEmails()).toBe('previous@example.invalid');
   });
 
   function flushInitialLoad(): void {

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 
@@ -11,6 +11,9 @@ import { AppDataGridComponent } from '../../../shared/grid/app-data-grid/app-dat
 import { AppDataGridColumnDef } from '../../../shared/grid/app-data-grid/app-data-grid.types';
 import { CoglatasDateTimePickerComponent } from '../../../shared/ui/coglatas-date-time-picker/coglatas-date-time-picker.component';
 import { CoglatasDialogComponent } from '../../../shared/ui/coglatas-dialog/coglatas-dialog.component';
+
+import { InviteRosterImportComponent } from './invite-roster-import.component';
+import { MAX_INVITE_ROSTER_RECIPIENTS } from './invite-roster-csv';
 
 type InviteCreateMode = 'single' | 'bulk';
 type InvitePageStatus = 'loading' | 'ready' | 'empty' | 'permissionDenied' | 'error';
@@ -64,8 +67,6 @@ interface CreatedInviteDetails {
   readonly expiresAt: string;
 }
 
-const MAX_BULK_INVITES = 500;
-
 const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
   Owner: 0,
   Admin: 1,
@@ -78,12 +79,13 @@ const WORKSPACE_ROLE: Record<WorkspaceRoleName, WorkspaceRoleValue> = {
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-invite-admin-page',
   standalone: true,
-  imports: [FormsModule, CoglatasDateTimePickerComponent, CoglatasDialogComponent, AppDataGridComponent, AppEmptyStateComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent],
+  imports: [FormsModule, InviteRosterImportComponent, CoglatasDateTimePickerComponent, CoglatasDialogComponent, AppDataGridComponent, AppEmptyStateComponent, AppInlineLoadingComponent, AppPermissionDeniedComponent],
   templateUrl: './invite-admin-page.component.html',
   styleUrl: './invite-admin-page.component.scss',
 })
 export class InviteAdminPageComponent {
   private readonly http = inject(HttpClient);
+  private readonly rosterImport = viewChild(InviteRosterImportComponent);
 
   readonly status = signal<InvitePageStatus>('loading');
   readonly message = signal<string | null>(null);
@@ -140,8 +142,11 @@ export class InviteAdminPageComponent {
 
   readonly canSubmitBulk = computed(
     () => this.canSubmitForWorkspace() &&
+      !this.rosterImport()?.pending() &&
+      !this.rosterImport()?.preview() &&
+      !this.rosterImport()?.error() &&
       this.bulkInviteEmails().length > 0 &&
-      this.bulkInviteEmails().length <= MAX_BULK_INVITES
+      this.bulkInviteEmails().length <= MAX_INVITE_ROSTER_RECIPIENTS
   );
 
   readonly roleOptions: readonly WorkspaceRoleOption[] = [

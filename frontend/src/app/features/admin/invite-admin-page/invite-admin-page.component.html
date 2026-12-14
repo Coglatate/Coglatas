@@ -67,7 +67,8 @@
         <span>Expires at</span>
         <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" (valueChanged)="expiresAt.set($event ?? '')" />
       </div>
-      @if (createMode() === 'bulk') {
+      @if (createDialogOpen() && createMode() === 'bulk') {
+        <app-invite-roster-import class="admin-invites__roster" [disabled]="submitting()" (recipientsConfirmed)="bulkEmails.set($event.join('\n'))" />
         <label class="admin-invites__bulk-label">
           Bulk email addresses
           <textarea
