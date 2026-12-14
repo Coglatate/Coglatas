@@ -15,8 +15,10 @@ submission discard selections; expiry is rechecked at confirmation.
 Selection does not extend to undisplayed pages. The parent must use a new
 page identity for each authoritative read and bind the context generation
 to the current actor, session and Tenant/Workspace. No optimistic success
-or membership change is displayed. A submitted decision requires a new
-authoritative page before another command; the actual API must define
+or membership change is displayed. Old rows are also discarded during a
+busy actor/page replacement. A submitted decision requires a new
+authoritative page before another command, even after transient absence
+or denial; the actual API must define
 per-item outcomes, duplicates, concurrency, audit, and transaction scope.
 
 The applicant receives only a current projection, not the link credential.
@@ -24,7 +26,8 @@ It displays sign-in, verified-identity, eligible, pending, approved,
 rejected or unavailable status and emits an explicit submit intent only
 when eligible. The parent must resolve identity and eligibility on the
 server, consume/remove the link fragment, bind the current session, and
-refresh the projection on result. Approval is not evidence of access.
+refresh the projection on result. Transient absence cannot unlock the same
+submitted projection. Approval is not evidence of access.
 The current account and link authority prerequisites are in #3025 and
 #3038; proposed sharing transport is in #3039.
 

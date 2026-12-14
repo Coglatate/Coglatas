@@ -122,6 +122,47 @@ describe('WorkspaceAdmissionReviewComponent', () => {
     expect(root.textContent).not.toContain('Synthetic applicant 3');
   });
 
+  it('clears the prior actor rows even when a new authorized page arrives while busy', () => {
+    component.selectPage();
+    component.prepare('approve');
+    const nextContext = { ...context, contextId: 'replacement-actor' };
+    fixture.componentRef.setInput('context', nextContext);
+    fixture.componentRef.setInput('page', { ...makePage([row(9)], 'new-context-page'), contextId: nextContext.contextId });
+    fixture.componentRef.setInput('reviewing', true);
+    fixture.detectChanges();
+
+    expect(component.currentPage()).toBeNull();
+    expect(component.confirmation()).toBeNull();
+    expect(root.textContent).not.toContain('Synthetic applicant 3');
+    component.confirm();
+    expect(commands).toEqual([]);
+
+    fixture.componentRef.setInput('reviewing', false);
+    fixture.detectChanges();
+    expect(component.rows().map(item => item.requestId)).toEqual([id(9)]);
+  });
+
+  it('does not unlock a previously submitted page after transient absence or denial', () => {
+    component.selectPage();
+    component.prepare('approve');
+    component.confirm();
+    expect(commands).toHaveLength(1);
+
+    setPage(null);
+    setPage(makePage([row(3)], 'page-1'));
+    expect(component.awaitingRefresh()).toBe(true);
+    fixture.componentRef.setInput('context', { ...context, canReview: false });
+    fixture.detectChanges();
+    expect(component.currentPage()).toBeNull();
+    fixture.componentRef.setInput('context', context);
+    fixture.detectChanges();
+    expect(component.awaitingRefresh()).toBe(true);
+    component.selectPage();
+    component.prepare('approve');
+    component.confirm();
+    expect(commands).toHaveLength(1);
+  });
+
   it('rechecks expiry at confirmation and requires a fresh page after a command', () => {
     component.toggle(component.rows()[0], true);
     component.prepare('approve');

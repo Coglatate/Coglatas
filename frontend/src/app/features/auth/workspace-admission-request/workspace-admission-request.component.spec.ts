@@ -39,6 +39,18 @@ describe('WorkspaceAdmissionRequestComponent', () => {
     expect(root.querySelector('[data-testid="admission-submit-request"]')).toBeNull();
   });
 
+  it('does not permit repeated submission of the same projection after transient absence', () => {
+    component.confirmed.set(true);
+    component.request();
+    fixture.componentRef.setInput('projection', null);
+    fixture.detectChanges();
+    setProjection(projection('eligible'));
+    expect(component.awaitingResult()).toBe(true);
+    component.confirmed.set(true);
+    component.request();
+    expect(emitted).toHaveLength(1);
+  });
+
   it('does not show private workspace details or controls before identity admission', () => {
     for (const status of ['signInRequired', 'identityRequired', 'unavailable'] as const) {
       setProjection(projection(status, status));

@@ -79,6 +79,13 @@ function canReviewRow(row: AdmissionReviewRow, now: number): boolean {
   return row.status === 'Pending' && row.reviewAllowed && Date.parse(row.reviewUntilUtc) > now;
 }
 
+type ReviewPageIdentity = Pick<AdmissionReviewPage, 'workspaceId' | 'contextId' | 'pageId'>;
+
+function samePage(left: ReviewPageIdentity | null, right: ReviewPageIdentity | null): boolean {
+  return !!left && !!right && left.workspaceId === right.workspaceId &&
+    left.contextId === right.contextId && left.pageId === right.pageId;
+}
+
 interface ReviewConfirmation {
   readonly page: AdmissionReviewPage;
   readonly decision: AdmissionReviewDecision;
@@ -114,33 +121,39 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
   readonly notice = signal('');
   readonly rows = computed(() => this.currentPage()?.rows ?? []);
   readonly blocked = computed(() => !this.available() || this.busy() || this.awaitingRefresh() || !this.currentPage());
+  private emittedPage: ReviewPageIdentity | null = null;
 
   ngOnChanges(changes: SimpleChanges): void {
-    const pageChanged = !!changes['page'] &&
-      (this.currentPage()?.pageId !== this.page?.pageId ||
-       this.currentPage()?.contextId !== this.page?.contextId ||
-       this.currentPage()?.workspaceId !== this.page?.workspaceId);
+    const page = this.page;
     const contextChanged = !!changes['context'];
+    const pageChanged = !samePage(this.currentPage(), page);
     this.available.set(this.context?.canReview === true);
     this.busy.set(this.reviewing);
     if (contextChanged || pageChanged || this.reviewing || !this.available()) {
       this.resetSelection();
     }
 
-    if (!validPage(this.page, this.context)) {
+    if (!validPage(page, this.context)) {
       this.currentPage.set(null);
-      this.resetSelection();
+      this.notice.set('');
       return;
     }
 
-    if (this.reviewing) return;
-    // A response with the same identity cannot replace the selected versions
-    // or unlock an emitted command. Each authoritative read needs a new pageId.
-    if (pageChanged || !this.currentPage()) {
-      const next = this.page;
-      this.currentPage.set({ ...next, rows: next.rows.map(row => ({ ...row })) });
-      this.awaitingRefresh.set(false);
-      this.notice.set('');
+    // Even during an active command, never retain the previous actor/page
+    // when the current input belongs to a different generation.
+    if (this.reviewing) {
+      if (pageChanged) {
+        this.currentPage.set(null);
+        this.notice.set('');
+      }
+      return;
+    }
+
+    if (pageChanged) {
+      this.currentPage.set({ ...page, rows: page.rows.map(row => ({ ...row })) });
+      const alreadyEmitted = samePage(this.emittedPage, page);
+      this.awaitingRefresh.set(alreadyEmitted);
+      this.notice.set(alreadyEmitted ? 'Refresh requests before making another decision.' : '');
     }
   }
 
@@ -211,6 +224,7 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
       }))
     };
     // Do not optimistically change status or emit a second command from this page.
+    this.emittedPage = { workspaceId: current.workspaceId, contextId: current.contextId, pageId: current.pageId };
     this.awaitingRefresh.set(true);
     this.resetSelection();
     this.notice.set('Review requested. Waiting for authoritative results.');
@@ -239,6 +253,7 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
   ngOnDestroy(): void {
     this.resetSelection();
     this.currentPage.set(null);
+    this.emittedPage = null;
     this.notice.set('');
   }
 }

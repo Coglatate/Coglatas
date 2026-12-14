@@ -38,6 +38,7 @@ export class WorkspaceAdmissionRequestComponent implements OnChanges, OnDestroy 
   readonly busy = signal(false);
   readonly awaitingResult = signal(false);
   readonly confirmed = signal(false);
+  private emittedProjection: Pick<AdmissionApplicantProjection, 'contextId' | 'projectionId'> | null = null;
   readonly canSubmit = computed(() => this.current()?.status === 'eligible' &&
     !this.busy() && !this.awaitingResult() && this.confirmed());
 
@@ -65,7 +66,8 @@ export class WorkspaceAdmissionRequestComponent implements OnChanges, OnDestroy 
           validLabel(projection.workspaceName) ? projection.workspaceName : undefined
       });
       this.confirmed.set(false);
-      this.awaitingResult.set(false);
+      this.awaitingResult.set(this.emittedProjection?.contextId === projection.contextId &&
+        this.emittedProjection?.projectionId === projection.projectionId);
     }
   }
 
@@ -73,6 +75,7 @@ export class WorkspaceAdmissionRequestComponent implements OnChanges, OnDestroy 
     const current = this.current();
     if (!current || !this.canSubmit() || current.contextId !== this.contextId ||
         this.projection?.projectionId !== current.projectionId || this.projection?.status !== 'eligible') return;
+    this.emittedProjection = { contextId: current.contextId, projectionId: current.projectionId };
     this.awaitingResult.set(true);
     this.confirmed.set(false);
     this.submitRequested.emit({ contextId: current.contextId, projectionId: current.projectionId });
@@ -80,6 +83,7 @@ export class WorkspaceAdmissionRequestComponent implements OnChanges, OnDestroy 
 
   ngOnDestroy(): void {
     this.current.set(null);
+    this.emittedProjection = null;
     this.confirmed.set(false);
   }
 }
