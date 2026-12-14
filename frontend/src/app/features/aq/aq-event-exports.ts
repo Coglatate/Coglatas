@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, forkJoin, map, Subscription } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
@@ -12,12 +13,14 @@ const labels = {
     navigation: 'Event navigation', back: 'Event management', title: 'Event exports', loading: 'Loading export access…',
     unavailable: 'Event exports are unavailable.', retry: 'Reload exports',
     empty: 'No presentations with export access were found for this event.',
+    moreUnavailable: 'More presentations could not be loaded.', retryPage: 'Retry loading more presentations',
     more: 'Show more presentations', open: 'Open exports', aggregate: 'Summary', detail: 'Individual responses',
   },
   ja: {
     navigation: '発表イベントのナビゲーション', back: 'イベント管理', title: 'イベントのエクスポート',
     loading: 'エクスポートの権限を確認しています…', unavailable: 'イベントのエクスポートを取得できません。',
     retry: 'エクスポートを再読み込み', empty: 'このイベントにはエクスポートできる発表がありません。',
+    moreUnavailable: '追加の発表を取得できませんでした。', retryPage: '追加の発表を再読み込み',
     more: '他の発表を表示', open: 'エクスポートを開く', aggregate: '集計', detail: '個別回答',
   },
 } as const;
@@ -47,6 +50,7 @@ export class AqEventExports {
   protected readonly nextCursor = signal<string | undefined>(undefined);
   protected readonly loading = signal(false);
   protected readonly unavailable = signal(false);
+  protected readonly pageFailed = signal(false);
   protected readonly localeTag = this.i18n.localeTag;
   protected readonly copy = computed(() => labels[this.i18n.locale()]);
 
@@ -65,12 +69,16 @@ export class AqEventExports {
     });
   }
 
-  protected load(cursor?: string): void {
+  protected load(cursor?: string, trigger?: HTMLButtonElement, heading?: HTMLElement): void {
     if (cursor && this.loading()) return;
     if (!cursor) this.clear();
     const id = this.eventId();
     if (!id) return;
+    const restoreFocus = () => {
+      if (trigger?.ownerDocument.activeElement === trigger) heading?.focus();
+    };
     this.unavailable.set(false);
+    this.pageFailed.set(false);
     this.loading.set(true);
     this.request = forkJoin({
       event: this.api.eventScope(id),
@@ -79,6 +87,7 @@ export class AqEventExports {
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: ({ event, feedback }) => {
         if (event.id !== id || !event.projectId) {
+          restoreFocus();
           this.fail();
           return;
         }
@@ -92,10 +101,21 @@ export class AqEventExports {
         }
         this.event.set(event);
         this.items.set([...byId.values()]);
-        this.nextCursor.set(feedback.nextCursor === cursor ? undefined : feedback.nextCursor);
+        const next = feedback.nextCursor === cursor ? undefined : feedback.nextCursor;
+        if (!next) restoreFocus();
+        this.nextCursor.set(next);
         this.loading.set(false);
       },
-      error: () => this.fail(),
+      error: error => {
+        const status = normalizeApiError(error).httpStatus ?? 0;
+        if (cursor && (status === 0 || status === 408 || status === 429 || status >= 500)) {
+          this.loading.set(false);
+          this.pageFailed.set(true);
+          return;
+        }
+        restoreFocus();
+        this.fail();
+      },
     });
   }
 
@@ -105,6 +125,7 @@ export class AqEventExports {
     this.items.set([]);
     this.nextCursor.set(undefined);
     this.loading.set(false);
+    this.pageFailed.set(false);
   }
 
   private fail(): void {
