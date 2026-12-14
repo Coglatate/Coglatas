@@ -240,6 +240,42 @@ public sealed class WorkspaceAdmissionPostgreSqlTests
                 (await db.Set<WorkspaceAdmissionRequest>().SingleAsync()).Status);
         });
 
+    [PostgreSqlFact]
+    public Task DatabaseRejectsDuplicateApplicantsAndRequestsWithMismatchedLinkScope() =>
+        WithStoreAsync(async (factory, store, _) =>
+        {
+            var scope = NewScope();
+            var link = NewLink(scope, 2);
+            await store.AddIssuedLinkAsync(link);
+            Assert.NotNull(await store.TrySubmitAsync(scope, link.Id, Guid.NewGuid(), Guid.NewGuid(), 1));
+
+            var duplicate = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.ExecuteAsync(factory.ConnectionString, """
+                    INSERT INTO workspace_admission_requests
+                        ("TenantId", "WorkspaceId", "LinkId", "Id", "ApplicantUserId",
+                         "RequestedAtUtc", "Status", "VersionNo")
+                    SELECT "TenantId", "WorkspaceId", "LinkId", @id, "ApplicantUserId",
+                           "RequestedAtUtc", "Status", "VersionNo"
+                    FROM workspace_admission_requests
+                    """, ("id", Guid.NewGuid())));
+            Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicate.SqlState);
+
+            var foreign = await Assert.ThrowsAsync<PostgresException>(() =>
+                PostgreSqlMigrationTestDatabase.ExecuteAsync(factory.ConnectionString, """
+                    INSERT INTO workspace_admission_requests
+                        ("TenantId", "WorkspaceId", "LinkId", "Id", "ApplicantUserId",
+                         "RequestedAtUtc", "Status", "VersionNo")
+                    SELECT "TenantId", @workspace, "LinkId", @id, @applicant,
+                           "RequestedAtUtc", "Status", "VersionNo"
+                    FROM workspace_admission_requests
+                    """, ("workspace", Guid.NewGuid()), ("id", Guid.NewGuid()), ("applicant", Guid.NewGuid())));
+            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, foreign.SqlState);
+
+            await using var db = factory.CreateDbContext();
+            Assert.Single(await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync());
+            Assert.Equal(1, (await db.Set<WorkspaceAdmissionLink>().SingleAsync()).SubmittedRequestCount);
+        });
+
     private static Task WithStoreAsync(Func<AdmissionFactory, PostgreSqlWorkspaceAdmissionStore<AdmissionContext>, MutableClock, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
