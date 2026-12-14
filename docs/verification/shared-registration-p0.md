@@ -1,6 +1,6 @@
 # Shared registration P0
 
-Status: **APPLICATION CORE CANDIDATE / NOT ROUTED / RELEASE_NO_GO**.
+Status: **ROUTED HTTP CANDIDATE / RELEASE_NO_GO**.
 
 Owner direction on 2026-12-14 prioritizes registering several new users from
 one link and configuring that link. OIDC, external verified identity providers
@@ -38,3 +38,24 @@ Main merge or production activation is authorized by this candidate.
 The shared-link store now has a tenant-scoped migration, composite workspace foreign key, unique credential hash, capacity and timestamp checks, and a version concurrency token. The provider owns the existing unit-of-work transaction; locks the link and current tenant/workspace; serializes registrations at capacity; rejects duplicate email with whole-transaction rollback; and authorizes settings from current account/session/membership rows. Manager listing is bounded and metadata-only. The migration refuses destructive rollback if any shared links exist.
 
 Added native concurrent-capacity and duplicate-email regression tests and migration-inventory coverage. The migration snapshot/designer were prepared from the existing snapshot and need hosted EF model parity verification. No local SDK/DB execution was performed. No HTTP/UI routes or production activation are implied; OIDC and identity-provider work remain P1/P2.
+
+
+## Routed P0 HTTP candidate
+
+The integration candidate exposes POST /api/auth/register-by-shared-link and
+GET/POST/PATCH/revoke under /api/workspaces/{workspaceId}/registration-links.
+The existing cookie sign-in, CSRF enforcement and invite/admin rate limit policies
+remain in force. Registration is anonymous-only, JSON-body-only and no-store;
+manager actions require authenticated current scoped Owner/Admin authority.
+The issued token appears only in the successful issuance envelope, never in list
+or settings/revoke responses. The shared browser URL will use a fragment, not a
+query parameter, and same-origin routing. Tenant resolution is the existing
+deployment host/cookie mechanism; unresolved or mismatched scope fails closed.
+
+Updated explicit HTTP/OpenAPI source inventories and added a real Web entry-point
+PostgreSQL regression covering independent cookie sessions, manager authorization,
+missing CSRF, cross-Tenant denial, duplicate/full denial, settings version checks
+and revocation. Hosted execution is required before accepting these outcomes.
+#3077's observed CS1061 is repaired by #3109, with fresh CI pending. The existing
+invite per-source rate limit remains 10/minute; school NAT burst behavior needs
+separate P0 acceptance. No OIDC or external identity provider is required.

@@ -22,6 +22,7 @@
       { "method": "get", "path": "/health/ready" },
       { "method": "post", "path": "/api/auth/login" },
       { "method": "post", "path": "/api/auth/register-by-invite" },
+      { "method": "post", "path": "/api/auth/register-by-shared-link" },
       { "method": "get", "path": "/api/auth/status" },
       { "method": "get", "path": "/api/invites/validate" },
       { "method": "post", "path": "/api/invites/validate" },
