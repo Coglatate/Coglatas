@@ -61,3 +61,19 @@ enabled policy, preservation after refusal and successful disabled rollback/
 reapply. The Forms authorization, UI exposure and owner-isolation gates remain
 open; this change does not consume the capability or enable the policy.
 Hosted qualification is required for this exact candidate.
+
+
+## Basic owner-only authoring slice
+
+A separate current-state authority path now admits only active members with
+an active dedicated grant in the exact active Workspace. The persisted creator,
+Tenant, direct Workspace scope and Survey purpose are rechecked for direct-ID
+access. Catalogue queries force creator and scope before pagination and bind
+cursors to the actor; they do not project response counts or history authority.
+Blank creation, basic metadata, and simple question draft read/replace/update
+are the only extended operations. Existing broad edit/manage paths are unchanged.
+No template/copy, Project/Group/Event, archive/history, advanced header/branch/
+appearance, publish, response/export or navigation/toggle exposure is added.
+A hosted native case covers own creation/edit, cross-author denial, unrelated
+scope denial, grant revocation and membership removal. Actual execution and
+publication/distribution authorization remain open.

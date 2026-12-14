@@ -39,7 +39,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<AqQuestionDraft>> GetQuestionDraftAsync(
         Guid ownerId, bool forTarget, CancellationToken cancellationToken)
     {
-        var owner = await RequireDraftOwnerAsync(ownerId, forTarget, cancellationToken);
+        var owner = await RequireDraftOwnerAsync(ownerId, forTarget, cancellationToken, allowOwnAuthor: true);
         if (!owner.IsSuccess)
             return Failure<AqQuestionDraft>(owner.ErrorDetail!);
         var draft = ToDraft(await FindDraftAsync(ownerId, forTarget, cancellationToken));
@@ -71,7 +71,10 @@ public sealed partial class AqSurveyManagementService
         Guid ownerId, bool forTarget, AqReplaceQuestionDraftRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token);
+            // Keep advanced header, branch, and appearance commands on the
+            // existing authority path until their separate own-author review.
+            var basicOwnDraft = request.Header is null && request.Branch is null && request.Appearance is null;
+            var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token, allowOwnAuthor: basicOwnDraft);
             if (!owner.IsSuccess)
                 return Failure<AqQuestionDraft>(owner.ErrorDetail!);
             if (request.ExpectedVersionNo is not >= 0 || request.Fields is not { } inputs)
@@ -293,7 +296,7 @@ public sealed partial class AqSurveyManagementService
         {
             var result = await store.WriteAsync(async token =>
             {
-                var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token);
+                var owner = await RequireDraftOwnerAsync(ownerId, forTarget, token, allowOwnAuthor: true);
                 if (!owner.IsSuccess)
                     return Failure<AqQuestionDraft>(owner.ErrorDetail!);
                 if (request.ExpectedVersionNo is not > 0 || !TryDraftField(request.Field, out var field))
@@ -323,7 +326,7 @@ public sealed partial class AqSurveyManagementService
     }
 
     private async Task<Result<SurveyQuestionDraft>> RequireDraftOwnerAsync(
-        Guid ownerId, bool forTarget, CancellationToken cancellationToken)
+        Guid ownerId, bool forTarget, CancellationToken cancellationToken, bool allowOwnAuthor = false)
     {
         if (forTarget)
         {
@@ -333,7 +336,7 @@ public sealed partial class AqSurveyManagementService
                 : Failure<SurveyQuestionDraft>(target.ErrorDetail!);
         }
 
-        var form = await RequireFormAsync(ownerId, cancellationToken);
+        var form = await RequireFormAsync(ownerId, cancellationToken, allowOwnAuthor: allowOwnAuthor);
         return form.IsSuccess
             ? Success(SurveyQuestionDraft.Create(form.Value!))
             : Failure<SurveyQuestionDraft>(form.ErrorDetail!);
