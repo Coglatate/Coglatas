@@ -30,6 +30,46 @@ describe('Workspace Survey public lifecycle', () => {
     expect(dom.textContent).not.toContain('公開を確定');
   });
 
+  it('compares the current immutable questions with the selected questions before activating a replacement', () => {
+    const current = { formVersionId: 'active', versionNo: 5, receptionOpen: true, hasActivePublicCode: true };
+    const read = vi.fn((path: string) => {
+      if (path === root) return of(current);
+      if (path === 'forms/form/versions') return of({ items: [{ id: 'newer', versionNo: 7 }], nextCursor: 'older' });
+      if (path === 'forms/form/versions/active') return of({ id: 'active', versionNo: 2, fields: [{
+        fieldKey: 'feedback', label: 'Original feedback prompt', required: false,
+      }] });
+      if (path === 'forms/form/versions/newer') return of({ id: 'newer', versionNo: 7, fields: [{
+        fieldKey: 'feedback', label: 'Updated feedback prompt', required: true,
+      }] });
+      return throwError(() => new Error(path));
+    });
+    const command = vi.fn().mockReturnValue(of({ ...current, formVersionId: 'newer', versionNo: 6 }));
+    TestBed.configureTestingModule({ providers: [{ provide: AqApi, useValue: { read, command } }] });
+    const fixture = TestBed.createComponent(AqWorkspacePublication);
+    fixture.componentRef.setInput('formId', 'form');
+    fixture.detectChanges();
+    const dom = fixture.nativeElement as HTMLElement;
+    const select = dom.querySelector('select')!;
+    select.value = 'newer';
+    select.dispatchEvent(new Event('change'));
+    const click = (name: string) => {
+      [...dom.querySelectorAll('button')].find(button => button.textContent?.trim() === name)!.click();
+      fixture.detectChanges();
+    };
+    fixture.detectChanges();
+    click('選択した版を確認');
+    const comparison = dom.querySelector('.aq-publication-comparison')!;
+    const [active, selected] = comparison.querySelectorAll('section');
+    expect(active.getAttribute('aria-label')).toBe('第2版（公開中）');
+    expect(active.textContent).toContain('Original feedback prompt');
+    expect(selected.getAttribute('aria-label')).toBe('第7版（選択中）');
+    expect(selected.textContent).toContain('Updated feedback prompt');
+    expect(command).not.toHaveBeenCalled();
+    click('公開を確定');
+    expect(command).toHaveBeenCalledExactlyOnceWith('PUT', root, { formVersionId: 'newer', expectedVersionNo: 5 });
+    expect(dom.querySelector('.aq-publication-comparison')).toBeNull();
+  });
+
   it('uses the reviewed version and current publication revision through sharing and closure', async () => {
     const read = vi.fn((path: string) => {
       if (path === root) return of({ versionNo: 0, receptionOpen: false, hasActivePublicCode: false });

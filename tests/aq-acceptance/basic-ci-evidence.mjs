@@ -94,7 +94,7 @@ const suiteCheckpoints = Object.freeze({
     'save-metadata', 'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results',
     'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception',
     'publish-branch-version', 'complete-long-branch', 'prepare-same-browser-tab', 'suppress-duplicate-from-open-tab',
-    'change-path-and-complete-short-branch',
+    'change-path-and-complete-short-branch', 'compare-workspace-question-versions',
     'review-header-draft', 'publish-header', 'render-header', 'revoke-header',
   ],
   authoring: [
