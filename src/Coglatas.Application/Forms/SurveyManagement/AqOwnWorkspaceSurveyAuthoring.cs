@@ -45,6 +45,13 @@ public sealed partial class AqSurveyManagementService
                 row.DeletedAt == null && row.Status != FormStatus.Archived, token);
     }
 
+    private static AqFormSummary ToOwnWorkspaceFormSummary(FormDefinition form, Guid actor) =>
+        ToWorkspaceFormSummary(form, actor, canManage: false) with
+        {
+            CanPublishFirstVersion = form.VersionNo == 1,
+            CanEditPublishedMetadata = form.VersionNo > 1
+        };
+
     private async Task<Result<AqManagementPage<AqFormSummary>>> ListOwnWorkspaceFormsAsync(
         Guid actor, Guid workspaceId, string? cursor, int pageSize, CancellationToken token,
         string? search, string? state, string? sort, string? reception)
@@ -56,9 +63,8 @@ public sealed partial class AqSurveyManagementService
             sort is not (null or "title-asc" or "title-desc" or "recently-edited") ||
             reception is not (null or "awaitingLink" or "open" or "manualStop" or "notStarted" or "windowExpired"))
             return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and supported catalogue filters.");
-        // Archive history, reception projections and response metadata keep
-        // their existing permission checks in this first authoring slice.
-        if (state == "archived" || reception is not null)
+        // Archive/history and response metadata remain independently authorized.
+        if (state == "archived")
             return NotFound<AqManagementPage<AqFormSummary>>();
 
         var tenantId = currentTenant.TenantId;
@@ -72,15 +78,36 @@ public sealed partial class AqSurveyManagementService
                 (form.Description != null && form.Description.ToLower().Contains(query)));
         // Owner-only cursors can never be substituted for full-catalogue or
         // another author's cursors, even after an authority transition.
-        var cursorContext = $"workspace-surveys-own-only:{actor:D}:{state}:{sort}:{query}";
+        var cursorContext = $"workspace-surveys-own-only:{actor:D}:{state}:{sort}:{reception}:{query}";
         var page = await PageAsync<FormDefinition, AqFormSummary>(
-            (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, null, now, ct),
-            workspaceId, cursor, pageSize, form => ToWorkspaceFormSummary(form, actor, canManage: false),
+            (after, take, ct) => store.PageWorkspaceFormsAsync(filter, after, take, sort, reception, now, ct),
+            workspaceId, cursor, pageSize, form => ToOwnWorkspaceFormSummary(form, actor),
             token, cursorContext);
         if (!page.IsSuccess)
             return page;
         if (!await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
-        return page;
+        if (page.Value!.Items.Count == 0)
+            return page;
+
+        var ids = page.Value.Items.Select(row => row.Id).ToArray();
+        var lastEdits = await store.ReadWorkspaceFormLastEditsAsync(ids, token);
+        var states = (await store.ReadWorkspacePublicationStatesAsync(ids, now, token)).ToDictionary(row => row.FormId);
+        if (!await HasOwnWorkspaceAuthoringAsync(actor, workspaceId, token))
+            return NotFound<AqManagementPage<AqFormSummary>>();
+
+        return Success(page.Value with
+        {
+            Items = page.Value.Items.Select(row =>
+            {
+                var publication = states.GetValueOrDefault(row.Id);
+                return row with
+                {
+                    LastEditedAtUtc = lastEdits.TryGetValue(row.Id, out var editedAt) ? editedAt.ToUniversalTime() : null,
+                    WorkspacePublicationState = publication is null ? null : publication.HasActivePublicCode
+                        ? Wire(publication.Reception) : "awaitingLink",
+                };
+            }).ToArray()
+        });
     }
 }

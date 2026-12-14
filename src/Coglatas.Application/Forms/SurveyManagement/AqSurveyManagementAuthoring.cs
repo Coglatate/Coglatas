@@ -175,7 +175,7 @@ public sealed partial class AqSurveyManagementService
 
         if (!fullCatalogue)
             return await HasOwnFormAuthoringAsync(actor, form, token)
-                ? Success(ToWorkspaceFormSummary(form, actor, canManage: false))
+                ? Success(ToOwnWorkspaceFormSummary(form, actor))
                 : NotFound<AqFormSummary>();
 
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
@@ -238,7 +238,9 @@ public sealed partial class AqSurveyManagementService
             if (form.WorkspaceId is not { } workspaceId)
                 return NotFound<AqFormSummary>();
 
-            if (form.VersionNo > 1 && !await HasAsync(currentUser.UserId!.Value, workspaceId, Manage, token))
+            if (form.VersionNo > 1 &&
+                !await HasAsync(currentUser.UserId!.Value, workspaceId, Manage, token) &&
+                !await HasOwnFormAuthoringAsync(currentUser.UserId!.Value, form, token))
                 return NotFound<AqFormSummary>();
 
             if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200 ||
@@ -410,7 +412,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<AqManagementPage<AqVersionSummary>>> ListCommonVersionsAsync(
         Guid formId, string? cursor, int pageSize, CancellationToken cancellationToken)
     {
-        var form = await RequireFormAsync(formId, cancellationToken);
+        var form = await RequireFormAsync(formId, cancellationToken, allowOwnAuthor: true);
         return form.IsSuccess
             ? await PageAsync<FormVersion, AqVersionSummary>(x => x.FormDefinitionId == formId, formId, cursor, pageSize,
                 item => new(item.Id, "published", item.Number), cancellationToken)
@@ -419,7 +421,7 @@ public sealed partial class AqSurveyManagementService
 
     public async Task<Result<AqVersionDetail>> GetCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken)
     {
-        var form = await RequireFormAsync(formId, cancellationToken);
+        var form = await RequireFormAsync(formId, cancellationToken, allowOwnAuthor: true);
         if (!form.IsSuccess)
             return Failure<AqVersionDetail>(form.ErrorDetail!);
         var item = await store.FindCommonVersionAsync(formId, versionId, cancellationToken);
@@ -431,19 +433,25 @@ public sealed partial class AqSurveyManagementService
         Guid formId, AqPublishQuestionVersionRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
         {
-            var result = await RequireFormAsync(formId, token);
+            var result = await RequireFormAsync(formId, token, allowOwnAuthor: true);
             if (!result.IsSuccess)
                 return Failure<AqVersionSummary>(result.ErrorDetail!);
             var form = result.Value!;
             var workspaceId = await ResolveFormWorkspaceAsync(form.WorkspaceId, form.GroupId, form.ProjectId, token);
-            if (workspaceId is null || !await HasAsync(currentUser.UserId!.Value, workspaceId.Value, Manage, token))
+            if (workspaceId is null)
+                return NotFound<AqVersionSummary>();
+            var actor = currentUser.UserId!.Value;
+            var managed = await HasAsync(actor, workspaceId.Value, Manage, token) &&
+                await forms.CanCreateForm(actor, form.WorkspaceId, form.GroupId, form.ProjectId, token) &&
+                await HasAsync(actor, workspaceId.Value, EditQuestions, token);
+            if (!managed && !await HasOwnFormAuthoringAsync(actor, form, token))
                 return NotFound<AqVersionSummary>();
 
             var versionError = CheckVersion<AqVersionSummary>(form.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
             var reviewed = await ResolvePublicationFieldsAsync(formId, false, request, token,
-                supportsWorkspaceBranches: form.WorkspaceId is not null && form.Purpose == FormPurpose.Survey);
+                supportsWorkspaceBranches: managed && form.WorkspaceId is not null && form.Purpose == FormPurpose.Survey);
             if (!reviewed.IsSuccess)
                 return Failure<AqVersionSummary>(reviewed.ErrorDetail!);
             var (fields, draft) = reviewed.Value;

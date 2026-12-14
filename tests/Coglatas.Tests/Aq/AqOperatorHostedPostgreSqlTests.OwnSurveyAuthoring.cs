@@ -16,7 +16,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
-                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test");
+                await using var host = await AdmissionHost.CreateAsync(database, environmentName: "Test",
+                    configurationOverrides: new Dictionary<string, string?> { ["AQ:EnablePublicSurveys"] = "true" });
                 await host.LoginAsync();
                 await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
                 var membership = await db.WorkspaceMembers.SingleAsync(row =>
@@ -50,7 +51,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var listed = Assert.Single((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray());
                 Assert.Equal(id, listed.GetProperty("id").GetGuid());
                 Assert.True(listed.GetProperty("createdByCurrentActor").GetBoolean());
-                Assert.False(listed.GetProperty("canPublishFirstVersion").GetBoolean());
+                Assert.True(listed.GetProperty("canPublishFirstVersion").GetBoolean());
+                Assert.False(listed.GetProperty("canReadHistory").GetBoolean());
                 Assert.Equal(id, (await GetAsync(host.Client, catalogue + "/" + id.ToString("D"))).GetProperty("id").GetGuid());
                 using (var denied = await host.Client.GetAsync(catalogue + "/" + other.Id.ToString("D")))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
@@ -73,8 +75,56 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, formsRoute,
                     request with { Owner = new("project", Guid.NewGuid()) }))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-                using (var denied = await host.Client.GetAsync(own + "/workspace-publication"))
+                var publicationPath = own + "/workspace-publication";
+                var foreignPublicationPath = foreign + "/workspace-publication";
+                var publish = new AqPublishQuestionVersionRequest(created.GetProperty("versionNo").GetInt64(),
+                    "publish", null, null, null, ExpectedDraftRevision: draft.GetProperty("revision").GetInt64());
+                using (var denied = await SendAsync(host.Client, HttpMethod.Post, foreign + "/versions", publish))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await host.Client.GetAsync(foreignPublicationPath))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var version = await WriteAsync(host.Client, HttpMethod.Post, own + "/versions", publish, HttpStatusCode.Created);
+                var versionId = version.GetProperty("id").GetGuid();
+                Assert.Single((await GetAsync(host.Client, own + "/versions")).GetProperty("items").EnumerateArray());
+                Assert.Equal(versionId, (await GetAsync(host.Client, own + "/versions/" + versionId.ToString("D")))
+                    .GetProperty("id").GetGuid());
+                using (var denied = await host.Client.GetAsync(foreign + "/versions/" + versionId.ToString("D")))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, foreignPublicationPath,
+                    new AqWorkspaceSurveyPublishRequest(versionId, 0)))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await SendAsync(host.Client, HttpMethod.Put, publicationPath,
+                    new AqWorkspaceSurveyPublishRequest(versionId, 0, "unsupported-header-review")))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var publication = await WriteAsync(host.Client, HttpMethod.Put, publicationPath,
+                    new AqWorkspaceSurveyPublishRequest(versionId, 0));
+                Assert.Equal(versionId, publication.GetProperty("formVersionId").GetGuid());
+                Assert.True(publication.GetProperty("receptionOpen").GetBoolean());
+                var codePath = publicationPath + "/public-code/rotate";
+                var codeRequest = new AqChangeCodeRequest(publication.GetProperty("versionNo").GetInt64(), null);
+                using (var denied = await SendAsync(host.Client, HttpMethod.Post,
+                    foreignPublicationPath + "/public-code/rotate", codeRequest))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var issued = await WriteAsync(host.Client, HttpMethod.Post, codePath, codeRequest);
+                var share = await GetAsync(host.Client, publicationPath + "/qr-share");
+                Assert.Equal($"/app/aq/surveys/{issued.GetProperty("entryRef").GetString()}",
+                    new Uri(share.GetProperty("surveyUrl").GetString()!).AbsolutePath);
+                Assert.StartsWith("iVBORw0KGgo", share.GetProperty("pngBase64").GetString());
+                using (var denied = await host.Client.GetAsync(foreignPublicationPath + "/qr-share"))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await host.Client.GetAsync(publicationPath + "/history"))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await host.Client.GetAsync(publicationPath + "/summary?versionId=" + versionId.ToString("D")))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                var stopped = await WriteAsync(host.Client, HttpMethod.Patch, publicationPath + "/reception",
+                    new AqWorkspaceSurveyReceptionRequest(false, issued.GetProperty("versionNo").GetInt64()));
+                Assert.False(stopped.GetProperty("receptionOpen").GetBoolean());
+                using (var stale = await SendAsync(host.Client, HttpMethod.Post, codePath, codeRequest))
+                    Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+                var published = Assert.Single((await GetAsync(host.Client, catalogue + "?state=published")).GetProperty("items").EnumerateArray());
+                Assert.Equal(id, published.GetProperty("id").GetGuid());
+                Assert.True(published.GetProperty("canEditPublishedMetadata").GetBoolean());
+                Assert.False(published.TryGetProperty("workspaceSubmittedResponseCount", out _));
 
                 grant.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
@@ -82,12 +132,19 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(own + "/question-draft"))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await host.Client.GetAsync(publicationPath))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await SendAsync(host.Client, HttpMethod.Post, codePath,
+                    new AqChangeCodeRequest(stopped.GetProperty("versionNo").GetInt64(), null)))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, formsRoute, request))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 grant.RevokedAt = null;
                 membership.Status = MembershipStatus.Suspended;
                 await db.SaveChangesAsync();
                 using (var denied = await host.Client.GetAsync(catalogue))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var denied = await host.Client.GetAsync(publicationPath + "/qr-share"))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 using (var denied = await host.Client.GetAsync(own + "/question-draft"))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
