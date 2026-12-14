@@ -11,6 +11,58 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task ArchivedWorkspaceSummaryRequiresCurrentManagementAndManagedFeedbackAuthority() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database);
+                await using var foreign = await AdmissionHost.CreateAsync(database);
+                var (form, version) = await SeedWorkspaceExportScopeAsync(database, host);
+                await host.LoginAsync();
+                await foreign.LoginAsync();
+                var publicationPath = $"/api/v1/core/forms/{form.Id:D}/workspace-publication";
+                var active = $"{publicationPath}/summary?versionId={version.Id:D}";
+                var history = active + "&archivedHistory=true";
+                Assert.Equal(1, (await GetAsync(host.Client, active)).GetProperty("responses").GetInt64());
+
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var stored = await db.Set<FormDefinition>().SingleAsync(row => row.Id == form.Id);
+                stored.SetWorkspaceSurveyArchived(true);
+                await db.SaveChangesAsync();
+                using (var denied = await host.Client.GetAsync(history))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+                var management = new CapabilityGrant
+                {
+                    TenantId = host.Tenant.Id, SubjectUserId = host.Actor.Id, GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = "survey.manage", ScopeType = CapabilityScopeType.Workspace, ScopeId = host.Workspace.Id,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                };
+                db.Add(management);
+                await db.SaveChangesAsync();
+                var archived = await GetAsync(host.Client, history);
+                Assert.Equal(1, archived.GetProperty("responses").GetInt64());
+                Assert.False(archived.GetProperty("canExportAggregate").GetBoolean());
+                Assert.DoesNotContain("Synthetic answer", archived.GetRawText(), StringComparison.Ordinal);
+                foreach (var (client, deniedPath) in new[]
+                {
+                    (foreign.Client, history),
+                    (host.Client, active),
+                    (host.Client, $"{publicationPath}/responses?versionId={version.Id:D}"),
+                    (host.Client, $"{publicationPath}/summary?versionId={Guid.NewGuid():D}&archivedHistory=true"),
+                })
+                {
+                    using var response = await client.GetAsync(deniedPath);
+                    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                }
+
+                management.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+                using var revoked = await host.Client.GetAsync(history);
+                Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+            });
+
+    [PostgreSqlFact]
     public Task WorkspacePublicationHistoryPagesAuthorizedChangesWithoutEntryCodes() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>

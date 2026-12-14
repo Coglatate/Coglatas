@@ -84,6 +84,26 @@ describe('AQ protected form history', () => {
     expect(root.textContent).not.toContain('元の質問');
   });
 
+  it('loads the archived aggregate on demand and clears it when results access is removed', () => {
+    const read = vi.fn().mockImplementation((path: string) => path === historyRoute
+      ? of({ items: [{ id: 'p', recordedAtUtc, kind: 'published', publicationId: 'pinned' }] })
+      : of({ responses: 4, questions: [] }));
+    const { fixture, root, click } = render(read);
+    click('Form history');
+    expect(root.textContent).not.toContain('Archived response summary');
+    fixture.componentRef.setInput('canReadArchivedResults', true);
+    fixture.detectChanges();
+    click('Archived response summary');
+    expect(read).toHaveBeenLastCalledWith('forms/form/workspace-publication/summary', {
+      archivedHistory: 'true', versionId: 'pinned',
+    });
+    expect(root.textContent).toContain('4 submitted responses');
+
+    fixture.componentRef.setInput('canReadArchivedResults', false);
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('4 submitted responses');
+  });
+
   it('closes and cancels the displayed history when the selected form changes', () => {
     const inFlight = new Subject<unknown>();
     const read = vi.fn().mockReturnValueOnce(inFlight).mockReturnValueOnce(of({ items: [] }));

@@ -3,6 +3,7 @@ import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, Page, SurveyField, type WorkspaceSurveyLocalizedContent, aqSegment } from './aq-api';
 import { AqDescriptionView } from './aq-description-view';
+import { AqQuestionSummaryCard, QuestionSummary } from './aq-summary-card';
 import { localizedSurveyLabel, publishedSurveyInstructions } from './aq-content-localization';
 
 type HistoryKind = 'created' | 'duplicated' | 'template-instantiated' | 'draft-saved' | 'draft-archived'
@@ -23,8 +24,15 @@ interface Publication {
   contentLocalization?: WorkspaceSurveyLocalizedContent;
 }
 
+interface ArchivedResults {
+  responses: number;
+  questions: readonly QuestionSummary[];
+}
+
 const historyCopy = {
   en: {
+    historicalResults: 'Archived response summary', resultsUnavailable: 'The archived response summary is unavailable.',
+    responseTotal: (count: string) => count + ' submitted responses',
     history: 'Form history', category: 'History filter', all: 'All', draft: 'Drafts', provenance: 'Creation',
     draftLifecycle: 'Archived and restored drafts',
     publication: 'Publications', loading: 'Loading history…', failed: 'Could not load the form history.',
@@ -40,6 +48,8 @@ const historyCopy = {
     },
   },
   ja: {
+    historicalResults: 'アーカイブ済みの回答集計', resultsUnavailable: 'アーカイブ済みの回答集計を取得できませんでした。',
+    responseTotal: (count: string) => '送信済みの回答 ' + count + ' 件',
     history: 'フォームの履歴', category: '履歴の絞り込み', all: 'すべて', draft: '下書き', provenance: '作成経緯',
     draftLifecycle: '下書きのアーカイブと復元',
     publication: '公開版', loading: '履歴を読み込み中…', failed: 'フォームの履歴を取得できませんでした。',
@@ -58,7 +68,7 @@ const historyCopy = {
 
 @Component({
   selector: 'app-aq-form-history',
-  imports: [AqDescriptionView],
+  imports: [AqDescriptionView, AqQuestionSummaryCard],
   host: { '[attr.lang]': 'i18n.localeTag()' },
   styles: [`
     :host { min-inline-size: 0; max-inline-size: 100%; }
@@ -93,6 +103,22 @@ const historyCopy = {
                 @if (entry.draftRevision; as revision) { <span> · {{ copy.revision(revision) }}</span> }
                 @if (entry.actorRef; as actor) { <span class="actor-ref"> · {{ copy.actor(actor) }}</span> }
                 @if (entry.publicationId; as id) {
+                  @if (canReadArchivedResults()) {
+                    <button type="button" [attr.aria-expanded]="resultsVersion() === id"
+                      (click)="toggleResults(id)">{{ copy.historicalResults }}</button>
+                    @if (resultsVersion() === id) {
+                      @if (resultsLoading()) { <p role="status">{{ copy.loading }}</p> }
+                      @if (resultsFailed()) { <p role="alert">{{ copy.resultsUnavailable }}</p> }
+                      @if (archivedResults(); as summary) {
+                        <p role="status">{{ copy.responseTotal(formatResponses(summary.responses)) }}</p>
+                        <ul>
+                          @for (question of summary.questions; track question.fieldKey) {
+                            <li><app-aq-question-summary-card [question]="question" /></li>
+                          }
+                        </ul>
+                      }
+                    }
+                  }
                   <button type="button" [attr.aria-expanded]="selection() === id"
                     (click)="selectPublication(id)">{{ copy.questions }}</button>
                   @if (selection() === id) {
@@ -124,6 +150,7 @@ const historyCopy = {
 export class AqFormHistory {
   readonly formId = input.required<string>();
   readonly title = input.required<string>();
+  readonly canReadArchivedResults = input(false);
   protected readonly i18n = inject(I18nService);
   protected get copy() { return historyCopy[this.i18n.locale()]; }
   protected publishedInstructions(content?: WorkspaceSurveyLocalizedContent) {
@@ -143,6 +170,10 @@ export class AqFormHistory {
   protected readonly publication = signal<Publication | null>(null);
   protected readonly publicationLoading = signal(false);
   protected readonly publicationFailed = signal(false);
+  protected readonly resultsVersion = signal<string | null>(null);
+  protected readonly archivedResults = signal<ArchivedResults | null>(null);
+  protected readonly resultsLoading = signal(false);
+  protected readonly resultsFailed = signal(false);
   private readonly api = inject(AqApi);
   private readonly refreshVersion = signal(0);
 
@@ -155,6 +186,7 @@ export class AqFormHistory {
       this.refreshVersion();
       this.page.set(null);
       this.selection.set(null);
+      this.resultsVersion.set(null);
       this.failed.set(false);
       this.loading.set(open);
       if (!open) return;
@@ -194,6 +226,31 @@ export class AqFormHistory {
         });
       onCleanup(() => subscription.unsubscribe());
     });
+
+    effect(onCleanup => {
+      const id = this.formId();
+      const versionId = this.open() && this.canReadArchivedResults() ? this.resultsVersion() : null;
+      this.archivedResults.set(null);
+      this.resultsFailed.set(false);
+      this.resultsLoading.set(!!versionId);
+      if (!versionId) return;
+
+      const subscription = this.api.read<ArchivedResults>('forms/' + aqSegment(id) + '/workspace-publication/summary', {
+        versionId, archivedHistory: 'true',
+      }).subscribe({
+        next: results => { this.archivedResults.set(results); this.resultsLoading.set(false); },
+        error: () => { this.resultsFailed.set(true); this.resultsLoading.set(false); },
+      });
+      onCleanup(() => subscription.unsubscribe());
+    });
+  }
+
+  protected toggleResults(id: string): void {
+    this.resultsVersion.update(current => current === id ? null : id);
+  }
+
+  protected formatResponses(count: number): string {
+    return new Intl.NumberFormat(this.i18n.localeTag()).format(count);
   }
 
   protected toggle(): void {

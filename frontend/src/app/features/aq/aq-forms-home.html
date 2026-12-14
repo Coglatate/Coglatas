@@ -283,7 +283,7 @@
                   }
                 </footer>
                 @if (form.state === 'archived' && form.canReadHistory) {
-                  <app-aq-form-history [formId]="form.id" [title]="form.title" />
+                  <app-aq-form-history [formId]="form.id" [title]="form.title" [canReadArchivedResults]="form.canReadWorkspaceResponses === true" />
                 }
               </li>
             }
