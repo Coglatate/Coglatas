@@ -1507,12 +1507,23 @@ test('selects a published Workspace template and opens an independent draft', as
   const eventTitle = `Event template copy ${suffix}`;
   checkpoint('template-event-apply');
   const eventFormTitle = await openEventReception(page, eventId);
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
   await eventFormTitle.fill(eventTitle);
   await page.getByTestId('aq-standard-template').selectOption('library');
   const picker = page.locator('app-aq-event-template-picker');
   await picker.getByRole('combobox', { name: 'ライブラリの範囲', exact: true }).selectOption('workspace');
   await picker.getByRole('searchbox', { name: 'テンプレート名を検索', exact: true }).fill(name);
-  await picker.getByRole('button', { name: 'テンプレートを検索', exact: true }).click();
+  const [searchedTemplates] = await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === core + '/survey-templates' &&
+        url.searchParams.get('scopeType') === 'workspace' && url.searchParams.get('scopeId') === workspaceId &&
+        url.searchParams.get('search') === name;
+    }, { timeout: 25_000 }),
+    picker.getByRole('button', { name: 'テンプレートを検索', exact: true }).click(),
+  ]);
+  const templates = await readData<{ items: { id: string }[] }>(searchedTemplates, 200);
+  expect(templates.items).toContainEqual(expect.objectContaining({ id: templateVersion.id }));
   await picker.getByRole('combobox', { name: 'ライブラリのテンプレート', exact: true }).selectOption(templateVersion.id);
   const addEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
   await expect(addEventForm).toBeDisabled();
