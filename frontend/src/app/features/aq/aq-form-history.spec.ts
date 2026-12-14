@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, Subject, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi } from './aq-api';
 import { AqFormHistory } from './aq-form-history';
@@ -35,12 +35,12 @@ describe('AQ protected form history', () => {
 
   it('loads only on demand, filters and pages, and displays the selected immutable fields', () => {
     const read = vi.fn().mockImplementation((path: string, query?: { category?: string; cursor?: string }) => {
-      if (path === publicationRoute) return of({
+      if (path === publicationRoute) {return of({
         versionNo: 2,
         fields: [{ fieldKey: 'key', label: 'Original question', constraints: { labelTranslations: { ja: '元の質問' } } }],
-      });
-      if (query?.cursor) return of({ items: [{ id: 'b', recordedAtUtc, kind: 'draft-archived', draftRevision: 7 }] });
-      if (query?.category) return of({ items: [{ id: 'c', recordedAtUtc, kind: 'published', publicationId: 'pinned' }] });
+      });}
+      if (query?.cursor) {return of({ items: [{ id: 'b', recordedAtUtc, kind: 'draft-archived', draftRevision: 7 }] });}
+      if (query?.category) {return of({ items: [{ id: 'c', recordedAtUtc, kind: 'published', publicationId: 'pinned' }] });}
       return of({
         items: [{ id: 'a', recordedAtUtc, kind: 'created', actorRef: 'operator-ref' }],
         nextCursor: 'next',

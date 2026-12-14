@@ -10,8 +10,8 @@ export interface AppBreadcrumbItem {
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-breadcrumbs',
-  standalone: true,
   imports: [RouterLink],
+  standalone: true,
   template: `
     <nav class="breadcrumbs" [attr.aria-label]="i18n.translate('shared.breadcrumbs')">
       <ol>
@@ -27,8 +27,7 @@ export interface AppBreadcrumbItem {
       </ol>
     </nav>
   `,
-  styles: [
-    `
+  styles: `
       ol {
         display: flex;
         flex-wrap: wrap;
@@ -51,7 +50,6 @@ export interface AppBreadcrumbItem {
         color: #2563eb;
       }
     `
-  ],
 })
 export class AppBreadcrumbsComponent {
   readonly i18n = inject(I18nService);

@@ -4,7 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { WorkspaceChannelInviteComponent } from './workspace-channel-invite.component';
-import { WorkspaceChannelItem } from './workspace-channels.api';
+import type { WorkspaceChannelItem } from './workspace-channels.api';
 import { WorkspaceChannelsFacade } from './workspace-channels.facade';
 
 const workspaceId = '10000000-0000-4000-8000-000000000001';
@@ -121,8 +121,8 @@ describe('Workspace channel membership command lifecycle', () => {
     const { component, http, refresh } = setup();
     component.open(); component.select([recipient]); component.submit();
     const request = http.expectOne(endpoint);
-    if (status === 0) request.error(new ProgressEvent('error'));
-    else request.flush({}, { status, statusText: 'Unavailable' });
+    if (status === 0) {request.error(new ProgressEvent('error'));}
+    else {request.flush({}, { status, statusText: 'Unavailable' });}
     expect(component.pending()).toBe(false);
     expect(component.opened()).toBe(true);
     expect(component.selected()).toBe(recipientId);
@@ -147,8 +147,8 @@ describe('Workspace channel membership command lifecycle', () => {
     component.open(); component.select([recipient]); component.submit();
     const request = http.expectOne(endpoint);
     scope.set({ key: 'synthetic-new-actor' });
-    if (outcome === 'success') request.flush({ status: 'OK' });
-    else request.flush({}, { status: 403, statusText: 'Denied' });
+    if (outcome === 'success') {request.flush({ status: 'OK' });}
+    else {request.flush({}, { status: 403, statusText: 'Denied' });}
     expect(component.current()).toBe(false);
     expect(component.result()).toBeNull();
     expect(notice()).toBeNull();

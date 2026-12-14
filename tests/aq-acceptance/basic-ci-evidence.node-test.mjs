@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { browserFailureSummary, validatedBrowserFailureSummary, projects, suites, requiredCases, selectSyntheticProject, suitesForProfile, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
+import { browserFailureSummary, projects, requiredCases, selectSyntheticProject, suites, suitesForProfile, validatedBrowserFailureSummary, verifyBrowserReceipt, verifyPlaywrightReport } from './basic-ci-evidence.mjs';
 
 function report(suite) {
   return {

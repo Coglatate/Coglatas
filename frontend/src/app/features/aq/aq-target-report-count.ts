@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AqApi, aqSegment } from './aq-api';
 import { bindFeedbackRefresh } from './aq-feedback';
@@ -40,7 +40,7 @@ export class AqTargetReportCount {
           }
         },
         error: () => {
-          if (this.scope() === scope) this.count.set(null);
+          if (this.scope() === scope) {this.count.set(null);}
         },
       });
       this.request = request;

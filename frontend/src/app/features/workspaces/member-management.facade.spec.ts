@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { type ProtectedStateClearReason, RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceMembersFacade } from './members.facade';
 import { WorkspaceMemberManagementFacade } from './member-management.facade';
 import { isMemberSearchQuery } from './member-management.types';
@@ -145,8 +145,8 @@ describe('WorkspaceMemberManagementFacade', () => {
   it.each([401, 403, 404, 0, 500])('never repeats a rejected or uncertain write (%s) and rechecks with GET only', (status) => {
     targetOptions('change'); facade.selectRole(3); facade.confirmIdentity(true); facade.submit();
     const write = http.expectOne(BASE + '/' + USER);
-    if (status === 0) write.error(new ProgressEvent('error'));
-    else write.flush({ displayName: 'Do not retain denied response' }, { status, statusText: 'Unavailable' });
+    if (status === 0) {write.error(new ProgressEvent('error'));}
+    else {write.flush({ displayName: 'Do not retain denied response' }, { status, statusText: 'Unavailable' });}
     expect(facade.editor()?.status).toBe(status === 0 || status >= 500 ? 'uncertain' : 'denied');
     expect(facade.editor()?.identity).toBeNull(); expect(facade.canSubmit()).toBe(false);
     facade.submit(); http.expectNone((r) => r.method !== 'GET');

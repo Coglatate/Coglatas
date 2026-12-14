@@ -40,14 +40,14 @@
     <h2 [attr.lang]="i18n.localeTag()">{{ receptionCopy.initialHeading }}</h2>
     <form [attr.lang]="i18n.localeTag()" (submit)="initializeReception($event)">
       <label>{{ receptionCopy.receptionStart }}
-        <input type="text" required [value]="start()" (input)="start.set($any($event.target).value)"
-          [attr.aria-invalid]="eventDateError?.start || null"
-          [attr.aria-describedby]="eventDateError?.start ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'">
+        <input type="text" required [value]="start()" [attr.aria-invalid]="eventDateError?.start || null"
+          [attr.aria-describedby]="eventDateError?.start ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'"
+          (input)="start.set($any($event.target).value)">
       </label>
       <label>{{ receptionCopy.receptionEnd }}
-        <input type="text" required [value]="end()" (input)="end.set($any($event.target).value)"
-          [attr.aria-invalid]="eventDateError?.end || null"
-          [attr.aria-describedby]="eventDateError?.end ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'">
+        <input type="text" required [value]="end()" [attr.aria-invalid]="eventDateError?.end || null"
+          [attr.aria-describedby]="eventDateError?.end ? 'aq-initial-reception-hint aq-initial-reception-error' : 'aq-initial-reception-hint'"
+          (input)="end.set($any($event.target).value)">
       </label>
       <label>{{ receptionCopy.programTimeZone }} <input type="text" required [value]="timeZone()" (input)="timeZone.set($any($event.target).value)"></label>
       <p id="aq-initial-reception-hint">{{ receptionCopy.receptionWindowHint }}</p>
@@ -64,7 +64,7 @@
       <button type="button" (click)="focusSection(invitationsHeading)">{{ copy.invitations }}</button>
     </nav>
     <section class="aq-management-section" aria-labelledby="aq-management-reception">
-      <h2 id="aq-management-reception" #receptionHeading tabindex="-1">{{ copy.reception }}</h2>
+      <h2 #receptionHeading id="aq-management-reception" tabindex="-1">{{ copy.reception }}</h2>
       <fieldset [disabled]="busy()">
         <div class="aq-actions">
           <button type="button" data-testid="aq-check-program" [disabled]="!!programFields()" (click)="checkProgramReadiness()">{{ copy.programReadinessCheck }}</button>
@@ -119,7 +119,7 @@
           </button>
         }
         @if (!event.settings.programPublished && programCode()) { <p><a [routerLink]="['/aq/events', programCode()]">発表一覧の公開リンク</a></p> }
-        <app-aq-qr-history [path]="eventPath() + '/program-code/qr-history'" kind="program" />
+        <app-aq-qr-history kind="program" [path]="eventPath() + '/program-code/qr-history'" />
       </fieldset>
       <app-aq-reception-notice-toggle [eventId]="id" />
       <form class="aq-panel aq-grid" data-testid="aq-event-reception-window" [attr.lang]="i18n.localeTag()"
@@ -158,8 +158,8 @@
         </fieldset>
       </form>
     </section>
-    <section class="aq-management-section" [attr.lang]="i18n.localeTag()" aria-labelledby="aq-management-presentations">
-      <h2 id="aq-management-presentations" #presentationsHeading tabindex="-1">{{ presentationCopy.presentations }}</h2>
+    <section class="aq-management-section" aria-labelledby="aq-management-presentations" [attr.lang]="i18n.localeTag()">
+      <h2 #presentationsHeading id="aq-management-presentations" tabindex="-1">{{ presentationCopy.presentations }}</h2>
       @if (presentationFeedback(); as feedback) {
         <p [attr.role]="presentationError() ? 'alert' : 'status'">{{ presentationCopy[feedback] }}</p>
       }
@@ -347,7 +347,7 @@
       }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-questions">
-      <h2 id="aq-management-questions" #questionsHeading tabindex="-1">{{ copy.questions }}</h2>
+      <h2 #questionsHeading id="aq-management-questions" tabindex="-1">{{ copy.questions }}</h2>
       @if (projectId()) {
         <form (submit)="createForm($event)">
           <label>新しいフォーム名 <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
@@ -442,8 +442,8 @@
         }
         @if (editingKind() === 'target') {
           <label [attr.lang]="i18n.localeTag()">{{ targetThemeCopy.draft }}
-            <select data-testid="aq-target-draft-theme" [value]="draftThemePreset()" [disabled]="busy()"
-              aria-describedby="aq-target-draft-theme-status"
+            <select data-testid="aq-target-draft-theme" aria-describedby="aq-target-draft-theme-status" [value]="draftThemePreset()"
+              [disabled]="busy()"
               (change)="editDraftTheme($any($event.target).value)">
               <option value="">{{ targetThemeCopy.carry }}</option>
               <option value="custom">{{ targetThemeCopy.custom }}</option>
@@ -463,7 +463,7 @@
             @if (current === 'loading' || current === 'unavailable') {
               <p role="status">{{ current === 'loading' ? targetThemeCopy.appearanceLoading : targetThemeCopy.appearanceUnavailable }}</p>
             } @else {
-              <div class="aq-panel" [aqSurveyTheme]="current.theme" data-testid="aq-pinned-target-appearance">
+              <div class="aq-panel" data-testid="aq-pinned-target-appearance" [aqSurveyTheme]="current.theme">
                 <p>{{ targetThemeCopy.pinned }}</p>
                 @if (!current.theme) { <p>{{ targetThemeCopy.defaultAppearance }}</p> }
                 <button class="aq-primary" type="button" disabled>{{ targetThemeCopy.sample }}</button>
@@ -475,7 +475,7 @@
               <legend>{{ targetThemeCopy.customPreview }}</legend>
               @for (role of customThemeColors; track role) {
                 <label>{{ targetThemeCopy[role] }}
-                  <input type="color" [value]="draftCustomTheme()[role]" #color (input)="editCustomDraftTheme(role, color.value)">
+                  <input #color type="color" [value]="draftCustomTheme()[role]" (input)="editCustomDraftTheme(role, color.value)">
                 </label>
               }
               <label>{{ targetThemeCopy.mode }}
@@ -575,8 +575,8 @@
           <button type="button" data-testid="aq-redo-question-edit" [disabled]="busy() || !questionRedo().length"
             (click)="redoQuestionEdit()">{{ copy.redoQuestionEdit }}</button>
         </div>
-        <ul class="aq-list" cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="busy()"
-          data-testid="aq-question-drop-list" (cdkDropListDropped)="dropField($event)">
+        <ul class="aq-list" cdkDropList data-testid="aq-question-drop-list" [cdkDropListData]="fields()"
+          [cdkDropListDisabled]="busy()" (cdkDropListDropped)="dropField($event)">
           @for (field of fields(); track field.fieldKey; let i = $index) {
             <li cdkDrag [cdkDragData]="field.fieldKey">
               <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
@@ -609,8 +609,8 @@
                     [disabled]="busy()" (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
                   {{ copy.shuffleChoices }}
                 </label>
-                <ul cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="busy()"
-                  data-testid="aq-option-drop-list" (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
+                <ul cdkDropList data-testid="aq-option-drop-list" [cdkDropListData]="field.options ?? []"
+                  [cdkDropListDisabled]="busy()" (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
                   @for (option of field.options; track option.optionKey; let optionIndex = $index) {
                     <li cdkDrag [cdkDragData]="option.optionKey">
                       <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
@@ -777,7 +777,7 @@
       }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-distribution">
-      <h2 id="aq-management-distribution" #distributionHeading tabindex="-1">{{ copy.distribution }}</h2>
+      <h2 #distributionHeading id="aq-management-distribution" tabindex="-1">{{ copy.distribution }}</h2>
       <label>アンケート
         <select data-testid="aq-campaign" [disabled]="busy()" (change)="selectCampaign($any($event.target).value)">
           <option value="" [selected]="!campaignId()">選択してください</option>
@@ -851,8 +851,8 @@
               </div>
             }
             <label [attr.lang]="i18n.localeTag()">{{ targetDescriptionCopy.label }}
-              <textarea data-testid="aq-target-public-description" [attr.aria-describedby]="targetDescriptionError() ? 'aq-target-description-hint aq-target-description-error' : 'aq-target-description-hint'"
-                [attr.aria-invalid]="targetDescriptionError()" rows="3"
+              <textarea data-testid="aq-target-public-description" rows="3"
+                [attr.aria-describedby]="targetDescriptionError() ? 'aq-target-description-hint aq-target-description-error' : 'aq-target-description-hint'" [attr.aria-invalid]="targetDescriptionError()"
                 [maxLength]="targetDescriptionLimit" [disabled]="busy()" [value]="targetDescription()"
                 (input)="targetDescription.set($any($event.target).value)"></textarea>
             </label>
@@ -879,7 +879,7 @@
             (click)="loadMore(targets, targetsPath(campaignId()))">{{ copy.moreTargets }}</button>
         }
         @if ((rolloutVersions().length && rolloutTargets().length) || rolloutSelectionPending()) {
-          <fieldset class="aq-panel aq-grid" [attr.lang]="i18n.localeTag()" [disabled]="busy()" data-testid="aq-common-rollout">
+          <fieldset class="aq-panel aq-grid" data-testid="aq-common-rollout" [attr.lang]="i18n.localeTag()" [disabled]="busy()">
             <legend>{{ rolloutCopy().title }}</legend>
             <label>{{ rolloutCopy().version }}
               <select data-testid="aq-rollout-version" (change)="selectRolloutVersion($any($event.target).value)">
@@ -999,7 +999,7 @@
         }
         @if (selectedTarget()) {
           <app-aq-qr-share [campaignId]="campaignId()" [targetId]="targetId()" [projectId]="projectId()" [suspended]="busy()" />
-          <app-aq-qr-history [path]="campaignQrHistoryPath()" [targetId]="targetId()" kind="target" />
+          <app-aq-qr-history kind="target" [path]="campaignQrHistoryPath()" [targetId]="targetId()" />
         }
         @let qrCopy = qrExportCopy();
         <div class="aq-actions" [attr.lang]="i18n.localeTag()">
@@ -1008,7 +1008,7 @@
         </div>
         <div class="aq-actions" [attr.lang]="i18n.localeTag()">
           <label>{{ qrCopy.batchLayout }}
-            <select #batchPrintLayout [disabled]="busy()" data-testid="aq-batch-print-layout">
+            <select #batchPrintLayout data-testid="aq-batch-print-layout" [disabled]="busy()">
               <option value="compact">{{ qrCopy.compact }}</option>
               <option value="poster">{{ qrCopy.poster }}</option>
             </select>
@@ -1059,11 +1059,11 @@
             }
           </fieldset>
         }
-        <app-aq-qr-history [path]="campaignQrHistoryPath()" kind="batch" />
+        <app-aq-qr-history kind="batch" [path]="campaignQrHistoryPath()" />
       }
     </section>
     <section class="aq-management-section" aria-labelledby="aq-management-invitations">
-      <h2 id="aq-management-invitations" #invitationsHeading tabindex="-1">{{ copy.invitations }}</h2>
+      <h2 #invitationsHeading id="aq-management-invitations" tabindex="-1">{{ copy.invitations }}</h2>
       <form (submit)="saveInvitationPolicy($event)">
         <label><input type="checkbox" [checked]="invitesEnabled()" (change)="invitesEnabled.set($any($event.target).checked)"> 運営者が個別に承認する閲覧招待を許可</label>
         <label>承認・同意の期限（日） <input type="number" min="1" required [value]="decisionDays()" (input)="decisionDays.set($any($event.target).value)"></label>

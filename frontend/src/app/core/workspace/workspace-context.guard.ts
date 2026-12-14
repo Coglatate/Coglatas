@@ -1,6 +1,6 @@
 import { toObservable } from '@angular/core/rxjs-interop';
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, UrlTree } from '@angular/router';
+import { type CanActivateFn, Router, type UrlTree } from '@angular/router';
 import { filter, map, take } from 'rxjs/operators';
 
 import { WorkspacesFacade } from '../../features/workspaces/workspaces.facade';
@@ -32,7 +32,7 @@ export const workspaceContextGuard: CanActivateFn = (route) => {
   }
 
   // Router cancellation unsubscribes this stream. Validation itself has no
-  // scope-changing side effect, including when the dashboard is already ready.
+  // Scope-changing side effect, including when the dashboard is already ready.
   return toObservable(workspaces.dashboard).pipe(
     filter((dashboard) => dashboard.status !== 'loading'),
     take(1),

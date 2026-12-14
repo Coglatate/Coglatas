@@ -1,19 +1,19 @@
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { MessagingTextKey } from '../messaging.types';
+import type { MessagingTextKey } from '../messaging.types';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { AppConfirmDialogComponent } from '../../../shared/dialog/app-confirm-dialog/app-confirm-dialog.component';
 import { MessageGlobalSettingsService } from '../message-global-settings.service';
-import { MessageNotificationPreferenceDto, MessagingApi } from '../messaging.api';
+import { type MessageNotificationPreferenceDto, MessagingApi } from '../messaging.api';
 
 type GlobalSettingsStatus = 'loading' | 'ready' | 'saving' | 'error';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-message-settings-page',
-  standalone: true,
   imports: [RouterLink, AppConfirmDialogComponent],
+  standalone: true,
   template: `
     <section class="message-settings" data-testid="global-message-settings">
       <header class="message-settings__header">
@@ -53,9 +53,9 @@ type GlobalSettingsStatus = 'loading' | 'ready' | 'saving' | 'error';
               id="message-notifications-enabled"
               data-testid="global-message-notifications"
               type="checkbox"
+              aria-describedby="global-message-settings-scope message-notifications-help"
               [checked]="pendingMessageNotificationsEnabled()"
               [disabled]="status() === 'saving'"
-              aria-describedby="global-message-settings-scope message-notifications-help"
               (change)="onMessageNotificationChange($event)"
             />
           </label>
@@ -79,9 +79,9 @@ type GlobalSettingsStatus = 'loading' | 'ready' | 'saving' | 'error';
               id="show-unread-badges"
               data-testid="global-show-unread-badges"
               type="checkbox"
+              aria-describedby="global-message-settings-scope show-unread-badges-help"
               [checked]="pendingShowUnreadBadges()"
               [disabled]="status() === 'saving'"
-              aria-describedby="global-message-settings-scope show-unread-badges-help"
               (change)="onUnreadBadgeChange($event)"
             />
           </label>
@@ -128,7 +128,7 @@ type GlobalSettingsStatus = 'loading' | 'ready' | 'saving' | 'error';
       }
     </section>
   `,
-  styles: [`
+  styles: `
     :host { display: block; }
     .message-settings { max-width: 58rem; margin: 0 auto; padding: 1.5rem; color: var(--coglatas-color-text-primary); }
     .message-settings__header { display: flex; justify-content: space-between; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; }
@@ -152,7 +152,7 @@ type GlobalSettingsStatus = 'loading' | 'ready' | 'saving' | 'error';
     .message-settings__error-text { color: var(--coglatas-color-warning); }
     .message-settings :focus-visible { outline: 2px solid var(--coglatas-color-focus); outline-offset: 3px; }
     @media (max-width: 40rem) { .message-settings__header { flex-direction: column; } .message-settings__setting { align-items: flex-start; } }
-  `],
+  `
 })
 export class MessageSettingsPageComponent {
   readonly i18n = injectMessagingI18n();

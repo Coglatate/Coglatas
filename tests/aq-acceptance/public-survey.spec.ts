@@ -1,4 +1,4 @@
-import { expect, test, type Response } from '@playwright/test';
+import { type Response, expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const publicApi = '/api/v1/public/surveys/';
@@ -21,7 +21,7 @@ function matchesResponse(response: Response, method: string, path: string): bool
   return response.request().method() === method && new URL(response.url()).pathname === path;
 }
 
-type SurveySchemaIdentity = { readonly versionRef: string; readonly schemaDigest: string };
+interface SurveySchemaIdentity { readonly versionRef: string; readonly schemaDigest: string }
 
 async function readSchemaIdentity(response: Response): Promise<SurveySchemaIdentity> {
   expect(response.status()).toBe(200);
@@ -86,7 +86,7 @@ for (const expired of [false, true]) {
     const target = encodeURIComponent(requiredFixtureSetting('COGLATAS_AQ_SURVEY_CODE'));
     const label = requiredFixtureSetting('COGLATAS_AQ_GUEST_QUESTION_LABEL');
     const submissionPath = publicApi + target + '/submissions';
-    const attempts: Array<{ key: string | null; body: string | null; status: number }> = [];
+    const attempts: { key: string | null; body: string | null; status: number }[] = [];
     await page.route(submissionPath, async route => {
       const request = route.request();
       const server = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
@@ -111,7 +111,7 @@ for (const expired of [false, true]) {
     expect(attempts[0].key).toBeTruthy();
     await expect(page.getByText(alreadySentText, { exact: true })).toHaveCount(0);
 
-    if (expired) await page.clock.setFixedTime(new Date(start.getTime() + 24 * 60 * 60 * 1000));
+    if (expired) {await page.clock.setFixedTime(new Date(start.getTime() + 24 * 60 * 60 * 1000));}
     await page.getByRole('button', { name: retryText, exact: true }).click();
     if (expired) {
       await expect(page.getByRole('alert').filter({ hasText: expiredText })).toBeFocused();

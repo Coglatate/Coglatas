@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
 
-import {
+import type {
   NavigationItem,
   NavigationMoveDirection,
   NavigationMoveRequest
@@ -14,8 +14,8 @@ import { FeatureMenuIconComponent } from './feature-menu-icon.component';
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-feature-menu',
-  standalone: true,
   imports: [RouterLink, FeatureMenuIconComponent],
+  standalone: true,
   template: `
     <nav
       class="feature-menu"
@@ -61,7 +61,7 @@ import { FeatureMenuIconComponent } from './feature-menu-icon.component';
               (click)="itemSelected.emit()"
             >
               @defer (on immediate) {
-                <app-feature-menu-icon [destination]="item.id" aria-hidden="true" />
+                <app-feature-menu-icon aria-hidden="true" [destination]="item.id" />
               } @placeholder {
                 <span class="feature-menu__icon-slot" aria-hidden="true"></span>
               }
@@ -82,7 +82,7 @@ import { FeatureMenuIconComponent } from './feature-menu-icon.component';
                 (click)="itemSelected.emit()"
               >
                 @defer (on immediate) {
-                  <app-feature-menu-icon [destination]="item.id" aria-hidden="true" />
+                  <app-feature-menu-icon aria-hidden="true" [destination]="item.id" />
                 } @placeholder {
                   <span class="feature-menu__icon-slot" aria-hidden="true"></span>
                 }
@@ -105,7 +105,7 @@ import { FeatureMenuIconComponent } from './feature-menu-icon.component';
                 (click)="itemSelected.emit()"
               >
                 @defer (on immediate) {
-                  <app-feature-menu-icon [destination]="item.id" aria-hidden="true" />
+                  <app-feature-menu-icon aria-hidden="true" [destination]="item.id" />
                 } @placeholder {
                   <span class="feature-menu__icon-slot" aria-hidden="true"></span>
                 }
@@ -148,7 +148,7 @@ import { FeatureMenuIconComponent } from './feature-menu-icon.component';
                       (click)="itemSelected.emit()"
                     >
                       @defer (on immediate) {
-                        <app-feature-menu-icon [destination]="item.id" aria-hidden="true" />
+                        <app-feature-menu-icon aria-hidden="true" [destination]="item.id" />
                       } @placeholder {
                         <span class="feature-menu__icon-slot" aria-hidden="true"></span>
                       }
@@ -187,7 +187,7 @@ import { FeatureMenuIconComponent } from './feature-menu-icon.component';
       }
     </nav>
   `,
-  styleUrl: './feature-menu.component.scss',
+  styleUrl: './feature-menu.component.scss'
 })
 export class FeatureMenuComponent {
   readonly i18n = inject(I18nService);

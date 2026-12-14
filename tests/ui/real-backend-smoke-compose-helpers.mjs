@@ -93,18 +93,18 @@ export function normalizeExitCode(code) {
 
 /** Closed wording observations only; none of these values establishes a root cause. */
 export function composeFailureObservation(operation, result) {
-  if (!['CONFIG', 'UP'].includes(operation) || !result || typeof result !== 'object') return null;
+  if (!['CONFIG', 'UP'].includes(operation) || !result || typeof result !== 'object') {return null;}
   const exitCode = normalizeExitCode(result.exitCode);
-  if (exitCode === 0 || exitCode > 255) return null;
+  if (exitCode === 0 || exitCode > 255) {return null;}
   const limit = 2 * 1024 * 1024;
   const available = typeof result.output === 'string';
   const length = available ? Buffer.byteLength(result.output, 'utf8') : 0;
   const overflow = result.outputOverflow === true || length > limit;
   let outputState;
-  if (overflow) outputState = 'OVERFLOW';
-  else if (!available) outputState = 'UNAVAILABLE';
-  else if (length === 0) outputState = 'EMPTY';
-  else outputState = 'AVAILABLE';
+  if (overflow) {outputState = 'OVERFLOW';}
+  else if (!available) {outputState = 'UNAVAILABLE';}
+  else if (length === 0) {outputState = 'EMPTY';}
+  else {outputState = 'AVAILABLE';}
   let pattern = 'UNKNOWN';
   if (available && !overflow && result.outputOverflow === false && Number.isInteger(result.exitCode) && result.exitCode > 0) {
     const text = result.output.toLowerCase();
@@ -115,7 +115,7 @@ export function composeFailureObservation(operation, result) {
       ['RATE_LIMIT_TEXT', text.includes('toomanyrequests')],
       ['NO_SPACE_TEXT', text.includes('no space left on device')],
     ].filter(([, matched]) => matched);
-    if (matches.length === 1) pattern = matches[0][0];
+    if (matches.length === 1) {pattern = matches[0][0];}
   }
   return { operation, exitCode, outputState, capturedBytes: Math.min(length, limit), pattern };
 }

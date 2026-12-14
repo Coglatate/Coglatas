@@ -1,5 +1,5 @@
 import {
-  FileDisplayLocalizer,
+  type FileDisplayLocalizer,
   mapFileListItem,
   mapFileSharingPresentation,
   mapFileSharingResponse,

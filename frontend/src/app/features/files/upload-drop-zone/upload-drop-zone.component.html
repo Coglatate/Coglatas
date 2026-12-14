@@ -1,10 +1,10 @@
 <section
+  data-testid="upload-drop-zone"
   [class]="'upload-drop-zone upload-drop-zone--' + upload.state"
   [class.upload-drop-zone--disabled]="!canUpload"
   [attr.aria-label]="i18n.translate('files.upload.ariaLabel')"
   (drop)="onDrop($event)"
   (dragover)="onDragOver($event)"
-  data-testid="upload-drop-zone"
 >
   <div class="upload-drop-zone__copy">
     <p>{{ i18n.translate('files.actions.upload') }}</p>
@@ -17,9 +17,9 @@
       <span>{{ i18n.translate('files.upload.choose') }}</span>
       <input
         type="file"
+        data-testid="file-input"
         [attr.aria-label]="i18n.translate('files.upload.choose')"
         (change)="onFileInputChange($event)"
-        data-testid="file-input"
       />
     </label>
   } @else {
@@ -34,7 +34,7 @@
     }
     <span>{{ message(upload) }}</span>
     @if (upload.state === 'progress') {
-      <progress max="100" [value]="upload.progressPercent ?? 0" data-testid="upload-progress"></progress>
+      <progress max="100" data-testid="upload-progress" [value]="upload.progressPercent ?? 0"></progress>
     }
   </div>
 </section>

@@ -6,8 +6,8 @@ import { maximumAqDescriptionLength } from './aq-description';
 import { AqSurveyQuestion } from './aq-survey-question';
 import { AQ_PUBLIC_COPY } from './aq-public-copy';
 import { surveyPages, validSurveyAnswer } from './aq-survey-pages';
-import { aqBuiltInThemes, aqThemeFonts as fonts, aqThemeRadii as radii, aqThemeSpacing as spacing,
-  AqSurveyThemeStyle, type AqThemePalette } from './aq-survey-theme';
+import { AqSurveyThemeStyle, type AqThemePalette, aqBuiltInThemes, aqThemeFonts as fonts,
+  aqThemeRadii as radii, aqThemeSpacing as spacing } from './aq-survey-theme';
 
 type Viewport = 'desktop' | 'phone';
 type ColorRole = keyof AqThemePalette;
@@ -122,7 +122,7 @@ export class AqDesignPreview {
   }
 
   protected setPreset(value: string): void {
-    if (!Object.hasOwn(presets, value)) return;
+    if (!Object.hasOwn(presets, value)) {return;}
     this.preset.set(value as Preset);
     this.customColors.set({});
     this.font.set('coglatas');
@@ -131,7 +131,7 @@ export class AqDesignPreview {
   }
 
   protected setViewport(value: string): void {
-    if (value === 'desktop' || value === 'phone') this.viewport.set(value);
+    if (value === 'desktop' || value === 'phone') {this.viewport.set(value);}
   }
 
   protected sectionLabel(section: SurveySection): string {
@@ -173,14 +173,14 @@ export class AqDesignPreview {
   }
 
   protected setFont(value: string): void {
-    if (Object.hasOwn(fonts, value)) this.font.set(value as keyof typeof fonts);
+    if (Object.hasOwn(fonts, value)) {this.font.set(value as keyof typeof fonts);}
   }
 
   protected setRadius(value: string): void {
-    if (Object.hasOwn(radii, value)) this.radius.set(value as keyof typeof radii);
+    if (Object.hasOwn(radii, value)) {this.radius.set(value as keyof typeof radii);}
   }
 
   protected setGap(value: string): void {
-    if (Object.hasOwn(spacing, value)) this.gap.set(value as keyof typeof spacing);
+    if (Object.hasOwn(spacing, value)) {this.gap.set(value as keyof typeof spacing);}
   }
 }

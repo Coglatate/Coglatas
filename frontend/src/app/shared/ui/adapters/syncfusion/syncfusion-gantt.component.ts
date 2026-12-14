@@ -5,7 +5,7 @@ import {
   SelectionService
 } from '@syncfusion/ej2-angular-gantt';
 
-import {
+import type {
   CoglatasGanttContract,
   CoglatasGanttDateOnly,
   CoglatasGanttEditIntent,
@@ -91,15 +91,15 @@ export function formatGanttDateOnly(value: Date | null | undefined): CoglatasGan
 }
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'coglatas-syncfusion-gantt',
-  standalone: true,
   imports: [GanttModule],
-  providers: [EditService, SelectionService],
+  standalone: true,
   template: `
     <section
       class="coglatas-syncfusion-gantt"
-      [attr.aria-label]="contract.ariaLabel + ' timeline chart'"
-      data-testid="coglatas-syncfusion-gantt">
+      data-testid="coglatas-syncfusion-gantt"
+      [attr.aria-label]="contract.ariaLabel + ' timeline chart'">
       <p class="coglatas-syncfusion-gantt__notice">
         Timeline pointer editing is optional. The complete keyboard and form workflow follows the chart.
       </p>
@@ -140,7 +140,7 @@ export function formatGanttDateOnly(value: Date | null | undefined): CoglatasGan
     </section>
   `,
   styleUrl: './syncfusion-gantt.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  providers: [EditService, SelectionService]
 })
 export class SyncfusionGanttComponent {
   @Input({ required: true }) contract!: CoglatasGanttContract<object>;

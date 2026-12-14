@@ -12,7 +12,7 @@ import { parseAqDescription } from './aq-description';
           @case ('emphasis') { <em>{{ token.text }}</em> }
           @case ('strong') { <strong>{{ token.text }}</strong> }
           @case ('link') {
-            @if (interactiveLinks()) { <a [href]="token.href" rel="noreferrer">{{ token.text }}</a> }
+            @if (interactiveLinks()) { <a rel="noreferrer" [href]="token.href">{{ token.text }}</a> }
             @else { {{ token.text }} }
           }
           @default { {{ token.text }} }

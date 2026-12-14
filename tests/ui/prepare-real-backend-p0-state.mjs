@@ -42,7 +42,7 @@ export async function prepareRealBackendP0State({ baseURL, email, password }) {
 
     // The HTTP mutation commits before its outbox control frame is delivered.
     // Consume that actual revocation with a temporary authenticated observer,
-    // so it cannot cancel the following smoke journey's first command.
+    // So it cannot cancel the following smoke journey's first command.
     browser = await chromium.launch();
     const observerContext = await browser.newContext({
       baseURL,
@@ -106,7 +106,7 @@ export async function prepareRealBackendP0State({ baseURL, email, password }) {
     }
 
     // Keep setup output non-sensitive: never serialize credentials, CSRF tokens,
-    // cookies, Workspace IDs, or user IDs into CI logs.
+    // Cookies, Workspace IDs, or user IDs into CI logs.
     console.log('Real-backend P0 fixture prepared: revocation delivered, observer reauthorized, and My Tasks authorization scope verified.');
   } finally {
     await browser?.close();

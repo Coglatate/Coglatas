@@ -1,4 +1,4 @@
-import { DurableRealtimeEvent, REALTIME_EVENT_TYPES, RealtimeActor, RealtimeEventType } from './realtime.models';
+import { type DurableRealtimeEvent, REALTIME_EVENT_TYPES, type RealtimeActor, type RealtimeEventType } from './realtime.models';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';

@@ -1,4 +1,4 @@
-import { AccountMockScenario, AccountStatus, AccountStatusViewModel } from './account.types';
+import type { AccountMockScenario, AccountStatus, AccountStatusViewModel } from './account.types';
 
 export const ACCOUNT_STATUS_LABELS: Record<AccountStatus, string> = {
   active: '参加中',

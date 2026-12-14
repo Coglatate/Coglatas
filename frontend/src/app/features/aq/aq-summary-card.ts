@@ -23,7 +23,6 @@ export interface QuestionSummary {
 @Component({
   selector: 'app-aq-question-summary-card',
   imports: [DecimalPipe],
-  host: { '[attr.lang]': 'i18n.localeTag()' },
   template: `
     @let questionLabel = question().labels?.join(' / ') || copy.unavailableQuestionLabel;
     <h3>{{ questionLabel }}</h3>
@@ -186,6 +185,7 @@ export interface QuestionSummary {
     meter { display: block; inline-size: 100%; block-size: 1rem;
       accent-color: var(--coglatas-color-action-primary); }
   `,
+  host: { '[attr.lang]': 'i18n.localeTag()' }
 })
 export class AqQuestionSummaryCard {
   readonly question = input.required<QuestionSummary>();

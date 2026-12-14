@@ -1,5 +1,5 @@
 import { normalizeApiError } from '../../core/api/api-error.adapter';
-import { I18nService, TranslationKey } from '../../core/i18n/i18n.service';
+import type { I18nService, TranslationKey } from '../../core/i18n/i18n.service';
 import type { FileViewModel } from './files.types';
 
 /** Presentation metadata belongs to application copy, never to supplied file content. */

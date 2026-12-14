@@ -1,6 +1,6 @@
 import {
-  mapProjectActivationState,
   mapMyTaskDtoToRecord,
+  mapProjectActivationState,
   mapProjectDtoToRecord,
   mapProjectVisibility,
   mapTaskDtoToRecord,

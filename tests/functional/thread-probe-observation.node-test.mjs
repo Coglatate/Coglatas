@@ -592,7 +592,7 @@ await test('two denied reads completed before action registration cannot become 
   }
 
   const nativeWait = page.waitForRequest;
-  let rejectWait, rejectAction;
+  let rejectAction, rejectWait;
   const failedWait = new Promise((resolve, reject) => { rejectWait = reject; });
   page.waitForRequest = (predicate) => Promise.race([nativeWait(predicate), failedWait]);
   const nativeAction = new Promise((resolve, reject) => { rejectAction = reject; });

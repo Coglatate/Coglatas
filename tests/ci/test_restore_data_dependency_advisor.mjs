@@ -77,11 +77,11 @@ void test('malformed or suspicious metadata never emits success',()=>{
   const f=manifest(['public.a','public.a']);values.push(f);
   const g=manifest();g.counts.foreignKeys=-1;values.push(g);
   const h=manifest(['public.a','public.b'],[fk('same','public.a','public.b'),fk('same','public.a','public.b')]);values.push(h);
-  for(const value of values)assert.throws(()=>plan(value),/INVALID_SYNTHETIC_RESTORE_MANIFEST/);
+  for(const value of values){assert.throws(()=>plan(value),/INVALID_SYNTHETIC_RESTORE_MANIFEST/);}
 });
 
 
-import {mkdtempSync, writeFileSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -263,18 +263,18 @@ void test('replacement regular inode and growth before descriptor validation rej
   for (const mutation of [
     `fs.renameSync(input, input+'.original'); fs.copyFileSync(input+'.original', input);`,
     `const fd = originalOpen(input, 'a'); try { fs.writeSync(fd, ' '); } finally { originalClose(fd); }`
-  ]) cliFixture(({directory,input}) => {
+  ]) {cliFixture(({directory,input}) => {
     const result = runCli(input, directory, mutation);
     assertInvalidCli(result);
     assert.equal(result.stages.closes, 1); assert.equal(result.stages.reads, 0);
-  });
+  });}
 });
 
 void test('growth or shrink during a read cannot escape cap or publish an advisory', () => {
   for (const change of [
     `const writer = originalOpen(input, 'a'); try { fs.writeSync(writer, Buffer.alloc(${inputLimit}, 32)); } finally { originalClose(writer); }`,
     `const writer = originalOpen(input, 'r+'); try { fs.ftruncateSync(writer, 0); } finally { originalClose(writer); }`
-  ]) cliFixture(({directory,input}) => {
+  ]) {cliFixture(({directory,input}) => {
     const result = runCli(input, directory, `
       fs.readSync = (fd, buffer, offset, length, position) => {
         if (fd === active && stages.reads === 0) { ${change} }
@@ -288,7 +288,7 @@ void test('growth or shrink during a read cannot escape cap or publish an adviso
     assertInvalidCli(result);
     assert.equal(result.stages.closes, 1);
     assert.ok(result.stages.reads > 0 && result.stages.bytes <= inputLimit+1);
-  });
+  });}
 });
 
 void test('malformed JSON and read errors close descriptors and emit only the fixed error', () => {
@@ -327,6 +327,6 @@ void test('partial regular-file reads retain byte bounds and the complete adviso
 function compareCodeUnits(left, right) {
   const leftString = `${left}`;
   const rightString = `${right}`;
-  if (leftString === rightString) return 0;
+  if (leftString === rightString) {return 0;}
   return leftString < rightString ? -1 : 1;
 }

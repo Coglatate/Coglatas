@@ -1,4 +1,4 @@
-import { InviteRegistrationScenario, InviteRegistrationViewModel } from './invite-registration.types';
+import type { InviteRegistrationScenario, InviteRegistrationViewModel } from './invite-registration.types';
 
 export const INVITE_REGISTRATION_SAFE_EMAIL = 'mock-invitee@example.invalid';
 

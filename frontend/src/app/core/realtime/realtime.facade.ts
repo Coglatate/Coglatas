@@ -1,19 +1,19 @@
-import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
-import { firstValueFrom, Subject } from 'rxjs';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Subject, firstValueFrom } from 'rxjs';
 
 import { AuthSessionFacade } from '../auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../feature-flags/frontend-feature-flags.service';
 import { NotificationOpenContextService } from '../notifications/notification-open-context.service';
 import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
 import { validateDurableRealtimeEvent } from './realtime-event.validator';
-import {
+import type {
   DurableRealtimeEvent,
   RealtimeConnectionState,
   RealtimeDiagnostic,
   RealtimeSubscriptionRequest,
   RealtimeSubscriptionResult
 } from './realtime.models';
-import { COGLATAS_REALTIME_TRANSPORT, RealtimeTransportStatus } from './realtime-transport';
+import { COGLATAS_REALTIME_TRANSPORT, type RealtimeTransportStatus } from './realtime-transport';
 import { SignalrRealtimeTransport } from './signalr-realtime.transport';
 
 export interface RealtimeCatchUpContext {
@@ -68,8 +68,8 @@ export class RealtimeFacade {
   private readonly events = new Subject<DurableRealtimeEvent>();
   private readonly diagnosticsSubject = new Subject<RealtimeDiagnostic>();
   // Feature registrations are declarative intent. They survive a transient
-  // authorization loss so a later reconnect can ask the server again. The
-  // separate set represents only groups authorized on the current transport.
+  // Authorization loss so a later reconnect can ask the server again. The
+  // Separate set represents only groups authorized on the current transport.
   private readonly desiredSubscriptions = new Map<string, SubscriptionEntry>();
   private readonly authorizedSubscriptionKeys = new Set<string>();
   private readonly authorizationInFlight = new Map<string, Promise<RealtimeSubscriptionResult>>();
@@ -134,7 +134,7 @@ export class RealtimeFacade {
       }
 
       // A replacement actor cannot inherit the previous connection or its
-      // protected projections, even when both users share the same Tenant.
+      // Protected projections, even when both users share the same Tenant.
       if (this.userId && this.userId !== userId) {
         this.stopForSessionBoundary();
       }
@@ -142,8 +142,8 @@ export class RealtimeFacade {
 
       // AuthSession hydrates the authenticated user (and its canonical current
       // Workspace) before /api/tenants/current completes. That short-lived
-      // tenant-null state is not a logout, Tenant switch, or authorization
-      // invalidation, so it must not clear protected HTTP-owned state.
+      // Tenant-null state is not a logout, Tenant switch, or authorization
+      // Invalidation, so it must not clear protected HTTP-owned state.
       if (!tenant) {
         this.stopRealtimeTransportOnly();
         return;
@@ -160,8 +160,8 @@ export class RealtimeFacade {
       this.tenantId = tenant.tenantId;
 
       // The rollout flag controls only the SignalR transport. HTTP remains
-      // authoritative and its valid feature state is not a session, tenant,
-      // or authorization boundary.
+      // Authoritative and its valid feature state is not a session, tenant,
+      // Or authorization boundary.
       if (!enabled) {
         this.stopRealtimeTransportOnly();
         return;
@@ -225,8 +225,8 @@ export class RealtimeFacade {
   clearForTenantBoundary(): void {
     this.initialSynchronizationSettledState.set(false);
     // A new Tenant must never inherit Workspace/context/subscription state
-    // from the old Tenant. This is distinct from a temporary authorization
-    // invalidation, which preserves declarative subscription intent.
+    // From the old Tenant. This is distinct from a temporary authorization
+    // Invalidation, which preserves declarative subscription intent.
     this.invalidateSynchronization();
     this.clearTenantBoundaryState();
     this.intentionallyStopped = true;
@@ -243,12 +243,12 @@ export class RealtimeFacade {
    */
   clearForWorkspaceBoundary(): void {
     // A synchronization may already have queued a frame for the Workspace
-    // being left. The same Tenant transport remains live, but only frames
-    // accepted after this boundary may be replayed into the replacement scope.
+    // Being left. The same Tenant transport remains live, but only frames
+    // Accepted after this boundary may be replayed into the replacement scope.
     this.pendingEvents.length = 0;
     // Revoke resource intent before feature clearers run. Some clearers release
-    // their own registrations; removing the authoritative entries first keeps
-    // that cleanup from hiding an already-authorized group from this walk.
+    // Their own registrations; removing the authoritative entries first keeps
+    // That cleanup from hiding an already-authorized group from this walk.
     for (const [key, entry] of [...this.desiredSubscriptions.entries()]) {
       if (!isWorkspaceBoundSubscription(entry.request)) {
         continue;
@@ -257,7 +257,7 @@ export class RealtimeFacade {
       this.desiredSubscriptions.delete(key);
       for (const owner of entry.owners) {
         // Resource catch-up/ordering callbacks close over the old route
-        // context. Tenant/user callbacks use distinct owners and remain live.
+        // Context. Tenant/user callbacks use distinct owners and remain live.
         this.catchUps.delete(owner);
         this.staleGuards.delete(owner);
       }
@@ -269,8 +269,8 @@ export class RealtimeFacade {
     this.clearProtectedApplicationState('workspace');
 
     // Event ordering is projection-local. A new Workspace must not inherit a
-    // previous Workspace's bounded dedupe/version decisions, while the current
-    // user/Tenant authorization groups remain intact.
+    // Previous Workspace's bounded dedupe/version decisions, while the current
+    // User/Tenant authorization groups remain intact.
     this.dedup.clear();
     this.aggregateVersions.clear();
   }
@@ -280,8 +280,8 @@ export class RealtimeFacade {
     const recoveryEpoch = this.synchronizationEpoch;
     this.authorizationRevisionState.update((revision) => revision + 1);
     // Keep declarative subscription intents so a reconnect explicitly
-    // reauthorizes each one. Clearing only the map would make a lost group
-    // silently disappear without a current HTTP/catch-up decision.
+    // Reauthorizes each one. Clearing only the map would make a lost group
+    // Silently disappear without a current HTTP/catch-up decision.
     this.clearAuthorizationInvalidationState();
     this.state.set('Reconnecting');
     this.intentionallyStopped = true;
@@ -306,9 +306,9 @@ export class RealtimeFacade {
     }
     if (resumeStopped) {
       // The root auth/Tenant/flag effect is the authority for resuming an
-      // intentional lifecycle stop. Mark that resume before waiting for a
-      // superseded synchronization so its eventual completion can start the
-      // current epoch instead of leaving the transport permanently degraded.
+      // Intentional lifecycle stop. Mark that resume before waiting for a
+      // Superseded synchronization so its eventual completion can start the
+      // Current epoch instead of leaving the transport permanently degraded.
       this.intentionallyStopped = false;
     }
     if (this.intentionallyStopped || this.isSynchronized()) {
@@ -357,8 +357,8 @@ export class RealtimeFacade {
         return;
       }
       // Only frames observed after this epoch owns a started transport can be
-      // replayed. A replacement lifecycle can set startingEpoch while the
-      // previous connection is still draining its stop.
+      // Replayed. A replacement lifecycle can set startingEpoch while the
+      // Previous connection is still draining its stop.
       this.acceptingEventEpoch = epoch;
 
       const currentUserResult = await this.authorizeSubscription(
@@ -401,8 +401,8 @@ export class RealtimeFacade {
       }
     } finally {
       // A stale session/Tenant attempt cannot release a replacement's initial
-      // presentation gate. Later reconnects do not reset this lifecycle flag.
-      if (epoch === this.synchronizationEpoch) this.initialSynchronizationSettledState.set(true);
+      // Presentation gate. Later reconnects do not reset this lifecycle flag.
+      if (epoch === this.synchronizationEpoch) {this.initialSynchronizationSettledState.set(true);}
     }
   }
 
@@ -496,9 +496,9 @@ export class RealtimeFacade {
   ): Promise<RealtimeSubscriptionResult> {
     const key = subscriptionKey(request);
     // A resource registered while Connected can still be authorizing when a
-    // stop/reconnect starts the replacement epoch. Serialize the same logical
-    // group so a stale grant is fully removed before its fresh authorization
-    // can add the group again.
+    // Stop/reconnect starts the replacement epoch. Serialize the same logical
+    // Group so a stale grant is fully removed before its fresh authorization
+    // Can add the group again.
     while (true) {
       const pending = this.authorizationInFlight.get(key);
       if (!pending) {
@@ -534,8 +534,8 @@ export class RealtimeFacade {
     if (epoch !== undefined && !this.isSynchronizationCurrent(epoch)) {
       if (result.allowed) {
         // A late allowed result can add any server group, including the
-        // server-derived user/Tenant groups, after a stop or authorization
-        // boundary. Remove every stale grant before a fresh epoch starts.
+        // Server-derived user/Tenant groups, after a stop or authorization
+        // Boundary. Remove every stale grant before a fresh epoch starts.
         await this.removeStaleGrant(request);
       }
       return result;
@@ -547,8 +547,8 @@ export class RealtimeFacade {
     }
     if (result.allowed && isWorkspaceBoundSubscription(request) && !this.desiredSubscriptions.has(key)) {
       // The route/Workspace boundary may have removed this intent while the
-      // server authorization round-trip was in flight. Do not leave an
-      // orphaned resource group authorized after its owner was cleared.
+      // Server authorization round-trip was in flight. Do not leave an
+      // Orphaned resource group authorized after its owner was cleared.
       await this.unsubscribeSafely(request);
       this.authorizedSubscriptionKeys.delete(key);
       return result;
@@ -556,7 +556,7 @@ export class RealtimeFacade {
     if (!result.allowed) {
       this.diagnosticsSubject.next({ code: 'SubscriptionDenied' });
       // A denial revokes only the current transport group. The feature owner
-      // still exists and must be reauthorized on a later reconnect.
+      // Still exists and must be reauthorized on a later reconnect.
       this.authorizedSubscriptionKeys.delete(key);
     } else {
       this.authorizedSubscriptionKeys.add(key);
@@ -571,10 +571,10 @@ export class RealtimeFacade {
     }
 
     // User and Tenant resource IDs are deliberately server-derived, and the
-    // hub exposes no client-callable unsubscribe method for those groups. A
-    // transport stop is therefore the only trustworthy way to discard a late
-    // grant. If a newer lifecycle boundary already owns the stop/recovery,
-    // join it without invalidating that boundary's recovery epoch.
+    // Hub exposes no client-callable unsubscribe method for those groups. A
+    // Transport stop is therefore the only trustworthy way to discard a late
+    // Grant. If a newer lifecycle boundary already owns the stop/recovery,
+    // Join it without invalidating that boundary's recovery epoch.
     if (this.intentionallyStopped) {
       await this.stopTransport();
       return;
@@ -606,9 +606,9 @@ export class RealtimeFacade {
       await this.transport.unsubscribe(request);
     } catch {
       // A lifecycle stop or a newer synchronization already discarded (or is
-      // replacing) the failed operation's groups. A failure on the still-live
-      // transport is different: the server may have committed a subscribe or
-      // retained an unsubscribe target before the invocation response failed.
+      // Replacing) the failed operation's groups. A failure on the still-live
+      // Transport is different: the server may have committed a subscribe or
+      // Retained an unsubscribe target before the invocation response failed.
       // Reset that transport so no orphaned resource group can remain active.
       await this.recoverTransportAfterGroupOperationFailure(cleanupEpoch);
     }
@@ -665,15 +665,15 @@ export class RealtimeFacade {
     let ran = false;
     // Registration order is the feature-defined authoritative reconciliation order.
     // Every callback must observe a denied owner even when an unrelated HTTP
-    // reconciliation fails first, so one feature cannot prevent another from
-    // clearing protected state.
+    // Reconciliation fails first, so one feature cannot prevent another from
+    // Clearing protected state.
     for (const [owner, callback] of [...this.catchUps.entries()]) {
       if (epoch !== undefined && !this.isSynchronizationCurrent(epoch)) {
         return ran;
       }
       // A route can replace its catch-up while an earlier callback is awaited.
       // Never invoke the stale snapshot against the replacement route state;
-      // the stable loop will observe and run the current callback next.
+      // The stable loop will observe and run the current callback next.
       if (this.catchUps.get(owner) !== callback) {
         continue;
       }
@@ -702,7 +702,7 @@ export class RealtimeFacade {
   }
 
   private processEvent(value: unknown): void {
-    const tenantId = this.tenantId;
+    const {tenantId} = this;
     if (!tenantId || this.userId !== this.currentActorId()) {
       return;
     }
@@ -713,9 +713,9 @@ export class RealtimeFacade {
       return;
     }
     // Authorization invalidation is a fail-closed control frame, not a feature
-    // projection. It must remain actionable while a reconnect/catch-up is in
-    // progress; otherwise a queued revocation could be lost immediately before
-    // the facade publishes Connected under stale authority.
+    // Projection. It must remain actionable while a reconnect/catch-up is in
+    // Progress; otherwise a queued revocation could be lost immediately before
+    // The facade publishes Connected under stale authority.
     if (event.eventType === 'Security.AuthorizationStateChanged.v1') {
       this.clearForAuthorizationLoss();
       return;
@@ -727,8 +727,8 @@ export class RealtimeFacade {
           this.canConnect()) {
         if (this.pendingEvents.length >= MAX_PENDING_EVENTS) {
           // Losing any post-catch-up event can leave a mounted projection
-          // stale. Fail closed into a fresh authorization/HTTP reconciliation
-          // instead of silently dropping an unbounded queue.
+          // Stale. Fail closed into a fresh authorization/HTTP reconciliation
+          // Instead of silently dropping an unbounded queue.
           this.diagnosticsSubject.next({ code: 'ConnectionFailed' });
           this.clearForAuthorizationLoss();
           return;
@@ -736,8 +736,8 @@ export class RealtimeFacade {
         this.pendingEvents.push({ epoch: this.synchronizationEpoch, event });
       }
       // A reconnect/catch-up owns projection recovery. Frames received after
-      // the current transport starts are replayed after every catch-up; frames
-      // from a stopped/superseded connection are discarded.
+      // The current transport starts are replayed after every catch-up; frames
+      // From a stopped/superseded connection are discarded.
       return;
     }
     this.publishEvent(event);
@@ -836,7 +836,7 @@ export class RealtimeFacade {
       this.authorizedSubscriptionKeys.clear();
       this.state.set(this.httpIsLikelyAvailable() ? 'Degraded' : 'Offline');
       // Terminal transport loss is HTTP fallback, not a new session/Tenant
-      // attempt whose initial presentation must wait for reauthorization.
+      // Attempt whose initial presentation must wait for reauthorization.
       this.initialSynchronizationSettledState.set(true);
     }
   }
@@ -847,12 +847,12 @@ export class RealtimeFacade {
     for (const clear of [...this.protectedStateClearers.values()]) {
       try {
         // This can run from the root authorization effect. Feature clearers
-        // commonly read and replace their own signals, which must not become
-        // dependencies of that effect or re-enter a terminal clear boundary.
+        // Commonly read and replace their own signals, which must not become
+        // Dependencies of that effect or re-enter a terminal clear boundary.
         untracked(() => clear(reason));
       } catch {
         // A feature clear must not block the security boundary for another
-        // feature. Its next authoritative catch-up will recover its state.
+        // Feature. Its next authoritative catch-up will recover its state.
       }
     }
   }
@@ -910,9 +910,9 @@ export class RealtimeFacade {
     const currentTenant = this.authSession.currentTenant();
     return this.flags.realtimeSignalREnabled() &&
       this.authSession.isAuthenticated() &&
-      !!this.userId &&
+      Boolean(this.userId) &&
       this.currentActorId() === this.userId &&
-      !!this.tenantId &&
+      Boolean(this.tenantId) &&
       currentTenant?.isAvailable === true &&
       currentTenant.tenantId === this.tenantId;
   }

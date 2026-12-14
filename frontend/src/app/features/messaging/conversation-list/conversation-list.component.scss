@@ -191,7 +191,7 @@
   font-weight: 400;
 }
 
-@media (max-width: 420px) {
+@media (width <= 420px) {
   .conversation-list__row {
     grid-template-columns: minmax(0, 1fr);
   }

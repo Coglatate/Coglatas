@@ -1,4 +1,4 @@
-import { WorkspaceCardViewModel, WorkspaceDashboardViewModel } from './workspaces.types';
+import type { WorkspaceCardViewModel, WorkspaceDashboardViewModel } from './workspaces.types';
 
 const available = {
   unreadAnnouncements: true,

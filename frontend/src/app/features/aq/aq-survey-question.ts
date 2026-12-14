@@ -35,8 +35,8 @@ export class AqSurveyQuestion {
   protected selectChoice(option: string, selected: boolean): void {
     const current = this.answer();
     const options = new Set(Array.isArray(current) ? current : []);
-    if (selected) options.add(option);
-    else options.delete(option);
+    if (selected) {options.add(option);}
+    else {options.delete(option);}
     this.answerChanged.emit([...options]);
   }
 }

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, writeFile, unlink, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readPilotConfiguration, pilotOrigin, validateCheckpoint, validateRestartRecord, validateExerciseReceipt, validatePhaseReceipt, pilotMessageUtcTicks, isRedactedDenial, isGroupContractDenial, sanitizedReceipt, assertBoundOrigin, scopeReadPaths } from './student-council-pilot-helpers.mjs';
+import { assertBoundOrigin, isGroupContractDenial, isRedactedDenial, pilotMessageUtcTicks, pilotOrigin, readPilotConfiguration, sanitizedReceipt, scopeReadPaths, validateCheckpoint, validateExerciseReceipt, validatePhaseReceipt, validateRestartRecord } from './student-council-pilot-helpers.mjs';
 
 const scope = () => Object.fromEntries(['workspaceId', 'channelId', 'directId', 'directMessageId', 'rootMessageId', 'fileId'].map((key) => [key, randomUUID()]));
 function fixture() {
@@ -70,8 +70,8 @@ void test('full scope requires complete version 2 known-body Group controls and 
 });
 
 void test('requires every marker, exact commit, phase, synthetic distinct account and existing fixture ID', () => {
-  for (const key of Object.keys(environment())) assert.throws(() => readPilotConfiguration({ ...environment(), [key]: '' }, fixture()));
-  for (const overrides of [ { COGLATAS_STUDENT_PILOT_PHASE: 'skip' }, { COGLATAS_STUDENT_PILOT_COMMIT: 'main' }, { COGLATAS_STUDENT_PILOT_MEMBER_EMAIL: 'person@school.edu' }, { COGLATAS_STUDENT_PILOT_OPERATOR_EMAIL: 'member@example.test' } ]) assert.throws(() => readPilotConfiguration(environment(overrides), fixture()));
+  for (const key of Object.keys(environment())) {assert.throws(() => readPilotConfiguration({ ...environment(), [key]: '' }, fixture()));}
+  for (const overrides of [ { COGLATAS_STUDENT_PILOT_PHASE: 'skip' }, { COGLATAS_STUDENT_PILOT_COMMIT: 'main' }, { COGLATAS_STUDENT_PILOT_MEMBER_EMAIL: 'person@school.edu' }, { COGLATAS_STUDENT_PILOT_OPERATOR_EMAIL: 'member@example.test' } ]) {assert.throws(() => readPilotConfiguration(environment(overrides), fixture()));}
   for (const mutate of [ (f) => f.syntheticOnly = false, (f) => f.existingIdsVerified = false, (f) => f.allowed.channelId = 'random', (f) => f.deniedSameTenant.workspaceId = f.allowed.workspaceId, (f) => f.allowed.fileSha256 = '', (f) => f.allowed.fileSizeBytes = 1048577 ]) {
     const value = fixture(); mutate(value); assert.throws(() => readPilotConfiguration(environment(), value));
   }
@@ -80,7 +80,7 @@ void test('requires every marker, exact commit, phase, synthetic distinct accoun
 void test('Group cursor ordering retains sub-millisecond server precision without GUID or Date millisecond inference', () => {
   assert.ok(pilotMessageUtcTicks('2026-10-20T01:02:03.1234567Z') > pilotMessageUtcTicks('2026-10-20T01:02:03.123456Z'));
   assert.equal(pilotMessageUtcTicks('2026-10-20T01:02:03Z'), pilotMessageUtcTicks('2026-10-20T01:02:03.0000000+00:00'));
-  for (const invalid of [undefined, 'yesterday', '2026-02-30T01:02:03Z', '2026-10-20T01:02:03.12345678Z', '2026-10-20T01:02:03+09:00']) assert.throws(() => pilotMessageUtcTicks(invalid));
+  for (const invalid of [undefined, 'yesterday', '2026-02-30T01:02:03Z', '2026-10-20T01:02:03.12345678Z', '2026-10-20T01:02:03+09:00']) {assert.throws(() => pilotMessageUtcTicks(invalid));}
 });
 
 void test('rejects IP literals, local/reserved names and non-root public origins without exposing values', () => {
@@ -116,28 +116,28 @@ void test('requires known Direct bodies and includes the exact revocation Direct
 void test('checkpoint is bound to exact origin, fixture, commit and bounded exercise time', () => {
   const f = fixture(), config = readPilotConfiguration(environment(), f), cp = checkpoint(config);
   assert.equal(validateCheckpoint(cp, config), cp);
-  for (const overrides of [{ version: 1 }, { scope: 'full' }, { binding: 'bad' }, { commit: 'c'.repeat(40) }, { phase: 'verify-restart' }, { groupDm: 'GO' }, { rootMessageId: 'bad' }, { completedAtUtc: new Date(Date.now() - 86400001).toISOString() }, { completedAtUtc: 'yesterday' }]) assert.throws(() => validateCheckpoint({ ...cp, ...overrides }, config));
+  for (const overrides of [{ version: 1 }, { scope: 'full' }, { binding: 'bad' }, { commit: 'c'.repeat(40) }, { phase: 'verify-restart' }, { groupDm: 'GO' }, { rootMessageId: 'bad' }, { completedAtUtc: new Date(Date.now() - 86400001).toISOString() }, { completedAtUtc: 'yesterday' }]) {assert.throws(() => validateCheckpoint({ ...cp, ...overrides }, config));}
   assert.throws(() => validateCheckpoint(cp, readPilotConfiguration(environment({ COGLATAS_STUDENT_PILOT_URL: 'https://other.example.com' }), f)));
 });
 
 void test('restart must attest observed IDs, same run and a UTC start after exercise', () => {
   const config = readPilotConfiguration(environment(), fixture()), cp = checkpoint(config), record = restart(cp);
-  assert.equal(validateRestartRecord(record, cp), record); // docker restart retains the container ID
-  for (const overrides of [{ operatorAttested: false }, { checkpointRunId: randomUUID() }, { commit: 'd'.repeat(40) }, { afterContainerId: 'unknown' }, { afterStartedAtUtc: record.beforeStartedAtUtc }, { afterStartedAtUtc: new Date(Date.now() + 60000).toISOString() }]) assert.throws(() => validateRestartRecord({ ...record, ...overrides }, cp));
+  assert.equal(validateRestartRecord(record, cp), record); // Docker restart retains the container ID
+  for (const overrides of [{ operatorAttested: false }, { checkpointRunId: randomUUID() }, { commit: 'd'.repeat(40) }, { afterContainerId: 'unknown' }, { afterStartedAtUtc: record.beforeStartedAtUtc }, { afterStartedAtUtc: new Date(Date.now() + 60000).toISOString() }]) {assert.throws(() => validateRestartRecord({ ...record, ...overrides }, cp));}
 });
 
 void test('restart cannot consume a checkpoint from a failed exercise without its successful receipt', () => {
   const config = readPilotConfiguration(environment(), fixture()), cp = checkpoint(config);
   const receipt = sanitizedReceipt(config, 'exercise', undefined, cp.runId);
   assert.doesNotThrow(() => validateExerciseReceipt(receipt, cp));
-  for (const value of [undefined, {}, { ...receipt, phase: 'verify-restart' }, { ...receipt, qualification: 'PILOT_NO_GO' }, { ...receipt, completedAtUtc: new Date(Date.parse(cp.completedAtUtc) - 1000).toISOString() }]) assert.throws(() => validateExerciseReceipt(value, cp));
+  for (const value of [undefined, {}, { ...receipt, phase: 'verify-restart' }, { ...receipt, qualification: 'PILOT_NO_GO' }, { ...receipt, completedAtUtc: new Date(Date.parse(cp.completedAtUtc) - 1000).toISOString() }]) {assert.throws(() => validateExerciseReceipt(value, cp));}
 });
 
 void test('negative matrix rejects false passes, leaks and provider errors', () => {
   const id = randomUUID();
-  for (const status of [400, 403, 404]) assert.equal(isRedactedDenial({ status, text: '{"error":"Not found."}' }, [id]), true);
-  for (const status of [200, 201, 302, 401, 429, 500, 503]) assert.equal(isRedactedDenial({ status, text: '{}' }, [id]), false);
-  for (const text of [id, 'System.Exception', 'postgresql', 'StorageKey', 'Set-Cookie:', 'password=oops']) assert.equal(isRedactedDenial({ status: 400, text }, [id]), false);
+  for (const status of [400, 403, 404]) {assert.equal(isRedactedDenial({ status, text: '{"error":"Not found."}' }, [id]), true);}
+  for (const status of [200, 201, 302, 401, 429, 500, 503]) {assert.equal(isRedactedDenial({ status, text: '{}' }, [id]), false);}
+  for (const text of [id, 'System.Exception', 'postgresql', 'StorageKey', 'Set-Cookie:', 'password=oops']) {assert.equal(isRedactedDenial({ status: 400, text }, [id]), false);}
 });
 
 void test('Group negatives require the exact permission-specific current contract and reject leaked protected content', () => {

@@ -2,17 +2,17 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { LucideHardDrive } from '@lucide/angular';
 
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
-import { FileMessagePresentation, renderFileMessage } from '../files-presentation';
-import { FileQuotaViewModel } from '../files.types';
+import { type FileMessagePresentation, renderFileMessage } from '../files-presentation';
+import type { FileQuotaViewModel } from '../files.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-file-quota-state',
-  standalone: true,
   imports: [LucideHardDrive],
+  standalone: true,
   template: `
-    <section [class]="'quota quota--' + quota.state" [class.quota--unavailable]="quota.limitBytes <= 0" data-testid="file-quota-state">
-      <svg lucideHardDrive [size]="quota.limitBytes > 0 ? 24 : 16" aria-hidden="true"></svg>
+    <section data-testid="file-quota-state" [class]="'quota quota--' + quota.state" [class.quota--unavailable]="quota.limitBytes <= 0">
+      <svg lucideHardDrive aria-hidden="true" [size]="quota.limitBytes > 0 ? 24 : 16"></svg>
       <div class="quota__content">
         @if (quota.limitBytes > 0) {
           <p>{{ i18n.translate('files.quota.title') }}</p>
@@ -25,7 +25,7 @@ import { FileQuotaViewModel } from '../files.types';
       </div>
     </section>
   `,
-  styleUrl: './file-quota-state.component.scss',
+  styleUrl: './file-quota-state.component.scss'
 })
 export class FileQuotaStateComponent {
   readonly i18n = injectFilesI18n();

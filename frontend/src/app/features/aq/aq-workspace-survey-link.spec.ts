@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AqApi } from './aq-api';
@@ -28,8 +28,8 @@ describe('Workspace survey navigation', () => {
     const read = vi.fn().mockReturnValue(of({ canOpenCatalogue: access }));
     const { link } = render(read);
     expect(read).toHaveBeenCalledExactlyOnceWith('forms/workspace-access', { workspaceId: 'workspace' });
-    if (access) expect(link().getAttribute('href')).toBe('/workspaces/workspace/survey-forms');
-    else expect(link()).toBeNull();
+    if (access) {expect(link().getAttribute('href')).toBe('/workspaces/workspace/survey-forms');}
+    else {expect(link()).toBeNull();}
   });
 
   it('keeps the link hidden on errors and malformed access responses', () => {

@@ -6,15 +6,15 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { logicalTriggerCatalog, TRIGGER_CATALOG_SQL } from '../../scripts/ci/synthetic-trigger-catalog.mjs';
+import { TRIGGER_CATALOG_SQL, logicalTriggerCatalog } from '../../scripts/ci/synthetic-trigger-catalog.mjs';
 import { assertSameSnapshot, assertTruncatedArchiveFailure, corruptCopy } from '../../scripts/ci/run-synthetic-logical-recovery.mjs';
 import { installRestoreList, planRestoreList } from '../../scripts/ci/synthetic-restore-list.mjs';
 
-if (process.env.COGLATAS_RI_NATIVE_TEST !== '1') throw new Error('Explicit isolated native RI test opt-in is required.');
+if (process.env.COGLATAS_RI_NATIVE_TEST !== '1') {throw new Error('Explicit isolated native RI test opt-in is required.');}
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const dockerPath = process.env.COGLATAS_RI_DOCKER ?? '/usr/bin/docker';
 if (!isAbsolute(dockerPath) || !existsSync(dockerPath) || !lstatSync(dockerPath).isFile() ||
-    realpathSync(dockerPath) !== resolve(dockerPath)) throw new Error('A regular absolute Docker executable is required.');
+    realpathSync(dockerPath) !== resolve(dockerPath)) {throw new Error('A regular absolute Docker executable is required.');}
 const endpoint = process.platform === 'win32' ? 'npipe:////./pipe/dockerDesktopLinuxEngine' : 'unix:///var/run/docker.sock';
 const image = 'postgres@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873';
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -79,7 +79,7 @@ await test('native PostgreSQL 18.6 logical RI identities preserve exact schema a
     });
     if (result.error || result.signal || !Number.isInteger(result.status) || (!allowed && result.status !== 0)) {
       if (!existsSync(join(directory, 'first-command.stderr')))
-        save('first-command.stderr', result.stderr ?? Buffer.alloc(0));
+        {save('first-command.stderr', result.stderr ?? Buffer.alloc(0));}
       throw new Error('Owned native PostgreSQL command failed.');
     }
     return result;
@@ -113,7 +113,7 @@ await test('native PostgreSQL 18.6 logical RI identities preserve exact schema a
         throw new Error('Isolated native RI control failed: ' + id);
       }
     });
-    if (originalFailure) throw originalFailure;
+    if (originalFailure) {throw originalFailure;}
   };
   const changed = async (id, sql, verify) => control(id, () => {
     psql('ri_target', 'BEGIN;\n' + sql + '\nCOMMIT;');
@@ -130,7 +130,7 @@ await test('native PostgreSQL 18.6 logical RI identities preserve exact schema a
     assert.notDeepEqual(actual, expected.logical.triggers);
     assert.throws(() => assertSameSnapshot(expected.logical, { ...expected.logical, triggers: actual }),
       { code: 'STRICT_SNAPSHOT' });
-    if (extra) extra(actual, rows);
+    if (extra) {extra(actual, rows);}
   });
   try {
     assert.equal(docker(['ps', '-aq', '--filter', 'name=^/' + name + '$']).stdout.toString().trim(), '');
@@ -141,7 +141,7 @@ await test('native PostgreSQL 18.6 logical RI identities preserve exact schema a
     created = true;
     let ready = false;
     for (let attempt = 0; attempt < 60; attempt++) {
-      // pg_isready can accept the image's temporary initialization server.
+      // Pg_isready can accept the image's temporary initialization server.
       const finalServer = docker(['exec', name, '/bin/cat', '/proc/1/comm'], undefined, true).stdout.toString().trim() === 'postgres';
       if (finalServer && docker(['exec', name, 'pg_isready', '-U', 'postgres'], undefined, true).status === 0) {
         ready = true; receipt.readyPhase = 'FINAL_POSTGRES_PID1'; break;
@@ -286,5 +286,5 @@ ALTER TABLE public.children ADD CONSTRAINT aa_parent_fk FOREIGN KEY(parent_id) R
     }
     save('receipt.json', JSON.stringify(receipt, null, 2) + '\n');
   }
-  if (originalFailure) throw new Error('Isolated native RI verification failed; original private evidence retained.');
+  if (originalFailure) {throw new Error('Isolated native RI verification failed; original private evidence retained.');}
 });

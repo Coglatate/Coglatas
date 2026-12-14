@@ -1,20 +1,20 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { I18nService, TranslationKey } from '../../core/i18n/i18n.service';
+import { I18nService, type TranslationKey } from '../../core/i18n/i18n.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AppShellFacade } from '../../layout/app-shell/app-shell.facade';
 import { FeatureMenuIconComponent } from '../../layout/feature-menu/feature-menu-icon.component';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
-import { WorkspaceCardViewModel, WorkspaceDashboardViewModel } from '../workspaces/workspaces.types';
+import type { WorkspaceCardViewModel, WorkspaceDashboardViewModel } from '../workspaces/workspaces.types';
 
 @Component({
-  selector: 'app-home-page',
-  standalone: true,
-  imports: [RouterLink, FeatureMenuIconComponent],
-  templateUrl: './home-page.component.html',
-  styleUrl: './home-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-home-page',
+  imports: [RouterLink, FeatureMenuIconComponent],
+  standalone: true,
+  templateUrl: './home-page.component.html',
+  styleUrl: './home-page.component.scss'
 })
 export class HomePageComponent {
   readonly i18n = inject(I18nService);

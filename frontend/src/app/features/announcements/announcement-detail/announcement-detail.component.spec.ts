@@ -1,7 +1,7 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { DEFAULT_ANNOUNCEMENTS } from '../announcements.mock';
-import { AnnouncementViewModel } from '../announcements.types';
+import type { AnnouncementViewModel } from '../announcements.types';
 import { AnnouncementDetailComponent } from './announcement-detail.component';
 
 const renderDetail = async (

@@ -15,12 +15,12 @@ let cleaningUp = false;
 for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
   process.on(signal, () => {
     interrupted = code;
-    if (!cleaningUp) activeChild?.kill(signal);
+    if (!cleaningUp) {activeChild?.kill(signal);}
   });
 }
 
 async function command(executable, args, capture = false, allowInterrupted = false) {
-  if (interrupted && !allowInterrupted) throw new Error('WebKit execution interrupted.');
+  if (interrupted && !allowInterrupted) {throw new Error('WebKit execution interrupted.');}
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
     activeChild = child;
@@ -32,7 +32,7 @@ async function command(executable, args, capture = false, allowInterrupted = fal
     }
     child.on('error', reject);
     child.on('close', (code) => {
-      if (activeChild === child) activeChild = undefined;
+      if (activeChild === child) {activeChild = undefined;}
       resolve({ code: code ?? 1, stdout, stderr });
     });
   });
@@ -40,7 +40,7 @@ async function command(executable, args, capture = false, allowInterrupted = fal
 
 async function required(executable, args, capture = false, allowInterrupted = false) {
   const result = await command(executable, args, capture, allowInterrupted);
-  if (result.code !== 0) throw new Error(`${executable} ${args[0]} failed (exit ${result.code}).`);
+  if (result.code !== 0) {throw new Error(`${executable} ${args[0]} failed (exit ${result.code}).`);}
   return result.stdout.trim();
 }
 
@@ -59,7 +59,7 @@ async function cleanup() {
   const ids = await required('docker', ['ps', '--all', '--no-trunc', '--filter',
     `label=coglatas.compat-webkit-owner=${owner}`, '--filter', `name=^/${container}$`, '--format', '{{.ID}}'], true, true);
   for (const id of ids.split(/\s+/u).filter(Boolean)) {
-    if (!/^[a-f0-9]{64}$/u.test(id)) throw new Error('Unexpected owned-container ID.');
+    if (!/^[a-f0-9]{64}$/u.test(id)) {throw new Error('Unexpected owned-container ID.');}
     await required('docker', ['rm', '--force', id], false, true);
   }
 }
@@ -74,10 +74,10 @@ try {
     await verifyImage();
   } else {
     const expected = process.env.GITHUB_SHA;
-    if (!/^[a-f0-9]{40}$/u.test(expected ?? '')) throw new Error('GITHUB_SHA is required.');
+    if (!/^[a-f0-9]{40}$/u.test(expected ?? '')) {throw new Error('GITHUB_SHA is required.');}
     const actual = await required('git', ['rev-parse', 'HEAD'], true);
     const stamp = (await readFile('artifacts/ci/frontend-build-sha', 'utf8')).trim();
-    if (actual !== expected || stamp !== expected) throw new Error('Checkout/frontend producer SHA mismatch.');
+    if (actual !== expected || stamp !== expected) {throw new Error('Checkout/frontend producer SHA mismatch.');}
     await verifyImage();
     // Windows local diagnostics have no Unix UID; authoritative CI uses its real UID/GID.
     const uid = process.getuid?.() ?? 1000;
@@ -91,7 +91,7 @@ try {
       'node scripts/ci/verify-webkit-pinned-runtime.mjs && npm run test:ui:compat-critical -- --profile browser-engine -- --project=webkit-desktop'];
     await required('docker', args, true);
     const result = await command('docker', ['start', '--attach', container]);
-    if (result.code !== 0) process.exitCode = result.code;
+    if (result.code !== 0) {process.exitCode = result.code;}
     // Verify the container's exit, independently of the attached Docker client.
     if (!interrupted) {
       const state = JSON.parse(await required('docker', ['inspect', '--format', '{{json .State}}', container], true));
@@ -111,5 +111,5 @@ try {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = interrupted || 1;
   }
-  if (interrupted) process.exitCode = interrupted;
+  if (interrupted) {process.exitCode = interrupted;}
 }

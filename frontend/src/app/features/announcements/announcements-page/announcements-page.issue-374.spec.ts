@@ -1,9 +1,9 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { COGLATAS_ANNOUNCEMENTS_PAGE_MOCK } from '../announcements.facade';
 import { ANNOUNCEMENT_PAGE_SCENARIOS } from '../announcements.mock';
-import { AnnouncementsPageViewModel } from '../announcements.types';
+import type { AnnouncementsPageViewModel } from '../announcements.types';
 import { AnnouncementsPageComponent } from './announcements-page.component';
 
 const renderAnnouncementsPage = async (

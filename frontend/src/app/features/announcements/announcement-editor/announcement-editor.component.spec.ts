@@ -1,6 +1,6 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { AnnouncementEditorDraft, AnnouncementEditorSubmission } from '../announcements.types';
+import type { AnnouncementEditorDraft, AnnouncementEditorSubmission } from '../announcements.types';
 import { AnnouncementEditorComponent } from './announcement-editor.component';
 
 const workspaceAudience = {
@@ -245,7 +245,7 @@ describe('AnnouncementEditorComponent', () => {
       expect(button?.hasAttribute('aria-label')).toBe(false);
       expect(button?.getAttribute('aria-description')).toBe(`Step ${index + 1} of 4`);
       // Angular may elide inter-element whitespace in the DOM. The two
-      // visible spans still contribute separate tokens to the accessible name.
+      // Visible spans still contribute separate tokens to the accessible name.
       const parts = Array.from(button?.querySelectorAll('span') ?? [], (span) =>
         span.textContent?.trim()
       );

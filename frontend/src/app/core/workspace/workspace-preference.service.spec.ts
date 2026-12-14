@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import {
   COGLATAS_WORKSPACE_PREFERENCE_STORAGE,
   WorkspacePreferenceService,
-  WorkspacePreferenceStorage,
+  type WorkspacePreferenceStorage,
 } from './workspace-preference.service';
 
 class MemoryStorage implements WorkspacePreferenceStorage {

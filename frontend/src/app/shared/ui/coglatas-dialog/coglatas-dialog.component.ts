@@ -5,31 +5,31 @@ import {
   EventEmitter,
   HostListener,
   Input,
-  OnChanges,
+  type OnChanges,
   Output,
-  SimpleChanges,
+  type SimpleChanges,
   inject
 } from '@angular/core';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 
 @Component({
-  selector: 'app-coglatas-dialog',
-  standalone: true,
-  imports: [A11yModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-coglatas-dialog',
+  imports: [A11yModule],
+  standalone: true,
   template: `
     @if (open) {
       <div class="coglatas-dialog__backdrop" (mousedown)="handleBackdrop($event)">
         <section
           class="coglatas-dialog"
-          [class.coglatas-dialog--wide]="size === 'wide'"
           role="dialog"
           aria-modal="true"
+          tabindex="-1"
+          [class.coglatas-dialog--wide]="size === 'wide'"
           [attr.aria-labelledby]="titleId"
           [attr.aria-describedby]="description ? descriptionId : null"
           [attr.aria-busy]="busy"
-          tabindex="-1"
           [cdkTrapFocus]="open"
           [cdkTrapFocusAutoCapture]="open"
           (mousedown)="$event.stopPropagation()"
@@ -44,16 +44,16 @@ import { I18nService } from '../../../core/i18n/i18n.service';
             <button type="button" class="coglatas-dialog__close" [disabled]="busy" [attr.aria-label]="i18n.translate('common.close')" (click)="requestCancel()">×</button>
           </header>
 
-          <div class="coglatas-dialog__content" role="region" [attr.aria-labelledby]="titleId" tabindex="0">
+          <div class="coglatas-dialog__content" role="region" tabindex="0" [attr.aria-labelledby]="titleId">
             <ng-content />
           </div>
 
           <footer class="coglatas-dialog__actions">
             <button type="button" [disabled]="busy" (click)="requestCancel()">{{ cancelLabel || i18n.translate('common.cancel') }}</button>
             <button
+              class="coglatas-dialog__confirm"
               [attr.type]="confirmForm ? 'submit' : 'button'"
               [attr.form]="confirmForm"
-              class="coglatas-dialog__confirm"
               [class.coglatas-dialog__confirm--destructive]="destructive"
               [disabled]="busy || confirmDisabled"
               (click)="requestConfirm()"
@@ -65,7 +65,7 @@ import { I18nService } from '../../../core/i18n/i18n.service';
       </div>
     }
   `,
-  styles: [`
+  styles: `
     :host { display: contents; }
     .coglatas-dialog__backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: var(--coglatas-color-overlay, rgb(0 0 0 / 58%)); }
     .coglatas-dialog { display: flex; flex-direction: column; width: min(42rem, 100%); max-height: min(48rem, calc(100dvh - 2rem)); overflow: hidden; border: 1px solid var(--coglatas-color-border-default, #48505e); border-radius: var(--coglatas-radius-lg, 0.75rem); background: var(--coglatas-color-bg-elevated, #171b22); color: var(--coglatas-color-text-primary, #f4f7fb); box-shadow: var(--coglatas-shadow-floating, 0 1.5rem 4rem rgb(0 0 0 / 45%)); }
@@ -83,7 +83,7 @@ import { I18nService } from '../../../core/i18n/i18n.service';
     .coglatas-dialog__close { min-width: 2.75rem; padding: 0.25rem; font-size: 1.35rem; }
     .coglatas-dialog__confirm { border-color: var(--coglatas-color-action-primary-fill); background: var(--coglatas-color-action-primary-fill); color: var(--coglatas-color-action-primary-text); }
     .coglatas-dialog__confirm--destructive { border-color: var(--coglatas-color-danger, #e26565); background: var(--coglatas-color-danger-subtle); color: var(--coglatas-color-danger); }
-  `]
+  `
 })
 export class CoglatasDialogComponent implements OnChanges {
   private static nextInstanceId = 0;
@@ -119,7 +119,7 @@ export class CoglatasDialogComponent implements OnChanges {
 
     if (openChange.currentValue) {
       this.focusTransition += 1;
-      const activeElement = document.activeElement;
+      const {activeElement} = document;
       this.invocationFocus = activeElement instanceof HTMLElement ? activeElement : null;
       return;
     }

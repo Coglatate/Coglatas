@@ -366,7 +366,7 @@ await test('source and target cannot alias a database, upload or key volume', ()
 });
 
 await test('Outbox drain is a bounded readiness observation and never changes its rows', async () => {
-  const samples = ['2', '1', '0']; let reads = 0, pauses = 0;
+  const samples = ['2', '1', '0']; let pauses = 0, reads = 0;
   await awaitOutboxIdle(() => { reads++; return samples.shift(); }, async () => { pauses++; });
   assert.equal(reads, 3); assert.equal(pauses, 2);
   reads = 0;
@@ -604,7 +604,7 @@ for (const failedArchive of [0, 1]) await test(`actual ${failedArchive ? 'key' :
   const archives = [Buffer.from('Original synthetic uploads'), Buffer.from('Original synthetic keys')];
   const originals = archives.map(bytes => Buffer.from(bytes)), calls = [], stages = [];
   const failure = Object.assign(new Error('PRIVATE_EXTRACTION_FAILURE_CANARY'), { code: 'COMMAND_FAILED' });
-  let stage = 'restore-postgres', caught;
+  let caught, stage = 'restore-postgres';
   try {
     restoreCheckpointArchives((args, options) => {
       calls.push({ args, input: options.input });

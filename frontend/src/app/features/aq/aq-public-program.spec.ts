@@ -2,14 +2,14 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { AqApi, Program, ProgramFilters } from './aq-api';
+import { AqApi, type Program, type ProgramFilters } from './aq-api';
 import { AqPublicProgram } from './aq-public-program';
 
 describe('AqPublicProgram', () => {
   it('submits published filter fields and preserves them during cursor navigation', () => {
     let failReplacement = false;
     const program = vi.fn((_code: string, cursor?: string, filters?: ProgramFilters) => {
-      if (failReplacement) return throwError(() => new Error('Synthetic network failure'));
+      if (failReplacement) {return throwError(() => new Error('Synthetic network failure'));}
       return of<Program>({
         filters: ['search', 'venue'],
         presentations: [{ surveyEntryRef: cursor ? 'second' : 'first', title: filters?.search ?? 'Published title' }],

@@ -277,21 +277,21 @@
             <h3 id="finding-trace-title">Trace</h3>
             <div class="finding-detail__trace-actions">
               <a
+                data-testid="audit-finding-claim-link"
                 [routerLink]="['/admin/audit/claims-evidence']"
                 [queryParams]="{
                   artifactVersion: page.artifactVersionId,
                   claim: finding.claimId,
                   evidence: finding.relatedEvidenceId
                 }"
-                data-testid="audit-finding-claim-link"
               >
                 Open related Claim / Evidence
               </a>
               @if (finding.relatedEventId) {
                 <a
                   routerLink="/admin/audit"
-                  [queryParams]="{ event: finding.relatedEventId }"
                   data-testid="audit-finding-event-link"
+                  [queryParams]="{ event: finding.relatedEventId }"
                 >
                   Open related Event
                 </a>

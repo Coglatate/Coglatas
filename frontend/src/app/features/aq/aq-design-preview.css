@@ -3,6 +3,7 @@ button, select, input { font: inherit; min-block-size: var(--coglatas-touch-targ
 button { padding-inline: 1rem; }
 .preview-controls { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-4); margin-block: 1rem; }
 .preview-controls label { display: grid; gap: var(--coglatas-space-1); }
+
 .preview-surface {
   display: grid;
   gap: var(--aq-theme-spacing);

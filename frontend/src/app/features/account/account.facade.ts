@@ -1,8 +1,8 @@
 import { HttpClient } from '@angular/common/http';
-import { inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { catchError, map, Observable, of } from 'rxjs';
+import { Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { type Observable, catchError, map, of } from 'rxjs';
 
-import {
+import type {
   AccountMockScenario,
   AccountPageViewModel,
   AccountSessionViewModel,

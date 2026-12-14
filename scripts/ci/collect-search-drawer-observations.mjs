@@ -23,7 +23,7 @@ export function collectSearchDrawerObservations(root, expectedSha) {
       const current = fstatSync(descriptor);
       if (!current.isFile() || current.ino !== before.ino || current.dev !== before.dev || current.size > limit) { invalid(); }
       const bytes = Buffer.alloc(limit + 1);
-      let length = 0, count;
+      let count, length = 0;
       while (length < bytes.length && (count = readSync(descriptor, bytes, length, bytes.length - length, null)) !== 0) {
         length += count;
       }
@@ -69,6 +69,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 function compareCodeUnits(left, right) {
   const leftString = `${left}`;
   const rightString = `${right}`;
-  if (leftString === rightString) return 0;
+  if (leftString === rightString) {return 0;}
   return leftString < rightString ? -1 : 1;
 }

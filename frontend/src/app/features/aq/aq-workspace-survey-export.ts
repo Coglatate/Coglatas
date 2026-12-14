@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, map, switchMap, tap, throwIfEmpty } from 'rxjs';
+import { type Observable, map, switchMap, tap, throwIfEmpty } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { createCryptographicUuid } from '../../core/security/client-id';
@@ -62,7 +62,7 @@ export class AqWorkspaceSurveyExport {
   private grantKey?: string;
 
   protected request(): void {
-    if (this.busy() || (this.status() && !this.terminal())) return;
+    if (this.busy() || (this.status() && !this.terminal())) {return;}
     this.grantKey = undefined;
     this.creationKey ??= createCryptographicUuid();
     const key = this.creationKey;
@@ -70,7 +70,7 @@ export class AqWorkspaceSurveyExport {
       'POST', this.path() + '?versionId=' + aqSegment(this.versionId()),
       { mode: 'aggregate', columns: ['questionLabel', 'responseCount', 'choiceLabel', 'choiceCount'] }, key,
     ), receipt => {
-      if (receipt?.execution !== 'durable' || receipt.state !== 'queued' || !uuid.test(receipt.exportRequestId)) return false;
+      if (receipt?.execution !== 'durable' || receipt.state !== 'queued' || !uuid.test(receipt.exportRequestId)) {return false;}
       this.status.set(receipt);
       this.creationKey = undefined;
       return true;
@@ -79,37 +79,37 @@ export class AqWorkspaceSurveyExport {
 
   protected check(): void {
     const status = this.status();
-    if (!status) return;
+    if (!status) {return;}
     this.run(this.api.read<ExportStatus>(this.exportPath(status.exportRequestId)), result => this.acceptStatus(status, result));
   }
 
   protected generate(): void {
     const status = this.status();
-    if (!status || (status.state !== 'queued' && status.state !== 'building')) return;
+    if (!status || (status.state !== 'queued' && status.state !== 'building')) {return;}
     this.run(this.api.command<ExportStatus>('POST', this.exportPath(status.exportRequestId) + '/retry', {}),
       result => this.acceptStatus(status, result));
   }
 
   protected download(): void {
     const status = this.status();
-    if (status?.state !== 'ready' || this.busy()) return;
+    if (status?.state !== 'ready' || this.busy()) {return;}
     const path = this.exportPath(status.exportRequestId) + '/download-grants';
     this.grantKey ??= createCryptographicUuid();
     const key = this.grantKey;
     this.run(this.api.command<{ grantId: string; expiresAt: string }>('POST', path, {}, key).pipe(
       switchMap(grant => {
         const expires = Date.parse(grant?.expiresAt);
-        if (Number.isFinite(expires) && expires <= Date.now()) this.grantKey = undefined;
+        if (Number.isFinite(expires) && expires <= Date.now()) {this.grantKey = undefined;}
         if (!uuid.test(grant?.grantId) || !Number.isFinite(expires) || expires <= Date.now())
-          throw new Error('Invalid CSV download grant');
+          {throw new Error('Invalid CSV download grant');}
         return this.api.download(path + '/' + aqSegment(grant.grantId) + '/content');
       }),
       tap({ error: error => {
         const { httpStatus } = normalizeApiError(error);
-        if (httpStatus === 404 || httpStatus === 410) this.grantKey = undefined;
+        if (httpStatus === 404 || httpStatus === 410) {this.grantKey = undefined;}
       } }),
     ), blob => {
-      if (!(blob instanceof Blob) || !blob.size || !blob.type.startsWith('text/csv')) return false;
+      if (!(blob instanceof Blob) || !blob.size || !blob.type.startsWith('text/csv')) {return false;}
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -125,13 +125,13 @@ export class AqWorkspaceSurveyExport {
 
   private acceptStatus(current: ExportStatus, result: ExportStatus): boolean {
     if (result?.exportRequestId !== current.exportRequestId || !states.has(result.state) ||
-        (result.attemptCount !== undefined && (!Number.isSafeInteger(result.attemptCount) || result.attemptCount < 0))) return false;
+        (result.attemptCount !== undefined && (!Number.isSafeInteger(result.attemptCount) || result.attemptCount < 0))) {return false;}
     this.status.set(result);
     return true;
   }
 
   private run<T>(operation: Observable<T>, accept: (value: T) => boolean): void {
-    if (this.busy()) return;
+    if (this.busy()) {return;}
     this.busy.set(true);
     this.failed.set(false);
     operation.pipe(throwIfEmpty(), map(accept), takeUntilDestroyed(this.destroy)).subscribe({

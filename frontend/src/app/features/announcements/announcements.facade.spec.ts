@@ -5,10 +5,10 @@ import { Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { AnnouncementsFacade } from './announcements.facade';
 
 describe('AnnouncementsFacade', () => {
@@ -852,7 +852,7 @@ describe('AnnouncementsFacade', () => {
     vi.useFakeTimers();
     try {
       // The durable event queues a refresh while no editor is active. A user
-      // can legitimately open the editor before that short debounce fires.
+      // Can legitimately open the editor before that short debounce fires.
       realtimeEvents.next({
         eventId: 'announcement-changed-1',
         eventType: 'Announcements.AnnouncementChanged.v1',

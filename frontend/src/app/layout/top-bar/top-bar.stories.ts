@@ -1,6 +1,6 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
+import { type Meta, type StoryObj, applicationConfig } from '@storybook/angular';
 
 import type { WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
 import { TopBarComponent } from './top-bar.component';

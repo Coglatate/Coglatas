@@ -74,7 +74,7 @@ void test('pinned native Playwright records pass and runtime skip without leakin
     test('private-title-runtime-skip',async()=>{test.skip(true,'private-skip-reason')});`);
   try {
     const result = await execute(control, (phase, env) => {
-      if (phase !== 'discovery') return;
+      if (phase !== 'discovery') {return;}
       const baseline = inspectActualConfig({ ...env, COGLATAS_FRONTEND_EXECUTION_EVIDENCE: '0' });
       const enabled = inspectActualConfig(env);
       assert.equal(baseline.status, 0, baseline.stderr); assert.equal(enabled.status, 0, enabled.stderr);
@@ -204,16 +204,16 @@ void test('actual wrapper rejects empty discovery and missing, stale, changed or
     const control = fixture(`test('mechanical evidence control',async()=>{});`);
     try {
       const result = await execute(control, (phase, env) => {
-        if (phase !== 'execution') return;
+        if (phase !== 'execution') {return;}
         const directory = env.COGLATAS_FRONTEND_EVIDENCE_DIRECTORY;
         if (mutation === 'missing-begin') { rmSync(join(directory, 'execution-begin.json')); return; }
         if (mutation === 'extra-file') { writeFileSync(join(directory, 'extra.json'), '{}\n'); return; }
         const file = join(directory, mutation === 'changed-discovery' ? 'discovery.json' : 'execution.json');
         const value = JSON.parse(readFileSync(file, 'utf8'));
-        if (mutation === 'empty-attempts') value.execution.tests[0].attempts = [];
-        if (mutation === 'wrong-session') value.sessionId = 'f'.repeat(32);
-        if (mutation === 'changed-discovery') value.tests[0].declaredExpectedStatus = 'skipped';
-        if (mutation === 'private-field') value.execution.tests[0].error = 'private-canary';
+        if (mutation === 'empty-attempts') {value.execution.tests[0].attempts = [];}
+        if (mutation === 'wrong-session') {value.sessionId = 'f'.repeat(32);}
+        if (mutation === 'changed-discovery') {value.tests[0].declaredExpectedStatus = 'skipped';}
+        if (mutation === 'private-field') {value.execution.tests[0].error = 'private-canary';}
         writeFileSync(file, JSON.stringify(value) + '\n');
       });
       assert.equal(result.result, 1); assert.equal(result.observation, null);

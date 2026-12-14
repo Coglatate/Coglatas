@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { expectNoAccessibilityViolations } from './a11y';
 import { observeGroupKeyboardCase } from './helpers/group-keyboard-observation.mjs';
 
@@ -171,10 +171,10 @@ test.describe('Group native viewport across later realtime catch-up (mock HTTP)'
       const panel = page.getByTestId('group-members-panel');
       const summary = panel.locator('summary');
       if (['initial-synchronization', 'terminal-degradation', 'offline-degradation'].includes(result)) {
-        await expect.poll(() => !!releaseInitial).toBe(true);
+        await expect.poll(() => Boolean(releaseInitial)).toBe(true);
         await expect(page.getByTestId('confirmed-message')).toHaveCount(1);
         // The initial HTTP projection cannot expose a temporary roster while
-        // the first transport synchronization still owes its current catch-up.
+        // The first transport synchronization still owes its current catch-up.
         await expect(panel).toHaveCount(0);
         if (result === 'terminal-degradation' || result === 'offline-degradation') {
           if (result === 'terminal-degradation') degrade!();
@@ -426,7 +426,7 @@ test.describe('Student Council Group DM mock frontend contract', () => {
     await page.keyboard.press('Tab');
     await expect(list).toBeFocused();
     // Each completed key must cancel the preceding boundary scroll, including
-    // reversal before a native smooth-scroll animation would have settled.
+    // Reversal before a native smooth-scroll animation would have settled.
     for (const key of ['End', 'Home', 'End', 'Home'] as const) {
       await page.keyboard.press(key);
       const position = await list.evaluate((element) => ({ top: element.scrollTop,
@@ -835,7 +835,7 @@ async function installGroupApi(page: Page) {
       return;
     }
     if (path === `/api/conversations/${groupId}/members` && method === 'POST') {
-      const userId = request.postDataJSON().userId; control.adds.push(userId); expect(request.headers()['x-csrf-token']).toBe('csrf-group-ui');
+      const {userId} = request.postDataJSON(); control.adds.push(userId); expect(request.headers()['x-csrf-token']).toBe('csrf-group-ui');
       const person = workspaceMembers.find((member) => member.userId === userId && (member.status === 1 || member.status === 'Active'));
       if (!person || members.some((member) => member.userId === userId && !member.leftAt && !member.removedAt)) {
         await route.fulfill({ status: 400, json: { error: 'Membership change unavailable.' } }); return;

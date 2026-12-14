@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
-import { WorkspaceMemberGridRow, WorkspaceMemberRole } from '../members.types';
+import type { WorkspaceMemberGridRow, WorkspaceMemberRole } from '../members.types';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { LowerCasePipe } from '@angular/common';
 
@@ -14,8 +14,7 @@ interface MemberRoleBadgeCellParams {
   imports: [LowerCasePipe],
   standalone: true,
   template: `<span [class]="'role-badge role-badge--' + (role | lowercase)">{{ roleLabel() }}</span>`,
-  styles: [
-    `
+  styles: `
       .role-badge {
         border: 1px solid #cbd5e1;
         border-radius: 999px;
@@ -51,8 +50,7 @@ interface MemberRoleBadgeCellParams {
         border-color: #cbd5e1;
         color: #334155;
       }
-    `
-  ],
+    `,
 })
 export class MemberRoleBadgeComponent {
   readonly i18n = inject(I18nService);

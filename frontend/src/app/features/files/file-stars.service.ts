@@ -1,15 +1,15 @@
 import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Subscription, catchError, from, map, mergeMap, of, toArray } from 'rxjs';
+import { type Subscription, catchError, from, map, mergeMap, of, toArray } from 'rxjs';
 
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { injectFilesI18n } from '../../core/i18n/providers/files-i18n';
-import { ContinueWorkingHistoryService, ContinueWorkingScope } from '../../shared/continue-working/continue-working-history.service';
-import { FileListItemDto, mapFileListItem } from './files.api';
-import { canonicalFileStarId, fileStarsScopeKey, LOCAL_FILE_STARS_LIMIT, LocalFileStarsRepository } from './file-stars.repository';
-import { FileViewModel } from './files.types';
+import { ContinueWorkingHistoryService, type ContinueWorkingScope } from '../../shared/continue-working/continue-working-history.service';
+import { type FileListItemDto, mapFileListItem } from './files.api';
+import { LOCAL_FILE_STARS_LIMIT, LocalFileStarsRepository, canonicalFileStarId, fileStarsScopeKey } from './file-stars.repository';
+import type { FileViewModel } from './files.types';
 
 type StarStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error' | 'storageUnavailable';
 type StarNotice = 'none' | 'saved' | 'removed' | 'limit' | 'storageUnavailable' | 'discarded';
@@ -18,7 +18,7 @@ interface StarView {
   readonly files: readonly FileViewModel[];
   readonly retryAvailable: boolean;
 }
-type ReadOutcome = { readonly id: string; readonly file?: FileViewModel; readonly prune?: boolean; readonly denied?: boolean };
+interface ReadOutcome { readonly id: string; readonly file?: FileViewModel; readonly prune?: boolean; readonly denied?: boolean }
 
 /** Local IDs never authorize a read. Every Starred visit replaces metadata through existing File GETs. */
 @Injectable({ providedIn: 'root' })
@@ -71,7 +71,7 @@ export class LocalFileStarsService {
 
   isStarred(file: FileViewModel): boolean {
     return fileStarsScopeKey(this.currentScope()) === this.observedScopeKey() &&
-      !!file.canonicalFileId && this.ids().includes(file.canonicalFileId.toLowerCase());
+      Boolean(file.canonicalFileId) && this.ids().includes(file.canonicalFileId.toLowerCase());
   }
 
   toggle(file: FileViewModel): void {
@@ -107,7 +107,7 @@ export class LocalFileStarsService {
       return;
     }
     if (record.ids.length === 0) { this.state.set({ status: 'empty', files: [], retryAvailable: false }); return; }
-    const generation = this.generation;
+    const {generation} = this;
     this.state.set({ status: 'loading', files: [], retryAvailable: false });
     this.request = from(record.ids).pipe(
       mergeMap((id) => this.http.get<unknown>(`/api/files/${id}`, { withCredentials: true }).pipe(

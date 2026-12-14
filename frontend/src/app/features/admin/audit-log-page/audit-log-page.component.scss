@@ -52,9 +52,11 @@
 }
 
 .admin-page__filters-heading { justify-content: space-between; align-items: start; }
+
 .admin-page__filters h2,
 .admin-page__filters h3,
 .admin-page__filters p { margin: 0; }
+
 .admin-page__filters-heading p,
 .admin-page__more-filters p { color: var(--coglatas-color-text-secondary); font-size: var(--coglatas-font-size-sm); }
 
@@ -67,6 +69,7 @@
 }
 
 .admin-page__field { display: grid; gap: var(--coglatas-space-1); min-width: 0; font-size: var(--coglatas-font-size-sm); font-weight: 700; }
+
 .admin-page__field input,
 .admin-page__field select {
   box-sizing: border-box;
@@ -101,6 +104,7 @@
   padding: 0.45rem 0.75rem;
 }
 .admin-page__apply { background: var(--coglatas-color-action-primary); color: var(--coglatas-color-text-inverse); }
+
 .admin-page__clear:disabled,
 .admin-page__saved-row button:disabled { cursor: not-allowed; opacity: 0.55; }
 .admin-page__result-count { font-weight: 800; }
@@ -108,6 +112,7 @@
 .admin-page__saved-row .admin-page__field { flex: 1 1 15rem; }
 .admin-page__filter-message { min-height: 1.25rem; color: var(--coglatas-color-text-secondary); }
 .admin-page__zero-results { display: grid; justify-items: start; gap: var(--coglatas-space-3); padding: var(--coglatas-space-5); border: 1px dashed var(--coglatas-color-border-default); border-radius: var(--coglatas-radius-lg); }
+
 .admin-page__zero-results h2,
 .admin-page__zero-results p { margin: 0; }
 
@@ -224,6 +229,7 @@
 .admin-page__mobile-item p,
 .admin-page__mobile-item dl,
 .admin-page__mobile-item dd { margin: 0; }
+
 .admin-page__mobile-item dl,
 .admin-page__mobile-item dl div { display: grid; }
 .admin-page__mobile-item dl { gap: var(--coglatas-space-2); }
@@ -263,7 +269,7 @@
   font-weight: 700;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .admin-page {
     padding: 0.75rem;
   }
@@ -274,8 +280,10 @@
 
   .admin-page__desktop-grid { display: none; }
   .admin-page__mobile-list { display: grid; }
+
   .admin-page__filter-form,
   .admin-page__more-grid { grid-template-columns: minmax(0, 1fr); }
+
   .admin-page__more-filters,
   .admin-page__apply { grid-column: 1; }
   .admin-page__apply { width: 100%; }

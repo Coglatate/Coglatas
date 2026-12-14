@@ -1,15 +1,15 @@
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
+import { CdkDrag, type CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, type ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
-import { catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { type Observable, catchError, distinctUntilChanged, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, ManageableEventCandidate, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, type AqEventScope, type ManageableEventCandidate, type Page, type SurveyField, type SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
-import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
+import { type AppLocale, I18nService } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AppDataGridComponent } from '../../shared/grid/app-data-grid/app-data-grid.component';
 import type { AppDataGridActionEvent, AppDataGridColumnDef } from '../../shared/grid/app-data-grid/app-data-grid.types';
@@ -26,10 +26,10 @@ import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-lab
 import { AqDesignImagePicker } from './aq-design-image-picker';
 import { AqAppearanceSettings } from './aq-appearance-settings';
 import { AqDesignPreview } from './aq-design-preview';
-import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
+import { type AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqWorkspaceAccessPanel } from './aq-workspace-access-panel';
 import { AqEventCreatePanel } from './aq-event-create-panel';
-import { aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
+import { type AqBuiltInTheme, type AqSurveyTheme, AqSurveyThemeStyle, aqBuiltInThemes, aqThemeFonts, aqThemeRadii, aqThemeSpacing } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -40,7 +40,7 @@ import { AqReceptionCountdown } from './aq-reception-countdown';
 import { AqReceptionNoticeToggle } from './aq-reception-notice-toggle';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
-import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { type AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
@@ -373,7 +373,7 @@ class ManagementList<T> {
   }
 
   private load(read: Observable<Page<T>>, destroyRef: DestroyRef, onError: () => void, append: boolean): void {
-    const revision = this.revision;
+    const {revision} = this;
     this.loading.set(true);
     read.pipe(takeUntilDestroyed(destroyRef)).subscribe({
       next: page => {
@@ -402,8 +402,8 @@ class ManagementList<T> {
 
 @Component({
   imports: [AppDataGridComponent, AqEventDetailsEditor, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDesignPreview, AqAppearanceSettings, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
-  styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
   templateUrl: './aq-management.html',
+  styleUrls: ['./aq-page.css', './aq-management-presentation.css']
 })
 export class AqManagement {
   protected readonly copy = AQ_WORKSPACE_COPY;
@@ -442,9 +442,9 @@ export class AqManagement {
     this.presentationList().items().map(row => ({ ...row, id: row.presentation.id })));
   protected readonly presentationGridColumns = computed<readonly AppDataGridColumnDef<PresentationGridRow>[]>(() => {
     const copy = this.presentationCopy;
-    const participantCopy = this.participantCopy;
-    const disabled = this.busy() || !!this.presentationEdit() || !!this.participantPresentation();
-    const canAssign = !!this.projectId();
+    const {participantCopy} = this;
+    const disabled = this.busy() || Boolean(this.presentationEdit()) || Boolean(this.participantPresentation());
+    const canAssign = Boolean(this.projectId());
     return [
       { colId: 'title', headerName: copy.presentationTitle, minWidth: 180, flex: 2, sortable: false,
         valueGetter: ({ data }) => data?.presentation.title ?? '' },
@@ -536,7 +536,7 @@ export class AqManagement {
   protected readonly eventPublicationCopy = computed(() => EVENT_PUBLICATION_COPY[this.i18n.locale()]);
   protected readonly canReviewEventPublication = computed(() => {
     const scope = this.eventScope();
-    return !!this.data() && !!scope?.projectId && scope.id === this.id &&
+    return Boolean(this.data()) && Boolean(scope?.projectId) && scope.id === this.id &&
       (scope.status === 0 || scope.status === 'Draft' || scope.status === 'draft');
   });
   protected readonly formTitle = signal('');
@@ -673,7 +673,7 @@ export class AqManagement {
       .map(target => ({ id: target.id, title: titles.get(target.presentationId)! }));
   });
   protected readonly rolloutVersion = computed(() => {
-    const versionId = this.rolloutDraft().versionId;
+    const {versionId} = this.rolloutDraft();
     return this.rolloutVersions().some(version => version.id === versionId) ? versionId : '';
   });
   protected readonly rolloutTargetIds = computed(() => this.rolloutDraft().targetIds);
@@ -683,7 +683,7 @@ export class AqManagement {
       targetIds.some(id => !this.rolloutTargets().some(target => target.id === id));
   });
   protected readonly canReviewRollout = computed(() =>
-    this.rolloutTargetIds().length > 0 && !!this.rolloutVersion() && !this.rolloutSelectionPending());
+    this.rolloutTargetIds().length > 0 && Boolean(this.rolloutVersion()) && !this.rolloutSelectionPending());
   protected readonly targetVersions = new ManagementList<QuestionVersion>(item => item.id, () => this.editQuestions('common'));
   protected readonly restorationVersionId = signal('');
   protected readonly draftArchiveRevision = signal<number | null>(null);
@@ -1041,7 +1041,7 @@ export class AqManagement {
   private async refreshEventScope(): Promise<void> {
     if (!this.eventScopeNeedsRefresh) return;
     this.eventScopeNeedsRefresh = false;
-    const generation = this.generation;
+    const {generation} = this;
     const scopeGeneration = ++this.eventScopeGeneration;
     const current = () => generation === this.generation && scopeGeneration === this.eventScopeGeneration;
     try {
@@ -1331,7 +1331,7 @@ export class AqManagement {
   protected reloadPresentationEdit(): void {
     const edit = this.presentationEdit();
     if (!edit || edit.mode !== 'edit') return;
-    const id = edit.source.presentation.id;
+    const {id} = edit.source.presentation;
     this.act(this.api.read<Presentation>(this.presentationPath(id)), '', result => {
       this.presentationFeedback.set('presentationReloaded');
       this.replacePresentation(result);
@@ -1733,7 +1733,7 @@ export class AqManagement {
     this.loadedCommonVersionId.set('');
     const selectedVersion = this.versions.items().find(item => item.id === id && item.state === 'published');
     if (!form || !selectedVersion) return;
-    const formGeneration = this.formGeneration;
+    const {formGeneration} = this;
     this.cancelQuestionAutosave();
     this.act(this.api.read<{ fields: SurveyField[] }>('forms/' + aqSegment(form) + '/versions/' + aqSegment(id)),
       '公開版を読み込みました。', version => {
@@ -2013,7 +2013,7 @@ export class AqManagement {
     const target = this.targetId();
     const path = 'survey-targets/' + aqSegment(target) + '/question-set-versions';
     const draftGeneration = this.questionDraftGeneration;
-    const targetGeneration = this.targetGeneration;
+    const {targetGeneration} = this;
     const currentEditor = () => this.questionDraftGeneration === draftGeneration
       && this.targetGeneration === targetGeneration && this.targetId() === target;
     const initialVersion = this.api.read<Page<QuestionVersion>>(path, { pageSize: '100' }).pipe(
@@ -2048,8 +2048,8 @@ export class AqManagement {
       version.id === versionId && version.state === 'published');
     if (this.busy() || !ownerId || !summary) return;
 
-    const formGeneration = this.formGeneration;
-    const targetGeneration = this.targetGeneration;
+    const {formGeneration} = this;
+    const {targetGeneration} = this;
     const path = kind === 'common' ? this.versionsPath(ownerId)
       : 'survey-targets/' + aqSegment(ownerId) + '/question-set-versions';
     const currentScope = () => this.editingKind() === kind &&
@@ -2066,9 +2066,9 @@ export class AqManagement {
   protected reviewDraftConflict(): void {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy() || this.questionDraftStatus() !== 'conflict') return;
-    const generation = this.generation;
-    const formGeneration = this.formGeneration;
-    const targetGeneration = this.targetGeneration;
+    const {generation} = this;
+    const {formGeneration} = this;
+    const {targetGeneration} = this;
     const current = () => formGeneration === this.formGeneration && targetGeneration === this.targetGeneration
       && path === this.currentQuestionDraftPath() && this.questionDraftStatus() === 'conflict';
     this.busy.set(true);
@@ -2153,9 +2153,9 @@ export class AqManagement {
     const path = this.currentQuestionDraftPath();
     if (!path || path !== this.questionDraftPath || this.questionDraftRevision === 0 || this.questionDraftRefreshing()) return;
 
-    const generation = this.generation;
+    const {generation} = this;
     const draftGeneration = this.questionDraftGeneration;
-    const targetGeneration = this.targetGeneration;
+    const {targetGeneration} = this;
     const writeGeneration = this.questionDraftWriteGeneration;
     const startedDuringWrite = this.questionDraftStatus() === 'saving' || this.questionDraftStatus() === 'loading';
     const current = () => generation === this.generation && draftGeneration === this.questionDraftGeneration
@@ -2255,9 +2255,9 @@ export class AqManagement {
   private writeQuestionDraftStatus(path: string, pending: 'saving' | 'loading',
                                    operation: Observable<QuestionDraft>, apply: (draft: QuestionDraft) => void,
                                    conflictStatus: 'conflict' | 'restore-conflict' = 'conflict'): void {
-    const generation = this.generation;
-    const formGeneration = this.formGeneration;
-    const targetGeneration = this.targetGeneration;
+    const {generation} = this;
+    const {formGeneration} = this;
+    const {targetGeneration} = this;
     const draftGeneration = this.questionDraftGeneration;
     ++this.questionDraftWriteGeneration;
     this.draftArchiveRevision.set(null);
@@ -2476,7 +2476,7 @@ export class AqManagement {
   private act<T>(action: Observable<T>, message: ManagementOutcome, done?: (result: T) => void, reload = true,
                  onError?: (error: unknown) => void, isCurrent?: () => boolean): void {
     if (this.busy()) return;
-    const generation = this.generation;
+    const {generation} = this;
     this.busy.set(true);
     this.failed.set(false);
     this.outcome.set('');
@@ -2504,7 +2504,6 @@ export class AqManagement {
 
 @Component({
   imports: [RouterLink, DatePipe, AqWorkspaceAccessPanel, AqEventCreatePanel],
-  styleUrl: './aq-page.css',
   template: `
     <section class="aq-page" lang="ja">
       <a routerLink="/aq/feedback">発表一覧へ</a>
@@ -2535,6 +2534,7 @@ export class AqManagement {
       <app-aq-event-create-panel />
     </section>
   `,
+  styleUrl: './aq-page.css'
 })
 export class AqManagementIndex {
   protected readonly workspaceSelection = inject(WorkspaceSelectionFacade).selection;

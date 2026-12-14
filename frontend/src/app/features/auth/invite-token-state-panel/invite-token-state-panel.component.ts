@@ -1,7 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 
-import { InviteRegistrationViewModel } from '../invite-registration.types';
+import type { InviteRegistrationViewModel } from '../invite-registration.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,

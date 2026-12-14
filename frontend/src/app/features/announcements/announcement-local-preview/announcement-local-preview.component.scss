@@ -177,7 +177,7 @@
   font-weight: 600 !important;
 }
 
-@media (max-width: 620px) {
+@media (width <= 620px) {
   .announcement-local-preview__meta {
     grid-template-columns: minmax(0, 1fr);
   }

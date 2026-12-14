@@ -2,7 +2,7 @@
   <h2>{{ title || i18n.translate('workspace.noAccess') }}</h2>
   <p>{{ message || i18n.translate('workspace.emptyMessage') }}</p>
   @if (actionLabel) {
-    <button type="button" (click)="action.emit()" data-testid="workspace-empty-create-action">
+    <button type="button" data-testid="workspace-empty-create-action" (click)="action.emit()">
       {{ actionLabel }}
     </button>
   }

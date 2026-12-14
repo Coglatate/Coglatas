@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, type Page, test, type TestInfo } from '@playwright/test';
+import { type Page, type TestInfo, expect, test } from '@playwright/test';
 
 import { expectNoAccessibilityViolations } from './a11y';
 import {
@@ -24,7 +24,7 @@ test.describe('Penpot revision 339 supported Web projections', () => {
       const commands: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       page.on('request', (request) => {
-        const pathname = new URL(request.url()).pathname;
+        const {pathname} = new URL(request.url());
         if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !pathname.endsWith('/read')) {
           commands.push(`${request.method()} ${pathname}`);
         }
@@ -125,7 +125,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string): Promise<vo
     return {
       documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       mainOverflow: main ? main.scrollWidth - main.clientWidth : 0,
-      theme: document.documentElement.dataset['coglatasTheme'],
+      theme: document.documentElement.dataset.coglatasTheme,
       fontFamily: style.fontFamily,
       fontSize: style.fontSize,
       backgroundColor: style.backgroundColor,
@@ -136,7 +136,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string): Promise<vo
   expect(layout.documentOverflow, name).toBeLessThanOrEqual(1);
   expect(layout.mainOverflow, name).toBeLessThanOrEqual(1);
   const fileName = `${testInfo.project.name}-${page.viewportSize()?.width}-${name}`;
-  const directory = process.env['PENPOT_CAPTURE_DIRECTORY'];
+  const directory = process.env.PENPOT_CAPTURE_DIRECTORY;
   if (directory) { await mkdir(directory, { recursive: true }); }
   const imagePath = directory ? path.join(directory, `${fileName}.png`) : testInfo.outputPath(`${fileName}.png`);
   await page.screenshot({ path: imagePath, fullPage: false, animations: 'disabled' });

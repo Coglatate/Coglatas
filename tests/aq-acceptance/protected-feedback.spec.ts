@@ -1,10 +1,10 @@
-import { expect, test, type WebSocketRoute } from '@playwright/test';
+import { type WebSocketRoute, expect, test } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
 function requiredFixtureSetting(key: string): string {
   const value = process.env[key];
-  if (!value) throw new Error(`Missing AQ protected fixture setting ${key}.`);
+  if (!value) {throw new Error(`Missing AQ protected fixture setting ${key}.`);}
   return value;
 }
 
@@ -23,10 +23,10 @@ test('feedback clears an old answer and rereads the current visibility on reconn
   let checkRefresh = false;
 
   // Forward the real negotiation, subscriptions, and events. Hold just the next
-  // connection open until the server has persisted the visibility change.
+  // Connection open until the server has persisted the visibility change.
   await page.routeWebSocket(url => url.pathname === '/hubs/app', async socket => {
     socketCount += 1;
-    if (socketCount > 1) await reconnect.promise;
+    if (socketCount > 1) {await reconnect.promise;}
     browserSocket = socket;
     serverSocket = socket.connectToServer();
   });
@@ -50,7 +50,7 @@ test('feedback clears an old answer and rereads the current visibility on reconn
     await expect(connection).toHaveText('Realtime updates connected.');
     await expect(answer).toBeVisible();
     expect(socketCount).toBe(1);
-    if (!serverSocket || !browserSocket) throw new Error('The browser did not negotiate a live WebSocket.');
+    if (!serverSocket || !browserSocket) {throw new Error('The browser did not negotiate a live WebSocket.');}
 
     const current = await context.request.get(feedbackPath);
     expect(current.status()).toBe(200);
@@ -58,7 +58,7 @@ test('feedback clears an old answer and rereads the current visibility on reconn
       data: { items: { answers: { id: string; value?: string; visibilityVersionNo?: number }[] }[] };
     };
     const target = data.items.flatMap(item => item.answers).find(item => item.value === text);
-    if (!target?.visibilityVersionNo) throw new Error('The authorized fixture cannot moderate its synthetic answer.');
+    if (!target?.visibilityVersionNo) {throw new Error('The authorized fixture cannot moderate its synthetic answer.');}
 
     await serverSocket.close({ code: 1012, reason: 'Synthetic network interruption' });
     await browserSocket.close({ code: 1012, reason: 'Synthetic network interruption' });

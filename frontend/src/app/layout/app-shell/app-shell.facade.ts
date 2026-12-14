@@ -1,19 +1,19 @@
-import { computed, Injectable, InjectionToken, inject } from '@angular/core';
+import { Injectable, InjectionToken, computed, inject } from '@angular/core';
 
-import { AuthSessionFacade, AuthSessionSnapshot } from '../../core/auth/auth-session.facade';
-import { ActiveWorkspaceFacade, WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
+import { AuthSessionFacade, type AuthSessionSnapshot } from '../../core/auth/auth-session.facade';
+import { ActiveWorkspaceFacade, type WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
 import {
   WorkspaceSelectionFacade,
-  WorkspaceSelectionStatus,
+  type WorkspaceSelectionStatus,
 } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../../features/workspaces/workspaces.facade';
 import {
+  type NavigationItem,
   filterNavigationItems,
-  NavigationItem,
   partitionNavigationItems
 } from '../../shared/navigation/navigation.models';
 import { RightPanelFacade } from '../../shared/right-panel/right-panel.facade';
-import { RightPanelMode } from '../../shared/right-panel/right-panel.types';
+import type { RightPanelMode } from '../../shared/right-panel/right-panel.types';
 
 export interface AppShellViewModel {
   readonly session: AuthSessionSnapshot;

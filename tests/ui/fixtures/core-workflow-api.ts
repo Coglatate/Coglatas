@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 export const workspaceId = 'static-workspace-1';
 export const projectId = '72100000-0000-4000-8000-000000000001';

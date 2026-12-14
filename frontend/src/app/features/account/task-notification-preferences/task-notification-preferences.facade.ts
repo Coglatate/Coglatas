@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { effect, inject, Injectable, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 
 import { AuthSessionFacade } from '../../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../../core/realtime/realtime.facade';
@@ -94,7 +94,7 @@ export class TaskNotificationPreferencesFacade {
         if (generation !== this.requestGeneration) {return;}
         if (error instanceof HttpErrorResponse && error.status === 409) {
           // A conflict is resolved only from an authoritative GET; no local
-          // rounding, merge, or storage cache is treated as the source.
+          // Rounding, merge, or storage cache is treated as the source.
           this.load(current.workspaceId!, 'This preference changed elsewhere. The server value was reloaded.');
           return;
         }

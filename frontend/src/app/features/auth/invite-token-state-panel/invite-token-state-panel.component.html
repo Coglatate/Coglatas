@@ -1,8 +1,8 @@
 <section
   class="invite-token-state"
+  data-testid="invite-token-state-panel"
   [class.invite-token-state--blocking]="isBlockingState"
   [attr.data-status]="state.status"
-  data-testid="invite-token-state-panel"
 >
   @switch (state.status) {
     @case ('valid') {

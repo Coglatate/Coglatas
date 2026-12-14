@@ -31,8 +31,8 @@ export function validateGroupKeyboardObservation(value) {
       'listTop', 'listMax', 'asideTop', 'asideMax'];
     const kinds = version === 1 ? ['KEYDOWN', 'KEYUP', 'POST_KEYDOWN', 'FOCUS_IN', 'FOCUS_OUT', 'SCROLL', 'FINAL']
       : ['KEYDOWN', 'KEYUP', 'CAPTURE_MICROTASK', 'FOCUS_IN', 'FOCUS_OUT', 'SCROLL', 'SCROLL_END', 'LIFECYCLE', 'FINAL'];
-    if (version === 2) fields.push('listNode', 'listConnected', 'trackedListNode', 'trackedListConnected',
-      'targetNode', 'targetConnected', 'activeNode', 'activeConnected', 'trusted');
+    if (version === 2) {fields.push('listNode', 'listConnected', 'trackedListNode', 'trackedListConnected',
+      'targetNode', 'targetConnected', 'activeNode', 'activeConnected', 'trusted');}
     if (!keys(event, fields) || !kinds.includes(event.kind) ||
       ![null, 'HOME', 'END', 'TAB', 'SHIFT_TAB'].includes(event.key) ||
       !positions.includes(event.target) || !positions.includes(event.active) ||
@@ -59,7 +59,7 @@ export function validateGroupKeyboardObservation(value) {
 
 /** Diagnostic publication cannot replace a mandatory primary error or turn its failure green. */
 export async function withGroupKeyboardObservation(body, finalize) {
-  let primary, failed = false, result;
+  let failed = false, primary, result;
   try { result = await body(); } catch (error) { primary = error; failed = true; }
   try { await finalize(failed ? 'FAILED' : 'COMPLETED'); }
   catch (error) { if (!failed) { throw error; } }
@@ -70,7 +70,7 @@ export async function withGroupKeyboardObservation(body, finalize) {
 async function install(page) {
   await page.addInitScript(() => {
     const events = [], identities = new WeakMap();
-    let truncated = false, nextIdentity = 1, trackedList = null, previousLifecycle = '';
+    let nextIdentity = 1, previousLifecycle = '', trackedList = null, truncated = false;
     const kindOf = (element) => element?.matches?.('.group-members__list') ? 'LIST'
       : element?.matches?.('[data-testid="group-members-panel"] summary') ? 'SUMMARY'
       : element?.matches?.('[data-testid="group-leave"]') ? 'LEAVE'
@@ -86,8 +86,8 @@ async function install(page) {
     const listState = () => {
       const list = document.querySelector('.group-members__list');
       if (list) { trackedList = list; }
-      return { list, listNode: identify(list), listConnected: !!list?.isConnected,
-        trackedListNode: identify(trackedList), trackedListConnected: !!trackedList?.isConnected };
+      return { list, listNode: identify(list), listConnected: Boolean(list?.isConnected),
+        trackedListNode: identify(trackedList), trackedListConnected: Boolean(trackedList?.isConnected) };
     };
     const record = (kind, event = null, state = listState()) => {
       if (!trackedList && kind !== 'FINAL') { return; }
@@ -103,8 +103,8 @@ async function install(page) {
         asideMax: Math.round(aside ? aside.scrollHeight - aside.clientHeight : 0),
         listNode: state.listNode, listConnected: state.listConnected,
         trackedListNode: state.trackedListNode, trackedListConnected: state.trackedListConnected,
-        targetNode: identify(event?.target), targetConnected: !!event?.target?.isConnected,
-        activeNode: identify(document.activeElement), activeConnected: !!document.activeElement?.isConnected,
+        targetNode: identify(event?.target), targetConnected: Boolean(event?.target?.isConnected),
+        activeNode: identify(document.activeElement), activeConnected: Boolean(document.activeElement?.isConnected),
         trusted: event ? event.isTrusted : null });
     };
     const lifecycle = () => {
@@ -157,6 +157,6 @@ export async function observeGroupKeyboardCase(page, testInfo, body) {
 function compareCodeUnits(left, right) {
   const leftString = `${left}`;
   const rightString = `${right}`;
-  if (leftString === rightString) return 0;
+  if (leftString === rightString) {return 0;}
   return leftString < rightString ? -1 : 1;
 }

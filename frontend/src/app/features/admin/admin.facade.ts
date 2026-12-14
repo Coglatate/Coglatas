@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { effect, inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Injectable, InjectionToken, effect, inject, signal } from '@angular/core';
+import type { Subscription } from 'rxjs';
 
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -9,25 +9,25 @@ import {
   ADMIN_DEFAULT_PAGE_SIZE,
   ADMIN_MAXIMUM_PAGE_SIZE,
   AUDIT_TYPED_FIELD_NOTE,
-  AdminPageStatus,
-  AuditFilterSnapshot,
-  AuditGridRow,
-  AuditCapabilityViewModel,
-  AuditDetailViewModel,
-  AuditLogScenario,
-  AuditLogViewModel,
-  AuditMockRecord,
-  AuditResultDisplay,
-  AuditSeverityDisplay,
-  AuditSensitiveMetadataViewModel,
+  type AdminPageStatus,
+  type AuditCapabilityViewModel,
+  type AuditDetailViewModel,
+  type AuditFilterSnapshot,
+  type AuditGridRow,
+  type AuditLogScenario,
+  type AuditLogViewModel,
+  type AuditMockRecord,
+  type AuditResultDisplay,
+  type AuditSensitiveMetadataViewModel,
+  type AuditSeverityDisplay,
   EMPTY_AUDIT_FILTERS,
   EXPORT_AUTHORIZATION_NOTE,
-  ExportDiagnosticsScenario,
-  ExportDiagnosticsViewModel,
-  ExportJobGridRow,
-  ExportJobMockRecord,
-  ExportJobResult,
-  ExportJobStatus,
+  type ExportDiagnosticsScenario,
+  type ExportDiagnosticsViewModel,
+  type ExportJobGridRow,
+  type ExportJobMockRecord,
+  type ExportJobResult,
+  type ExportJobStatus,
 } from './admin.types';
 
 export const COGLATAS_ADMIN_AUDIT_MOCK = new InjectionToken<AuditLogScenario>('COGLATAS_ADMIN_AUDIT_MOCK');
@@ -341,7 +341,7 @@ export class AdminFacade {
   }
 
   hideAuditSensitiveMetadata(): void {
-    const auditId = this.auditDetailState().auditId;
+    const {auditId} = this.auditDetailState();
     this.clearAuditSensitiveMetadata(auditId);
   }
 

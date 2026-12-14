@@ -11,8 +11,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
       <span>{{ label || i18n.translate('shared.loading') }}</span>
     </span>
   `,
-  styles: [
-    `
+  styles: `
       .inline-loading {
         display: inline-flex;
         gap: 0.5rem;
@@ -35,8 +34,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
           transform: rotate(360deg);
         }
       }
-    `
-  ],
+    `,
 })
 export class AppInlineLoadingComponent {
   readonly i18n = inject(I18nService);

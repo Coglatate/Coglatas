@@ -1,8 +1,8 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { fileMessage } from '../files-presentation';
-import { FileQuotaViewModel } from '../files.types';
+import type { FileQuotaViewModel } from '../files.types';
 import { FileQuotaStateComponent } from './file-quota-state.component';
 
 describe('FileQuotaStateComponent', () => {

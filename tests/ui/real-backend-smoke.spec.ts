@@ -5,8 +5,8 @@ import { exerciseGroupDm } from './group-dm-real';
 import { exerciseNamedWorkspaceChannel } from './workspace-channel-directory-real';
 import { exerciseWorkspaceMemberManagement } from './workspace-member-management-real';
 import { exerciseRealSearchReconnect } from './real-backend-search-reconnect';
-import { captureTaskTitleFocus, type TaskTitleFocusSnapshot } from './real-backend-task-focus.mjs';
-import { expect, type BrowserContext, type Locator, type Page, type Request as PlaywrightRequest, type Response as PlaywrightResponse, test } from '@playwright/test';
+import { type TaskTitleFocusSnapshot, captureTaskTitleFocus } from './real-backend-task-focus.mjs';
+import { type BrowserContext, type Locator, type Page, type Request as PlaywrightRequest, type Response as PlaywrightResponse, expect, test } from '@playwright/test';
 import {
   classifyUnexpectedApiFailures,
   classifyUnexpectedConsoleErrors,
@@ -94,7 +94,7 @@ test.describe('MVP0 real backend browser smoke', () => {
 
   test('exercises mandatory authenticated MVP0 flows through ASP.NET Core backend', async ({ page }, testInfo) => {
     const mobileMvp0 = process.env.COGLATAS_REAL_BACKEND_MVP0_MOBILE === '1';
-    if (mobileMvp0) assertMobileMvp0Profile(testInfo.project, testInfo.retry);
+    if (mobileMvp0) {assertMobileMvp0Profile(testInfo.project, testInfo.retry);}
     const evidence: SmokeEvidence = {
       baseURL: String(testInfo.project.use.baseURL ?? ''),
       email: smokeEmail,
@@ -468,7 +468,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       const recipientEvidence: SmokeEvidence = { baseURL: evidence.baseURL, email: pr06ViewerEmail,
         steps: [], pageErrors: [], consoleErrors: [], failedApiResponses: [] };
       recipientPage.on('pageerror', (error) => recipientEvidence.pageErrors.push(error.message));
-      recipientPage.on('console', (message) => { if (message.type() === 'error') recipientEvidence.consoleErrors.push(message.text()); });
+      recipientPage.on('console', (message) => { if (message.type() === 'error') {recipientEvidence.consoleErrors.push(message.text());} });
       recipientPage.on('response', (response) => recordFailedApiResponse(response, recipientEvidence));
       await loginAndVerifySession(recipientPage, recipientEvidence, { email: pr06ViewerEmail, password: `${smokePassword}:recipient` });
       recipientAuthenticated = true;
@@ -517,7 +517,7 @@ test.describe('MVP0 real backend browser smoke', () => {
         try {
           // Archive can enqueue recipient work if the flow failed before removal.
           // Settle this shared actor's queue before the next owner reuses it;
-          // queue settlement does not establish browser frame receipt.
+          // Queue settlement does not establish browser frame receipt.
           if (recipientAuthenticated && recipientPage) {
             await waitForAuthorizationOutbox(recipientPage);
           }
@@ -1099,7 +1099,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       await page.getByTestId('project-create-title').fill(projectTitle);
       await page.getByTestId('project-create-description').fill(projectDescription);
       // A newly created Workspace has no Groups. The selector is intentionally
-      // absent in that server-authorized empty-options state, and the canonical
+      // Absent in that server-authorized empty-options state, and the canonical
       // Project contract permits creation at the Workspace root.
       const projectGroup = page.getByTestId('project-create-group');
       if (await projectGroup.count()) {
@@ -1182,12 +1182,12 @@ test.describe('MVP0 real backend browser smoke', () => {
         warnings: []
       });
       // Creating a Workspace can deliver its own authorization invalidation
-      // immediately after this Project POST. The Project-create facade treats
-      // that boundary fail-closed: it retains only the committed identity and
-      // offers a GET/navigation-only recovery instead of assuming the old
-      // authorization projection remains valid. Either automatic navigation
-      // or that explicit recovery is a valid product outcome, but neither may
-      // send a second create command.
+      // Immediately after this Project POST. The Project-create facade treats
+      // That boundary fail-closed: it retains only the committed identity and
+      // Offers a GET/navigation-only recovery instead of assuming the old
+      // Authorization projection remains valid. Either automatic navigation
+      // Or that explicit recovery is a valid product outcome, but neither may
+      // Send a second create command.
       let projectOpenState: 'opened' | 'pending' | 'waiting' = 'waiting';
       await expect
         .poll(
@@ -1220,8 +1220,8 @@ test.describe('MVP0 real backend browser smoke', () => {
           evidence,
           'u22-journey-project-create-navigation-recovery',
           (body) =>
-            (body as Record<string, unknown>)?.['id'] === createdProjectId &&
-            (body as Record<string, unknown>)?.['workspaceId'] === createdWorkspaceId,
+            (body as Record<string, unknown>)?.id === createdProjectId &&
+            (body as Record<string, unknown>)?.workspaceId === createdWorkspaceId,
         );
         await expect(page).toHaveURL(`/app/projects/${createdProjectId}`);
       }
@@ -1432,7 +1432,7 @@ test.describe('MVP0 real backend browser smoke', () => {
     } finally {
       if (createdProjectId) {
         // Leave the Task route before archiving its Project so the browser does
-        // not legitimately refetch a resource that this test is removing.
+        // Not legitimately refetch a resource that this test is removing.
         await page.goto('/app/workspaces').catch(() => undefined);
         const projectCleanup = await archiveWithAuthorizationHandoff(page, 'project', createdProjectId);
         evidence.steps.push({
@@ -1609,9 +1609,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(counts.views.find((item: Record<string, unknown>) => item.view === 'Assigned')?.count).toBe(current.totalCount);
 
       // With multiple authorized Workspaces, WS-02 deliberately requires an
-      // explicit choice. Select through the canonical header before a full
-      // navigation so the persisted preference, rather than array position,
-      // restores the same scope on /tasks.
+      // Explicit choice. Select through the canonical header before a full
+      // Navigation so the persisted preference, rather than array position,
+      // Restores the same scope on /tasks.
       await page.goto('/app/workspaces');
       const workspaceSwitcher = page.getByTestId('workspace-switcher');
       await expect(workspaceSwitcher).toHaveValue('');
@@ -1736,10 +1736,10 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(revokeSecond.status).toBe(200);
 
       // AuthorizationStateChanged can replace the selected Workspace as soon as
-      // this request completes. Chromium may discard the response body during
-      // that SPA transition, so treat this response as transport evidence only;
-      // the authoritative post-revocation DTO is read and validated immediately
-      // below with a direct same-origin fetch.
+      // This request completes. Chromium may discard the response body during
+      // That SPA transition, so treat this response as transport evidence only;
+      // The authoritative post-revocation DTO is read and validated immediately
+      // Below with a direct same-origin fetch.
       const authorizationRefreshResponse = await authorizationRefresh;
       evidence.steps.push({
         name: 'pr04-authorization-state-refresh',
@@ -1971,9 +1971,9 @@ test.describe('MVP0 real backend browser smoke', () => {
         .toBeLessThan(evidence.reorderPersistence.persistedOrder.indexOf(moveCardBeforeReorder.taskId));
 
       // Canonical cross-Stage move uses the empty neighbor pair as the bounded
-      // snapshot-independent "end of Stage" intent.
+      // Snapshot-independent "end of Stage" intent.
       let moveCard = pr05Card(snapshot, pr05TaskTitles.move);
-      let moveLocator = pr05CardLocator(page, moveCard.taskId);
+      const moveLocator = pr05CardLocator(page, moveCard.taskId);
       await moveLocator.getByRole('button', { name: 'Move', exact: true }).click();
       await moveLocator.getByLabel('Target stage').selectOption(done.workflowStageId);
       await expect(moveLocator.getByLabel('Position')).toHaveValue('end');
@@ -2014,9 +2014,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       };
 
       // Cancelled requires a reason. Escape and the explicit Cancel button
-      // close the interaction, restore focus, and must not dispatch POST.
+      // Close the interaction, restore focus, and must not dispatch POST.
       let cancellationCard = pr05Card(snapshot, pr05TaskTitles.cancellation);
-      let cancellationLocator = pr05CardLocator(page, cancellationCard.taskId);
+      const cancellationLocator = pr05CardLocator(page, cancellationCard.taskId);
       const postsBeforeCancellation = kanbanPostCount;
       await cancellationLocator.getByRole('button', { name: 'Move', exact: true }).click();
       await cancellationLocator.getByLabel('Target stage').selectOption(cancelled.workflowStageId);
@@ -2079,9 +2079,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       };
 
       // Hold the UI move form open so a real, separate HTTP move is queued by
-      // realtime rather than updating the local snapshot. The subsequent UI
+      // Realtime rather than updating the local snapshot. The subsequent UI
       // POST therefore carries the genuinely stale board version and receives
-      // the backend's real 409 response.
+      // The backend's real 409 response.
       const staleSnapshot = snapshot;
       const conflictCard = pr05Card(staleSnapshot, pr05TaskTitles.conflict);
       const neighborCard = pr05Card(staleSnapshot, pr05TaskTitles.neighbor);
@@ -2198,8 +2198,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       };
 
       // Start observing before revocation. Racing this protected-DOM clear
-      // against the real 404 proves the authorization event clears the
-      // snapshot before HTTP revalidation completes.
+      // Against the real 404 proves the authorization event clears the
+      // Snapshot before HTTP revalidation completes.
       const protectedDataClear = page.evaluate((protectedTitles) =>
         new Promise<'protected-data-cleared'>((resolve) => {
           const isClear = () => {
@@ -2234,8 +2234,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(ownerEvidence.userId, 'the revoking Owner is a separate synthetic actor').not.toBe(evidence.userId);
 
       // The Test-only one-shot response gate holds delivery only after the
-      // real controller has produced an authorized 200. Authorization,
-      // persistence, response content, and the browser request stay real.
+      // Real controller has produced an authorized 200. Authorization,
+      // Persistence, response content, and the browser request stay real.
       const responseGateId = randomUUID().replaceAll('-', '');
       const gatedKanbanPath = `/api/projects/${evidence.projectId}/kanban`;
       const gateArm = await requestWithCsrf(
@@ -2982,9 +2982,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(pr06GanttItem(snapshot, pr06TaskTitles.successor).progressPercent).toBe(15);
 
       // Keep the semantic edit dialog open while a separate real command
-      // advances the same Task version. The UI then sends the stale version,
-      // renders its optimistic dates, receives a real 409, rolls back, and
-      // refetches the authoritative dates while preserving the user intent.
+      // Advances the same Task version. The UI then sends the stale version,
+      // Renders its optimistic dates, receives a real 409, rolls back, and
+      // Refetches the authoritative dates while preserving the user intent.
       const conflictBefore = pr06GanttItem(snapshot, pr06TaskTitles.conflict);
       const conflictLocator = pr06GanttItemLocator(page, conflictBefore.taskId);
       await conflictLocator.getByRole('button', { name: 'Edit dates', exact: true }).click();
@@ -3380,7 +3380,7 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { name: 'Notifications and members' })).toBeVisible();
 
       // The immediate delivery below happens only after the existing client
-      // reconnects and re-subscribes to its current authorized User route.
+      // Reconnects and re-subscribes to its current authorized User route.
       await verifyRealtimeTransportReconnect(page, evidence);
 
       ownerContext = await browser.newContext({ baseURL: evidence.baseURL });
@@ -3453,8 +3453,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       await expect(page.getByRole('heading', { name: pr07TaskTitle })).toBeVisible();
 
       // Keep a visible protected notification in the real RightPanel while
-      // access changes; the next notification is deliberately held in the
-      // existing outbox until after the membership revocation commits.
+      // Access changes; the next notification is deliberately held in the
+      // Existing outbox until after the membership revocation commits.
       await page.goto('/app/workspaces');
       await expect(rightPanelToggle).toBeVisible();
       if (await rightPanelToggle.getAttribute('aria-expanded') !== 'true') {
@@ -3734,8 +3734,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(directBrowserAnnouncementPosts, 'the browser never creates an Announcement directly').toBe(0);
 
       // The revocation proof must model a stale browser without suppressing
-      // the production fail-closed authorization invalidation on connected
-      // clients. This isolated context rejects only the Hub transport; every
+      // The production fail-closed authorization invalidation on connected
+      // Clients. This isolated context rejects only the Hub transport; every
       // HTTP request below (including CSRF, DELETE, POST, and GET) is real.
       staleContext = await browser.newContext({ baseURL: evidence.baseURL });
       await staleContext.addInitScript(() => {
@@ -3807,8 +3807,8 @@ test.describe('MVP0 real backend browser smoke', () => {
 
       // Keep a second, currently authorized administrator in the isolated
       // Workspace. After the author loses access, this observer can prove
-      // that the due worker did not create an Announcement for the retained
-      // target. No browser mock or worker shortcut is involved.
+      // That the due worker did not create an Announcement for the retained
+      // Target. No browser mock or worker shortcut is involved.
       managerContext = await browser.newContext({ baseURL: evidence.baseURL });
       managerPage = await managerContext.newPage();
       managerEvidence = {
@@ -3883,9 +3883,9 @@ test.describe('MVP0 real backend browser smoke', () => {
       expect(revokedDraftVersion).toBe(1);
 
       // Use a real near-future UTC schedule so the worker has a committed
-      // durable identity to claim after authorization is revoked. The
-      // datetime is intentionally unsuffixed: the API requires an IANA
-      // local wall-clock value and resolves it server-side.
+      // Durable identity to claim after authorization is revoked. The
+      // Datetime is intentionally unsuffixed: the API requires an IANA
+      // Local wall-clock value and resolves it server-side.
       const revokedDueLocalDateTime = new Date(Date.now() + 12_000).toISOString().replace('Z', '');
       const revokedDraftSchedule = await requestWithCsrf(
         stalePage,
@@ -3990,8 +3990,8 @@ test.describe('MVP0 real backend browser smoke', () => {
       expectUnexpectedApiFailures(managerEvidence!);
     } finally {
       // The temporary target must not affect later shared-fixture tests. Once
-      // the author is revoked, its still-authorized administrator performs
-      // the cleanup; otherwise the original author can safely archive it.
+      // The author is revoked, its still-authorized administrator performs
+      // The cleanup; otherwise the original author can safely archive it.
       if (temporaryWorkspaceId) {
         const cleanupPage = managerPage ?? (!temporaryWorkspaceMembershipRevoked ? stalePage : null);
         const cleanupEvidence = managerEvidence ?? staleEvidence;
@@ -4471,13 +4471,13 @@ async function expectLogicalPr06GanttFocus(item: Locator): Promise<void> {
 
 function taskDetailVersion(body: unknown): number | null {
   if (!body || typeof body !== 'object') {return null;}
-  const task = (body as Record<string, any>).task;
+  const {task} = (body as Record<string, any>);
   return task && typeof task.version === 'number' ? task.version : null;
 }
 
 function taskDeadlineAt(body: unknown): string | null {
   if (!body || typeof body !== 'object') {return null;}
-  const task = (body as Record<string, any>).task;
+  const {task} = (body as Record<string, any>);
   return task && typeof task.deadlineAt === 'string' ? task.deadlineAt : null;
 }
 
@@ -4639,7 +4639,7 @@ async function expectPr05StageOrder(
   const cards = pr05ColumnLocator(page, displayName).locator('[data-kanban-card-id]');
   await expect(cards).toHaveCount(expectedIds.length);
   const actualIds = await cards.evaluateAll((elements) =>
-    elements.map((element) => (element as HTMLElement).dataset['kanbanCardId'] ?? '')
+    elements.map((element) => (element as HTMLElement).dataset.kanbanCardId ?? '')
   );
   expect(actualIds, `${displayName} DOM order matches the authoritative boardOrder`).toEqual(expectedIds);
 }
@@ -4963,8 +4963,8 @@ async function openProjectTaskDetail(page: Page, evidence: SmokeEvidence) {
   const taskTimestamp = String(task!.updatedAt ?? task!.createdAt);
 
   // The projects overview intentionally lists project summaries only. Follow
-  // the real project navigation and select its Task list before asserting a
-  // task-grid row; the API assertion above remains the direct list contract.
+  // The real project navigation and select its Task list before asserting a
+  // Task-grid row; the API assertion above remains the direct list contract.
   const projectCard = page.getByTestId('project-summary-card').filter({ hasText: smokeProjectTitle }).first();
   await projectCard.getByRole('link', { name: `Open ${smokeProjectTitle}` }).click();
   await expect(page).toHaveURL(new RegExp(`/app/projects/${evidence.projectId}$`));
@@ -4976,7 +4976,7 @@ async function openProjectTaskDetail(page: Page, evidence: SmokeEvidence) {
   const taskRow = nativeMobile
     ? page.getByTestId(`task-state-card-${evidence.taskId}-mobile`).filter({ hasText: smokeTaskTitle })
     : page.locator('[role="row"]').filter({ hasText: smokeTaskTitle }).first();
-  if (nativeMobile) await expect(taskRow).toHaveCount(1);
+  if (nativeMobile) {await expect(taskRow).toHaveCount(1);}
   await expect(taskRow).toBeVisible();
   await expect(page.getByTestId(`task-stage-name-${evidence.taskId}-${profile}`))
     .toHaveText(String(task!.workflowStageName));
@@ -4998,7 +4998,7 @@ async function openProjectTaskDetail(page: Page, evidence: SmokeEvidence) {
 }
 
 async function createProjectTaskThroughUi(page: Page, evidence: SmokeEvidence): Promise<void> {
-  const projectId = evidence.projectId;
+  const {projectId} = evidence;
   expect(projectId, 'the seeded Project id is available for Task creation').toMatch(/^[0-9a-f-]{36}$/i);
 
   const optionsPath = `/api/projects/${projectId}/tasks/create-options`;
@@ -5131,7 +5131,7 @@ async function createProjectTaskThroughUi(page: Page, evidence: SmokeEvidence): 
     sourceScopeMode: 'Inherit',
   };
   if (firstMilestone) {
-    expectedRequest['milestoneId'] = String(firstMilestone.id);
+    expectedRequest.milestoneId = String(firstMilestone.id);
   }
   expect(requestBody).toEqual(expectedRequest);
   expect(requestBody).not.toHaveProperty('taskOverridePolicy');
@@ -5150,8 +5150,8 @@ async function createProjectTaskThroughUi(page: Page, evidence: SmokeEvidence): 
         task?.workspaceId === options.workspaceId &&
         task?.title === title &&
         // The canonical create response serializes the request enum as a
-        // number, while the established Task-detail projection exposes the
-        // human-readable priority string.
+        // Number, while the established Task-detail projection exposes the
+        // Human-readable priority string.
         task?.priority === 'Medium' &&
         task?.brief?.goal?.value === goal &&
         task?.brief?.deliverable?.value === deliverable &&
@@ -5190,8 +5190,8 @@ async function openPr03cTaskDetail(page: Page, evidence: SmokeEvidence) {
   expect(evidence.workspaceId, 'task workspaceId is part of the canonical Task DTO').toMatch(/^[0-9a-f-]{36}$/i);
 
   // The direct Task route remains tenant/workspace-authorized. Establish the
-  // seeded Task's Workspace explicitly instead of relying on another serial
-  // smoke scenario's local selection or list ordering.
+  // Seeded Task's Workspace explicitly instead of relying on another serial
+  // Smoke scenario's local selection or list ordering.
   const workspaceSwitcher = page.getByTestId('workspace-switcher');
   await expect(workspaceSwitcher).toBeVisible();
   await expect(workspaceSwitcher.locator(`option[value="${evidence.workspaceId}"]`)).toHaveCount(1);
@@ -5227,7 +5227,7 @@ async function openMyTasksFromNavigation(page: Page, evidence: SmokeEvidence) {
     waitForApiResponse(page, 'GET', '/api/me/tasks'),
     myTasksLink.click()
   ]);
-  if (mobileNavigation) await expect(mobileNavigation).toHaveAttribute('aria-hidden', 'true');
+  if (mobileNavigation) {await expect(mobileNavigation).toHaveAttribute('aria-hidden', 'true');}
   await expect(page).toHaveURL(/\/app\/tasks$/);
   await expect(page.getByTestId('my-tasks-page')).toBeVisible();
   await expect(page.getByTestId('projects-load-error')).toHaveCount(0);
@@ -5294,10 +5294,10 @@ async function submitInvalidPasswordChange(page: Page, evidence: SmokeEvidence) 
 
 async function logoutAndVerifyAccessRevoked(page: Page, evidence: SmokeEvidence) {
   // The browser response hides Set-Cookie and its body can no longer be read
-  // safely once the Angular logout completion starts the lazy public route.
+  // Safely once the Angular logout completion starts the lazy public route.
   // Assert the actual rendered public UI and browser location instead of
   // Playwright's document-navigation observer: this is an in-document Angular
-  // route, not a new document request.
+  // Route, not a new document request.
   if (process.env.COGLATAS_REAL_BACKEND_MVP0_MOBILE === '1') {
     const utilities = page.getByTestId('mobile-utilities-toggle');
     await expect(utilities).toBeVisible();
@@ -5354,7 +5354,7 @@ async function logoutAndVerifyAccessRevoked(page: Page, evidence: SmokeEvidence)
 
 async function expectBrowserPathname(page: Page, expectedPathname: string, message: string): Promise<void> {
   // This is a read-only browser observation, not an Angular service or storage
-  // injection. It verifies the URL after the visible route has rendered.
+  // Injection. It verifies the URL after the visible route has rendered.
   const pathname = await page.evaluate(() => window.location.pathname);
   expect(pathname, message).toBe(expectedPathname);
 }
@@ -5377,7 +5377,7 @@ async function archiveWithAuthorizationHandoff(
   }
   await waitForAuthorizationOutbox(page);
   // Queue completion includes dispatch with no connected recipient. Bootstrap
-  // from fresh HTTP authorization rather than requiring best-effort delivery.
+  // From fresh HTTP authorization rather than requiring best-effort delivery.
   await page.reload();
   await expect(page.getByTestId('realtime-connection-state'))
     .toContainText('Realtime updates connected.', { timeout: 30_000 });
@@ -5395,7 +5395,7 @@ function waitForApiResponse(
       return false;
     }
 
-    const pathname = new URL(response.url()).pathname;
+    const {pathname} = new URL(response.url());
     return typeof path === 'string' ? pathname === path : path.test(pathname);
   }, options);
 }
@@ -5420,8 +5420,8 @@ async function waitForProjectCreateOutcome(page: Page, path: string): Promise<Pr
     );
 
   // An authorization refresh can replace the transient recovery message before
-  // a response wait expires. Observe both valid outcomes concurrently, while
-  // handling the losing waiter so it cannot produce an unhandled rejection.
+  // A response wait expires. Observe both valid outcomes concurrently, while
+  // Handling the losing waiter so it cannot produce an unhandled rejection.
   const first = await Promise.race([response, stoppedBeforeDispatch]);
   if (first) {
     return first;
@@ -5446,7 +5446,7 @@ function waitForSuccessfulApiResponse(
       return false;
     }
 
-    const pathname = new URL(response.url()).pathname;
+    const {pathname} = new URL(response.url());
     return typeof path === 'string' ? pathname === path : path.test(pathname);
   });
 }
@@ -5493,7 +5493,7 @@ function recordLogoutResponse(response: PlaywrightResponse, evidence: SmokeEvide
   // Playwright cannot safely read a response body after that SPA navigation; the exact
   // { status: 'OK' } DTO and Set-Cookie expiry header are covered by
   // AuthSecurityHttpTests. Browser responses intentionally hide Set-Cookie, so this
-  // acceptance verifies the resulting browser cookie state below.
+  // Acceptance verifies the resulting browser cookie state below.
 }
 
 async function expectAuthenticationCookieToBeCleared(page: Page): Promise<void> {
@@ -5721,7 +5721,7 @@ function isPagedResponse(body: unknown): body is { items: Record<string, unknown
 function isPr03cTaskDetail(body: unknown, taskId: string, projectId: string): boolean {
   if (typeof body !== 'object' || body === null) {return false;}
   const detail = body as Record<string, any>;
-  const task = detail.task;
+  const {task} = detail;
   return hasStringValue(task, 'id', taskId) &&
     hasStringValue(task, 'projectId', projectId) &&
     hasStringValue(task, 'title', smokeTaskTitle) &&

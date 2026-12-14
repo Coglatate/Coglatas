@@ -1,5 +1,5 @@
 @let threadNavigationBinding = facade.threadNavigationBinding();
-<section class="workspace" [class.workspace--expanded]="facade.threadWorkspaceExpanded()" data-testid="thread-workspace">
+<section class="workspace" data-testid="thread-workspace" [class.workspace--expanded]="facade.threadWorkspaceExpanded()">
   <header class="workspace__header">
     <h2>{{ i18n.translate('messaging.workspace.title') }}</h2>
     <button type="button" data-testid="thread-workspace-toggle"
@@ -13,11 +13,11 @@
       <div #tabStrip class="workspace__tabs" role="tablist" [attr.aria-label]="i18n.translate('messaging.workspace.tabs')">
         @for (tab of facade.threadTabs(); track tab.identity.rootMessageId) {
           <button type="button" role="tab" class="workspace__tab"
+            aria-controls="thread-workspace-panel"
             [attr.id]="'thread-tab-' + safeId(tab.identity.rootMessageId)"
             [attr.data-testid]="'thread-tab-' + safeId(tab.identity.rootMessageId)"
             [attr.aria-selected]="facade.thread().rootMessageId === tab.identity.rootMessageId"
             [attr.tabindex]="facade.thread().rootMessageId === tab.identity.rootMessageId ? 0 : -1"
-            aria-controls="thread-workspace-panel"
             (keydown)="onTabKeydown($event, $index)" (click)="selectTab(tab.identity.rootMessageId)">
             {{ tabLabel(tab.identity.rootMessageId, $index) }}
           </button>

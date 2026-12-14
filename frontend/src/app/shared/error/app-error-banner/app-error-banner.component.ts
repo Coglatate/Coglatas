@@ -1,14 +1,14 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 
-import { FrontendApiError, FrontendApiErrorDetail } from '../../../core/api/api-error.model';
+import type { FrontendApiError, FrontendApiErrorDetail } from '../../../core/api/api-error.model';
 import { AppRequestIdComponent } from '../app-request-id/app-request-id.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-error-banner',
-  standalone: true,
   imports: [AppRequestIdComponent],
+  standalone: true,
   template: `
     @if (error) {
       <section class="error-banner" role="alert" [attr.aria-labelledby]="titleId">
@@ -42,8 +42,7 @@ import { AppRequestIdComponent } from '../app-request-id/app-request-id.componen
       </section>
     }
   `,
-  styles: [
-    `
+  styles: `
       .error-banner {
         display: grid;
         gap: 0.75rem;
@@ -101,7 +100,6 @@ import { AppRequestIdComponent } from '../app-request-id/app-request-id.componen
         overflow-wrap: anywhere;
       }
     `
-  ],
 })
 export class AppErrorBannerComponent {
   readonly i18n = inject(I18nService);

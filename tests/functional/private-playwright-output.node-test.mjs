@@ -15,14 +15,14 @@ function fixture(run) {
   const saved = new Map(variables.map(key => [key, process.env[key]]));
   const savedOptions = new Map(optionNames.map(key => [key, command.opts()[key]]));
   try {
-    for (const key of variables) delete process.env[key];
-    for (const key of optionNames) command.setOptionValue(key, undefined);
+    for (const key of variables) {delete process.env[key];}
+    for (const key of optionNames) {command.setOptionValue(key, undefined);}
     mkdirSync(join(root, 'home'), {mode:0o700}); mkdirSync(join(root, 'cache'), {mode:0o700});
     process.env.HOME = join(root, 'home'); process.env.XDG_CACHE_HOME = join(root, 'cache');
     return run(root);
   } finally {
-    for (const [key,value] of saved) { if(value===undefined) delete process.env[key]; else process.env[key]=value; }
-    for (const [key,value] of savedOptions) command.setOptionValue(key,value);
+    for (const [key,value] of saved) { if(value===undefined) {delete process.env[key];} else {process.env[key]=value;} }
+    for (const [key,value] of savedOptions) {command.setOptionValue(key,value);}
     assert.equal(lstatSync(root).isSymbolicLink(),false);
     assert.equal(dirname(realpathSync(root)),tempParent);
     rmSync(root,{recursive:true,force:true});
@@ -36,7 +36,7 @@ function ownedOutput(output, root) {
 if(process.platform!=='linux') {
   await test('non-Linux defaults fail closed while explicit output and safe discovery need no default',()=>fixture(root=>{
     const denied=/require an explicit trusted --output directory/u;
-    for(const kind of ['mobile','thread']) assert.throws(()=>privatePlaywrightOutput(kind),denied);
+    for(const kind of ['mobile','thread']) {assert.throws(()=>privatePlaywrightOutput(kind),denied);}
     command.setOptionValue('output',join(root,'chosen-output'));
     assert.equal(privatePlaywrightOutput('mobile'),undefined);
     command.setOptionValue('output',undefined);command.setOptionValue('list',true);

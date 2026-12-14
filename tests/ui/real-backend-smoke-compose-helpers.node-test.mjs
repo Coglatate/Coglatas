@@ -1,8 +1,8 @@
 import {
   buildRealBackendPlaywrightPlan,
+  composeFailureObservation,
   composeProjectName,
   composeV2Invocation,
-  composeFailureObservation,
   getComposeProjectName,
   isHstsPreloadedHttpUrl,
   isStaticAngularServerUrl,
@@ -54,11 +54,11 @@ async function composeCleanupFlow({ scenarioExit = 0, cleanupExit = 0, configExi
       queueMicrotask(() => {
         let code = 0, output = '';
         const action = args[0] === 'compose' ? args[5] : null;
-        if (args.includes('version')) code = unavailable ? 127 : 0;
-        else if (args[0] === 'inspect') output = args.at(-1) === 'container-migrate'
-          ? 'exited none 0' : 'running healthy 0';
-        else if (action === 'config') code = configExit;
-        else if (action === 'ps' && args.includes('-q')) output = `container-${args.at(-1)}`;
+        if (args.includes('version')) {code = unavailable ? 127 : 0;}
+        else if (args[0] === 'inspect') {output = args.at(-1) === 'container-migrate'
+          ? 'exited none 0' : 'running healthy 0';}
+        else if (action === 'config') {code = configExit;}
+        else if (action === 'ps' && args.includes('-q')) {output = `container-${args.at(-1)}`;}
         else if (action === 'run') {
           code = scenarioExit;
           if (signal) {
@@ -67,13 +67,13 @@ async function composeCleanupFlow({ scenarioExit = 0, cleanupExit = 0, configExi
             handlers.get(signal)();
           }
         } else if (action === 'down') { code = cleanupExit; cleanupFinished = true; }
-        if (output) child.stdout.emit('data', Buffer.from(output));
+        if (output) {child.stdout.emit('data', Buffer.from(output));}
         child.emit('close', code);
       });
       return child;
     },
   });
-  if (signalCompletion !== null) await signalCompletion;
+  if (signalCompletion !== null) {await signalCompletion;}
   const down = invocations.filter(call => call.args[5] === 'down');
   assert.equal(down.length, unavailable ? 0 : 1);
   for (const call of down) {

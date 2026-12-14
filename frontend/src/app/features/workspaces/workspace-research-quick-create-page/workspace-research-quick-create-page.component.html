@@ -38,12 +38,12 @@
           autocomplete="off"
           maxlength="200"
           required
+          data-testid="quick-create-research-title"
           [value]="title()"
           [disabled]="busy() || createdProjectId() !== null"
           [attr.aria-invalid]="titleError() ? 'true' : null"
           [attr.aria-describedby]="titleError() ? 'research-title-error' : null"
           (input)="updateTitle($any($event.target).value)"
-          data-testid="quick-create-research-title"
         />
       </label>
 
@@ -75,7 +75,7 @@
 
       <div class="research-start__actions">
         <a routerLink="/workspaces" class="research-start__cancel">{{ i18n.translate('common.cancel') }}</a>
-        <button type="submit" [disabled]="busy()" data-testid="quick-create-submit">
+        <button type="submit" data-testid="quick-create-submit" [disabled]="busy()">
           @if (createdProjectId()) {
             {{ navigating() ? i18n.translate('research.opening') : i18n.translate('research.openCreated') }}
           } @else {

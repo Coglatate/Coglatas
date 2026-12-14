@@ -5,7 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
-import { COGLATAS_AUTH_SESSION_MOCK, AuthSessionFacade, AuthSessionSnapshot, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
+import { AuthSessionFacade, type AuthSessionSnapshot, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../core/auth/auth-session.facade';
 import { NotificationOpenContextService } from '../../core/notifications/notification-open-context.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
@@ -45,7 +45,7 @@ describe('MyTasksFacade', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         // The HTTP projection is valid only for an authenticated session. A
-        // disabled realtime transport must not be modeled as a logout.
+        // Disabled realtime transport must not be modeled as a logout.
         { provide: COGLATAS_AUTH_SESSION_MOCK, useValue: DEFAULT_AUTH_SESSION },
         { provide: Router, useValue: router },
       ],
@@ -80,7 +80,7 @@ describe('MyTasksFacade', () => {
     facade.setTab('reviews');
     completeProjectionRequests(pendingProjectionRequests());
     const i18n = TestBed.inject(I18nService);
-    const filters = facade.getMyTasks().filters;
+    const {filters} = facade.getMyTasks();
     i18n.setLocale('ja'); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('一致するタスクはありません');
     expect(fixture.nativeElement.textContent).toContain('レビューの条件を適用しました');
@@ -348,7 +348,7 @@ describe('MyTasksFacade', () => {
 
     const requests = pendingProjectionRequests();
     for (const request of requests) {
-      const params = request.request.params;
+      const {params} = request.request;
       expect(params.get('view')).toBe('completed');
       expect(params.get('stageCategory')).toBe('done');
       expect(params.get('projectId')).toBe(projectId);

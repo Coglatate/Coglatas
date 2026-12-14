@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, EventEmitter, Input, type OnChanges, Output, type SimpleChanges, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideX } from '@lucide/angular';
-import { Subscription } from 'rxjs';
+import type { Subscription } from 'rxjs';
 import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n';
-import { GroupWorkspaceMemberDto, MessagingApi } from '../messaging.api';
+import { type GroupWorkspaceMemberDto, MessagingApi } from '../messaging.api';
 
 export interface WorkspaceRecipientOption {
   readonly userId: string;
@@ -11,17 +11,17 @@ export interface WorkspaceRecipientOption {
 }
 
 @Component({
-  selector: 'app-workspace-recipient-picker',
-  standalone: true,
-  imports: [FormsModule, LucideX],
   changeDetection: ChangeDetectionStrategy.Eager,
+  selector: 'app-workspace-recipient-picker',
+  imports: [FormsModule, LucideX],
+  standalone: true,
   template: `
     <div class="workspace-recipients" [attr.aria-busy]="status() === 'loading'">
       <p class="workspace-recipients__help">{{ i18n.translate('messaging.group.workspaceOnly') }}</p>
       <label>
         <span>{{ i18n.translate('messaging.group.findMember') }}</span>
-        <input type="search" [ngModel]="query()" (ngModelChange)="query.set($event)"
-          [disabled]="disabled || status() !== 'ready'" autocomplete="off" data-testid="group-recipient-search" />
+        <input type="search" autocomplete="off" data-testid="group-recipient-search"
+          [ngModel]="query()" [disabled]="disabled || status() !== 'ready'" (ngModelChange)="query.set($event)" />
       </label>
       @if (selected().length) {
         <ul class="workspace-recipients__selected" [attr.aria-label]="i18n.translate('messaging.recipient.selected')">
@@ -42,8 +42,8 @@ export interface WorkspaceRecipientOption {
       } @else {
         <div class="workspace-recipients__options" role="group" tabindex="0" [attr.aria-label]="i18n.translate('messaging.recipient.options')">
           @for (person of matches(); track person.userId) {
-            <button type="button" [attr.aria-pressed]="isSelected(person.userId)" [disabled]="disabled"
-              data-testid="group-recipient-option" (click)="toggle(person)">{{ person.displayName }}</button>
+            <button type="button" data-testid="group-recipient-option" [attr.aria-pressed]="isSelected(person.userId)"
+              [disabled]="disabled" (click)="toggle(person)">{{ person.displayName }}</button>
           }
         </div>
       }

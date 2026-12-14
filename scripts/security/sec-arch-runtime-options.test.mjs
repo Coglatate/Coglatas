@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { mkdtemp, mkdir, rm, writeFile, readFile, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { runtimeArguments, insideDirectory, preparePrivateDirectory, postgresStorageArguments, verifyPostgresStorage } from './sec-arch-runtime-options.mjs';
+import { insideDirectory, postgresStorageArguments, preparePrivateDirectory, runtimeArguments, verifyPostgresStorage } from './sec-arch-runtime-options.mjs';
 // Keep producer identity controls in the existing runtime fixture verification lane.
 import './sec-arch-runtime-assemblies.test.mjs';
 
@@ -22,7 +22,7 @@ test('Missing relative duplicate or unrelated arguments cannot select private ou
   for (const args of [ ['--private-inventory-directory'], ['--private-inventory-directory', 'relative'],
     ['--private-inventory-directory', resolve('one'), '--private-inventory-directory', resolve('two')],
     ['--unknown', resolve('one')], ['--private-inventory-directory', resolve('one') + '\0'] ])
-    assert.throws(() => runtimeArguments(args));
+    {assert.throws(() => runtimeArguments(args));}
 });
 
 test('Volatile PostgreSQL storage is explicit, bounded and cannot alter database settings', () => {
@@ -34,7 +34,7 @@ test('Volatile PostgreSQL storage is explicit, bounded and cannot alter database
     ['--tmpfs', '/var/lib/postgresql:rw,size=2147483648,mode=1777']);
   for (const args of [['--postgres-storage'], ['--postgres-storage', 'fsync-off'],
     ['--postgres-storage', 'tmpfs', '--postgres-storage', 'disk'],
-    ['--postgres-storage', '/arbitrary/path']]) assert.throws(() => runtimeArguments(args));
+    ['--postgres-storage', '/arbitrary/path']]) {assert.throws(() => runtimeArguments(args));}
   assert.throws(() => postgresStorageArguments('unbounded'));
 });
 
@@ -47,7 +47,7 @@ test('Actual PostgreSQL storage needs both the Docker identity and filesystem ty
     ['tmpfs', volatile, 'ext2/ext3'], ['tmpfs', disk, 'tmpfs'], ['disk', disk, 'tmpfs'],
     ['disk', volatile, 'ext2/ext3'], ['tmpfs', { Mounts: [], HostConfig: { Tmpfs: { '/var/lib/postgresql': 'rw' } } }, 'tmpfs'],
     ['tmpfs', { Mounts: [], HostConfig: { Tmpfs: { '/unrelated': 'rw,size=2147483648,mode=1777' } } }, 'tmpfs'],
-  ]) assert.throws(() => verifyPostgresStorage(mode, inspection, filesystem));
+  ]) {assert.throws(() => verifyPostgresStorage(mode, inspection, filesystem));}
 });
 
 test('Resolved checkout descendants and lexical siblings have distinct disclosure scope', () => {

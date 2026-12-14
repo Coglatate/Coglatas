@@ -27,7 +27,7 @@ export default class FrontendExecutionReporter {
   }
 
   onTestEnd(test, result) {
-    if (this.phase !== 'execution') throw new Error('Unexpected discovery execution.');
+    if (this.phase !== 'execution') {throw new Error('Unexpected discovery execution.');}
     const key = identityKey(testIdentity(test)), attempts = this.attempts.get(key) ?? [];
     attempts.push({ retry: result.retry, workerIndex: result.workerIndex, parallelIndex: result.parallelIndex,
       status: result.status, expectedStatus: test.expectedStatus, skipReasonSha256s: skipReasonDigests(result.annotations),

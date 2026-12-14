@@ -1,6 +1,6 @@
 import { HttpBackend, HttpClient } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { finalize, map, Observable, shareReplay, throwError } from 'rxjs';
+import { Injectable, inject } from '@angular/core';
+import { Observable, finalize, map, shareReplay, throwError } from 'rxjs';
 
 export interface CsrfToken {
   readonly token: string;

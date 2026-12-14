@@ -1,10 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { loginViaApi } from '../functional/helpers/auth';
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
 function fixtureSetting(key: string): string {
   const value = process.env[key];
-  if (!value) throw new Error(`Missing AQ durable export fixture setting ${key}.`);
+  if (!value) {throw new Error(`Missing AQ durable export fixture setting ${key}.`);}
   return value;
 }
 

@@ -11,12 +11,12 @@ const invalid = () => { throw new Error('Frontend execution observation collecti
 
 function requireDirectory(path) {
   const entry = lstatSync(path);
-  if (!entry.isDirectory() || entry.isSymbolicLink()) invalid();
+  if (!entry.isDirectory() || entry.isSymbolicLink()) {invalid();}
 }
 
 function requireAbsent(path) {
   try { lstatSync(path); } catch (error) {
-    if (error.code === 'ENOENT') return;
+    if (error.code === 'ENOENT') {return;}
     throw error;
   }
   invalid();
@@ -29,14 +29,14 @@ export function collectFrontendExecution(repoRoot, env = process.env) {
     cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   const sourceSha = git('rev-parse', 'HEAD');
-  if (sourceSha !== env.GITHUB_SHA || git('status', '--porcelain', '--untracked-files=no')) invalid();
+  if (sourceSha !== env.GITHUB_SHA || git('status', '--porcelain', '--untracked-files=no')) {invalid();}
   const input = join(root, inputDirectory), output = join(root, frontendExecutionOutputDirectory);
   requireDirectory(join(root, 'artifacts'));
   requireDirectory(input);
   requireAbsent(output);
 
   // The Python process returns the same bounded snapshot it checked. Do not
-  // validate a filename and subsequently copy unchecked replacement bytes.
+  // Validate a filename and subsequently copy unchecked replacement bytes.
   const lanes = JSON.parse(execFileSync('/usr/bin/python3', [
     '-B', join(root, 'scripts/ci/frontend_lane_evidence.py'),
     'validate', join(input, 'lanes.json'), '--json',
@@ -45,16 +45,16 @@ export function collectFrontendExecution(repoRoot, env = process.env) {
   let observation;
   if (browserLane) {
     observation = readAndValidateObservation(join(input, 'observation.json'), { repoRoot: root, env });
-    if (metadataKeys.some((key) => observation[key] !== lanes[key])) invalid();
+    if (metadataKeys.some((key) => observation[key] !== lanes[key])) {invalid();}
     // A successful Docker lane cannot hide a failed browser process. A failed
-    // cleanup may legitimately follow a successful browser execution.
-    if (browserLane.exitCode === 0 && observation.execution.processExitCode !== 0) invalid();
+    // Cleanup may legitimately follow a successful browser execution.
+    if (browserLane.exitCode === 0 && observation.execution.processExitCode !== 0) {invalid();}
     if (Date.parse(observation.createdAtUtc) < Date.parse(browserLane.startedAtUtc)
-      || Date.parse(observation.execution.completedAtUtc) > Date.parse(browserLane.completedAtUtc)) invalid();
+      || Date.parse(observation.execution.completedAtUtc) > Date.parse(browserLane.completedAtUtc)) {invalid();}
   } else {
     requireAbsent(join(input, 'observation.json'));
   }
-  if (git('rev-parse', 'HEAD') !== sourceSha || git('status', '--porcelain', '--untracked-files=no')) invalid();
+  if (git('rev-parse', 'HEAD') !== sourceSha || git('status', '--porcelain', '--untracked-files=no')) {invalid();}
   requireDirectory(join(root, 'artifacts'));
   requireAbsent(output);
   mkdirSync(output, { mode: 0o700 });
@@ -68,7 +68,7 @@ export function collectFrontendExecution(repoRoot, env = process.env) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    if (process.argv.length !== 2) invalid();
+    if (process.argv.length !== 2) {invalid();}
     const result = collectFrontendExecution(process.cwd());
     console.log(`Frontend execution observations validated: lanes=${result.laneCount}, discovered=${result.discoveredTests}, attempts=${result.recordedAttempts}; observation only, no optimization qualification.`);
   } catch {

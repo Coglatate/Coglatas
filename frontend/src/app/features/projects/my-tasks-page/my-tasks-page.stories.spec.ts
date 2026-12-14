@@ -1,7 +1,7 @@
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ApplicationConfig } from '@angular/core';
+import type { ApplicationConfig } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Decorator, StoryObj } from '@storybook/angular';
 

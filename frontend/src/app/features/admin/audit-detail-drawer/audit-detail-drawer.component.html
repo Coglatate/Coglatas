@@ -86,8 +86,8 @@
             type="button"
             class="admin-drawer__disclosure"
             data-testid="audit-sensitive-metadata-toggle"
-            [attr.aria-expanded]="sensitiveMetadataExpanded"
             aria-controls="audit-sensitive-metadata-content"
+            [attr.aria-expanded]="sensitiveMetadataExpanded"
             (click)="sensitiveMetadataToggle.emit()"
           >{{ sensitiveMetadataExpanded ? 'Hide sensitive metadata' : 'Show sensitive metadata' }}</button>
 

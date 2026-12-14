@@ -27,13 +27,13 @@ test.describe('Audit findings triage', () => {
     let decisionPutCount = 0;
     let currentDecision: ReviewDecision | null = null;
     let currentDecisionRationale: string | null = null;
-    const history: Array<{
+    const history: {
       fromStatus: string | null;
       toStatus: string;
       reason: string | null;
       changedAt: string;
-    }> = [];
-    const workflowHistory: Array<{
+    }[] = [];
+    const workflowHistory: {
       fromWorkflowStatus: WorkflowStatus;
       toWorkflowStatus: WorkflowStatus;
       fromOwnerUserId: string | null;
@@ -43,8 +43,8 @@ test.describe('Audit findings triage', () => {
       fromDueDate: string | null;
       toDueDate: string | null;
       changedAt: string;
-    }> = [];
-    const decisionHistory: Array<{
+    }[] = [];
+    const decisionHistory: {
       decisionId: string;
       decision: ReviewDecision;
       previousDecision: ReviewDecision | null;
@@ -52,7 +52,7 @@ test.describe('Audit findings triage', () => {
       reviewerUserId: string;
       reviewerDisplayName: string;
       timestamp: string;
-    }> = [];
+    }[] = [];
 
     const decisionResponse = () => ({
       findingId,
@@ -69,7 +69,7 @@ test.describe('Audit findings triage', () => {
 
     await page.route('**/api/admin/audit/findings**', async (route) => {
       const request = route.request();
-      const pathname = new URL(request.url()).pathname;
+      const {pathname} = new URL(request.url());
       const isDecisionEndpoint = pathname.endsWith(`/api/admin/audit/findings/${findingId}/decision`);
       const isWorkflowEndpoint = pathname.endsWith(`/api/admin/audit/findings/${findingId}/workflow`);
       const isMentionEndpoint = pathname.endsWith(`/api/admin/audit/findings/${findingId}/mentions`);

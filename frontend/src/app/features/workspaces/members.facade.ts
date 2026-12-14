@@ -1,25 +1,25 @@
 import { HttpClient } from '@angular/common/http';
-import { computed, inject, Injectable, InjectionToken, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
+import type { Subscription } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 
 import {
-  ProtectedStateClearReason,
+  type ProtectedStateClearReason,
   RealtimeFacade,
 } from '../../core/realtime/realtime.facade';
 
 import {
   WORKSPACE_MEMBERS_DEFAULT_PAGE_SIZE,
   WORKSPACE_MEMBERS_MAXIMUM_PAGE_SIZE,
-  WorkspaceMemberActionId,
-  WorkspaceMemberAccountStatusLabel,
-  WorkspaceMemberGridRow,
-  WorkspaceMemberDetail,
-  WorkspaceMemberMockRecord,
-  WorkspaceMemberRowAction,
-  WorkspaceMembersScenario,
-  WorkspaceMembersViewModel,
+  type WorkspaceMemberAccountStatusLabel,
+  type WorkspaceMemberActionId,
+  type WorkspaceMemberDetail,
+  type WorkspaceMemberGridRow,
+  type WorkspaceMemberMockRecord,
+  type WorkspaceMemberRowAction,
+  type WorkspaceMembersScenario,
+  type WorkspaceMembersViewModel,
 } from './members.types';
 
 export const COGLATAS_WORKSPACE_MEMBERS_MOCK = new InjectionToken<WorkspaceMembersScenario>(
@@ -136,7 +136,7 @@ export class WorkspaceMembersFacade {
       { withCredentials: true },
     ).subscribe({
       next: (member) => {
-        if (!this.isCurrentDetail(generation, workspaceId, userId)) return;
+        if (!this.isCurrentDetail(generation, workspaceId, userId)) {return;}
         const displayName = stringValue(member?.displayName);
         if (member?.userId !== userId || !displayName) {
           this.detailState.set({ workspaceId, userId, status: 'error' });
@@ -151,7 +151,7 @@ export class WorkspaceMembersFacade {
         this.detailState.set({ workspaceId, userId, status: 'ready', member: { displayName, role } });
       },
       error: (error: unknown) => {
-        if (!this.isCurrentDetail(generation, workspaceId, userId)) return;
+        if (!this.isCurrentDetail(generation, workspaceId, userId)) {return;}
         const denied = [401, 403, 404].includes(normalizeApiError(error).httpStatus);
         if (denied) {
           // A masked denial cannot distinguish a removed target from lost scope.
@@ -190,10 +190,10 @@ export class WorkspaceMembersFacade {
       (selected.status === 'ready' || selected.status === 'loading') ? selected.userId : null;
     const actorIdentity = this.currentActorIdentity();
     this.closeMemberDetail();
-    const detailGeneration = this.detailGeneration;
+    const {detailGeneration} = this;
     if (retainedUserId) {
       // Keep only local navigation intent. The refreshed list and a distinct
-      // ordinary detail GET must authorize every displayed name and role again.
+      // Ordinary detail GET must authorize every displayed name and role again.
       this.detailActorIdentity = actorIdentity;
       this.detailState.set({ workspaceId, userId: retainedUserId, status: 'loading' });
     }
@@ -231,7 +231,7 @@ export class WorkspaceMembersFacade {
           },
           error: (error: unknown) => {
             if (this.isCurrentRequest(generation, workspaceId, actorIdentity)) {
-              if (detailGeneration === this.detailGeneration) this.closeMemberDetail();
+              if (detailGeneration === this.detailGeneration) {this.closeMemberDetail();}
               const denied = [401, 403, 404].includes(normalizeApiError(error).httpStatus);
               this.setLivePage(workspaceId, {
                 ...this.emptyPage(
@@ -398,7 +398,7 @@ export class WorkspaceMembersFacade {
       joinedAtLabel: formatDate(member.joinedAt),
       joinedAtUtc: typeof member.joinedAt === 'string' && Number.isFinite(Date.parse(member.joinedAt)) ? member.joinedAt : null,
       capabilities: ['openMemberDetail'],
-      mockDetailSupported: !!stringValue(member.userId),
+      mockDetailSupported: Boolean(stringValue(member.userId)),
     };
   }
 

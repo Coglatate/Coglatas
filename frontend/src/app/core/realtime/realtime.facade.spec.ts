@@ -2,16 +2,16 @@ import { ErrorHandler, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject, Subscription } from 'rxjs';
 
-import { COGLATAS_AUTH_SESSION_MOCK, AuthSessionFacade, AuthSessionSnapshot, DEFAULT_AUTH_SESSION } from '../auth/auth-session.facade';
+import { AuthSessionFacade, type AuthSessionSnapshot, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../auth/auth-session.facade';
 import { FrontendFeatureFlagsService } from '../feature-flags/frontend-feature-flags.service';
 import { NotificationOpenContextService } from '../notifications/notification-open-context.service';
 import { ActiveWorkspaceFacade } from '../workspace/active-workspace.facade';
-import { DurableRealtimeEvent, RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realtime.models';
-import { COGLATAS_REALTIME_TRANSPORT, RealtimeTransport, RealtimeTransportStatus } from './realtime-transport';
+import type { DurableRealtimeEvent, RealtimeSubscriptionRequest, RealtimeSubscriptionResult } from './realtime.models';
+import { COGLATAS_REALTIME_TRANSPORT, type RealtimeTransport, type RealtimeTransportStatus } from './realtime-transport';
 import { RealtimeFacade } from './realtime.facade';
 
 // The deterministic default Tenant is a canonical, non-empty .NET Guid but
-// intentionally does not encode RFC UUID version/variant bits.
+// Intentionally does not encode RFC UUID version/variant bits.
 const TENANT_ID = '11111111-1111-1111-1111-111111111111';
 const RESOURCE_ID = '22222222-2222-4222-8222-222222222222';
 const ACTIVE_WORKSPACE = { id: RESOURCE_ID, label: 'Current workspace' };
@@ -229,7 +229,7 @@ describe('RealtimeFacade', () => {
   });
 
   it('does not let a superseded Tenant catch-up settle the replacement initial presentation', async () => {
-    let releaseOld!: () => void, releaseNew!: () => void;
+    let releaseNew!: () => void, releaseOld!: () => void;
     const old = new Promise<void>(resolve => { releaseOld = resolve; });
     const fresh = new Promise<void>(resolve => { releaseNew = resolve; });
     let attempts = 0;
@@ -312,7 +312,7 @@ describe('RealtimeFacade', () => {
     facade.registerProtectedStateClearer('files-http-state', () => { clearCalls += 1; });
 
     // AuthSession patches the authenticated user and its workspace before the
-    // current-Tenant request resolves.
+    // Current-Tenant request resolves.
     auth.setMockSession(tenantHydratingSession());
     await settle();
 
@@ -1467,8 +1467,8 @@ describe('RealtimeFacade', () => {
     await enableAndAuthenticate();
 
     // Seed the real aggregate-version cache with a higher legacy value. Null
-    // must still bypass that cache because ThreadChanged is a refetch hint,
-    // not a versioned aggregate snapshot.
+    // Must still bypass that cache because ThreadChanged is a refetch hint,
+    // Not a versioned aggregate snapshot.
     transport.events.next(event({
       eventId: '36200000-0000-4000-8000-000000000099',
       eventType: 'Messaging.ThreadChanged.v1',

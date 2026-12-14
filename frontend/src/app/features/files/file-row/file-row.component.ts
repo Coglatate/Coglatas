@@ -1,17 +1,17 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, signal } from '@angular/core';
 
 import { injectFilesI18n } from '../../../core/i18n/providers/files-i18n';
-import { displayFileName, displayFileOwner, FileMessagePresentation, renderFileMessage } from '../files-presentation';
+import { type FileMessagePresentation, displayFileName, displayFileOwner, renderFileMessage } from '../files-presentation';
 import { FileScanStatusBadgeComponent } from '../file-scan-status-badge/file-scan-status-badge.component';
-import { FileViewModel } from '../files.types';
+import type { FileViewModel } from '../files.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-file-row',
-  standalone: true,
   imports: [FileScanStatusBadgeComponent],
+  standalone: true,
   templateUrl: './file-row.component.html',
-  styleUrl: './file-row.component.scss',
+  styleUrl: './file-row.component.scss'
 })
 export class FileRowComponent {
   readonly i18n = injectFilesI18n();

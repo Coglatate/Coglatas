@@ -117,7 +117,7 @@ export function installMessagingObservation(key, environment = globalThis) {
   const { window, document, crypto, Date: Clock, MutationObserver } = environment;
   const state = { documentStartedAtMs: Clock.now(), storageReadable: false, storageWritable: false,
     events: [], eventsTruncated: 0, frozen: false };
-  let storage, probe;
+  let probe, storage;
   try { storage = window.sessionStorage; state.storageReadable = Number.isSafeInteger(storage.length); }
   catch { /* Optional browser storage is unavailable. */ }
   try {
@@ -129,13 +129,13 @@ export function installMessagingObservation(key, environment = globalThis) {
   } catch { /* Retain only whether the optional probe succeeded. */ }
   finally { if (storage && probe) { try { storage.removeItem(probe); } catch { /* Best effort. */ } } }
   Object.defineProperty(window, key, { value: state, configurable: true });
-  let previous, lastComposer = null, composerGeneration = 0;
+  let composerGeneration = 0, lastComposer = null, previous;
   const record = (kind) => {
     if (state.frozen) { return; }
     const draft = document.querySelector('[data-testid="message-draft"]');
     // A newly mounted textarea can have identical UI flags to the replaced
     // node. Track DOM identity only in memory; never export elements or values.
-    const replaced = !!draft && lastComposer !== null && draft !== lastComposer;
+    const replaced = Boolean(draft) && lastComposer !== null && draft !== lastComposer;
     if (draft && draft !== lastComposer) {
       composerGeneration = Math.min(composerGeneration + 1, 1000000);
       lastComposer = draft;
@@ -146,8 +146,8 @@ export function installMessagingObservation(key, environment = globalThis) {
     let connection = null;
     if (indicator?.classList.contains('realtime-indicator--quiet')) { connection = 'Connected'; }
     else if (indicator?.classList.contains('realtime-indicator--attention')) { connection = 'Reconnecting'; }
-    const snapshot = { composerPresent: !!draft, draftEnabled: !!draft && !draft.disabled,
-      sendEnabled: !!send && !send.disabled, draftFocused: !!draft && document.activeElement === draft,
+    const snapshot = { composerPresent: Boolean(draft), draftEnabled: Boolean(draft) && !draft.disabled,
+      sendEnabled: Boolean(send) && !send.disabled, draftFocused: Boolean(draft) && document.activeElement === draft,
       connection };
     const signature = JSON.stringify(snapshot);
     if (kind === 'structure' && signature === previous && !replaced) { return; }

@@ -18,8 +18,6 @@ import { GroupMemberPanelComponent, GroupRosterBoundaryIntent, GroupRosterFocusI
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-dm-page',
-  standalone: true,
-  providers: [GroupRosterBoundaryIntent, GroupRosterFocusIntent],
   imports: [
     ConversationSettingsPanelComponent,
     ConversationReadActionComponent,
@@ -31,8 +29,10 @@ import { GroupMemberPanelComponent, GroupRosterBoundaryIntent, GroupRosterFocusI
     ThreadWorkspaceComponent,
     GroupMemberPanelComponent,
   ],
+  standalone: true,
   templateUrl: './dm-page.component.html',
   styleUrl: './dm-page.component.scss',
+  providers: [GroupRosterBoundaryIntent, GroupRosterFocusIntent]
 })
 export class DmPageComponent {
   readonly i18n = injectMessagingI18n();
@@ -82,7 +82,7 @@ export class DmPageComponent {
 
     effect(() => {
       if (this.facade.groupAction().withdrawnConversationId) { void this.router.navigateByUrl('/dm'); }
-      const focusRequest = this.facade.groupAction().focusRequest;
+      const {focusRequest} = this.facade.groupAction();
       const current = this.page();
       if (focusRequest && focusRequest !== this.focusedGroupRequest && current.conversation.isGroup &&
           current.conversation.capabilities.includes('readBody')) {
@@ -100,8 +100,8 @@ export class DmPageComponent {
         this.navigatorQuery.set('');
       }
       // Ordinary catch-up loading may retain only an anonymous keyboard
-      // intent. Confirmed denial/identity loss invalidates it permanently,
-      // including when Angular destroys the previous panel later in this turn.
+      // Intent. Confirmed denial/identity loss invalidates it permanently,
+      // Including when Angular destroys the previous panel later in this turn.
       if (pageStatus.status !== 'loading' &&
           (!pageStatus.conversation.viewerIsParticipant ||
             pageStatus.conversation.viewerWasRemoved ||

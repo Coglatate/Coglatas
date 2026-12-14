@@ -1,18 +1,17 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
-import { AuditResultDisplay } from '../admin.types';
+import type { AuditResultDisplay } from '../admin.types';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-audit-result-badge',
   standalone: true,
   template: `
-    <span [class]="'admin-badge admin-badge--' + result" data-testid="audit-result-badge">
+    <span data-testid="audit-result-badge" [class]="'admin-badge admin-badge--' + result">
       <span class="admin-badge__icon" aria-hidden="true"></span>{{ label }}
     </span>
   `,
-  styles: [
-    `
+  styles: `
       .admin-badge {
         display: inline-flex;
         min-width: 5.5rem;
@@ -67,8 +66,7 @@ import { AuditResultDisplay } from '../admin.types';
         background: #f8fafc;
         color: #334155;
       }
-    `
-  ],
+    `,
 })
 export class AuditResultBadgeComponent {
   @Input({ required: true }) result: AuditResultDisplay = 'success';

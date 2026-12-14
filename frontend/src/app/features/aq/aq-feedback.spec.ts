@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, of, Subject, throwError } from 'rxjs';
+import { EMPTY, Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
@@ -126,7 +126,7 @@ describe('AQ historical answer labels', () => {
                   }
                   return of({ responses: 1, questions: [] });
                 case 'me/presentation-feedback':
-                  if (workspaceDenied) return throwError(() => new HttpErrorResponse({ status: 403 }));
+                  if (workspaceDenied) {return throwError(() => new HttpErrorResponse({ status: 403 }));}
                   return of({ items: [{ presentation: { id: 'presentation' }, capabilities: { ...exportCapabilities } }] });
                 case 'presentation-feedback-exports/export':
                   return of({ state: exportState, ...(durableExport ? { attemptCount: 2 } : {}) });
@@ -667,10 +667,10 @@ describe('AQ moderation queue continuation', () => {
     let created = false;
     let canReview = true;
     read.mockImplementation((path: string) => {
-      if (path.endsWith('/feedback-reports')) return of({ items: [entry] });
-      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path.endsWith('/feedback-reports')) {return of({ items: [entry] });}
+      if (path.endsWith('/feedback-summary')) {return of({ responses: 0, questions: [] });}
       if (path === 'feedback/reports/report-1') {
-        if (!canReview) return throwError(() => new HttpErrorResponse({ status: 404 }));
+        if (!canReview) {return throwError(() => new HttpErrorResponse({ status: 404 }));}
         return of({
           report: { ...entry.report, versionNo: created ? 2 : 1 },
           reason: 'Synthetic reason',
@@ -729,7 +729,7 @@ describe('AQ moderation queue continuation', () => {
       if (path.endsWith('/feedback-reports')) {
         return params?.['cursor'] ? next : of({ items: Array.from({ length: 25 }, (_, index) => report(index)), nextCursor: 'next' });
       }
-      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path.endsWith('/feedback-summary')) {return of({ responses: 0, questions: [] });}
       return of({ items: [] });
     });
     const harness = await RouterTestingHarness.create('/feedback/presentation');
@@ -740,7 +740,7 @@ describe('AQ moderation queue continuation', () => {
     more.click();
     harness.detectChanges();
     expect(more.disabled).toBe(true);
-    const continuation = read.mock.calls.filter(([, params]) => params?.['cursor'] === 'next');
+    const continuation = read.mock.calls.filter(([, params]) => params?.cursor === 'next');
     expect(continuation).toEqual([['presentations/presentation/feedback-reports', { state: 'open', cursor: 'next' }]]);
 
     next.next({ items: [report(24), report(25)] });
@@ -758,8 +758,8 @@ describe('AQ moderation queue continuation', () => {
           ? throwError(() => new HttpErrorResponse({ status: 404 }))
           : of({ items: [report(1)], nextCursor: 'next' });
       }
-      if (path === 'feedback/reports/report-1') return pendingReason;
-      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path === 'feedback/reports/report-1') {return pendingReason;}
+      if (path.endsWith('/feedback-summary')) {return of({ responses: 0, questions: [] });}
       return of({ items: [] });
     });
 
@@ -781,12 +781,12 @@ describe('AQ moderation queue continuation', () => {
     let resolved = false;
     const queue = vi.fn(() => of({ items: resolved ? [] : [report(1)] }));
     read.mockImplementation((path: string) => {
-      if (path.endsWith('/feedback-reports')) return queue();
+      if (path.endsWith('/feedback-reports')) {return queue();}
       if (path === 'feedback/reports/report-1') {
         resolved = true;
         return of({ report: { ...report(1).report, state: 'resolved', versionNo: 2 }, reason: 'Closed case' });
       }
-      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path.endsWith('/feedback-summary')) {return of({ responses: 0, questions: [] });}
       return of({ items: [] });
     });
     const harness = await RouterTestingHarness.create('/feedback/presentation');
@@ -803,10 +803,10 @@ describe('AQ moderation queue continuation', () => {
 
   it('clears earlier report details when another moderation read loses access', async () => {
     read.mockImplementation((path: string) => {
-      if (path.endsWith('/feedback-reports')) return of({ items: [report(1), report(2)] });
-      if (path === 'feedback/reports/report-1') return of({ report: report(1).report, reason: 'Earlier detail' });
-      if (path === 'feedback/reports/report-2') return throwError(() => new HttpErrorResponse({ status: 404 }));
-      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path.endsWith('/feedback-reports')) {return of({ items: [report(1), report(2)] });}
+      if (path === 'feedback/reports/report-1') {return of({ report: report(1).report, reason: 'Earlier detail' });}
+      if (path === 'feedback/reports/report-2') {return throwError(() => new HttpErrorResponse({ status: 404 }));}
+      if (path.endsWith('/feedback-summary')) {return of({ responses: 0, questions: [] });}
       return of({ items: [] });
     });
     const harness = await RouterTestingHarness.create('/feedback/presentation');
@@ -824,10 +824,10 @@ describe('AQ moderation queue continuation', () => {
 
   it('resets the resolution draft when another report is selected', async () => {
     read.mockImplementation((path: string) => {
-      if (path.endsWith('/feedback-reports')) return of({ items: [report(1), report(2)] });
-      if (path === 'feedback/reports/report-1') return of({ report: report(1).report, reason: 'First report' });
-      if (path === 'feedback/reports/report-2') return of({ report: report(2).report, reason: 'Second report' });
-      if (path.endsWith('/feedback-summary')) return of({ responses: 0, questions: [] });
+      if (path.endsWith('/feedback-reports')) {return of({ items: [report(1), report(2)] });}
+      if (path === 'feedback/reports/report-1') {return of({ report: report(1).report, reason: 'First report' });}
+      if (path === 'feedback/reports/report-2') {return of({ report: report(2).report, reason: 'Second report' });}
+      if (path.endsWith('/feedback-summary')) {return of({ responses: 0, questions: [] });}
       return of({ items: [] });
     });
     const harness = await RouterTestingHarness.create('/feedback/presentation');

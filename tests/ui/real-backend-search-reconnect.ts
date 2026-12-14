@@ -1,4 +1,4 @@
-import { devices, expect, test, type BrowserContext, type Page, type Request, type Route, type WebSocketRoute } from '@playwright/test';
+import { type BrowserContext, type Page, type Request, type Route, type WebSocketRoute, devices, expect, test } from '@playwright/test';
 
 interface NativeSocket {
   readonly id: number;
@@ -40,7 +40,7 @@ interface ProfileProgress {
 /** Actual authenticated HTTP/SignalR only. Neither HTTP data nor Hub frames are fabricated. */
 export async function exerciseRealSearchReconnect(primary: Page, baseURL: string,
   known: { readonly conversationId: string; readonly messageId: string; readonly body: string }): Promise<readonly SearchReconnectReceipt[]> {
-  const origin = new URL(baseURL).origin;
+  const {origin} = new URL(baseURL);
   expect(new URL(primary.url()).origin).toBe(origin);
   const browser = primary.context().browser();
   expect(browser).not.toBeNull();
@@ -131,7 +131,7 @@ async function sockets(page: Page): Promise<SocketProbe> {
 
 async function exerciseProfile(page: Page, origin: string, profile: 'desktop' | 'mobile', known: { readonly conversationId: string; readonly messageId: string; readonly body: string },
   workspaceId: string, cleanup: { failures: number }, progress: ProfileProgress): Promise<SearchReconnectReceipt> {
-  let pageErrors = 0, consoleErrors = 0, failedHttp = 0;
+  let consoleErrors = 0, failedHttp = 0, pageErrors = 0;
   page.on('pageerror', () => { pageErrors++; });
   page.on('console', message => { if (message.type() === 'error') { consoleErrors++; } });
   page.on('response', response => {
@@ -219,7 +219,7 @@ async function exerciseProfile(page: Page, origin: string, profile: 'desktop' | 
   expect(transports[initial.id - 1], 'the native Hub instance has one owned real-server bridge').toBeDefined();
   await page.evaluate(id => { window.__COGLATAS_UI07_SOCKET_PROBE__!.baselineId = id; }, initial.id);
 
-  let armed = false, released = false, routeFailure = false, canceledReadCount = 0, eligibleReads = 0;
+  let armed = false, canceledReadCount = 0, eligibleReads = 0, released = false, routeFailure = false;
   const eligibleRequests = new Set<Request>(), statuses: number[] = [], running = new Set<Promise<void>>();
   let release!: () => void;
   const barrier = new Promise<void>(resolve => { release = () => { released = true; resolve(); }; });
@@ -257,7 +257,7 @@ async function exerciseProfile(page: Page, origin: string, profile: 'desktop' | 
     await expect.poll(async () => (await sockets(page)).records.some(record => record.id > initial.id &&
       record.opened && record.handshake && record.tokenChanged && !record.closed)).toBe(true);
     progress.stage = 'REPLACEMENT_HANDSHAKE';
-    // route.fetch sends the genuine server read after the distinct native handshake.
+    // Route.fetch sends the genuine server read after the distinct native handshake.
     // The automatic browser request may already have reached the barrier earlier.
     // No reload, manual refresh, direct list fetch or product-internal call occurs.
     await expect.poll(() => eligibleReads + Number(routeFailure)).toBeGreaterThan(0);

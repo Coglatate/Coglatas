@@ -10,8 +10,7 @@ import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n
       {{ i18n.translate('messaging.newMessages') }}
     </button>
   `,
-  styles: [
-    `
+  styles: `
       :host {
         display: block;
       }
@@ -27,8 +26,7 @@ import { injectMessagingI18n } from '../../../core/i18n/providers/messaging-i18n
         font-weight: 900;
         cursor: pointer;
       }
-    `
-  ],
+    `,
 })
 export class NewMessageBannerComponent {
   readonly i18n = injectMessagingI18n();

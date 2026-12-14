@@ -1,4 +1,4 @@
-<section class="attachment-picker" [attr.aria-label]="i18n.translate('files.picker.ariaLabel')" data-testid="attachment-picker">
+<section class="attachment-picker" data-testid="attachment-picker" [attr.aria-label]="i18n.translate('files.picker.ariaLabel')">
   <header>
     <p>{{ i18n.translate('files.picker.eyebrow') }}</p>
     <h2>{{ i18n.translate('files.picker.title') }}</h2>
@@ -10,11 +10,11 @@
         <input
           type="radio"
           name="attachment-picker-selection"
+          data-testid="attachment-picker-checkbox"
           [checked]="selectedAttachmentId === file.id"
           [attr.aria-checked]="selectedAttachmentId === file.id"
           [disabled]="disabled || !file.id || file.scanStatus !== 'allowed'"
           (change)="toggleFile(file, $any($event.target).checked)"
-          data-testid="attachment-picker-checkbox"
         />
         <span class="attachment-picker__name">{{ fileName(file) }}</span>
         <app-file-scan-status-badge [status]="file.scanStatus" />

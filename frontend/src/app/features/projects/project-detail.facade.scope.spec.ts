@@ -6,13 +6,13 @@ import { Subject } from 'rxjs';
 
 import { FrontendFeatureFlagsService } from '../../core/feature-flags/frontend-feature-flags.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
-import { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { ActiveWorkspaceFacade } from '../../core/workspace/active-workspace.facade';
 import { ContinueWorkingHistoryService } from '../../shared/continue-working/continue-working-history.service';
 import { ProjectDetailFacade } from './project-detail.facade';
 import { ganttSnapshotDto } from './project-detail-gantt.test-data';
 import { snapshotDto } from './project-kanban.test-data';
-import { ProjectDto } from './projects.api';
+import type { ProjectDto } from './projects.api';
 
 const draft: ProjectDto = {
   id: 'project-1', workspaceId: 'workspace-1', groupId: null, ownerUserId: 'owner-1',
@@ -386,7 +386,7 @@ describe('ProjectDetailFacade initial response scope', () => {
         const requests = http.match(request => request.url.startsWith('/api/projects/project-1'));
         extras.push(...requests);
         for (const request of requests) {
-          const url = request.request.url;
+          const {url} = request.request;
           if (!lateSuccess) request.flush(url.endsWith('/kanban') ? snapshotDto() : url.endsWith('/gantt') ? ganttSnapshotDto()
             : url.endsWith('/tasks') ? taskRows : url.endsWith('/workload') || url.endsWith('/members') ? { members: [] } : active);
         }
@@ -397,7 +397,7 @@ describe('ProjectDetailFacade initial response scope', () => {
       if (boundary === 'cleared') workspace.clearWorkspace();
       else if (boundary === 'replaced') workspace.setActiveWorkspace({ id: 'workspace-2', label: 'Workspace 2' });
       if (lateSuccess) for (const request of extras) {
-        const url = request.request.url;
+        const {url} = request.request;
         request.flush(url.endsWith('/kanban') ? snapshotDto() : url.endsWith('/gantt') ? ganttSnapshotDto()
           : url.endsWith('/tasks') ? taskRows : url.endsWith('/workload') || url.endsWith('/members') ? { members: [] } : active);
       }
@@ -406,7 +406,7 @@ describe('ProjectDetailFacade initial response scope', () => {
       workspace.setActiveWorkspace({ id: 'workspace-1', label: 'Workspace 1' });
       facade.load('project-1'); finishNavigation(); finishViews();
       // Preserve the original concurrent refresh contract; successful responses
-      // cannot become visible until a complete current join authorizes them.
+      // Cannot become visible until a complete current join authorizes them.
       expect(extras.length).toBeGreaterThan(0);
       expect(earlyBoard).toBeNull(); expect(earlySchedule).toBeNull();
       expect(failedBoard).toBeNull(); expect(failedSchedule).toBeNull(); expect(failedTasks).toEqual([]);

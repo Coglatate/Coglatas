@@ -1,23 +1,23 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, Input, Output, ViewChild, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, type ElementRef, EventEmitter, Input, Output, ViewChild, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { AuthSessionStatus } from '../../core/auth/auth-session.facade';
+import type { AuthSessionStatus } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
-import { RightPanelMode } from '../../shared/right-panel/right-panel.types';
+import type { WorkspaceSummary } from '../../core/workspace/active-workspace.facade';
+import type { RightPanelMode } from '../../shared/right-panel/right-panel.types';
 import { WorkspaceSearchComponent } from '../workspace-search/workspace-search.component';
 import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-toggle/coglatas-theme-toggle.component';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Eager,
   selector: 'app-top-bar',
-  standalone: true,
   imports: [RouterLink, WorkspaceSearchComponent, CoglatasThemeToggleComponent],
+  standalone: true,
   template: `
-    <header class="top-bar" [class.top-bar--workspace-selected]="workspaceSelectionStatus === 'selected'"
+    <header class="top-bar" data-testid="top-bar"
+      [class.top-bar--workspace-selected]="workspaceSelectionStatus === 'selected'"
       [class.top-bar--utilities-open]="mobileUtilitiesOpen"
-      (keydown.escape)="closeMobileUtilities($event, utilitiesToggle)"
-      data-testid="top-bar" [attr.aria-label]="i18n.translate('topBar.primaryHeader')">
+      [attr.aria-label]="i18n.translate('topBar.primaryHeader')" (keydown.escape)="closeMobileUtilities($event, utilitiesToggle)">
       <section class="top-bar__workspace" aria-labelledby="workspace-context-label">
         <label id="workspace-context-label" class="top-bar__label" for="workspace-switcher">
           {{ i18n.translate('topBar.workspace') }}
@@ -67,7 +67,7 @@ import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-
         </div>
       }
 
-      <section id="workspace-utility-status" class="top-bar__research" [attr.aria-label]="i18n.translate('topBar.researchStatus')" aria-live="polite">
+      <section id="workspace-utility-status" class="top-bar__research" aria-live="polite" [attr.aria-label]="i18n.translate('topBar.researchStatus')">
         <span class="top-bar__label">{{ i18n.translate('topBar.research') }}</span>
         <strong data-testid="workspace-research-status">
           @if (runningProjectCount !== null && needsReviewProjectCount !== null) {
@@ -145,12 +145,12 @@ import { CoglatasThemeToggleComponent } from '../../shared/theme/coglatas-theme-
       </div>
     </header>
   `,
-  styleUrl: './top-bar.component.scss',
+  styleUrl: './top-bar.component.scss'
 })
 export class TopBarComponent {
   readonly i18n = inject(I18nService);
   private readonly changeDetector = inject(ChangeDetectorRef);
-  @ViewChild('utilitiesToggle') private utilitiesToggle?: ElementRef<HTMLButtonElement>;
+  @ViewChild('utilitiesToggle') private readonly utilitiesToggle?: ElementRef<HTMLButtonElement>;
   mobileUtilitiesOpen = false;
   @Input() workspace: WorkspaceSummary | null = null;
   @Input() workspaceOptions: readonly WorkspaceHeaderOption[] = [];

@@ -59,7 +59,7 @@ export function readBrowserReceipts(directory, sourceSha) {
           (value.browserProject === 'readonly-roster-desktop' ? value.viewport.width === 1536 && value.viewport.height === 600 :
             value.viewport.width === 320 && value.viewport.height === 420));
         if (value.lifecycle !== null) {
-          const lifecycle = value.lifecycle;
+          const {lifecycle} = value;
           const kinds = ['CONVERSATION_REQUEST', 'CONVERSATION_RESPONSE', 'CONVERSATION_FAILED',
             'MESSAGES_REQUEST', 'MESSAGES_RESPONSE', 'MESSAGES_FAILED',
             'MEMBERS_REQUEST', 'MEMBERS_RESPONSE', 'MEMBERS_FAILED', 'PANEL_MOUNTED', 'PANEL_REMOVED', 'PANEL_REMOUNTED',
@@ -89,7 +89,7 @@ export function readBrowserReceipts(directory, sourceSha) {
           }
           // Never allow synthetic lifecycle metadata to count as an owner PASS.
           // Original 43-row, native End/Home and 200/403/400 assertions below
-          // remain the only qualification gates.
+          // Remain the only qualification gates.
         }
         if (value.failureGeometry !== null) {
           const geometry = value.failureGeometry;
@@ -305,7 +305,7 @@ export function createRosterControl({ sourceSha, projectName, token, directory, 
   }
 
   async function verifyImage(io) {
-    const environment = io.environment;
+    const {environment} = io;
     const image = JSON.parse(await command(io, ['image', 'inspect', '--format',
       '{"id":{{json .Id}},"labels":{{json .Config.Labels}}}', environment.COGLATAS_APP_IMAGE]));
     require(imagePattern.test(image.id));
@@ -475,7 +475,7 @@ export function createRosterControl({ sourceSha, projectName, token, directory, 
           for (const id of owned.container.keys()) await command(io, ['container', 'rm', '-f', id]);
           for (const id of owned.network.keys()) await command(io, ['network', 'rm', id]);
           // Docker volumes have no immutable ID. Retain them even on success;
-          // matching name/birth metadata is not proof against same-name reuse.
+          // Matching name/birth metadata is not proof against same-name reuse.
           cleanupState = 'REMOVED_OWNED_COMPUTE_RETAINED_VOLUMES';
         }
       } catch {

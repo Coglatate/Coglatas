@@ -13,8 +13,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
     </div>
     <span class="skeleton__label">{{ label || i18n.translate('shared.loading') }}</span>
   `,
-  styles: [
-    `
+  styles: `
       .skeleton {
         display: grid;
         gap: 0.625rem;
@@ -46,8 +45,7 @@ import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core
           background-position: -100% 0;
         }
       }
-    `
-  ],
+    `,
 })
 export class AppSkeletonComponent {
   readonly i18n = inject(I18nService);
