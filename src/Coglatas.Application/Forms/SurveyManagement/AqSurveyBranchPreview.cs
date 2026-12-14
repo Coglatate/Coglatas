@@ -62,7 +62,8 @@ public sealed partial class AqSurveyManagementService
                 SurveySections.Validate(draft.ReadSections(), questions, publishing: true);
                 SurveySections.ValidateDistinctComposition(commonFields, questions);
                 branch = useSavedRules ? draft.CompileSavedBranchRules() :
-                    SurveyBranchSnapshot.ReadForReviewedDraft(request.Layout.GetRawText(), [.. commonFields, .. questions]);
+                    SurveyBranchSnapshot.ReadForReviewedDraft(
+                        AqDraftBranchDecimals.ToDomain(request.Layout).GetRawText(), [.. commonFields, .. questions]);
             }
             catch (JsonException)
             {

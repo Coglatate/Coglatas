@@ -17,13 +17,15 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqManagementPage<AqFormHistoryItem>>(authorized.ErrorDetail!);
 
         string[] provenance = ["aq.form.create", "aq.form.duplicate", "aq.form.template.instantiate"];
-        string[] drafts = ["aq.form.draft.save", "aq.form.draft.archive", "aq.form.draft.restore"];
+        string[] draftLifecycle = ["aq.form.draft.archive", "aq.form.draft.restore"];
+        string[] drafts = ["aq.form.draft.save", .. draftLifecycle];
         string[] publications = ["aq.form.version.publish", "aq.form.version.publish-unlinked"];
         var formActions = category switch
         {
-            null => [.. provenance, .. drafts],
+            null => [.. provenance, .. drafts, "aq.form.archive", "aq.form.restore"],
             "provenance" => provenance,
             "draft" => drafts,
+            "draft-lifecycle" => draftLifecycle,
             _ => [],
         };
         var publicationActions = category is null or "publication" ? publications : [];
@@ -45,12 +47,13 @@ public sealed partial class AqSurveyManagementService
         var publication = await store.FindCommonVersionAsync(formId, publicationId, token);
         return publication is null
             ? NotFound<AqVersionDetail>()
-            : Success(ToVersionDetail(publication.Id, publication.Number, publication.Fields, publication.CompatibilityChangeReason));
+            : Success(ToVersionDetail(publication.Id, publication.Number, publication.Fields, publication.CompatibilityChangeReason,
+                publication.ReadWorkspaceLocalizedContent()));
     }
 
     private async Task<Result<FormDefinition>> RequireFormHistoryAsync(Guid formId, CancellationToken token)
     {
-        var authorized = await RequireFormAsync(formId, token);
+        var authorized = await RequireFormAsync(formId, token, includeArchived: true);
         if (!authorized.IsSuccess)
             return authorized;
 
@@ -71,6 +74,8 @@ public sealed partial class AqSurveyManagementService
             "aq.form.draft.save" => "draft-saved",
             "aq.form.draft.archive" => "draft-archived",
             "aq.form.draft.restore" => "draft-restored",
+            "aq.form.archive" => "form-archived",
+            "aq.form.restore" => "form-restored",
             _ => "published",
         };
         var published = kind == "published";

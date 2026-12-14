@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventAgendaCase = 'reschedules an Event and reorders its presentation agenda';
 const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
+const scopedSurveyCase = 'authors standalone Project and Group surveys and manages Group history and archives';
 
 export const suites = Object.freeze({
   authoring: Object.freeze([
     'issues and revokes Workspace survey access through Tenant grant administration',
     'renders pinned public sections and distributes the authorized target QR',
+    'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header',
+    eventAgendaCase,
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
+    scopedSurveyCase,
     eventFirstUseCase,
   ]),
   public: Object.freeze([
@@ -25,6 +30,9 @@ export const suites = Object.freeze({
   ]),
   'workspace-survey': Object.freeze([
     'publishes and runs a Workspace Survey through the public response and CSV lifecycle',
+    'follows published conditional Workspace Survey routes and drops abandoned answers',
+    'reviews and revokes a published Workspace Survey header image',
+    'preserves independent Workspace edits, resolves competing changes and rechecks publication',
   ]),
 });
 
@@ -84,10 +92,28 @@ export function verifyPlaywrightReport(suite, report) {
 // Only checked-in case/project identities, fixed status values and bounded
 // source coordinates, checked-in checkpoints and a bounded HTTP status may leave the private report.
 const failureStatuses = Object.freeze(['failed', 'timedOut', 'interrupted', 'skipped', 'missing', 'invalid-result']);
+const suiteCheckpoints = Object.freeze({
+  'workspace-survey': [
+    'authenticate', 'create-workspace', 'grant-operator', 'open-forms', 'create-survey',
+    'save-metadata', 'author-questions', 'save-appearance', 'distribute', 'submit-public', 'view-results', 'view-date-filtered-results',
+    'request-export', 'generate-export', 'issue-export-grant', 'receive-export-content', 'save-export-download', 'close-reception', 'archive-workspace-form', 'restore-workspace-form',
+    'publish-branch-version', 'complete-long-branch', 'prepare-same-browser-tab', 'suppress-duplicate-from-open-tab',
+    'change-path-and-complete-short-branch', 'compare-workspace-question-versions',
+    'review-header-draft', 'publish-header', 'render-header', 'revoke-header',
+    'collaboration-invite', 'collaboration-grant', 'collaboration-create', 'collaboration-independent',
+    'collaboration-competition', 'collaboration-publication', 'collaboration-reconnect', 'collaboration-revocation',
+  ],
+  authoring: [
+    'first-use-authenticate', 'first-use-invitation', 'first-use-workspace', 'first-use-project',
+    'first-use-grants', 'first-use-event', 'first-use-survey', 'first-use-publish', 'first-use-presentation',
+  ],
+});
+
 const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
-  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'presentation-draft',
+  'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'campaign-create-command', 'presentation-draft',
+  'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
 ]);
 
 const eventFirstUseCheckpoints = Object.freeze([
@@ -98,11 +124,32 @@ const eventFirstUseCheckpoints = Object.freeze([
   'event-csv-grant', 'event-csv-content', 'event-csv-browser-save',
   'event-first-use-close', 'event-first-use-revocation',
   'event-first-use-revoke-command', 'event-first-use-revoke-denial',
+  'event-first-use-archive', 'event-first-use-archive-command', 'event-first-use-archived-link',
+  'event-first-use-restore', 'event-first-use-restore-command', 'event-first-use-restored-link',
+]);
+
+const eventAgendaCheckpoints = Object.freeze([
+  'agenda-seed', 'agenda-open', 'agenda-event-dates', 'agenda-presentation-dates', 'agenda-reload',
+  'agenda-presentation-detail', 'agenda-participants', 'agenda-catalogue-search', 'agenda-catalogue-search-command',
+  'agenda-catalogue-create', 'agenda-catalogue-create-command',
+]);
+
+const workspaceGrantCase = 'issues and revokes Workspace survey access through Tenant grant administration';
+const workspaceGrantCheckpoints = Object.freeze([
+  'workspace-grant-login', 'workspace-grant-create-workspace', 'workspace-grant-initial-denial',
+  'workspace-grant-issue', 'workspace-grant-issue-reconnect', 'workspace-grant-catalogue-access',
+  'workspace-grant-revoke', 'workspace-grant-revoke-reconnect', 'workspace-grant-revoked-denial',
 ]);
 
 function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
-  return suite === 'authoring' && title === eventFirstUseCase && eventFirstUseCheckpoints.includes(checkpoint);
+  const known = suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
+  if (suite !== 'authoring') return known;
+  if (title === workspaceGrantCase) return workspaceGrantCheckpoints.includes(checkpoint);
+  if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
+  if (title === scopedSurveyCase)
+    return ['standalone-project-survey-create', 'group-survey-create-from-forms-home', 'standalone-group-survey-lifecycle'].includes(checkpoint);
+  return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
 }
 
 function isWorkspaceDraftHttpStatus(suite, checkpoint, status) {
@@ -134,7 +181,7 @@ function sourceLine(error, suite) {
   for (const frame of error.stack.slice(0, 32768).split('\n')) {
     // Do not expose any portion of the stack or path. Only extract the
     // numeric line on the checked-in AQ test source.
-    const match = /(?:^|[/\\])(survey-authoring|public-survey|protected-feedback)\.spec\.ts:(\d{1,5}):\d+(?:\)|\s|$)/.exec(frame);
+    const match = /(?:^|[/\\])(survey-authoring|public-survey|protected-feedback|workspace-survey)\.spec\.ts:(\d{1,5}):\d+(?:\)|\s|$)/.exec(frame);
     if (match && match[1] + '.spec.ts' === file) return boundedLine(Number(match[2]));
   }
   return null;

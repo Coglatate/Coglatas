@@ -10,19 +10,42 @@ public sealed record AqTemplateRetireRequest(long ExpectedRevision);
 public sealed record AqTemplateUseRequest(Guid TemplateId, Guid TemplateVersionId, Guid IntentId);
 public sealed record AqTemplateSummary(Guid Id, string Scope, string Title, long Revision, Guid VersionId);
 public sealed record AqTemplateVersionSummary(Guid Id, string Title, long VersionNo);
+public sealed record AqTemplateVersionPreview(Guid Id, string Title, long VersionNo, IReadOnlyList<AqFormField> Fields);
 
 public sealed partial class AqSurveyManagementService
 {
     public async Task<Result<AqManagementPage<AqTemplateSummary>>> ListTemplatesAsync(
-        AqFormOwnerRequest owner, string? cursor, int pageSize, CancellationToken token)
+        AqFormOwnerRequest owner, string? cursor, int pageSize, CancellationToken token, string? search = null)
     {
-        var auth = await AuthorizeTemplateScopeAsync(owner, write: false, token);
-        if (!auth.IsSuccess)
-            return Failure<AqManagementPage<AqTemplateSummary>>(auth.ErrorDetail!);
+        var allLibraries = owner.ScopeType == "all";
+        var authorizationOwner = allLibraries ? owner with { ScopeType = "workspace" } : owner;
+        var authorization = await AuthorizeTemplateScopeAsync(authorizationOwner, write: false, token);
+        if (!authorization.IsSuccess)
+            return Failure<AqManagementPage<AqTemplateSummary>>(authorization.ErrorDetail!);
 
-        return await PageAsync<SurveyTemplate, AqTemplateSummary>(
-            row => row.Scope == auth.Value && row.ScopeId == owner.ScopeId && row.RetiredAtUtc == null,
-            owner.ScopeId, cursor, pageSize, ToTemplateSummary, token, $"survey-templates-{owner.ScopeType}");
+        var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (query.Length > 100)
+            return Invalid<AqManagementPage<AqTemplateSummary>>("Use at most 100 characters to search template titles.");
+
+        var actorId = currentUser.UserId!.Value;
+        var tenantId = currentTenant.TenantId;
+        var cursorContext = allLibraries ? $"survey-templates-all:{actorId:D}" : $"survey-templates-{owner.ScopeType}";
+        if (query.Length != 0)
+            cursorContext += $":{query}";
+
+        var page = await PageAsync<SurveyTemplate, AqTemplateSummary>(
+            row => row.RetiredAtUtc == null && (query.Length == 0 || row.Title.ToLower().Contains(query))
+                && (allLibraries
+                    ? (row.Scope == SurveyTemplateScope.Workspace && row.ScopeId == owner.ScopeId) ||
+                      (row.Scope == SurveyTemplateScope.Personal && row.ScopeId == actorId) ||
+                      (row.Scope == SurveyTemplateScope.Tenant && row.ScopeId == tenantId)
+                    : row.Scope == authorization.Value && row.ScopeId == owner.ScopeId),
+            owner.ScopeId, cursor, pageSize, ToTemplateSummary, token, cursorContext);
+        if (!page.IsSuccess)
+            return page;
+
+        var current = await AuthorizeTemplateScopeAsync(authorizationOwner, write: false, token);
+        return current.IsSuccess ? page : Failure<AqManagementPage<AqTemplateSummary>>(current.ErrorDetail!);
     }
 
     public async Task<Result<AqManagementPage<AqTemplateVersionSummary>>> ListTemplateVersionsAsync(
@@ -38,6 +61,18 @@ public sealed partial class AqSurveyManagementService
         return await PageAsync<SurveyTemplateVersion, AqTemplateVersionSummary>(
             row => row.TemplateId == template.Id, template.Id, cursor, pageSize,
             row => new(row.Id, row.Title, row.Number), token, "survey-template-versions");
+    }
+
+    public async Task<Result<AqTemplateVersionPreview>> ReadTemplatePreviewAsync(Guid templateId, Guid versionId,
+        CancellationToken token)
+    {
+        var result = await RequireTemplateVersionAsync(templateId, versionId, token);
+        if (!result.IsSuccess)
+            return Failure<AqTemplateVersionPreview>(result.ErrorDetail!);
+        var version = result.Value!;
+        return Success(new AqTemplateVersionPreview(version.Id, version.Title, version.Number,
+            version.ReadFields().Select(field => new AqFormField(field.FieldKey, field.Label, Wire(field.Type),
+                field.Required, field.Options, field.Constraints)).ToArray()));
     }
 
     public Task<Result<AqTemplateSummary>> PublishTemplateAsync(
@@ -105,14 +140,20 @@ public sealed partial class AqSurveyManagementService
     {
         if (request.IntentId == Guid.Empty || request.TemplateId == Guid.Empty || request.TemplateVersionId == Guid.Empty)
             return Invalid<SurveyTemplateVersion>("Supply a template version and a unique creation intent.");
-        var template = await store.FindAsync<SurveyTemplate>(row => row.Id == request.TemplateId && row.RetiredAtUtc == null, token);
+        return await RequireTemplateVersionAsync(request.TemplateId, request.TemplateVersionId, token);
+    }
+
+    private async Task<Result<SurveyTemplateVersion>> RequireTemplateVersionAsync(Guid templateId, Guid versionId,
+        CancellationToken token)
+    {
+        var template = await store.FindAsync<SurveyTemplate>(row => row.Id == templateId && row.RetiredAtUtc == null, token);
         if (template is null)
             return NotFound<SurveyTemplateVersion>();
         var auth = await AuthorizeTemplateScopeAsync(new(Wire(template.Scope), template.ScopeId), write: false, token);
         if (!auth.IsSuccess)
             return Failure<SurveyTemplateVersion>(auth.ErrorDetail!);
 
-        var version = await store.FindAsync<SurveyTemplateVersion>(row => row.Id == request.TemplateVersionId
+        var version = await store.FindAsync<SurveyTemplateVersion>(row => row.Id == versionId
             && row.TemplateId == template.Id, token);
         return version is null ? NotFound<SurveyTemplateVersion>() : Success(version);
     }

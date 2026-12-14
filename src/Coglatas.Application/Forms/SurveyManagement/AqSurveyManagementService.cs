@@ -7,6 +7,7 @@ using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Events;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Application.Realtime;
 using Coglatas.Application.Tenancy;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Common;
@@ -36,7 +37,10 @@ public sealed partial class AqSurveyManagementService(
     IFileActivityService fileActivity,
     IWorkspaceAuthorizationService workspaces,
     IUserSessionService sessions,
-    AqTestPublicationPolicy testPublications)
+    AqTestPublicationPolicy testPublications,
+    IAqPublishedHeaderNormalizer headerNormalizer,
+    IAqHeaderReviewCodec headerReviews,
+    ITransactionalOutbox outbox)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";
@@ -53,22 +57,28 @@ public sealed partial class AqSurveyManagementService(
     private sealed record EventScope(Guid Actor, ActivityEvent Event, Project Project);
 
     public async Task<Result<AqManagementPage<AqManagedPresentation>>> ListPresentationsAsync(
-        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? search = null)
+        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? search = null,
+        string? order = null)
     {
         var scope = await RequireEventAsync(eventId, Manage, cancellationToken);
         if (!scope.IsSuccess)
             return Failure<AqManagementPage<AqManagedPresentation>>(scope.ErrorDetail!);
 
         var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (query.Length > 100)
+        if (query.Length > 100 || query.Contains('\0'))
             return Invalid<AqManagementPage<AqManagedPresentation>>("Use at most 100 characters in a presentation search.");
 
         System.Linq.Expressions.Expression<Func<Presentation, bool>> filter = query.Length == 0
             ? item => item.EventId == eventId
             : item => item.EventId == eventId && (item.Title.ToLower().Contains(query)
                 || (item.Venue != null && item.Venue.ToLower().Contains(query)));
-        return await PageAsync(filter, eventId, cursor, pageSize,
-            ToPresentation, cancellationToken, query);
+        if (order is not (null or "schedule"))
+            return Invalid<AqManagementPage<AqManagedPresentation>>("The presentation order is invalid.");
+
+        return order == "schedule"
+            ? await PageAsync((after, take, ct) => store.PagePresentationsByStartAsync(filter, after, take, ct),
+                eventId, cursor, pageSize, ToPresentation, cancellationToken, "\0schedule\0" + query)
+            : await PageAsync(filter, eventId, cursor, pageSize, ToPresentation, cancellationToken, query);
     }
 
     public async Task<Result<AqManagedPresentation>> GetPresentationAsync(
@@ -359,6 +369,7 @@ public sealed partial class AqSurveyManagementService(
             var updated = await events.UpdateAsync(eventId, new UpdateEventRequest(Status: EventStatus.Published), token);
             if (!updated.IsSuccess)
                 return NotFound<AqEventPublication>();
+            await AuditAsync(scope.Actor, "aq.event.publish", eventId, token);
             return Success(new AqEventPublication(eventId, scope.Project.Id, "published"));
         }, cancellationToken);
 

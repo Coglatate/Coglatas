@@ -58,7 +58,7 @@ export interface QuestionSummary {
           </div>
         </div>
         <table class="aq-box-values">
-          <caption>{{ questionLabel }} · {{ copy.numericBoxPlot }}</caption>
+          <caption><span class="aq-table-context">{{ questionLabel }} · </span>{{ copy.numericBoxPlot }}</caption>
           <tbody>
             <tr><th scope="row">{{ copy.minimum }}</th><td>{{ plot.minimum }}</td></tr>
             <tr><th scope="row">{{ copy.lowerQuartile }}</th><td>{{ stats.lowerQuartile }}</td></tr>
@@ -72,7 +72,7 @@ export interface QuestionSummary {
         <details>
           <summary>{{ copy.numericFrequency }}</summary>
           <table>
-            <caption>{{ questionLabel }} · {{ copy.numericFrequency }}</caption>
+            <caption><span class="aq-table-context">{{ questionLabel }} · </span>{{ copy.numericFrequency }}</caption>
             <thead>
               <tr>
                 <th scope="col">{{ copy.numericValue }}</th>
@@ -105,7 +105,7 @@ export interface QuestionSummary {
         <details class="aq-histogram">
           <summary>{{ copy.numericHistogram }}</summary>
           <table>
-            <caption>{{ questionLabel }} · {{ copy.numericHistogram }}</caption>
+            <caption><span class="aq-table-context">{{ questionLabel }} · </span>{{ copy.numericHistogram }}</caption>
             <thead><tr>
               <th scope="col">{{ copy.numericRange }}</th>
               <th scope="col">{{ copy.numericRangeCount }}
@@ -133,7 +133,7 @@ export interface QuestionSummary {
       @if (distribution.length) {
         @let denominator = question().denominator;
         <table class="aq-choice-distribution">
-          <caption>{{ questionLabel }} · {{ copy.choiceDistribution }}</caption>
+          <caption><span class="aq-table-context">{{ questionLabel }} · </span>{{ copy.choiceDistribution }}</caption>
           <thead><tr>
             <th scope="col">{{ copy.choiceDistributionOption }}</th>
             <th scope="col">{{ copy.choiceDistributionCount }}</th>
@@ -179,12 +179,37 @@ export interface QuestionSummary {
     .aq-box-axis span:last-child { text-align: end; }
     .aq-box-axis span:only-child { margin-inline: auto; }
     caption { text-align: start; font-weight: 600; }
+    th { text-align: start; }
+    td { font-variant-numeric: tabular-nums; }
     .aq-frequency-axis { display: flex; justify-content: space-between; gap: .5rem; font-weight: normal; }
     .aq-frequency-count meter, .aq-histogram meter { min-inline-size: 4rem; }
     .aq-choice-distribution { inline-size: 100%; }
     .aq-choice-distribution td:nth-child(2) { inline-size: 40%; }
-    meter { display: block; inline-size: 100%; block-size: 1rem;
-      accent-color: var(--coglatas-color-action-primary); }
+    .aq-table-context { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap; }
+    meter { display: block; inline-size: 100%; block-size: .5rem; margin-block-start: .25rem; }
+    @media (forced-colors: none) {
+      meter {
+        appearance: none;
+        border: 0;
+        border-radius: var(--coglatas-radius-sm);
+        background: var(--coglatas-color-border-default);
+        overflow: hidden;
+      }
+      meter::-webkit-meter-bar {
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+      }
+      meter::-webkit-meter-optimum-value { background: var(--coglatas-color-action-primary); }
+      meter::-moz-meter-bar { background: var(--coglatas-color-action-primary); }
+    }
+    @media (max-width: 30rem) {
+      .aq-choice-distribution { border-spacing: .25rem .2rem; font-size: .9rem; }
+      .aq-choice-distribution th:first-child { inline-size: 32%; }
+      .aq-choice-distribution thead th { overflow-wrap: normal; }
+      .aq-choice-distribution td:nth-child(2) { inline-size: auto; }
+    }
   `,
 })
 export class AqQuestionSummaryCard {

@@ -174,6 +174,25 @@ class RuntimeCompatibilityTests(unittest.TestCase):
                     with self.assertRaises(collector.PerformanceContractError):
                         collector.production_runtime_identity(self.image, changed, self.packages)
 
+    def test_native_asset_readability_is_exact_ordered_and_bound_to_runtime_identity(self):
+        repair = "RUN find /app/runtimes -type d -exec chgrp app {} + -exec chmod 0750 {} +"
+        probe = ('RUN set -eu;      for library in /app/runtimes/linux-*/native/libSkiaSharp.so; do        '
+                 'test -s "$library"; test -r "$library"; test ! -w "$library";      done')
+        for relative_path in ("Dockerfile", "infra/docker/runtime-prebuilt.Dockerfile"):
+            with self.subTest(recipe=relative_path):
+                recipe = (ROOT / relative_path).read_text(encoding="utf-8").replace("\\\n", " ")
+                current = collector.production_runtime_identity(self.image, recipe, self.packages)
+                self.assertEqual(recipe.count(repair), 1)
+                self.assertEqual(recipe.count(probe), 1)
+                previous = recipe.replace(repair, "").replace(probe, "")
+                self.assertNotEqual(current, collector.production_runtime_identity(self.image, previous, self.packages))
+                for changed in (recipe.replace(repair, ""), recipe.replace(probe, ""),
+                                recipe.replace(repair, repair.replace("0750", "0777")),
+                                recipe.replace(probe, probe.replace("test ! -w", "test -w")),
+                                recipe.replace(probe, "").replace("USER $APP_UID", probe + "\nUSER $APP_UID")):
+                    with self.assertRaises(collector.PerformanceContractError):
+                        collector.production_runtime_identity(self.image, changed, self.packages)
+
     def test_both_runtime_recipes_fail_closed_on_partial_ubuntu_package_indexes(self):
         # APT may otherwise return success after a transient pocket fetch failure,
         # leaving curl's transitive dependencies absent from the incomplete index.

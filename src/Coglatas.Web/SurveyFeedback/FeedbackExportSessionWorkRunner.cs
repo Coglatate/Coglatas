@@ -8,13 +8,14 @@ using Coglatas.Infrastructure.Persistence.SurveyFeedback;
 namespace Coglatas.Web.SurveyFeedback;
 
 /// <summary>
-/// Executes a bounded page of a requester's existing durable exports within
+/// Executes an exact attempt or bounded page of a requester's durable exports within
 /// the actual authenticated HTTP request. This is a host composition, not
 /// a background identity provider, public route, or enrollment mechanism.
 /// </summary>
 public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
     AppDbContext discoveryContext, CurrentTenantService tenant, ICurrentUser caller,
-    IHttpContextAccessor http, IServiceScopeFactory scopes, IClock clock)
+    IHttpContextAccessor http, IServiceScopeFactory scopes, IClock clock,
+    IFeedbackExportRequestObservations? observations = null)
 {
     private int _running;
 
@@ -22,37 +23,71 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
         TimeSpan lease, int maximumAttempts, FeedbackExportPendingWorkPosition? after,
         int limit, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(lease, TimeSpan.FromTicks(10));
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
+        ValidatePolicy(lease, maximumAttempts);
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
-        return RunInSessionAsync(anchorId, token => exports.FindStoredKeyAsync(anchorId, token),
-            (factory, key, token) => new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory)
-                .RunPageAsync(key.TenantId, key.RequesterId, lease, maximumAttempts, after, limit, token), cancellationToken);
+        return RunAuthorizedAsync(anchorId, token => exports.FindStoredKeyAsync(anchorId, token), (factory, key, token) =>
+            new FeedbackExportWorkPage(new EfFeedbackExportPendingWork(discoveryContext, clock), factory)
+                .RunPageAsync(key.TenantId, key.RequesterId, lease, maximumAttempts, after, limit, token),
+            cancellationToken, receipt => observations?.RecordWorkPage(receipt with { Continuation = null }));
+    }
+
+    /// <summary>
+    /// Attempt only the exact authorized stored export. Do not discover or
+    /// process other requests, even for the same requester. An attempt
+    /// observation is not a download grant or proof of current delivery rights.
+    /// </summary>
+    public Task<Result<FeedbackExportAttemptOutcome>> RunSingleAsync(Guid id, TimeSpan lease,
+        int maximumAttempts, CancellationToken cancellationToken)
+    {
+        ValidatePolicy(lease, maximumAttempts);
+        return RunAuthorizedAsync(id, token => exports.FindStoredKeyAsync(id, token), (factory, key, token) =>
+            RunSingleAttemptAsync(factory, key, lease, maximumAttempts, token),
+            cancellationToken, observations is null ? null : observations.RecordAttempt);
     }
 
     public Task<Result<FeedbackExportAttemptOutcome>> RunWorkspaceAsync(Guid formId, Guid id, TimeSpan lease,
         int maximumAttempts, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(lease, TimeSpan.FromTicks(10));
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
-        return RunInSessionAsync(id, async token =>
+        ValidatePolicy(lease, maximumAttempts);
+        return RunAuthorizedAsync(id, async token =>
         {
             var scope = await exports.FindWorkspaceStoredKeyAsync(formId, id, token);
             return scope.IsSuccess
                 ? Result<FeedbackExportExecutionKey?>.Success(scope.Value)
                 : Result<FeedbackExportExecutionKey?>.Failure(scope.ErrorDetail!);
-        }, async (factory, key, token) =>
-        {
-            await using var attempt = await factory.OpenAsync(key, token);
-            return await attempt.RunOnceAsync(lease, maximumAttempts, token);
-        }, cancellationToken);
+        }, (factory, key, token) => RunSingleAttemptAsync(factory, key, lease, maximumAttempts, token),
+            cancellationToken, observations is null ? null : observations.RecordAttempt);
     }
 
-    private async Task<Result<T>> RunInSessionAsync<T>(Guid anchorId,
+    private static void ValidatePolicy(TimeSpan lease, int maximumAttempts)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(lease, TimeSpan.FromTicks(10));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
+    }
+
+    private static async Task<FeedbackExportAttemptOutcome> RunSingleAttemptAsync(
+        IFeedbackExportWorkAttemptScopeFactory factory, FeedbackExportExecutionKey key, TimeSpan lease,
+        int maximumAttempts, CancellationToken token)
+    {
+        FeedbackExportAttemptOutcome outcome;
+        await using (var attempt = await factory.OpenAsync(key, token))
+        {
+            token.ThrowIfCancellationRequested();
+            outcome = await attempt.RunOnceAsync(lease, maximumAttempts, token);
+            token.ThrowIfCancellationRequested();
+        }
+
+        token.ThrowIfCancellationRequested();
+        if (!Enum.IsDefined(outcome))
+            throw new InvalidOperationException("The work attempt returned an unknown outcome.");
+        return outcome;
+    }
+
+    private async Task<Result<T>> RunAuthorizedAsync<T>(Guid anchorId,
         Func<CancellationToken, Task<Result<FeedbackExportExecutionKey?>>> find,
-        Func<SessionAttemptFactory, FeedbackExportExecutionKey, CancellationToken, Task<T>> run,
-        CancellationToken cancellationToken)
+        Func<SessionAttemptFactory, FeedbackExportExecutionKey, CancellationToken, Task<T>> execute,
+        CancellationToken cancellationToken, Action<T>? observe)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -70,7 +105,7 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
             string.Equals(tenant.TenantSlug, slug, StringComparison.Ordinal);
 
         if (Interlocked.Exchange(ref _running, 1) != 0)
-            throw new InvalidOperationException("The export work runner already has an active page.");
+            throw new InvalidOperationException("The export work runner already has active work.");
 
         try
         {
@@ -89,16 +124,21 @@ public sealed class FeedbackExportSessionWorkRunner(FeedbackCsvService exports,
 
             var factory = new SessionAttemptFactory(scopes, IsBound, tenantId, slug,
                 requester, session, discoveryContext.ContextId.InstanceId);
-            var receipt = await run(factory, key, token);
+            var receipt = await execute(factory, key, token);
             token.ThrowIfCancellationRequested();
 
             // The anchor's current persisted authority must still hold before
             // the host receives a receipt. Earlier durable work is not undone.
             var final = await find(token);
             token.ThrowIfCancellationRequested();
-            return IsBound() && final.IsSuccess && final.Value == key
-                ? Result<T>.Success(receipt)
-                : Unavailable<T>();
+            if (!IsBound() || !final.IsSuccess || final.Value != key)
+                return Unavailable<T>();
+
+            // Record the acknowledged receipt only, never a denied anchor,
+            // detached scope, cancelled page or unknown execution outcome.
+            // Instrumentation cannot undo previously committed attempts.
+            observe?.Invoke(receipt);
+            return Result<T>.Success(receipt);
         }
         finally
         {

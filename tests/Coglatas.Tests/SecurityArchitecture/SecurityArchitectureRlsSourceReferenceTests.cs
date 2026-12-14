@@ -114,7 +114,14 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                     ("20261213080327_AddWorkspaceSurveyPublication", "aq-workspace-surveys-v15", true, true, true),
                     ("20261213081514_BindWorkspaceSurveyPublicEntry", "aq-workspace-surveys-v15", true, true, true),
                     ("20261213083701_ScopeDurableExportToWorkspaceSurvey", "aq-workspace-surveys-v15", true, true, true),
-                    ("20261214112000_AddSharedRegistrationLinks", "shared-registration-v16", true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.PublicBranchBindingMigration,
+                        SecurityArchitectureRlsRelationCatalogue.WorkspaceSurveyVersion, true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.WorkspaceHeaderMigration,
+                        SecurityArchitectureRlsRelationCatalogue.WorkspaceHeaderVersion, true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.EventHeaderMigration,
+                        SecurityArchitectureRlsRelationCatalogue.EventHeaderVersion, true, true, true),
+                    (SecurityArchitectureRlsRelationCatalogue.SharedRegistrationMigration,
+                        SecurityArchitectureRlsRelationCatalogue.SharedRegistrationVersion, true, true, true),
                 };
 
                 async Task AssertBoundaryAsync((string Migration, string Version, bool Reservations, bool Bindings, bool Grants) boundary)
@@ -126,6 +133,13 @@ public sealed class SecurityArchitectureRlsSourceReferenceTests
                     Assert.Equal(boundary.Reservations, catalogue.Relations.Any(row => row.Name == "survey_feedback_export_artifact_reservations"));
                     Assert.Equal(boundary.Bindings, catalogue.Relations.Any(row => row.Name == "survey_test_publication_bindings"));
                     Assert.Equal(boundary.Grants, catalogue.Relations.Any(row => row.Name == "survey_feedback_export_stored_grants"));
+                    Assert.Equal(boundary.Version is SecurityArchitectureRlsRelationCatalogue.WorkspaceHeaderVersion
+                        or SecurityArchitectureRlsRelationCatalogue.EventHeaderVersion
+                        or SecurityArchitectureRlsRelationCatalogue.SharedRegistrationVersion, catalogue.Relations.Any(row =>
+                            row is { Name: "survey_published_headers", Kind: "r", TenantColumnType: "uuid" }));
+                    Assert.Equal(boundary.Version == SecurityArchitectureRlsRelationCatalogue.SharedRegistrationVersion,
+                        catalogue.Relations.Any(row =>
+                            row is { Name: "shared_registration_links", Kind: "r", TenantColumnType: "uuid" }));
                     await SecurityArchitectureRlsRelationCatalogue.AssertCurrentAqSourcesAsync(database, catalogue);
                 }
 

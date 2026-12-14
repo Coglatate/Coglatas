@@ -1,5 +1,4 @@
 using Coglatas.Application.Common.Interfaces;
-using Coglatas.Application.SurveyFeedback;
 using Coglatas.Application.SurveyFeedback.Csv;
 using Coglatas.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -11,11 +10,12 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
     : IFeedbackExportStoredMutationBoundary
 {
     public async Task<FeedbackExportCancellationReceipt?> CancelAsync(FeedbackExportExecutionKey key,
-        PresentationFeedbackScope scope, Func<string, CancellationToken, Task<bool>> authorizeCurrentAsync,
+        FeedbackExportScope scope, Func<string, CancellationToken, Task<bool>> authorizeCurrentAsync,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (key.TenantId != scope.TenantId || dbContext.ActiveTenantId != key.TenantId ||
+        var sourceTenantId = scope.TenantId;
+        if (key.TenantId != sourceTenantId || dbContext.ActiveTenantId != key.TenantId ||
             !currentUser.IsAuthenticated || currentUser.UserId != key.RequesterId)
             return null;
 
@@ -24,8 +24,8 @@ public sealed class EfFeedbackExportStoredMutationBoundary(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var store = new EfFeedbackExportExecutionStore(dbContext, clock);
-        var current = await store.ReadForUpdateAsync(key, cancellationToken);
-        if (current is null || current.PresentationId != scope.Id)
+        var current = await store.ReadForUpdateAsync(key, cancellationToken, scope);
+        if (current is null)
             return null;
 
         // Current project and workspace reads must bypass tracked authority

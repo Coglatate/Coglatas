@@ -71,7 +71,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
             return Failure("ValidationFailed", "The stored export request is invalid.");
         }
 
-        var selection = new FeedbackCsvRequest(request.Mode, columns);
+        var selection = new FeedbackCsvRequest(request.Mode, columns, request.PublicationVersionRef);
         if (columns is null || columns.Any(string.IsNullOrWhiteSpace) || !FeedbackCsvFormatter.IsValidRequest(selection))
             return Failure("ValidationFailed", "The stored export request is invalid.");
         if (columns.Contains("respondentName", StringComparer.Ordinal))
@@ -98,7 +98,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
             if (!execution.OwnsClaim(claimToken, clock.UtcNow))
                 return Expired();
 
-            var result = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context, output);
+            var result = FeedbackCsvFormatter.Format(selection, snapshot, redaction, context, output, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!execution.OwnsClaim(claimToken, clock.UtcNow))
                 return Expired();
