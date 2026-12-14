@@ -6,7 +6,10 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqEventLifecycle(string Title, string State, string Revision, Guid WorkspaceId);
-public sealed record AqEventManagementHistoryItem(Guid Id, DateTimeOffset RecordedAtUtc, string Kind, Guid? ActorRef);
+public sealed record AqEventManagementHistoryItem(Guid Id, DateTimeOffset RecordedAtUtc, string Kind, Guid? ActorRef, Guid? TargetRef);
+public sealed record AqEventHistoryAudit(Guid Id, DateTimeOffset RecordedAtUtc, string Action, Guid? ActorRef, Guid? TargetRef);
+public sealed record AqEventHistoryActions(string[] Event, string[] LegacyEvent, string[] Presentation, string[] Campaign, string[] Target,
+    string QrGeneration, string LinkCopy);
 public sealed record AqChangeEventLifecycleRequest(string State, string ExpectedRevision);
 
 public sealed partial class AqSurveyManagementService
@@ -20,20 +23,30 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<AqManagementPage<AqEventManagementHistoryItem>>> ReadEventManagementHistoryAsync(
         Guid eventId, string? cursor, int pageSize, CancellationToken token)
     {
-        var scope = await RequireLifecycleAuthorityAsync(eventId, token);
+        var scope = await RequireLifecycleAuthorityAsync(eventId, token, historyOnly: true);
         if (!scope.IsSuccess)
             return Failure<AqManagementPage<AqEventManagementHistoryItem>>(scope.ErrorDetail!);
 
-        string[] aqActions = ["aq.event.archive", "aq.event.restore", "aq.event.publish", "aq.event.settings.update",
-            "aq.event.appearance.update", "aq.program.code.rotate", "aq.program.code.revoke"];
-        string[] eventActions = ["EventCreated", "EventUpdated", "EventArchived"];
-        return await PageAsync<AuditLog, AqEventManagementHistoryItem>(
-            (after, take, ct) => store.PageEventManagementHistoryAsync(eventId, aqActions, eventActions, after, take, ct),
-            eventId, cursor, pageSize, ToEventManagementHistoryItem, token, "event-management-history");
+        var actions = new AqEventHistoryActions(
+            Event: ["aq.event.archive", "aq.event.restore", "aq.event.publish", "aq.event.settings.update",
+                "aq.event.appearance.update", "aq.program.code.rotate", "aq.program.code.revoke"],
+            LegacyEvent: ["EventCreated", "EventUpdated", "EventArchived"],
+            Presentation: ["aq.presentation.create", "aq.presentation.update", "aq.presentation.assignments.update", "aq.presentation.results.update"],
+            Campaign: ["aq.campaign.create", "aq.campaign.settings.update"],
+            Target: ["aq.target.create", "aq.target.settings.update", "aq.target.code.rotate", "aq.target.code.revoke"],
+            QrGeneration: QrGenerationAction, LinkCopy: TargetLinkCopyAction);
+        const string query = "event-management-history";
+        if (pageSize is < 1 or > 100 || !TryReadCursor<AuditLog>(cursor, eventId, out var after, query))
+            return Invalid<AqManagementPage<AqEventManagementHistoryItem>>("The cursor or page size is invalid.");
+
+        var rows = await store.PageEventManagementHistoryAsync(eventId, actions, after, pageSize + 1, token);
+        var items = rows.Take(pageSize).Select(ToEventManagementHistoryItem).ToArray();
+        var next = rows.Count > pageSize ? MakeCursor<AuditLog>(items[^1].Id, eventId, query) : null;
+        return Success(new AqManagementPage<AqEventManagementHistoryItem>(items, next));
     }
 
-    private static AqEventManagementHistoryItem ToEventManagementHistoryItem(AuditLog entry) =>
-        new(entry.Id, entry.CreatedAt, entry.Action switch
+    private static AqEventManagementHistoryItem ToEventManagementHistoryItem(AqEventHistoryAudit entry) =>
+        new(entry.Id, entry.RecordedAtUtc, entry.Action switch
         {
             "EventCreated" => "created",
             "EventUpdated" => "edited",
@@ -44,8 +57,20 @@ public sealed partial class AqSurveyManagementService
             "aq.event.appearance.update" => "appearance-updated",
             "aq.program.code.rotate" => "program-link-issued",
             "aq.program.code.revoke" => "program-link-revoked",
+            "aq.presentation.create" => "presentation-created",
+            "aq.presentation.update" => "presentation-edited",
+            "aq.presentation.assignments.update" => "presentation-assignments-updated",
+            "aq.presentation.results.update" => "presentation-results-settings-updated",
+            "aq.campaign.create" => "campaign-created",
+            "aq.campaign.settings.update" => "campaign-updated",
+            "aq.target.create" => "target-created",
+            "aq.target.settings.update" => "target-updated",
+            "aq.target.code.rotate" => "survey-link-issued",
+            "aq.target.code.revoke" => "survey-link-revoked",
+            QrGenerationAction => "qr-generated",
+            TargetLinkCopyAction => "survey-link-copied",
             _ => throw new InvalidOperationException("Unexpected Event management audit action."),
-        }, entry.ActorUserId);
+        }, entry.ActorRef, entry.TargetRef);
 
     public Task<Result<bool>> ChangeEventLifecycleAsync(Guid eventId, AqChangeEventLifecycleRequest request,
         CancellationToken cancellationToken) => store.WriteAsync(async token =>
@@ -79,13 +104,15 @@ public sealed partial class AqSurveyManagementService
         return Success(true);
     }, cancellationToken);
 
-    private async Task<Result<EventScope>> RequireLifecycleAuthorityAsync(Guid eventId, CancellationToken token)
+    private async Task<Result<EventScope>> RequireLifecycleAuthorityAsync(Guid eventId, CancellationToken token,
+        bool historyOnly = false)
     {
         var scope = await RequireEventAsync(eventId, Manage, token, includeArchived: true);
         if (!scope.IsSuccess)
             return scope;
         var current = scope.Value!;
-        return !current.Event.IsDeleted && await eventAuthorization.CanManageLifecycleAsync(current.Actor, current.Event, token)
+        return (historyOnly || !current.Event.IsDeleted) &&
+            await eventAuthorization.CanManageLifecycleAsync(current.Actor, current.Event, token)
             ? scope : NotFound<EventScope>();
     }
 

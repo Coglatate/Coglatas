@@ -432,6 +432,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
                 Assert.Equal("application/pdf", exported.Content.Headers.ContentType?.MediaType);
             }
+            using (var copy = new HttpRequestMessage(HttpMethod.Post, $"{campaignPath}/targets/{target.Id:D}/link-copy")
+                { Content = JsonContent.Create(new { codeGenerationRef = targetBindingId }) })
+            using (var copied = await SendAsync(host.Client, copy, includeCsrf: true))
+                Assert.Equal(HttpStatusCode.OK, copied.StatusCode);
+            _ = await RotateArchiveFixtureCodeAsync(host, $"/api/v1/core/survey-targets/{otherTarget.Id:D}/public-code", otherTarget.VersionNo);
+
             var distributionAudits = db.AuditLogs.AsNoTracking().Where(row => row.TenantId == host.Tenant.Id
                 && row.Action == "aq.distribution.qr.generate"
                 && (row.EntityId == activity.Id || row.EntityId == target.CampaignId || row.EntityId == target.Id));
@@ -441,6 +447,21 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var archive = new HttpRequestMessage(HttpMethod.Delete, $"/api/events/{activity.Id:D}"))
             using (var archived = await SendAsync(host.Client, archive, includeCsrf: true))
                 Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+
+            var managementPath = $"/api/v1/core/events/{activity.Id:D}/management-history";
+            using (var history = await GetDataAsync(host.Client, managementPath))
+            {
+                var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray().ToArray();
+                Assert.Equal(expectedAuditIds,
+                    entries.Where(item => item.GetProperty("kind").GetString() == "qr-generated")
+                        .Select(item => item.GetProperty("id").GetGuid()).Order().ToArray());
+                Assert.Contains(entries, item => item.GetProperty("kind").GetString() == "survey-link-copied" &&
+                    item.GetProperty("targetRef").GetGuid() == target.Id);
+                Assert.DoesNotContain(entries, item => item.GetProperty("targetRef").GetGuid() == otherTarget.Id);
+                Assert.DoesNotContain(programCode, history.RootElement.GetRawText(), StringComparison.Ordinal);
+                Assert.DoesNotContain(targetCode, history.RootElement.GetRawText(), StringComparison.Ordinal);
+                Assert.DoesNotContain("codeGenerationRefs", history.RootElement.GetRawText(), StringComparison.Ordinal);
+            }
 
             foreach (var route in shareRoutes.Append(campaignExportRoute))
             {
@@ -467,13 +488,19 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, foreign, foreignProject);
             await foreign.LoginAsync();
             Assert.NotEqual(host.Tenant.Id, foreign.Tenant.Id);
+            using (var anonymousHistory = await guest.GetAsync(managementPath))
+                Assert.Equal(HttpStatusCode.Unauthorized, anonymousHistory.StatusCode);
+            using (var foreignHistory = await foreign.Client.GetAsync(managementPath))
+                await AssertErrorAsync(foreignHistory, HttpStatusCode.NotFound, "NotFound");
             var capacityHealthPath = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
             using (var wrongTenant = await foreign.Client.GetAsync(capacityHealthPath))
                 await AssertErrorAsync(wrongTenant, HttpStatusCode.NotFound, "NotFound");
             foreach (var (route, format, reference) in historyRoutes)
             {
                 using var history = await GetDataAsync(host.Client, route);
-                var item = Assert.Single(history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+                var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray().ToArray();
+                var item = Assert.Single(entries, entry => entry.GetProperty("outcome").GetString() == "generated");
+                Assert.Equal(route.EndsWith(targetFilter, StringComparison.Ordinal) ? 2 : 1, entries.Length);
                 Assert.Equal(host.Actor.Id, item.GetProperty("actorRef").GetGuid());
                 Assert.Equal(format, item.GetProperty("format").GetString());
                 Assert.Equal("generated", item.GetProperty("outcome").GetString());
@@ -498,6 +525,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             grant.RevokedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
             using (var revoked = await host.Client.GetAsync(capacityHealthPath))
+                await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
+            using (var revoked = await host.Client.GetAsync(managementPath))
                 await AssertErrorAsync(revoked, HttpStatusCode.NotFound, "NotFound");
             foreach (var (route, _, _) in historyRoutes)
             {

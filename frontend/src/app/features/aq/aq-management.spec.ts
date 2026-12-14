@@ -160,7 +160,7 @@ describe('AqManagement workspace navigation', () => {
       if (path === 'events/event/lifecycle') return of({ title: 'Historical event', state: 'archived', revision: 'a' });
       if (path === 'events/event/management-history') {
         return params?.['cursor']
-          ? of({ items: [{ id: '1', kind: 'published', recordedAtUtc }] })
+          ? of({ items: [{ id: '1', kind: 'qr-generated', recordedAtUtc, targetRef: 'campaign-id' }] })
           : of({ items: [{ id: '2', kind: 'archived', recordedAtUtc, actorRef: 'operator-id' }], nextCursor: 'older' });
       }
       return readDefault(path);
@@ -177,7 +177,8 @@ describe('AqManagement workspace navigation', () => {
     details.querySelector('button')!.click();
     harness.detectChanges();
     expect(read).toHaveBeenCalledWith('events/event/management-history', { cursor: 'older' });
-    expect(details.textContent).toContain('Event published');
+    expect(details.textContent).toContain('QR code generated');
+    expect(details.textContent).toContain('campaign-id');
     expect(details.querySelectorAll('li')).toHaveLength(2);
   });
 

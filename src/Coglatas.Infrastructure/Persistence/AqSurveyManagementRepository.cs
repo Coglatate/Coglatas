@@ -168,18 +168,32 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             ((entry.EntityId == formId && Enumerable.Contains(formActions, entry.Action)) ||
                 (Enumerable.Contains(publicationActions, entry.Action) &&
                     versions.Any(version => version.Id == entry.EntityId && version.TenantId == entry.TenantId))));
-        return await PageAuditRowsAsync(rows, after, take, cancellationToken);
+        return await PageAuditRows(rows, after, take).ToListAsync(cancellationToken);
     }
 
-    public Task<IReadOnlyList<AuditLog>> PageEventManagementHistoryAsync(Guid eventId, string[] aqActions,
-        string[] eventActions, Guid? after, int take, CancellationToken cancellationToken) =>
-        PageAuditRowsAsync(Rows<AuditLog>().Where(entry => entry.EntityId == eventId &&
-            (entry.EntityType == "AqSurveyManagement" && Enumerable.Contains(aqActions, entry.Action) ||
-             entry.EntityType == "ActivityEvent" && Enumerable.Contains(eventActions, entry.Action))),
-            after, take, cancellationToken);
-
-    private static async Task<IReadOnlyList<AuditLog>> PageAuditRowsAsync(IQueryable<AuditLog> rows,
+    public async Task<IReadOnlyList<AqEventHistoryAudit>> PageEventManagementHistoryAsync(Guid eventId, AqEventHistoryActions actions,
         Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var presentations = Rows<Presentation>().Where(row => row.EventId == eventId);
+        var campaigns = Rows<SurveyCampaign>().Where(row => row.EventId == eventId);
+        var targets = Rows<SurveyTarget>().Where(row => row.EventId == eventId);
+        var rows = Rows<AuditLog>().Where(entry =>
+            (entry.EntityId == eventId && entry.EntityType == nameof(ActivityEvent) &&
+                (Enumerable.Contains(actions.LegacyEvent, entry.Action) || entry.Action == actions.QrGeneration)) ||
+            (entry.EntityType == "AqSurveyManagement" &&
+                ((entry.EntityId == eventId && Enumerable.Contains(actions.Event, entry.Action)) ||
+                 (Enumerable.Contains(actions.Presentation, entry.Action) && presentations.Any(row => row.Id == entry.EntityId)) ||
+                 (Enumerable.Contains(actions.Campaign, entry.Action) && campaigns.Any(row => row.Id == entry.EntityId)) ||
+                 (Enumerable.Contains(actions.Target, entry.Action) && targets.Any(row => row.Id == entry.EntityId)))) ||
+            (entry.EntityType == nameof(SurveyCampaign) && entry.Action == actions.QrGeneration && campaigns.Any(row => row.Id == entry.EntityId)) ||
+            (entry.EntityType == nameof(SurveyTarget) && (entry.Action == actions.QrGeneration || entry.Action == actions.LinkCopy) &&
+                targets.Any(row => row.Id == entry.EntityId)));
+        return await PageAuditRows(rows, after, take)
+            .Select(row => new AqEventHistoryAudit(row.Id, row.CreatedAt, row.Action, row.ActorUserId, row.EntityId))
+            .ToListAsync(cancellationToken);
+    }
+
+    private static IQueryable<AuditLog> PageAuditRows(IQueryable<AuditLog> rows, Guid? after, int take)
     {
         if (after is { } id)
         {
@@ -191,8 +205,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                    select entry;
         }
 
-        return await rows.OrderByDescending(entry => entry.CreatedAt).ThenByDescending(entry => entry.Id)
-            .Take(take).ToListAsync(cancellationToken);
+        return rows.OrderByDescending(entry => entry.CreatedAt).ThenByDescending(entry => entry.Id).Take(take);
     }
 
     private static async Task<IReadOnlyList<T>> PageRowsAsync<T>(
