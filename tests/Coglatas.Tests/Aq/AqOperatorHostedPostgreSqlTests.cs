@@ -235,6 +235,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var responseAnswer = Assert.Single(responseRow.GetProperty("answers").EnumerateArray());
                 Assert.Equal("Synthetic response", responseAnswer.GetProperty("value").GetString());
                 var visibleDetail = await GetAsync(host.Client, responseDetail);
+                Assert.Equal(persistedResponse.Id, visibleDetail.GetProperty("id").GetGuid());
+                Assert.Equal(persistedResponse.SubmittedAtUtc, visibleDetail.GetProperty("submittedAt").GetDateTimeOffset());
                 Assert.Equal(versionId, visibleDetail.GetProperty("versionId").GetGuid());
                 Assert.Equal("submitted", visibleDetail.GetProperty("status").GetString());
                 var detailAnswer = Assert.Single(visibleDetail.GetProperty("answers").EnumerateArray());
@@ -275,7 +277,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(persistedResponse.SubmittedAtUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                     day.GetProperty("dateUtc").GetString());
                 Assert.Equal(1, day.GetProperty("responses").GetInt64());
-                var future = await GetAsync(host.Client, responseSummary + "&submittedFrom=2100-01-01T00%3A00%3A00Z");
+                var futureSummary = responseSummary + "&submittedFrom=2100-01-01T00%3A00%3A00Z";
+                var future = await GetAsync(host.Client, futureSummary);
                 Assert.Equal(0, future.GetProperty("responses").GetInt64());
                 Assert.Empty(future.GetProperty("trend").EnumerateArray());
                 using (var invalidRange = await host.Client.GetAsync(responseSummary +
@@ -287,6 +290,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var exportableAggregate = (await GetAsync(host.Client, responseSummary))
                     .Deserialize<AqWorkspaceSurveySummary>(JsonSerializerOptions.Web);
                 Assert.True(Assert.IsType<AqWorkspaceSurveySummary>(exportableAggregate).CanExportAggregate);
+                var filteredExportableAggregate = Assert.IsType<AqWorkspaceSurveySummary>(
+                    (await GetAsync(host.Client, futureSummary)).Deserialize<AqWorkspaceSurveySummary>(JsonSerializerOptions.Web));
+                Assert.Equal(0, filteredExportableAggregate.Responses);
+                Assert.True(filteredExportableAggregate.CanExportAggregate);
                 var exportCreate = workspacePublicationRoute + $"/exports?versionId={versionId:D}";
                 var selection = new { mode = "aggregate", columns = new[] { "questionLabel", "responseCount" } };
                 const string exportKey = "workspace-survey-aggregate-export";
