@@ -112,7 +112,7 @@ const copy = {
         <button type="button" [disabled]="busy()" (click)="review.set(null); action.focus()">{{ labels().cancel }}</button>
       }
       <details (toggle)="openHistory($event)">
-        <summary>{{ labels().history }}</summary>
+        <summary #historySummary>{{ labels().history }}</summary>
         @if (history().length) {
           <ul>
             @for (entry of history(); track entry.id) {
@@ -132,8 +132,8 @@ const copy = {
           <p role="alert">{{ labels().historyFailed }}</p>
         }
         @if (historyCursor() || historyState() === 'failed') {
-          <button type="button" [attr.aria-disabled]="historyState() === 'loading' ? 'true' : null"
-            (click)="loadHistory()">{{ historyState() === 'failed' ? labels().retry : labels().more }}</button>
+          <button #historyPager type="button" [attr.aria-disabled]="historyState() === 'loading' ? 'true' : null"
+            (click)="loadHistory(historyPager, historySummary)">{{ historyState() === 'failed' ? labels().retry : labels().more }}</button>
         }
       </details>
     }
@@ -265,11 +265,15 @@ export class AqEventLifecycleControls {
     if (this.historyOpen && this.historyState() === 'idle') this.loadHistory();
   }
 
-  protected loadHistory(): void {
+  protected loadHistory(trigger?: HTMLButtonElement, summary?: HTMLElement): void {
     if (!this.lifecycle() || this.historyState() === 'loading') return;
     const id = this.eventId();
     const generation = this.historyGeneration;
     const cursor = this.historyCursor();
+    const recoverFocus = () => {
+      if (trigger?.ownerDocument.activeElement === trigger) summary?.focus();
+    };
+    if (!cursor) recoverFocus();
     this.historyState.set('loading');
     this.api.read<HistoryPage>('events/' + aqSegment(id) + '/management-history', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -280,7 +284,9 @@ export class AqEventLifecycleControls {
             for (const entry of page.items) byId.set(entry.id, entry);
             return [...byId.values()];
           });
-          this.historyCursor.set(page.nextCursor === cursor ? undefined : page.nextCursor);
+          const nextCursor = page.nextCursor === cursor ? undefined : page.nextCursor;
+          if (!nextCursor) recoverFocus();
+          this.historyCursor.set(nextCursor);
           this.historyState.set('ready');
         },
         error: error => {

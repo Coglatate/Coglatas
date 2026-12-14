@@ -313,7 +313,36 @@ describe('AqManagement workspace navigation', () => {
     expect(next.mock.calls).toEqual([['next'], ['next']]);
     expect(details.querySelectorAll('li')).toHaveLength(2);
     expect(details.querySelector('button')).toBeNull();
+    expect(document.activeElement).toBe(details.querySelector('summary'));
     expect(details.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('does not recapture focus if the user leaves the Event history pager while loading', async () => {
+    const page = new Subject();
+    read.mockImplementation((path, params) => {
+      if (path === 'events/event/lifecycle') return of({ title: 'Archived event', state: 'archived', revision: 'a' });
+      if (path === 'events/event/management-history') {
+        return params?.['cursor'] ? page : of({ items: [], nextCursor: 'next' });
+      }
+      return readDefault(path);
+    });
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const lifecycle = harness.routeNativeElement!.querySelector('app-aq-event-lifecycle')!;
+    const details = lifecycle.querySelector('details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+
+    const more = details.querySelector('button')!;
+    more.focus();
+    more.click();
+    harness.detectChanges();
+    const restore = lifecycle.querySelector('button')!;
+    restore.focus();
+    page.next({ items: [] });
+    harness.detectChanges();
+    expect(details.querySelector('button')).toBeNull();
+    expect(document.activeElement).toBe(restore);
   });
 
   it.each([false, true])('rechecks a pending Event archive review after catch-up (new revision: %s)', async changedRevision => {
