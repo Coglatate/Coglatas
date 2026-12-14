@@ -82,7 +82,7 @@ function page<T, C>(envelope: unknown, workspaceId: string, parseRow: (value: un
 
 export function parseAdmissionLinks(envelope: unknown, workspaceId: string):
   AdmissionManagerPage<AdmissionLinkRow, AdmissionLinkCursor> | null {
-  return page(envelope, workspaceId, value => {
+  return page<AdmissionLinkRow, AdmissionLinkCursor>(envelope, workspaceId, value => {
     const row = obj(value);
     if (!row || !admissionId(row['linkId']) || !utc(row['issuedAtUtc']) ||
         !utc(row['expiresAtUtc']) || Date.parse(row['expiresAtUtc']) <= Date.parse(row['issuedAtUtc']) ||
@@ -98,7 +98,7 @@ export function parseAdmissionLinks(envelope: unknown, workspaceId: string):
 
 export function parseAdmissionRequests(envelope: unknown, workspaceId: string, missingName: string):
   AdmissionManagerPage<AdmissionReviewRow, AdmissionRequestCursor> | null {
-  return page(envelope, workspaceId, value => {
+  return page<AdmissionReviewRow, AdmissionRequestCursor>(envelope, workspaceId, value => {
     const row = obj(value);
     if (!row || !admissionId(row['requestId']) || !admissionId(row['linkId']) ||
         !utc(row['requestedAtUtc']) || !utc(row['reviewUntilUtc']) ||

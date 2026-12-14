@@ -4,8 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthSessionFacade, COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
-import { AdmissionReviewBatch } from '../workspace-admission-review/workspace-admission-review.component';
-import { WorkspaceAdmissionManagerApi, parseAdmissionLinks, parseAdmissionRequests } from './workspace-admission-manager.api';
+import { AdmissionReviewBatch, AdmissionReviewRow } from '../workspace-admission-review/workspace-admission-review.component';
+import { AdmissionLinkRow, WorkspaceAdmissionManagerApi, parseAdmissionLinks, parseAdmissionRequests } from './workspace-admission-manager.api';
 import { WorkspaceAdmissionManagerState } from './workspace-admission-manager-state';
 
 const workspaceId = '00000000-0000-4000-8000-000000000001';
@@ -16,9 +16,9 @@ const origin = 'https://portal.example.test';
 const token = 'a'.repeat(64);
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=';
 const now = '2026-12-14T00:00:00Z', until = '2026-12-21T00:00:00Z';
-const link = { linkId, issuedAtUtc: now, expiresAtUtc: until, revokedAtUtc: null, requestLimit: 10,
+const link: AdmissionLinkRow = { linkId, issuedAtUtc: now, expiresAtUtc: until, revokedAtUtc: null, requestLimit: 10,
   submittedRequestCount: 1, versionNo: 2 };
-const row = { linkId, requestId, applicantName: 'Synthetic applicant', requestedAtUtc: now,
+const row: AdmissionReviewRow = { linkId, requestId, applicantName: 'Synthetic applicant', requestedAtUtc: now,
   reviewUntilUtc: until, status: 'Pending', requestVersion: 1, linkVersion: 2, reviewAllowed: true };
 const envelope = (items: readonly unknown[], nextCursor: unknown = null) => ({ data: { workspaceId, items, nextCursor } });
 
@@ -49,7 +49,7 @@ describe('WorkspaceAdmissionManagerApi and state', () => {
     vi.useRealTimers();
   });
 
-  function list(links = [link], rows = [row]): void {
+  function list(links: readonly AdmissionLinkRow[] = [link], rows: readonly AdmissionReviewRow[] = [row]): void {
     const l = http.expectOne(path + '/links?take=50');
     const r = http.expectOne(path + '/requests?take=50');
     expect(l.request.withCredentials).toBe(true);

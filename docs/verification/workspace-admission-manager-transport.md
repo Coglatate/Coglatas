@@ -19,9 +19,12 @@ clear stale pages; review/revoke reconcile through fresh authoritative
 reads. Issuance retains its one-time response for explicit dismissal,
 rather than silently refreshing it away. After issuance, further mutations
 require fresh pages. Server permission, current identity, and atomic
-decision semantics remain the authority. The parent must clear the state
-on session/actor/Tenant change, and bind the existing share and review
-components and future link table. No routes or runtime registration yet.
+decision semantics remain the authority. The new unrouted parent binds share, review, and a responsive link list
+with explicit revoke confirmation and localized labels. It clears state
+on input generation and observed authentication snapshot replacement.
+The future routed host must still invalidate the supplied generation
+before Tenant switching and protected-state invalidation. No routes
+or runtime registration yet.
 
 A locale-specific missing-name placeholder is supplied by the caller.
 The page cursor limit is the existing 50-row contract. This candidate

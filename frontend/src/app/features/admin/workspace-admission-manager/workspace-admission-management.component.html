@@ -1,0 +1,82 @@
+<section class="admission-management" aria-labelledby="admission-management-title">
+  <header class="admission-management__heading">
+    <h2 id="admission-management-title">{{ i18n.translate('admission.manage.title') }}</h2>
+    <button type="button" (click)="refresh()" [disabled]="!state() || state()?.busy()">
+      {{ i18n.translate('admission.manage.refresh') }}
+    </button>
+  </header>
+  @if (state(); as current) {
+    @if (current.status() === 'loading') {
+      <p role="status">{{ i18n.translate('admission.manage.loading') }}</p>
+    }
+    @if (current.command() === 'uncertain') {
+      <p role="alert">{{ i18n.translate('admission.manage.uncertain') }}</p>
+    } @else if (current.command() === 'confirmed') {
+      <p role="status">{{ i18n.translate('admission.manage.confirmed') }}</p>
+    }
+    @if (current.status() === 'unavailable') {
+      <p role="status">{{ i18n.translate('admission.manage.unavailable') }}</p>
+    }
+    <app-workspace-admission-share
+      [workspaceId]="current.workspaceId"
+      [contextId]="current.contextId"
+      [canIssue]="current.canIssue()"
+      [issuing]="current.busy() || !!confirmation()"
+      [issuedShare]="current.share()"
+      (issueRequested)="current.issue($event)"
+      (shareDismissed)="current.dismissShare()" />
+    @if (current.share()) {
+      <p>{{ i18n.translate('admission.manage.dismissBeforeMore') }}</p>
+    }
+    @if (current.links(); as page) {
+      <section class="admission-management__links" aria-labelledby="admission-links-title">
+        <h3 id="admission-links-title">{{ i18n.translate('admission.manage.links') }}</h3>
+        @if (!page.items.length) {
+          <p>{{ i18n.translate('admission.manage.empty') }}</p>
+        }
+        <ul>
+          @for (row of page.items; track row.linkId) {
+            <li>
+              <div>
+                <strong>{{ row.linkId }}</strong>
+                <p>{{ i18n.translate('admission.manage.capacity', { used: i18n.formatNumber(row.submittedRequestCount), limit: i18n.formatNumber(row.requestLimit) }) }}</p>
+                <p>{{ i18n.translate('admission.manage.expiry', { date: i18n.formatDateTime(row.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p>
+                @if (row.revokedAtUtc) {
+                  <p>{{ i18n.translate('admission.manage.revoked') }}</p>
+                }
+              </div>
+              @if (!row.revokedAtUtc) {
+                <button type="button" [disabled]="current.busy() || !!confirmation()" (click)="prepareRevoke(row)">
+                  {{ i18n.translate('admission.manage.revoke') }}
+                </button>
+              }
+            </li>
+          }
+        </ul>
+        @if (page.nextCursor) {
+          <button type="button" [disabled]="current.busy() || !!confirmation()" (click)="current.nextLinkPage()">
+            {{ i18n.translate('admission.manage.nextLinks') }}
+          </button>
+        }
+      </section>
+    }
+    @if (confirmation(); as pending) {
+      <section class="admission-management__confirmation" [attr.aria-label]="i18n.translate('admission.manage.confirmRevoke')">
+        <p>{{ i18n.translate('admission.manage.confirmRevoke') }}</p>
+        <p>{{ pending.row.linkId }}</p>
+        <button type="button" (click)="confirmRevoke()">{{ i18n.translate('admission.manage.revoke') }}</button>
+        <button type="button" (click)="confirmation.set(null)">{{ i18n.translate('common.cancel') }}</button>
+      </section>
+    }
+    <app-workspace-admission-review
+      [context]="current.context()" [page]="current.page()" [reviewing]="current.busy() || !!confirmation()"
+      (reviewRequested)="current.review($event)" (refreshRequested)="refresh()" />
+    @if (current.nextRequests()) {
+      <button type="button" [disabled]="current.busy() || !!confirmation()" (click)="current.nextRequestPage()">
+        {{ i18n.translate('admission.manage.nextRequests') }}
+      </button>
+    }
+  } @else {
+    <p role="status">{{ i18n.translate('admission.manage.unavailable') }}</p>
+  }
+</section>

@@ -122,7 +122,7 @@ export class WorkspaceAdmissionShareComponent implements OnChanges, OnDestroy {
   @Output() readonly issueRequested = new EventEmitter<WorkspaceAdmissionLinkDraft>();
   @Output() readonly shareDismissed = new EventEmitter<void>();
 
-  readonly canPrepare = computed(() => this.permitted() && !this.busy() && !!this.workspace() &&
+  readonly canPrepare = computed(() => this.permitted() && !this.busy() && this.share() === null && !!this.workspace() &&
     !!this.currentContext().trim() && this.currentContext().length <= 256 &&
     boundedInteger(this.limit(), MAX_REQUESTS) && boundedInteger(this.days(), MAX_DAYS));
 
