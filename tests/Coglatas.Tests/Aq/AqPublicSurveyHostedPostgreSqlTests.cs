@@ -227,6 +227,32 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssignModerationAsync(database, host, project, survey);
             using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
             await host.LoginAsync();
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await using (var grants = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                grants.Add(new CapabilityGrant
+                {
+                    TenantId = project.TenantId,
+                    SubjectUserId = host.Actor.Id,
+                    GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = "feedback.read.managed",
+                    ScopeType = CapabilityScopeType.Workspace,
+                    ScopeId = project.WorkspaceId,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                });
+                await grants.SaveChangesAsync();
+            }
+            var metricsRoute = $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health";
+            async Task AssertEventReportCountAsync(string? expected)
+            {
+                using var metrics = await GetDataAsync(host.Client, metricsRoute);
+                var exists = metrics.RootElement.GetProperty("data").TryGetProperty("openModerationReports", out var count);
+                if (expected is null)
+                    Assert.False(exists);
+                else
+                    Assert.Equal(expected, count.GetString());
+            }
+
             using (var first = await SubmitAsync(guest, survey.TargetCode, "moderated-first", Payload(survey, score: 4)))
                 await ReadMinimalReceiptAsync(first);
 
@@ -249,6 +275,17 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
             var inboxRoute = $"/api/v1/core/feedback/inbox?presentationId={survey.PresentationId:D}";
             await AssertInboxCountsAsync(host.Client, inboxRoute, unread: 1, unresolved: 1);
+            await AssertEventReportCountAsync("1");
+            await using (var controls = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var settings = await controls.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
+                settings.SetResultsStop(settings.VersionNo, true);
+                await controls.SaveChangesAsync();
+                await AssertEventReportCountAsync("0");
+                settings.SetResultsStop(settings.VersionNo, false);
+                await controls.SaveChangesAsync();
+            }
+            await AssertEventReportCountAsync("1");
             using (var read = await PatchAsync(host.Client, $"/api/v1/core/feedback/submissions/{submissionId:D}/read-state", new
                    { observedRevision = 1L, isRead = true }))
                 Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -264,6 +301,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                    { expectedVersionNo = 1L, resolution = "dismiss", reason = "Synthetic dismissal" }))
                 Assert.Equal(HttpStatusCode.OK, dismiss.StatusCode);
             await AssertInboxCountsAsync(host.Client, inboxRoute, unread: 0, unresolved: 0);
+            await AssertEventReportCountAsync("0");
 
             await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
@@ -272,6 +310,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 permission.RevokedAt = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync();
             }
+            await AssertEventReportCountAsync(null);
             using (var hidden = await GetDataAsync(host.Client, feedbackRoute))
                 Assert.DoesNotContain(AnswerText, hidden.RootElement.GetRawText(), StringComparison.Ordinal);
 

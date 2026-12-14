@@ -318,7 +318,7 @@ public sealed class AqManagementOpenApiTests
 
         var health = paths.GetProperty("/api/v1/core/events/{eventId}/survey-capacity-health")
             .GetProperty("get").GetProperty("responses");
-        Assert.Equal(["archived", "assignments", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "feedback", "targets"],
+        Assert.Equal(["archived", "assignments", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "feedback", "openModerationReports", "targets"],
             EnvelopeData(root, health, "200").EnumerateObject().Select(property => property.Name).Order());
         Assert.True(JsonSchema(root, health.GetProperty("404")).TryGetProperty("requestId", out _));
 

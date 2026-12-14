@@ -39,6 +39,9 @@
           @if (acceptedCount(); as total) {
             <div><dt>{{ labels().accepted }}</dt><dd>{{ total }}</dd></div>
           }
+          @if (formatCount(metrics.openModerationReports ?? null); as count) {
+            <div><dt>{{ labels().openReports }}</dt><dd>{{ count }}</dd></div>
+          }
           @if (metrics.campaigns.unreconciledCount) {
             <div><dt>{{ labels().campaignHistoryPending }}</dt><dd>{{ metrics.campaigns.unreconciledCount }}</dd></div>
           } @else {
