@@ -3,6 +3,8 @@ import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { firstValueFrom } from 'rxjs';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
@@ -98,12 +100,14 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly i18n = inject(I18nService);
   protected readonly copy = computed(() => aqDraftEditorLabels[this.i18n.locale()]);
   private readonly api = inject(AqApi);
+  private readonly realtime = inject(RealtimeFacade);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly path = computed(() => 'forms/' + aqSegment(this.formId()));
   protected readonly status = signal<DraftStatus>('loading');
   protected readonly busy = computed(() => ['loading', 'saving', 'publishing', 'archiving'].includes(this.status()));
   protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'archiving', 'conflict', 'unavailable'].includes(this.status()));
+  private draftOperation = 0;
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly header = computed(() => this.draftContent().header);
@@ -200,7 +204,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly changed = signal(false);
   protected readonly saved = signal(false);
   protected readonly invalid = computed(() => this.fields().some(field => !validQuestionSettings(field)));
-  protected readonly confirmingPublish = signal(false);
+  private readonly reviewedDraftRevision = signal<number | null>(null);
+  protected readonly confirmingPublish = computed(() => this.reviewedDraftRevision() !== null);
+  protected readonly reviewInvalidated = signal(false);
   protected readonly publishConflict = signal(false);
   protected readonly reviewLoading = signal(false);
   protected readonly reviewFailed = signal(false);
@@ -295,10 +301,54 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   ngOnInit(): void {
     this.destroy.onDestroy(() => this.cancelAutosave());
+    this.destroy.onDestroy(this.realtime.registerCatchUp(createLocalOpaqueId('aq-workspace-draft'),
+      () => this.refreshDraftAfterReconnect()));
     this.load();
   }
 
+  private async refreshDraftAfterReconnect(): Promise<void> {
+    if (this.busy() || this.status() === 'unavailable' || this.reviewLoading() || this.revision() === null) return;
+    const path = this.path();
+    const operation = ++this.draftOperation;
+    const current = () => operation === this.draftOperation && path === this.path() && !this.destroy.destroyed;
+
+    try {
+      const draft = await firstValueFrom(this.api.read<QuestionDraft>(path + '/question-draft')
+        .pipe(takeUntilDestroyed(this.destroy)), { defaultValue: undefined });
+      if (!draft || !current() || draft.revision === this.revision()) return;
+
+      if (this.confirmingPublish()) this.reviewInvalidated.set(true);
+      this.reviewedDraftRevision.set(null);
+      this.archiveRevision.set(null);
+      if (this.publishConflict()) return;
+
+      const branchChanged = this.branchPreview()?.hasUnsavedChanges();
+      if (this.changed() || branchChanged || this.status() === 'conflict') {
+        const local = !this.appearanceChanged() && !this.headerChanged() && !branchChanged
+          ? this.singleQuestionChange(this.fields(), this.sections()) : undefined;
+        // A normal question PATCH can still atomically preserve another editor's change.
+        if (this.status() !== 'conflict' && local && draft.questions.some(({ field, versionNo }) =>
+          field.fieldKey === local.field.fieldKey && versionNo === local.versionNo)) return;
+
+        this.cancelAutosave();
+        this.conflictDraft.set(draft);
+        this.status.set('conflict');
+        return;
+      }
+
+      this.resetEditHistory();
+      this.saved.set(false);
+      this.receive(draft);
+      if (!draft.revision) this.loadVersions();
+    } catch (error) {
+      if (!current()) return;
+      if (!(error instanceof HttpErrorResponse) || ![401, 403, 404].includes(error.status)) throw error;
+      this.fail(error);
+    }
+  }
+
   protected load(): void {
+    ++this.draftOperation;
     this.cancelAutosave();
     this.selection.set(null);
     this.view.set(this.routeView());
@@ -317,7 +367,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.inheritedTheme.set(null);
     this.changed.set(false);
     this.saved.set(false);
-    this.confirmingPublish.set(false);
+    this.reviewInvalidated.set(false);
+    this.reviewedDraftRevision.set(null);
     this.api.read<QuestionDraft>(this.path() + '/question-draft').pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: draft => {
         this.receive(draft);
@@ -363,6 +414,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected loadVersions(cursor?: string, loaded?: () => void): void {
+    ++this.draftOperation;
     this.status.set('loading');
     this.api.read<Page<SurveyVersion>>(this.path() + '/versions', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -383,7 +435,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected reviewArchive(): void {
     if (!this.canArchive()) return;
-    this.confirmingPublish.set(false);
+    this.reviewedDraftRevision.set(null);
     this.archiveRevision.set(this.revision());
   }
 
@@ -393,6 +445,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
     this.cancelAutosave();
     this.archiveRevision.set(null);
+    ++this.draftOperation;
     this.status.set('archiving');
     this.saved.set(false);
     this.api.command<QuestionDraft>('PUT', this.path() + '/question-draft', { expectedVersionNo, archive: true })
@@ -645,18 +698,26 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.selectView('publication');
   }
 
+  protected reviewPublication(): void {
+    if (!this.canPublish() || this.busy()) return;
+    this.reviewInvalidated.set(false);
+    this.reviewedDraftRevision.set(this.revision());
+  }
+
   protected cancelPublish(): void {
-    this.confirmingPublish.set(false);
+    this.reviewedDraftRevision.set(null);
     this.publicationReason.set('');
   }
 
   protected publish(): void {
-    const expectedDraftRevision = this.revision();
-    if (!this.canPublish() || !this.confirmingPublish() || this.busy() || expectedDraftRevision === null) return;
+    const expectedDraftRevision = this.reviewedDraftRevision();
+    if (expectedDraftRevision === null || expectedDraftRevision !== this.revision() ||
+        !this.canPublish() || this.busy()) return;
     const changeReason = this.publicationReason().trim();
     if (this.isNextPublication() && (!changeReason || changeReason.length > 500)) return;
+    ++this.draftOperation;
     this.status.set('publishing');
-    this.confirmingPublish.set(false);
+    this.reviewedDraftRevision.set(null);
     this.saved.set(false);
     this.api.command<SurveyVersion>('POST', this.path() + '/versions', {
       action: 'publish', expectedVersionNo: this.formVersionNo(), expectedDraftRevision,
@@ -817,7 +878,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   private applyEdit(content: DraftContent): void {
     this.draftContent.set(content);
-    this.confirmingPublish.set(false);
+    this.reviewedDraftRevision.set(null);
     this.archiveRevision.set(null);
     this.changed.set(true);
     this.saved.set(false);
@@ -841,6 +902,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     if (this.busy() || this.status() === 'conflict') return;
     this.cancelAutosave();
     this.archiveRevision.set(null);
+    ++this.draftOperation;
     const submitted = this.draftContent();
     this.status.set('saving');
     this.saved.set(false);
@@ -897,6 +959,13 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected fail(error: unknown): void {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
+        ++this.draftOperation;
+        this.cancelAutosave();
+        this.reviewedDraftRevision.set(null);
+        this.publicationReason.set('');
+        this.reviewInvalidated.set(false);
+        this.archiveRevision.set(null);
+        this.saved.set(false);
         if (this.recovery()) this.recoveryConsumed.emit();
         this.resetEditHistory();
         this.conflictDraft.set(null);

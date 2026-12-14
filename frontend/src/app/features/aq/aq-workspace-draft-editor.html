@@ -3,6 +3,7 @@
     <button type="button" [disabled]="busy()" (click)="closed.emit()">{{ hasUnsavedChanges() ? copy().discard : copy().close }}</button>
     @if (status() !== 'unavailable') { <h2>{{ title() }}</h2> }
   </header>
+  @if (reviewInvalidated()) { <p role="status">{{ copy().reviewInvalidated }}</p> }
   @if (status() === 'loading') { <p role="status">{{ copy().loading }}</p> }
   @if (status() === 'conflict') {
     <p role="alert">{{ publishConflict() ? copy().publishConflict : copy().conflict }}</p>
@@ -280,7 +281,7 @@
           <button type="button" [disabled]="busy()" (click)="cancelPublish()">{{ copy().cancelPublish }}</button>
         </div>
       } @else {
-        <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">{{ isNextPublication() ? copy().publishNext : copy().publish }}</button>
+        <button type="button" [disabled]="busy()" (click)="reviewPublication()">{{ isNextPublication() ? copy().publishNext : copy().publish }}</button>
       }
     }
   }

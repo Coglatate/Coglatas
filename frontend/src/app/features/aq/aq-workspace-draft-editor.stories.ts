@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
 import { NEVER, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { AqApi, type SurveyField, type SurveySection } from './aq-api';
 import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 
@@ -34,7 +35,10 @@ const meta: Meta<AqWorkspaceDraftEditor> = {
   title: 'Features/Forms/Workspace Draft Editor',
   component: AqWorkspaceDraftEditor,
   decorators: [applicationConfig({
-    providers: [{ provide: I18nService, useValue: { locale: signal('en'), localeTag: signal('en') } }],
+    providers: [
+      { provide: I18nService, useValue: { locale: signal('en'), localeTag: signal('en') } },
+      { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {} } },
+    ],
   })],
   args: {
     formId: 'storybook-workshop',
