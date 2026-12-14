@@ -31,3 +31,15 @@ jointly with the Application and persistence workstreams before wiring.
 No route, endpoint, actual issuance, membership, database change, policy
 activation or deployment is included. The synthetic presentation and renderer
 tests require fresh hosted execution.
+
+## Integration alignment
+
+The applicant/reviewer presentation is already landed through #3040. The
+share component now requires the same parent-owned non-secret actor/session
+generation on both the draft and the issued response. An old actor's response
+cannot be redisplayed simply because the Workspace ID is unchanged. All new
+fixed visible text and QR alternative text use the existing English/Japanese
+translation service; dates and counts use its locale formatters. The original
+issued URL is never translated. Two new regression cases cover actor
+replacement and a live locale change. Runtime transport and issuance
+provenance remain the responsibility of the future parent; no registration.

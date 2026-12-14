@@ -1,43 +1,43 @@
 <section class="admission-share" aria-labelledby="admission-share-heading">
-  <h2 id="admission-share-heading">Workspace join link</h2>
-  <p>Recipients must request membership. A current workspace administrator must review each request.</p>
+  <h2 id="admission-share-heading">{{ i18n.translate('admission.share.title') }}</h2>
+  <p>{{ i18n.translate('admission.share.description') }}</p>
   @if (!permitted()) {
-    <p role="status">Link issuance is not available.</p>
+    <p role="status">{{ i18n.translate('admission.share.unavailable') }}</p>
   } @else {
     <fieldset [disabled]="busy()">
-      <legend>Link settings</legend>
+      <legend>{{ i18n.translate('admission.share.settings') }}</legend>
       <label>
-        Maximum requests
+        {{ i18n.translate('admission.share.maximum') }}
         <input type="number" min="1" max="500" step="1" [ngModel]="limit()" (ngModelChange)="limit.set($event)" />
       </label>
       <label>
-        Valid for (days)
+        {{ i18n.translate('admission.share.days') }}
         <input type="number" min="1" max="30" step="1" [ngModel]="days()" (ngModelChange)="days.set($event)" />
       </label>
-      <p>Proposed role: Member. Manual approval required.</p>
-      <button type="button" [disabled]="!canPrepare()" (click)="requestIssue()" data-testid="admission-issue">Request link issuance</button>
+      <p>{{ i18n.translate('admission.share.role') }}</p>
+      <button type="button" [disabled]="!canPrepare()" (click)="requestIssue()" data-testid="admission-issue">{{ i18n.translate('admission.share.issue') }}</button>
     </fieldset>
     @if (busy()) {
-      <p role="status">Requesting link issuance…</p>
+      <p role="status">{{ i18n.translate('admission.share.issuing') }}</p>
     }
     @if (share(); as issued) {
-      <section class="admission-result" aria-label="Issued join link" data-testid="admission-share-result">
-        <h3>Issued link and QR code</h3>
-        <p>Keep this response only as long as needed. Revoke the link if it should no longer accept requests.</p>
-        <img [src]="'data:image/png;base64,' + issued.pngBase64" alt="Workspace membership request QR code" />
+      <section class="admission-result" [attr.aria-label]="i18n.translate('admission.share.issued')" data-testid="admission-share-result">
+        <h3>{{ i18n.translate('admission.share.qr') }}</h3>
+        <p>{{ i18n.translate('admission.share.keep') }}</p>
+        <img [src]="'data:image/png;base64,' + issued.pngBase64" [alt]="i18n.translate('admission.share.qrAlt')" />
         <label>
-          Join link
+          {{ i18n.translate('admission.share.link') }}
           <input type="text" readonly [value]="issued.url" data-testid="admission-issued-url" />
         </label>
-        <p>Expires: {{ issued.expiresAtUtc }} · Maximum requests: {{ issued.requestLimit }}</p>
+        <p>{{ i18n.translate('admission.share.details', { date: i18n.formatDateTime(issued.expiresAtUtc, { dateStyle: 'medium', timeStyle: 'short' }), count: i18n.formatNumber(issued.requestLimit) }) }}</p>
         <div class="admission-actions">
-          <button type="button" (click)="copyLink()">Copy link</button>
-          <button type="button" (click)="dismiss()">Dismiss link</button>
+          <button type="button" (click)="copyLink()">{{ i18n.translate('admission.share.copy') }}</button>
+          <button type="button" (click)="dismiss()">{{ i18n.translate('admission.share.dismiss') }}</button>
         </div>
       </section>
     }
     @if (message()) {
-      <p role="status">{{ message() }}</p>
+      <p role="status">{{ i18n.translate(message() || 'admission.share.expired') }}</p>
     }
   }
 </section>
