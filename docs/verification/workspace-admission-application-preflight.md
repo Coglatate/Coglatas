@@ -22,7 +22,8 @@ registration or endpoint is supplied here.
 The credential utility issues a canonical 256-bit opaque token, hashes it
 under a distinct namespace via the existing SHA-256 hasher contract and
 compares a canonical stored hash in constant time. The issuance result must
-never be logged or serialized wholesale. The future issuer must persist only
+never be logged or serialized wholesale; both credential properties are excluded
+from default JSON serialization as a narrow accidental-disclosure guard. The future issuer must persist only
 the hash, return the raw value only after a proven commit, bind the lookup to
 current scoped state, and enforce rate limits and no-store responses.
 Token handling, browser route and QR transport need separate acceptance.

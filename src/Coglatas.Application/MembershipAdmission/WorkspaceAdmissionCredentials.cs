@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using Coglatas.Application.Common.Interfaces;
 
 namespace Coglatas.Application.MembershipAdmission;
@@ -16,7 +17,10 @@ public sealed class WorkspaceAdmissionCredential
         Hash = hash;
     }
 
+    [JsonIgnore]
     public string Token { get; }
+
+    [JsonIgnore]
     public string Hash { get; }
 
     public override string ToString() => nameof(WorkspaceAdmissionCredential);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.MembershipAdmission;
 using Coglatas.Domain.Enums;
@@ -171,6 +172,7 @@ public sealed class WorkspaceAdmissionCredentialTests
         Assert.True(credentials.Matches(first.Token, first.Hash));
         Assert.False(credentials.Matches(second.Token, first.Hash));
         Assert.Equal(nameof(WorkspaceAdmissionCredential), first.ToString());
+        Assert.Equal("{}", JsonSerializer.Serialize(first));
     }
 
     [Fact]
