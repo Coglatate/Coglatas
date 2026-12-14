@@ -142,11 +142,23 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('forms', { eventId: 'event', state: 'archived' });
     expect(details.textContent).toContain('Research form');
     const restore = Array.from(details.querySelectorAll('button')).find(button => button.textContent?.includes('Restore Survey'))!;
+    const dialog = control.querySelector('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
     restore.click();
     harness.detectChanges();
     expect(command).not.toHaveBeenCalled();
-    const confirm = Array.from(control.querySelectorAll('button'))
-      .find(button => button.getAttribute('aria-describedby') === 'aq-project-form-lifecycle-confirm')!;
+    const [cancel, confirm] = dialog.querySelectorAll('button');
+    expect(dialog.open).toBe(true);
+    expect(control.querySelector('#' + dialog.getAttribute('aria-labelledby'))?.textContent).toContain('Restore');
+    expect(document.activeElement).toBe(cancel);
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    harness.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(restore);
+    expect(command).not.toHaveBeenCalled();
+    restore.click();
+    harness.detectChanges();
     confirm.click();
     harness.detectChanges();
     expect(command).toHaveBeenCalledWith('PATCH', 'events/event/forms/archived/lifecycle', {
