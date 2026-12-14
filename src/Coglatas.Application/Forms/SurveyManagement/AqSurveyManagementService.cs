@@ -369,6 +369,7 @@ public sealed partial class AqSurveyManagementService(
             var updated = await events.UpdateAsync(eventId, new UpdateEventRequest(Status: EventStatus.Published), token);
             if (!updated.IsSuccess)
                 return NotFound<AqEventPublication>();
+            await AuditAsync(scope.Actor, "aq.event.publish", eventId, token);
             return Success(new AqEventPublication(eventId, scope.Project.Id, "published"));
         }, cancellationToken);
 

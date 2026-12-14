@@ -6,6 +6,7 @@ using Coglatas.Domain.Enums;
 namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed record AqEventLifecycle(string Title, string State, string Revision);
+public sealed record AqEventManagementHistoryItem(Guid Id, DateTimeOffset RecordedAtUtc, string Kind, Guid? ActorRef);
 public sealed record AqChangeEventLifecycleRequest(string State, string ExpectedRevision);
 
 public sealed partial class AqSurveyManagementService
@@ -15,6 +16,36 @@ public sealed partial class AqSurveyManagementService
         var scope = await RequireLifecycleAuthorityAsync(eventId, token);
         return scope.IsSuccess ? Success(ToEventLifecycle(scope.Value!.Event)) : Failure<AqEventLifecycle>(scope.ErrorDetail!);
     }
+
+    public async Task<Result<AqManagementPage<AqEventManagementHistoryItem>>> ReadEventManagementHistoryAsync(
+        Guid eventId, string? cursor, int pageSize, CancellationToken token)
+    {
+        var scope = await RequireLifecycleAuthorityAsync(eventId, token);
+        if (!scope.IsSuccess)
+            return Failure<AqManagementPage<AqEventManagementHistoryItem>>(scope.ErrorDetail!);
+
+        string[] aqActions = ["aq.event.archive", "aq.event.restore", "aq.event.publish", "aq.event.settings.update",
+            "aq.event.appearance.update", "aq.program.code.rotate", "aq.program.code.revoke"];
+        string[] eventActions = ["EventCreated", "EventUpdated", "EventArchived"];
+        return await PageAsync<AuditLog, AqEventManagementHistoryItem>(
+            (after, take, ct) => store.PageEventManagementHistoryAsync(eventId, aqActions, eventActions, after, take, ct),
+            eventId, cursor, pageSize, ToEventManagementHistoryItem, token, "event-management-history");
+    }
+
+    private static AqEventManagementHistoryItem ToEventManagementHistoryItem(AuditLog entry) =>
+        new(entry.Id, entry.CreatedAt, entry.Action switch
+        {
+            "EventCreated" => "created",
+            "EventUpdated" => "edited",
+            "EventArchived" or "aq.event.archive" => "archived",
+            "aq.event.restore" => "restored",
+            "aq.event.publish" => "published",
+            "aq.event.settings.update" => "settings-updated",
+            "aq.event.appearance.update" => "appearance-updated",
+            "aq.program.code.rotate" => "program-link-issued",
+            "aq.program.code.revoke" => "program-link-revoked",
+            _ => throw new InvalidOperationException("Unexpected Event management audit action."),
+        }, entry.ActorUserId);
 
     public Task<Result<bool>> ChangeEventLifecycleAsync(Guid eventId, AqChangeEventLifecycleRequest request,
         CancellationToken cancellationToken) => store.WriteAsync(async token =>

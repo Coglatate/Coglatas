@@ -7,6 +7,10 @@ import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqApi, aqSegment } from './aq-api';
 
 interface EventLifecycle { title: string; state: string; revision: string }
+type HistoryKind = 'created' | 'edited' | 'archived' | 'restored' | 'published' | 'settings-updated' |
+  'appearance-updated' | 'program-link-issued' | 'program-link-revoked';
+interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string }
+interface HistoryPage { items: HistoryEntry[]; nextCursor?: string }
 
 const copy = {
   en: {
@@ -14,6 +18,14 @@ const copy = {
     archiveNotice: 'Archive this Event? Public links will be revoked and reception will close.',
     restoreNotice: 'Restore this Event as a draft? Reception will stay closed.',
     analytics: 'View archived Event analytics',
+    history: 'Event management history', emptyHistory: 'No Event management activity recorded.',
+    historyFailed: 'Could not load Event management history.', loadingHistory: 'Loading history…', retry: 'Retry', more: 'Load more',
+    actor: 'Actor ID',
+    actions: {
+      created: 'Event created', edited: 'Event edited', archived: 'Event archived', restored: 'Event restored',
+      published: 'Event published', 'settings-updated': 'Feedback settings updated', 'appearance-updated': 'Appearance updated',
+      'program-link-issued': 'Program link issued', 'program-link-revoked': 'Program link revoked',
+    },
     archived: 'Event archived.', restored: 'Event restored as a draft.',
     failed: 'The Event lifecycle could not be changed. Review the refreshed state and try again.',
   },
@@ -22,6 +34,14 @@ const copy = {
     archiveNotice: 'イベントをアーカイブしますか？公開リンクが無効になり、回答受付が停止します。',
     restoreNotice: 'イベントを下書きとして復元しますか？回答受付は停止したままです。',
     analytics: 'アーカイブ済みイベントの分析を表示',
+    history: 'イベントの管理履歴', emptyHistory: 'イベントの管理履歴はありません。',
+    historyFailed: 'イベントの管理履歴を読み込めませんでした。', loadingHistory: '履歴を読み込み中…', retry: '再試行', more: 'さらに読み込む',
+    actor: '実行者ID',
+    actions: {
+      created: 'イベントを作成', edited: 'イベントを編集', archived: 'イベントをアーカイブ', restored: 'イベントを復元',
+      published: 'イベントを公開', 'settings-updated': 'フィードバックの設定を更新', 'appearance-updated': '外観を更新',
+      'program-link-issued': 'プログラムのリンクを発行', 'program-link-revoked': 'プログラムのリンクを無効化',
+    },
     archived: 'イベントをアーカイブしました。', restored: 'イベントを下書きとして復元しました。',
     failed: 'イベントの状態を変更できませんでした。更新後の状態を確認して再試行してください。',
   },
@@ -51,6 +71,29 @@ const copy = {
       @if (reviewed) {
         <button type="button" [disabled]="busy()" (click)="review.set(null); action.focus()">{{ labels().cancel }}</button>
       }
+      <details (toggle)="openHistory($event)">
+        <summary>{{ labels().history }}</summary>
+        @if (history().length) {
+          <ul>
+            @for (entry of history(); track entry.id) {
+              <li>
+                {{ labels().actions[entry.kind] }}
+                <time [attr.datetime]="entry.recordedAtUtc">{{ formatHistoryTime(entry.recordedAtUtc) }}</time>
+                @if (entry.actorRef) { <span>{{ labels().actor }} {{ entry.actorRef }}</span> }
+              </li>
+            }
+          </ul>
+        } @else if (historyState() === 'ready') {
+          <p>{{ labels().emptyHistory }}</p>
+        }
+        @if (historyState() === 'loading') { <p role="status">{{ labels().loadingHistory }}</p> }
+        @if (historyState() === 'failed') {
+          <p role="alert">{{ labels().historyFailed }}</p>
+          <button type="button" (click)="loadHistory()">{{ labels().retry }}</button>
+        } @else if (historyState() === 'ready' && historyCursor()) {
+          <button type="button" (click)="loadHistory()">{{ labels().more }}</button>
+        }
+      </details>
     }
   `,
 })
@@ -70,6 +113,9 @@ export class AqEventLifecycleControls {
   protected readonly lifecycle = signal<EventLifecycle | null>(null);
   protected readonly review = signal<EventLifecycle | null>(null);
   protected readonly busy = signal(false);
+  protected readonly history = signal<HistoryEntry[]>([]);
+  protected readonly historyState = signal<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  protected readonly historyCursor = signal<string | undefined>(undefined);
   protected readonly message = signal<'archived' | 'restored' | 'failed' | null>(null);
 
   constructor() {
@@ -81,6 +127,7 @@ export class AqEventLifecycleControls {
       this.review.set(null);
       this.busy.set(false);
       this.message.set(null);
+      this.clearHistory();
       this.archived.emit(false);
     }));
     this.destroy.onDestroy(realtime.registerCatchUp(owner, () => { this.refresh.update(value => value + 1); }));
@@ -97,6 +144,7 @@ export class AqEventLifecycleControls {
       this.lifecycle.set(null);
       this.review.set(null);
       this.busy.set(false);
+      this.clearHistory();
       if (!id) return;
       const request = this.api.read<EventLifecycle>(this.path(id)).subscribe({
         next: item => {
@@ -133,6 +181,42 @@ export class AqEventLifecycleControls {
         this.refresh.update(value => value + 1);
       },
     });
+  }
+
+  protected openHistory(event: Event): void {
+    if ((event.currentTarget as HTMLDetailsElement).open && this.historyState() === 'idle') this.loadHistory();
+  }
+
+  protected loadHistory(): void {
+    if (!this.lifecycle() || this.historyState() === 'loading') return;
+    const id = this.eventId();
+    const generation = this.generation;
+    const cursor = this.historyCursor();
+    this.historyState.set('loading');
+    this.api.read<HistoryPage>('events/' + aqSegment(id) + '/management-history', cursor ? { cursor } : {})
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: page => {
+          if (generation !== this.generation || id !== this.eventId()) return;
+          this.history.update(items => [...items, ...page.items]);
+          this.historyCursor.set(page.nextCursor);
+          this.historyState.set('ready');
+        },
+        error: () => {
+          if (generation !== this.generation || id !== this.eventId()) return;
+          this.clearHistory();
+          this.historyState.set('failed');
+        },
+      });
+  }
+
+  protected formatHistoryTime(value: string): string {
+    return this.i18n.formatDateTime(value, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  private clearHistory(): void {
+    this.history.set([]);
+    this.historyCursor.set(undefined);
+    this.historyState.set('idle');
   }
 
   private path(id: string): string {

@@ -39,6 +39,9 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlyList<AuditLog>> PageFormHistoryAsync(Guid formId, string[] formActions,
         string[] publicationActions, Guid? after, int take, CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<AuditLog>> PageEventManagementHistoryAsync(Guid eventId, string[] aqActions,
+        string[] eventActions, Guid? after, int take, CancellationToken cancellationToken);
+
     Task<FormVersion?> FindCommonVersionAsync(Guid formId, Guid versionId, CancellationToken cancellationToken);
     Task<TargetQuestionSetVersion?> FindPublishedAdditionalVersionAsync(Guid targetId, Guid versionId,
         CancellationToken cancellationToken, bool includePrepared = false);
