@@ -2,6 +2,7 @@ import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed,
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AnswerValue, AqApi, Page, aqSegment } from './aq-api';
 import { AQ_FEEDBACK_DETAIL_COPY } from './aq-feedback-detail-copy';
 import { AQ_FEEDBACK_INBOX_COPY } from './aq-feedback-inbox-copy';
@@ -90,6 +91,7 @@ export class AqWorkspaceResults {
   protected readonly error = signal<'error' | 'unavailable' | null>(null);
   protected readonly detailError = signal(false);
   protected readonly dateError = signal(false);
+  protected readonly dateErrorId = createLocalOpaqueId('aq-results-date-error');
   protected readonly dateOptions = { dateStyle: 'medium', timeStyle: 'short' } as const;
   protected readonly detailIndex = computed(() => this.catalogue()?.items.findIndex(row => row.id === this.detailId()) ?? -1);
   protected readonly visibleAnswers = computed(() => {
