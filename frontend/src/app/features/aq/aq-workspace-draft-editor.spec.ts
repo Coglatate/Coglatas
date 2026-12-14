@@ -5,6 +5,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi, SurveyField } from './aq-api';
@@ -126,7 +127,7 @@ describe('Workspace survey draft editor', () => {
   it('clears draft content and stops autosave when the reconnect read loses access', async () => {
     vi.useFakeTimers();
     const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
-      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+      .mockReturnValueOnce(throwError(() => normalizeApiError(new HttpErrorResponse({ status: 403 }))));
     const command = vi.fn();
     const fixture = render(read, command);
     const root: HTMLElement = fixture.nativeElement;
@@ -757,7 +758,7 @@ describe('Workspace survey draft editor', () => {
     const local = { ...field, label: 'Proposed question' };
     const remote = { ...field, label: 'Latest question' };
     const independent = { ...field, fieldKey: 'other-question', label: 'Independent question' };
-    const stale = new HttpErrorResponse({ status: 409 });
+    const stale = normalizeApiError(new HttpErrorResponse({ status: 409 }));
     const read = vi.fn()
       .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
       .mockReturnValueOnce(of({ revision: 7, questions: [
@@ -831,8 +832,8 @@ describe('Workspace survey draft editor', () => {
     vi.useFakeTimers();
     const read = vi.fn()
       .mockReturnValueOnce(of({ revision: 5, questions: [{ field, versionNo: 3 }] }))
-      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
-    const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+      .mockReturnValueOnce(throwError(() => normalizeApiError(new HttpErrorResponse({ status: 403 }))));
+    const command = vi.fn().mockReturnValue(throwError(() => normalizeApiError(new HttpErrorResponse({ status: 409 }))));
     const fixture = render(read, command);
     const root: HTMLElement = fixture.nativeElement;
     rename(root, 'Proposed question');

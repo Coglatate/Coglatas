@@ -1,6 +1,7 @@
 import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, input, linkedSignal, output, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
+import type { FrontendApiError } from '../../core/api/api-error.model';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { AnswerValue, AqApi, SurveyField, aqSegment } from './aq-api';
@@ -197,7 +198,7 @@ export class AqWorkspaceBranchPreview {
   readonly disabled = input(false);
   readonly designer = input(false);
   readonly save = output<readonly AqDraftBranchRule[] | null>();
-  readonly accessLost = output<HttpErrorResponse>();
+  readonly accessLost = output<FrontendApiError>();
 
   protected readonly i18n = inject(I18nService);
   private readonly api = inject(AqApi);
@@ -778,7 +779,8 @@ export class AqWorkspaceBranchPreview {
       error: error => {
         if (this.context() !== context) return;
         this.loading.set(false);
-        if (error instanceof HttpErrorResponse && [401, 403, 404, 409].includes(error.status)) this.accessLost.emit(error);
+        const normalized = normalizeApiError(error);
+        if ([401, 403, 404, 409].includes(normalized.httpStatus)) this.accessLost.emit(normalized);
         else this.failed.set(true);
       },
     });

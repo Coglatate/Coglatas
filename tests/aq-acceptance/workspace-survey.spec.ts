@@ -64,7 +64,7 @@ async function provisionWorkspace(page: Page, checkpoint: (description: string) 
     expect(await read(await issuing, 200)).toMatchObject({ capabilityKey: capability, scopeId: workspace.id });
     expect((await refreshed).status()).toBe(200);
   }
-  return workspace;
+  return { ...workspace, actorId: userId };
 }
 
 test('publishes and runs a Workspace Survey through the public response and CSV lifecycle', async ({ page, browser }, testInfo) => {
@@ -572,5 +572,182 @@ test('reviews and revokes a published Workspace Survey header image', async ({ p
     await expect(guest.getByRole('img', { name: alt })).toHaveCount(0);
   } finally {
     await guest.close();
+  }
+});
+
+test('preserves independent Workspace edits, resolves competing changes and rechecks publication', async ({ page, browser }, testInfo) => {
+  test.setTimeout(120_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  const workspace = await provisionWorkspace(page, checkpoint, ['survey.questions.edit', 'survey.manage']);
+  const origin = new URL(page.url()).origin;
+  const editor = await browser.newPage({ baseURL: origin, locale: 'ja-JP', viewport: page.viewportSize() });
+  try {
+    checkpoint('collaboration-invite');
+    const editorEmail = `aq-collaborator-${randomUUID()}@example.test`;
+    await page.goto('/app/admin/invites', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('invite-admin-open-create').click();
+    const invite = page.getByRole('dialog', { name: 'Create invite' });
+    await invite.getByRole('combobox', { name: 'Workspace' }).selectOption(workspace.id);
+    await invite.getByRole('combobox', { name: 'Role' }).selectOption({ label: 'Member' });
+    await invite.getByTestId('invite-admin-email').fill(editorEmail);
+    const inviting = responseFor(page, 'POST', '/api/admin/invites');
+    await invite.getByRole('button', { name: 'Create invite', exact: true }).click();
+    expect((await inviting).status()).toBe(200);
+    const link = page.getByTestId('invite-admin-url');
+    await expect(link).not.toBeEmpty();
+    const invitationUrl = new URL((await link.textContent())!.trim(), origin);
+    expect(invitationUrl.origin).toBe(origin);
+    await editor.goto(invitationUrl.href, { waitUntil: 'domcontentloaded' });
+    await expect(editor.getByTestId('invite-email')).toHaveValue(editorEmail);
+    await editor.getByTestId('invite-display-name').fill('Synthetic Workspace Editor');
+    const password = 'AqCollaborator!' + randomUUID();
+    await editor.getByTestId('invite-password').fill(password);
+    await editor.getByTestId('invite-confirm-password').fill(password);
+    const joining = responseFor(editor, 'POST', '/api/invites/accept');
+    await editor.getByTestId('invite-submit').click();
+    const joined = await joining;
+    expect(joined.status()).toBe(200);
+    const { userId } = await joined.json() as { userId: string };
+    expect(userId).not.toBe(workspace.actorId);
+    await expect(editor.getByTestId('workspace-dashboard')).toBeVisible();
+    await editor.reload({ waitUntil: 'domcontentloaded' });
+    const editorConnection = editor.getByTestId('realtime-connection-state');
+    await expect(editorConnection).toHaveText('Realtime updates connected.');
+
+    const roleRefresh = responseFor(editor, 'POST', '/hubs/app/negotiate');
+    const memberPath = '/api/workspaces/' + workspace.id + '/members/' + userId;
+    const membership = await csrfAwareRequest(page.request, 'PATCH', memberPath, { data: { role: 1, status: 1 } });
+    expect(membership.status()).toBe(200);
+    expect((await roleRefresh).status()).toBe(200);
+    await expect(editorConnection).toHaveText('Realtime updates connected.');
+
+    checkpoint('collaboration-grant');
+    await page.goto('/app/account', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+    await page.getByRole('combobox', { name: '付与先', exact: true }).selectOption(userId);
+    await page.getByRole('combobox', { name: '権限', exact: true }).selectOption('survey.questions.edit');
+    await page.getByRole('combobox', { name: '適用範囲', exact: true }).selectOption(workspace.id);
+    await page.getByRole('button', { name: '付与内容を確認' }).click();
+    const grantPath = '/api/tenant/capability-grants';
+    const grant = responseFor(page, 'POST', grantPath);
+    const grantReconnect = responseFor(editor, 'POST', '/hubs/app/negotiate');
+    await page.getByRole('button', { name: '権限を付与', exact: true }).click();
+    const access = await read<{ id: string }>(await grant, 200);
+    expect((await grantReconnect).status()).toBe(200);
+    await expect(editorConnection).toHaveText('Realtime updates connected.');
+
+    checkpoint('collaboration-create');
+    const routeRoot = '/app/workspaces/' + workspace.id + '/survey-forms/';
+    await page.goto(routeRoot + 'new', { waitUntil: 'domcontentloaded' });
+    const title = 'Synthetic collaborative survey ' + randomUUID();
+    await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
+    const creation = responseFor(page, 'POST', forms);
+    await page.getByRole('button', { name: '下書きを作成', exact: true }).click();
+    const { id } = await read<{ id: string }>(await creation, 201);
+    const editorUrl = new URL(routeRoot + id + '/edit', origin).href;
+    const draftPath = forms + '/' + id + '/question-draft';
+    const versionsPath = forms + '/' + id + '/versions';
+    const question = (actor: Page, index: number) => actor.getByRole('textbox', { name: '設問 ' + index, exact: true });
+    const add = page.getByRole('button', { name: '自由記述の設問を追加', exact: true });
+    await expect(page).toHaveURL(editorUrl);
+    await add.click();
+    await question(page, 1).fill('Initial question one');
+    await add.click();
+    const seeded = page.waitForResponse(response => new URL(response.url()).pathname === draftPath &&
+      response.request().method() === 'PUT' &&
+      response.request().postDataJSON()?.fields?.some((field: { label: string }) => field.label === 'Initial question two'));
+    await question(page, 2).fill('Initial question two');
+    type Draft = { revision: number; questions: { field: { label: string }; versionNo: number }[] };
+    const initial = await read<Draft>(await seeded, 200);
+    expect(initial.questions.map(({ field }) => field.label)).toEqual(['Initial question one', 'Initial question two']);
+    await editor.getByTestId('workspace-switcher').selectOption(workspace.id);
+    await editor.goto(editorUrl, { waitUntil: 'domcontentloaded' });
+    await expect(question(editor, 1)).toHaveValue('Initial question one');
+
+    checkpoint('collaboration-independent');
+    const patchPath = draftPath + '/questions';
+    const savingFirst = responseFor(page, 'PATCH', patchPath);
+    const savingSecond = responseFor(editor, 'PATCH', patchPath);
+    await Promise.all([
+      question(page, 1).fill('Question one by publisher'),
+      question(editor, 2).fill('Question two by editor'),
+    ]);
+    for (const saved of await Promise.all([savingFirst, savingSecond])) expect(saved.status()).toBe(200);
+    const expected = ['Question one by publisher', 'Question two by editor'];
+    const independentlySaved = await read<Draft>(await page.request.get(draftPath), 200);
+    expect(independentlySaved.questions.map(({ field }) => field.label)).toEqual(expected);
+
+    checkpoint('collaboration-competition');
+    await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), editor.reload({ waitUntil: 'domcontentloaded' })]);
+    await Promise.all([expect(question(page, 1)).toHaveValue(expected[0]), expect(question(editor, 2)).toHaveValue(expected[1])]);
+    const publisherSave = responseFor(page, 'PATCH', patchPath);
+    const editorSave = responseFor(editor, 'PATCH', patchPath);
+    const candidates = ['Competing publisher title', 'Competing editor title'];
+    await Promise.all([question(page, 1).fill(candidates[0]), question(editor, 1).fill(candidates[1])]);
+    const competing = await Promise.all([publisherSave, editorSave]);
+    const expectedQuestionVersion = independentlySaved.questions[0].versionNo;
+    expect(competing.map(result => result.request().postDataJSON()?.expectedVersionNo))
+      .toEqual([expectedQuestionVersion, expectedQuestionVersion]);
+    expect(competing.map(result => result.status()).sort()).toEqual([200, 409]);
+    const conflictIndex = competing[0].status() === 409 ? 0 : 1;
+    const conflicted = conflictIndex === 0 ? page : editor;
+    await expect(conflicted.getByRole('alert').filter({ hasText: '別の編集者が下書きを変更しました。' })).toBeVisible();
+    await expect(question(conflicted, 1)).toHaveValue(candidates[conflictIndex]);
+    await conflicted.getByRole('button', { name: '最新の下書きを確認', exact: true }).click();
+    const reapply = conflicted.getByRole('button', { name: '確認した版に自分の設問を上書き保存', exact: true });
+    await expect(reapply).toBeVisible();
+    const resolved = responseFor(conflicted, 'PATCH', patchPath);
+    await reapply.click();
+    expect((await resolved).status()).toBe(200);
+    const resolution = await read<Draft>(await page.request.get(draftPath), 200);
+    expect(resolution.questions.map(({ field }) => field.label)).toEqual([candidates[conflictIndex], expected[1]]);
+
+    checkpoint('collaboration-publication');
+    const denied = await csrfAwareRequest(editor.request, 'POST', versionsPath, {
+      data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: resolution.revision },
+    });
+    expect([403, 404]).toContain(denied.status());
+    await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), editor.reload({ waitUntil: 'domcontentloaded' })]);
+    await expect(question(page, 1)).toHaveValue(candidates[conflictIndex]);
+    await expect(question(editor, 2)).toHaveValue(expected[1]);
+    await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
+    await expect(page.getByRole('button', { name: '保存した設問を公開', exact: true })).toBeVisible();
+    const laterSave = responseFor(editor, 'PATCH', patchPath);
+    await question(editor, 2).fill('New revision during publication review');
+    expect((await laterSave).status()).toBe(200);
+
+    const stalePublication = await csrfAwareRequest(page.request, 'POST', versionsPath, {
+      data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: resolution.revision },
+    });
+    expect(stalePublication.status()).toBe(409);
+
+    checkpoint('collaboration-reconnect');
+    const publisherContext = page.context();
+    await publisherContext.setOffline(true);
+    try {
+      await expect(page.getByTestId('realtime-connection-state')).toHaveText('Offline. Core requests may be unavailable.');
+    } finally {
+      await publisherContext.setOffline(false);
+    }
+    await expect(question(page, 2)).toHaveValue('New revision during publication review');
+    await expect(page.getByRole('button', { name: '保存した設問を公開', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
+    const published = responseFor(page, 'POST', versionsPath);
+    await page.getByRole('button', { name: '保存した設問を公開', exact: true }).click();
+    expect((await published).status()).toBe(201);
+
+    checkpoint('collaboration-revocation');
+    await page.goto('/app/account', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: '権限の付与', exact: true }).click();
+    const grantRow = page.getByRole('listitem').filter({ hasText: workspace.name })
+      .filter({ hasText: 'Synthetic Workspace Editor' }).filter({ hasText: 'survey.questions.edit' });
+    await grantRow.getByRole('button', { name: '権限を取り消す' }).click();
+    const revoked = responseFor(page, 'POST', grantPath + '/' + access.id + '/revoke');
+    await page.getByRole('button', { name: '取り消しを確定' }).click();
+    expect((await revoked).status()).toBe(200);
+    await expect(question(editor, 1)).toHaveCount(0);
+    await expect.poll(async () => (await editor.request.get(draftPath)).status()).toBe(404);
+  } finally {
+    await editor.close();
   }
 });
