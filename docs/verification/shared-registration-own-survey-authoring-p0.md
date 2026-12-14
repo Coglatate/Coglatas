@@ -90,3 +90,19 @@ the header-specific probe and assert the shared-link table is empty. Preserve
 the default fixture, both historical header assertions, the independent
 populated shared-link rollback tests and all production migration guards.
 Fresh hosted verification is required.
+
+
+## Owner-only basic publication and distribution slice
+
+Extend only the direct, active Workspace Survey owned by the current author:
+common version read/publish, revision-checked activation, reception settings,
+public-code rotation and QR generation. Catalogue publication state and first
+publication/metadata actions are projected for the owner's rows. Full editor and
+manager authority remains the existing independent path. Header approval, archive
+history, Event/Project/Group operations, templates, and results/exports retain
+existing authority; owner-only branching is not enabled by this slice. Navigation
+and registration-setting UI remain gated until the complete flow is qualified.
+The native case now covers revision-checked publication, code/QR sharing,
+reception, cross-author denial, stale revisions, and revocation of publication
+access. No local SDK or native database execution; exact hosted qualification
+and remaining own-results/export work are required.
