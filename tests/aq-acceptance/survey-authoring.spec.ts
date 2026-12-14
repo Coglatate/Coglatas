@@ -596,7 +596,10 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await expect(page.getByRole('link', { name: 'フィードバックを開く · Updated presentation title' }))
     .toHaveAttribute('href', '/app/aq/feedback/' + first);
 
-  await page.getByRole('searchbox', { name: '発表名または会場' }).fill('Updated Hall');
+  checkpoint('agenda-catalogue-search-command');
+  const searchBox = page.getByRole('searchbox', { name: '発表名または会場' });
+  await searchBox.fill('Updated Hall');
+  await expect(searchBox).toHaveValue('Updated Hall');
   const searching = page.waitForResponse(response => {
     const url = new URL(response.url());
     return response.request().method() === 'GET' && url.pathname === presentations &&
@@ -613,16 +616,27 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
 
   checkpoint('agenda-catalogue-create');
   const adding = page.getByRole('region', { name: '発表を追加', exact: true });
-  await adding.getByRole('textbox', { name: '発表名', exact: true }).fill('Catalogue session');
-  await adding.getByRole('textbox', { name: '会場', exact: true }).fill('Catalogue Hall');
+  const create = adding.getByRole('button', { name: '発表を追加', exact: true });
+  await expect(create).toBeEnabled();
+  const catalogueTitle = adding.getByRole('textbox', { name: '発表名', exact: true });
+  const catalogueVenue = adding.getByRole('textbox', { name: '会場', exact: true });
+  await catalogueTitle.fill('Catalogue session');
+  await catalogueVenue.fill('Catalogue Hall');
   const [localStart, localEnd] = await page.evaluate(instants => instants.map(at =>
     new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)),
   [now + 150 * 60_000, now + 170 * 60_000]);
-  await adding.getByLabel('開始日時（この端末の時間帯）').fill(localStart);
-  await adding.getByLabel('終了日時（この端末の時間帯）').fill(localEnd);
-  const creating = observe(page, 'POST', presentations);
-  await adding.getByRole('button', { name: '発表を追加', exact: true }).click();
-  const cataloguePresentation = await readData<{ presentation: { id: string } }>(await creating, 201);
+  const catalogueStart = adding.getByLabel('開始日時（この端末の時間帯）');
+  const catalogueEnd = adding.getByLabel('終了日時（この端末の時間帯）');
+  await catalogueStart.fill(localStart);
+  await catalogueEnd.fill(localEnd);
+  await expect(catalogueTitle).toHaveValue('Catalogue session');
+  await expect(catalogueVenue).toHaveValue('Catalogue Hall');
+  await expect(catalogueStart).toHaveValue(localStart);
+  await expect(catalogueEnd).toHaveValue(localEnd);
+  await expect.poll(() => adding.locator('form').evaluate(form => (form as HTMLFormElement).checkValidity())).toBe(true);
+  checkpoint('agenda-catalogue-create-command');
+  const [creating] = await Promise.all([observe(page, 'POST', presentations), create.click()]);
+  const cataloguePresentation = await readData<{ presentation: { id: string } }>(creating, 201);
   await expect(page.getByRole('status').filter({ hasText: '発表を追加しました。' })).toBeVisible();
   await page.getByRole('link', { name: '発表の詳細 · Catalogue session', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('/presentations/' + cataloguePresentation.presentation.id + '$'));
@@ -1895,8 +1909,11 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await page.goto(managementUrl, { waitUntil: 'domcontentloaded' });
     const lifecycle = page.locator('app-aq-event-lifecycle');
     const archive = lifecycle.getByRole('button', { name: 'イベントをアーカイブ', exact: true });
+    await expect(archive).toBeEnabled();
     await archive.focus();
-    await archive.press('Enter');
+    await expect(archive).toBeFocused();
+    await expect(archive).toBeEnabled();
+    await page.keyboard.press('Enter');
     await expect(archive).toBeFocused();
     await expect(lifecycle.getByText('公開リンクが無効になり、回答受付が停止します。', { exact: false })).toBeVisible();
     await lifecycle.getByRole('button', { name: 'キャンセル', exact: true }).click();

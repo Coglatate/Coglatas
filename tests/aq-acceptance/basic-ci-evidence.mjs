@@ -128,7 +128,8 @@ const eventFirstUseCheckpoints = Object.freeze([
 
 const eventAgendaCheckpoints = Object.freeze([
   'agenda-seed', 'agenda-open', 'agenda-event-dates', 'agenda-presentation-dates', 'agenda-reload',
-  'agenda-presentation-detail', 'agenda-participants', 'agenda-catalogue-search', 'agenda-catalogue-create',
+  'agenda-presentation-detail', 'agenda-participants', 'agenda-catalogue-search', 'agenda-catalogue-search-command',
+  'agenda-catalogue-create', 'agenda-catalogue-create-command',
 ]);
 
 const workspaceGrantCase = 'issues and revokes Workspace survey access through Tenant grant administration';
