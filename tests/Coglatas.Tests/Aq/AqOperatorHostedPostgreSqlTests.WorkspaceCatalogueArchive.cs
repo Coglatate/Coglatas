@@ -29,10 +29,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 await foreign.LoginAsync();
 
                 const string forms = "/api/v1/core/forms";
-                var active = await CreateFormAsync("Active survey");
-                var archivedPublished = await CreateFormAsync("Archived A");
-                var archivedDraft = await CreateFormAsync("Archived B");
-                var deleted = await CreateFormAsync("Archived C");
+                var active = await CreateFormAsync(host.Client, host.Workspace.Id, "Active survey");
+                var archivedPublished = await CreateFormAsync(host.Client, host.Workspace.Id, "Archived A");
+                var archivedDraft = await CreateFormAsync(host.Client, host.Workspace.Id, "Archived B");
+                var deleted = await CreateFormAsync(host.Client, host.Workspace.Id, "Archived C");
                 var version = await WriteAsync(host.Client, HttpMethod.Post, $"{forms}/{archivedPublished:D}/versions",
                     new AqPublishQuestionVersionRequest(1, "publish", [new("feedback", "Historical question", "text", true, null, null)],
                         null, null), HttpStatusCode.Created);
@@ -109,10 +109,10 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
                 };
 
-                async Task<Guid> CreateFormAsync(string title)
+                static async Task<Guid> CreateFormAsync(HttpClient client, Guid workspaceId, string title)
                 {
-                    var created = await WriteAsync(host.Client, HttpMethod.Post, forms,
-                        new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", title, null),
+                    var created = await WriteAsync(client, HttpMethod.Post, forms,
+                        new AqCreateFormRequest(new("workspace", workspaceId), "survey", title, null),
                         HttpStatusCode.Created);
                     return created.GetProperty("id").GetGuid();
                 }

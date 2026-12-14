@@ -99,7 +99,7 @@ public sealed partial class AqSurveyManagementService
         {
             if (!canManage || await HasAsync(actor, workspaceId, Manage, token))
                 return page;
-            return Success(page.Value with
+            return Success(page.Value! with
             {
                 Items = page.Value!.Items.Select(row => row with { CanReadHistory = false }).ToArray()
             });
