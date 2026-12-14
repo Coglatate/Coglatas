@@ -1,88 +1,93 @@
-<section class="aq-page" [attr.lang]="localeTag()" aria-labelledby="aq-event-presentations-heading">
-  <nav class="aq-actions" [attr.aria-label]="labels().navigation">
+<section class="aq-page aq-presentation-catalogue" [attr.lang]="localeTag()" aria-labelledby="aq-event-presentations-heading">
+  <nav class="aq-actions aq-catalogue-navigation" [attr.aria-label]="labels().navigation">
     <a [routerLink]="['/aq/manage', eventId()]">{{ labels().management }}</a>
     @if (scope()) {
       <a [routerLink]="['/aq/manage', eventId(), 'evaluation-forms']">{{ labels().evaluation }}</a>
     }
   </nav>
-  <header class="aq-header">
+  <header class="aq-catalogue-header">
     <h1 id="aq-event-presentations-heading">{{ presentationLabels().presentations }}</h1>
     @if (scope()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
   </header>
   @if (loading()) { <p role="status">{{ search() ? presentationLabels().presentationSearchLoading : labels().loading }}</p> }
   @if (unavailable()) {
     <p role="alert">{{ labels().unavailable }}</p>
-    <button type="button" (click)="load()">{{ labels().reload }}</button>
+    <button type="button" class="coglatas-button coglatas-button--secondary" (click)="load()">{{ labels().reload }}</button>
   }
   @if (scope(); as event) {
-    <form class="aq-actions aq-presentation-search" (submit)="submitSearch($event, searchInput)">
-      <label>{{ presentationLabels().presentationSearchLabel }}
-        <input #searchInput type="search" maxlength="100" [value]="search()">
-      </label>
-      <button type="submit" [disabled]="saving() || !!activeAssignment()">{{ presentationLabels().presentationSearch }}</button>
-      @if (search()) {
-        <button type="button" [disabled]="saving() || !!activeAssignment()" (click)="clearSearch(searchInput)">
-          {{ presentationLabels().presentationSearchClear }}
-        </button>
-      }
-    </form>
-    @if (page(); as results) {
-      @if (results.items.length) {
-        <ol class="aq-list" role="list">
-          @for (row of results.items; track row.presentation.id) {
-            @let item = row.presentation;
-            <li>
-              <h2>{{ item.title }}</h2>
-              <p>
-                <time [attr.datetime]="item.startAt">{{ displayDate(item.startAt) }}</time> –
-                <time [attr.datetime]="item.endAt">{{ displayDate(item.endAt) }}</time>
-                @if (item.venue) { · {{ item.venue }} }
-              </p>
-              <p>{{ scheduleStatus(item) }}</p>
-              <div class="aq-actions">
-                <a [routerLink]="['/aq/manage', eventId(), 'presentations', item.id]"
-                  [attr.aria-label]="labels().details + ' · ' + item.title">{{ labels().details }}</a>
-                <a [routerLink]="['/aq/feedback', item.id]"
-                  [attr.aria-label]="presentationLabels().presentationOpenFeedback + ' · ' + item.title">{{ presentationLabels().presentationOpenFeedback }}</a>
-                @if (event.projectId) {
-                  <button #assignmentButton type="button" [disabled]="saving() || loading() || !!activeAssignment()"
-                    [attr.aria-label]="participantLabels().edit + ' · ' + item.title"
-                    (click)="assign(item, assignmentButton)">{{ participantLabels().edit }}</button>
-                }
-              </div>
-            </li>
+    <div class="aq-catalogue-layout">
+      <div class="aq-catalogue-results">
+        <form class="aq-actions aq-presentation-search" (submit)="submitSearch($event, searchInput)">
+          <label>{{ presentationLabels().presentationSearchLabel }}
+            <input #searchInput type="search" maxlength="100" [value]="search()">
+          </label>
+          <button type="submit" class="coglatas-button coglatas-button--secondary" [disabled]="saving() || !!activeAssignment()">{{ presentationLabels().presentationSearch }}</button>
+          @if (search()) {
+            <button type="button" class="coglatas-button coglatas-button--quiet" [disabled]="saving() || !!activeAssignment()" (click)="clearSearch(searchInput)">
+              {{ presentationLabels().presentationSearchClear }}
+            </button>
           }
-        </ol>
-      } @else {
-        <p role="status">{{ search() ? presentationLabels().presentationSearchEmpty : presentationLabels().presentationEmpty }}</p>
-      }
-      @if (pageFailed()) { <p role="alert">{{ labels().loadMoreError }}</p> }
-      @if (results.nextCursor) {
-        <button type="button" class="aq-more" [disabled]="loading() || !!activeAssignment()" (click)="loadNext()">
-          {{ presentationLabels().morePresentations }}
-        </button>
-      }
-    }
-    @if (assignmentUnavailable()) { <p role="alert">{{ labels().assignmentUnavailable }}</p> }
-    @if (event.projectId && activeAssignment(); as selected) {
-      <app-aq-participant-editor [presentationId]="selected.id" [projectId]="event.projectId!" [title]="selected.title"
-        (closed)="closeAssignments()" (accessLost)="closeAssignments(true)" />
-    }
-    <section aria-labelledby="aq-event-presentation-create">
-      <h2 id="aq-event-presentation-create">{{ presentationLabels().presentationCreate }}</h2>
-      @if (creationUnconfirmed()) { <p role="alert">{{ labels().creationUnconfirmed }}</p> }
-      @if (notice(); as message) {
-        <p [attr.role]="message === 'presentationCreated' ? 'status' : 'alert'">{{ presentationLabels()[message] }}</p>
-      }
-      <form #createForm (submit)="create($event, createForm, titleInput.value, venueInput.value, startInput.value, endInput.value)">
-        <fieldset class="aq-grid" [disabled]="saving() || loading() || unavailable() || !!activeAssignment()">
-          <label>{{ presentationLabels().presentationTitle }} <input type="text" #titleInput required maxlength="200"></label>
-          <label>{{ presentationLabels().presentationVenue }} <input type="text" #venueInput maxlength="300"></label>
-          <label>{{ presentationLabels().presentationCreateStart }} <input type="datetime-local" #startInput required></label>
-          <label>{{ presentationLabels().presentationCreateEnd }} <input type="datetime-local" #endInput required></label>
-          <button type="submit" class="aq-primary">{{ presentationLabels().presentationCreate }}</button>
-        </fieldset>
-      </form>
-    </section>
+        </form>
+        @if (page(); as results) {
+          @if (results.items.length) {
+            <ol class="aq-list" role="list">
+              @for (row of results.items; track row.presentation.id) {
+                @let item = row.presentation;
+                <li>
+                  <div class="aq-catalogue-presentation">
+                    <h2><a [routerLink]="['/aq/manage', eventId(), 'presentations', item.id]"
+                      [attr.aria-label]="labels().details + ' · ' + item.title">{{ item.title }}</a></h2>
+                    <span class="aq-catalogue-schedule-status">{{ scheduleStatus(item) }}</span>
+                  </div>
+                  <p>
+                    <time [attr.datetime]="item.startAt">{{ displayDate(item.startAt) }}</time> –
+                    <time [attr.datetime]="item.endAt">{{ displayDate(item.endAt) }}</time>
+                    @if (item.venue) { · {{ item.venue }} }
+                  </p>
+                  <div class="aq-actions aq-catalogue-row-actions">
+                    <a [routerLink]="['/aq/feedback', item.id]"
+                      [attr.aria-label]="presentationLabels().presentationOpenFeedback + ' · ' + item.title">{{ presentationLabels().presentationOpenFeedback }}</a>
+                    @if (event.projectId) {
+                      <button #assignmentButton type="button" class="coglatas-button coglatas-button--quiet" [disabled]="saving() || loading() || !!activeAssignment()"
+                        [attr.aria-label]="participantLabels().edit + ' · ' + item.title"
+                        (click)="assign(item, assignmentButton)">{{ participantLabels().edit }}</button>
+                    }
+                  </div>
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="aq-notice" role="status">{{ search() ? presentationLabels().presentationSearchEmpty : presentationLabels().presentationEmpty }}</p>
+          }
+          @if (pageFailed()) { <p role="alert">{{ labels().loadMoreError }}</p> }
+          @if (results.nextCursor) {
+            <button type="button" class="aq-more coglatas-button coglatas-button--secondary" [disabled]="loading() || !!activeAssignment()" (click)="loadNext()">
+              {{ presentationLabels().morePresentations }}
+            </button>
+          }
+        }
+        @if (assignmentUnavailable()) { <p role="alert">{{ labels().assignmentUnavailable }}</p> }
+        @if (event.projectId && activeAssignment(); as selected) {
+          <app-aq-participant-editor [presentationId]="selected.id" [projectId]="event.projectId!" [title]="selected.title"
+            (closed)="closeAssignments()" (accessLost)="closeAssignments(true)" />
+        }
+      </div>
+      <section class="aq-catalogue-create aq-panel" aria-labelledby="aq-event-presentation-create">
+        <h2 id="aq-event-presentation-create">{{ presentationLabels().presentationCreate }}</h2>
+        @if (creationUnconfirmed()) { <p role="alert">{{ labels().creationUnconfirmed }}</p> }
+        @if (notice(); as message) {
+          <p [attr.role]="message === 'presentationCreated' ? 'status' : 'alert'">{{ presentationLabels()[message] }}</p>
+        }
+        <form #createForm (submit)="create($event, createForm, titleInput.value, venueInput.value, startInput.value, endInput.value)">
+          <fieldset class="aq-grid aq-form-fields" [disabled]="saving() || loading() || unavailable() || !!activeAssignment()">
+            <label>{{ presentationLabels().presentationTitle }} <input type="text" #titleInput required maxlength="200"></label>
+            <label>{{ presentationLabels().presentationVenue }} <input type="text" #venueInput maxlength="300"></label>
+            <label>{{ presentationLabels().presentationCreateStart }} <input type="datetime-local" #startInput required></label>
+            <label>{{ presentationLabels().presentationCreateEnd }} <input type="datetime-local" #endInput required></label>
+            <button type="submit" class="coglatas-button coglatas-button--primary">{{ presentationLabels().presentationCreate }}</button>
+          </fieldset>
+        </form>
+      </section>
+    </div>
   }
 </section>
