@@ -6799,7 +6799,7 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
 
                     b.ToTable("shared_registration_links", null, t =>
                         {
-                            t.HasCheckConstraint("CK_shared_registration_links_capacity", "\"RegistrationLimit\" BETWEEN 1 AND 500 AND \"RegistrationCount\" BETWEEN 0 AND \"RegistrationLimit\" AND \"VersionNo\" > 0");
+                            t.HasCheckConstraint("CK_shared_registration_links_capacity", "\"RegistrationLimit\" >= 1 AND \"RegistrationLimit\" <= 500 AND \"RegistrationCount\" >= 0 AND \"RegistrationCount\" <= \"RegistrationLimit\" AND \"VersionNo\" > 0");
 
                             t.HasCheckConstraint("CK_shared_registration_links_dates", "\"ExpiresAtUtc\" > \"IssuedAtUtc\" AND (\"RevokedAtUtc\" IS NULL OR \"RevokedAtUtc\" >= \"IssuedAtUtc\")");
 
