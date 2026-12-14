@@ -10,6 +10,7 @@ import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
 import { AqCommonQuestionRow } from './aq-common-question-row';
 import { aqDraftEditorLabels } from './aq-draft-editor-copy';
+import { AqDraftEditorNavigation, type AqDraftEditorView } from './aq-draft-editor-navigation';
 import { AqDraftInspector } from './aq-draft-inspector';
 import { AqDraftToolbar } from './aq-draft-toolbar';
 import { AqDraftQuestionCard, type AqDraftMove } from './aq-draft-question-card';
@@ -24,6 +25,7 @@ import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { branchReferencedQuestionKeys } from './aq-question-removal';
 import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
+import { canMoveDraftQuestion, draftCanvasRows, orderDraftQuestionsBySection } from './aq-draft-sections';
 import { surveyPages } from './aq-survey-pages';
 import { aqThemeContrastFailures, resolveAqDraftTheme, type AqBuiltInTheme, type AqCustomTheme,
   type AqDraftAppearance } from './aq-survey-theme';
@@ -60,12 +62,8 @@ export interface AqDraftRecovery {
   undo: DraftContent[];
   redo: DraftContent[];
 }
-type CanvasRow =
-  | { kind: 'section'; key: string; index: number; section: SurveySection }
-  | { kind: 'question'; key: string; index: number; field: SurveyField };
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
-type DraftView = 'questions' | 'design' | 'preview' | 'branching' | 'settings' | 'publication' | 'responses' | 'analytics';
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
 const DRAFT_AUTOSAVE_DELAY_MS = 650;
 const QUESTION_HISTORY_LIMIT = 50;
@@ -75,7 +73,7 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
 @Component({
   selector: 'app-aq-workspace-draft-editor',
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
-  imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqDesignImagePicker, AqDraftHeaderPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, AqWorkspaceDraftPresence, CdkDrag, CdkDropList],
+  imports: [AqDraftEditorNavigation, NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqDesignImagePicker, AqDraftHeaderPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, AqWorkspaceDraftPresence, CdkDrag, CdkDropList],
   styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css', './aq-editor-layout.css'],
   templateUrl: './aq-workspace-draft-editor.html',
 })
@@ -91,8 +89,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly publication = input<TemplateRef<unknown>>();
   readonly responses = input<TemplateRef<unknown>>();
   readonly analytics = input<TemplateRef<unknown>>();
-  readonly routeView = input<DraftView>('questions');
-  readonly viewChanged = output<DraftView>();
+  readonly routeView = input<AqDraftEditorView>('questions');
+  readonly viewChanged = output<AqDraftEditorView>();
   readonly recovery = input<AqDraftRecovery>();
   readonly recoveryConsumed = output();
   readonly canPublishFirstVersion = input(false);
@@ -116,29 +114,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly header = computed(() => this.draftContent().header);
   protected readonly fields = computed(() => this.draftContent().fields);
-  protected readonly canvasRows = computed(() => {
-    const { fields, sections } = this.draftContent();
-    const firstQuestion = new Map<string, number>();
-    fields.forEach((field, index) => {
-      const key = field.constraints?.section?.sectionKey;
-      if (key && !firstQuestion.has(key)) firstQuestion.set(key, index);
-    });
-    const sectionRows = new Map<number, CanvasRow[]>();
-    let position = fields.length;
-    for (let index = sections.length - 1; index >= 0; index--) {
-      const section = sections[index];
-      position = firstQuestion.get(section.sectionKey) ?? position;
-      const atPosition = sectionRows.get(position) ?? [];
-      atPosition.unshift({ kind: 'section', key: 'section:' + section.sectionKey, index, section });
-      sectionRows.set(position, atPosition);
-    }
-    const rows = fields.flatMap<CanvasRow>((field, index) => [
-      ...(sectionRows.get(index) ?? []),
-      { kind: 'question', key: 'question:' + field.fieldKey, index, field },
-    ]);
-    rows.push(...(sectionRows.get(fields.length) ?? []));
-    return rows;
-  });
+  protected readonly canvasRows = computed(() => draftCanvasRows(this.fields(), this.sections()));
   protected readonly canSortQuestion = (index: number, item: CdkDrag<string>): boolean =>
     this.canMoveQuestion(this.fields().findIndex(field => field.fieldKey === item.data), index);
   protected readonly toolbar = viewChild(AqDraftToolbar);
@@ -188,6 +164,19 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly view = linkedSignal(() => this.routeView());
   protected readonly publicationOpened = signal(false);
   protected readonly publicationGeneration = signal(0);
+  protected readonly editorViews = computed<readonly AqDraftEditorView[]>(() => {
+    const views: AqDraftEditorView[] = ['questions'];
+    if (this.readyToEdit()) {
+      if (this.inheritedTheme()) views.push('design');
+      if (this.fields().length) views.push('preview');
+      if (this.revision()) views.push('branching');
+    }
+    if (this.publication()) views.push('publication');
+    if (this.responses()) views.push('responses');
+    if (this.analytics()) views.push('analytics');
+    if (this.settings()) views.push('settings');
+    return views;
+  });
   protected readonly activeView = computed(() => {
     const view = this.view();
     if (view === 'preview' && !this.fields().length || view === 'branching' && !this.revision() ||
@@ -528,7 +517,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     }
     if (this.update(fields => {
       const index = fields.findIndex(item => item.fieldKey === afterKey);
-      if (index === -1) return this.orderBySection([...fields, field], this.sections());
+      if (index === -1) return orderDraftQuestionsBySection([...fields, field], this.sections());
       const section = fields[index].constraints?.section;
       if (section) field.constraints = { ...field.constraints, section };
       return [...fields.slice(0, index + 1), field, ...fields.slice(index + 1)];
@@ -742,7 +731,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
       JSON.stringify(draftAppearance(draft)) !== JSON.stringify(this.savedContent.appearance ?? inheritedAppearance);
   }
 
-  protected selectView(view: DraftView): void {
+  protected selectEditorView(view: AqDraftEditorView): void {
+    if (view === 'publication') this.openPublication();
+    else this.selectView(view);
+  }
+
+  protected selectView(view: AqDraftEditorView): void {
     this.propertiesOpen.set(false);
     this.view.set(view);
     this.viewChanged.emit(view);
@@ -807,9 +801,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected canMoveQuestion(from: number, destination: number): boolean {
-    const fields = this.fields();
-    return !!fields[destination] &&
-      fields[from]?.constraints?.section?.sectionKey === fields[destination].constraints?.section?.sectionKey;
+    return canMoveDraftQuestion(this.fields(), from, destination);
   }
 
   private reorderQuestion(from: number, destination: number): boolean {
@@ -874,7 +866,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected moveSection(index: number, { offset, trigger, opposite }: AqDraftMove): void {
     const sections = reordered(this.sections(), index, index + offset);
-    if (sections !== this.sections() && this.updateContent({ sections, fields: this.orderBySection(this.fields(), sections) })) {
+    if (sections !== this.sections() && this.updateContent({ sections, fields: orderDraftQuestionsBySection(this.fields(), sections) })) {
       restoreReorderFocus(trigger, opposite, this.injector);
     }
   }
@@ -884,14 +876,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     if (field.constraints?.section === section) return;
     const current = this.fields().filter(item => item.fieldKey !== field.fieldKey);
     const moved = { ...field, constraints: { ...field.constraints, section } };
-    this.update(() => this.orderBySection([...current, moved], this.sections()));
-  }
-
-  private orderBySection(fields: SurveyField[], sections: SurveySection[]): SurveyField[] {
-    const index = new Map(sections.map((section, position) => [section.sectionKey, position]));
-    return [...fields].sort((a, b) =>
-      (index.get(a.constraints?.section?.sectionKey ?? '') ?? -1) -
-      (index.get(b.constraints?.section?.sectionKey ?? '') ?? -1));
+    this.update(() => orderDraftQuestionsBySection([...current, moved], this.sections()));
   }
 
   protected undo(): void {

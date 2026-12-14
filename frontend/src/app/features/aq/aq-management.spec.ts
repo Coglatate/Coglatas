@@ -939,6 +939,13 @@ describe('AqManagement workspace navigation', () => {
     const originalLocale = i18n.locale();
     try {
       i18n.setLocale('ja');
+      harness.detectChanges();
+      const previewTab = Array.from(root.querySelectorAll<HTMLButtonElement>('app-aq-draft-editor-navigation button'))
+        .find(button => button.textContent?.trim() === 'プレビュー')!;
+      previewTab.click();
+      harness.detectChanges();
+      expect(previewTab.getAttribute('aria-pressed')).toBe('true');
+      expect(preview.closest('section')?.hidden).toBe(false);
       preview.querySelector('button')!.click();
       harness.detectChanges();
       expect(preview.querySelector('h4')?.textContent).toBe('Form');
@@ -1747,7 +1754,7 @@ describe('AqManagement workspace navigation', () => {
     select(harness, 'aq-compare-version', 'changed');
     expect(differences()?.textContent).toContain('変更 First');
 
-    const label = root.querySelector<HTMLInputElement>('input[lang=en]')!;
+    const label = root.querySelector<HTMLInputElement>('input[data-question-translation=en]')!;
     label.value = 'Translated question';
     label.dispatchEvent(new Event('input'));
     await vi.waitFor(() => expect(command).toHaveBeenCalledWith(
@@ -1760,6 +1767,74 @@ describe('AqManagement workspace navigation', () => {
     undo.click();
     harness.detectChanges();
     expect(label.value).toBe('');
+  });
+
+  it('clears the Event editor when saving the draft loses authority', async () => {
+    command.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    select(harness, 'aq-form-version', 'version');
+    expect(root.querySelector('app-aq-draft-question-card')).not.toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-save-question-draft"]')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('PUT', 'forms/form/question-draft', { expectedVersionNo: 0, fields });
+    expect(root.querySelector('[data-testid="aq-event-editor"]')).toBeNull();
+    expect(root.querySelector('app-aq-draft-inspector')).toBeNull();
+  });
+
+  it('uses shared section cards and saves ordered Event sections with their question assignments', async () => {
+    const path = 'forms/form/question-draft';
+    const oldSection = { sectionKey: 'existing-section', label: 'Existing' };
+    const first = { ...fields[0], constraints: { section: oldSection } };
+    const saved = { revision: 4, sections: [oldSection],
+      questions: [{ field: first, versionNo: 4 }, { field: { ...fields[1], constraints: { section: oldSection } }, versionNo: 4 }] };
+    read.mockImplementation(request => request === path ? of(saved) : readDefault(request));
+    command.mockImplementation((_method, _path, body) => of({
+      revision: 5, sections: body.sections, questions: body.fields.map((field: SurveyField) => ({ field, versionNo: 5 })),
+    }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const root = harness.routeNativeElement!;
+    select(harness, 'aq-common-form', 'form');
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    button('aq-load-question-draft').click();
+    harness.detectChanges();
+
+    button('aq-event-add-section').click();
+    harness.detectChanges();
+    const cards = root.querySelectorAll('app-aq-draft-section-card');
+    expect(cards).toHaveLength(2);
+    const label = cards[1].querySelector<HTMLInputElement>('input')!;
+    label.value = 'New section';
+    label.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    button('aq-question-properties').click();
+    harness.detectChanges();
+    const picker = root.querySelector<HTMLSelectElement>('app-aq-draft-inspector select')!;
+    const sectionKey = picker.options[2].value;
+    picker.value = sectionKey;
+    picker.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    expect(Array.from(root.querySelectorAll<HTMLInputElement>('app-aq-draft-question-card app-aq-common-question-row input'),
+      input => input.value)).toEqual(['Second', 'First']);
+    expect(button('aq-question-move-down').disabled).toBe(true);
+    button('aq-undo-question-edit').click();
+    harness.detectChanges();
+    expect(picker.options).toHaveLength(3);
+    button('aq-redo-question-edit').click();
+    harness.detectChanges();
+
+    button('aq-save-question-draft').click();
+    expect(command).toHaveBeenCalledWith('PUT', path, {
+      expectedVersionNo: 4,
+      sections: [oldSection, { sectionKey, label: 'New section' }],
+      fields: [
+        expect.objectContaining({ fieldKey: 'second', constraints: { section: oldSection } }),
+        expect.objectContaining({ fieldKey: 'first', constraints: { section: { sectionKey, label: 'New section' } } }),
+      ],
+    });
   });
 
   it('publishes authored translations as an explicit correction with the original keys', async () => {

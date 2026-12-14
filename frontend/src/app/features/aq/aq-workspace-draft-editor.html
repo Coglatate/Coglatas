@@ -85,46 +85,8 @@
   @if (status() === 'archiving') { <p role="status">{{ copy().archiving }}</p> }
   @if (saved() && !metadataPending() && !hasUnsavedChanges()) { <p role="status">{{ copy().saved }}</p> }
   @if (status() !== 'unavailable' && (readyToEdit() || settings() || publication() || responses() || analytics())) {
-    <nav class="aq-editor-views" [attr.aria-label]="copy().navigation">
-      <button type="button" [attr.aria-pressed]="activeView() === 'questions'" (click)="selectView('questions')">
-        {{ copy().questions }}
-      </button>
-      @if (readyToEdit() && inheritedTheme()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'design'" (click)="selectView('design')">
-          {{ copy().design }}
-        </button>
-      }
-      @if (readyToEdit() && fields().length) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'preview'" (click)="selectView('preview')">
-          {{ copy().preview }}
-        </button>
-      }
-      @if (readyToEdit() && revision()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'branching'" (click)="selectView('branching')">
-          {{ copy().branching }}
-        </button>
-      }
-      @if (publication()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'publication'" (click)="openPublication()">
-          {{ copy().publication }}
-        </button>
-      }
-      @if (responses()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'responses'" (click)="selectView('responses')">
-          {{ copy().responses }}
-        </button>
-      }
-      @if (analytics()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'analytics'" (click)="selectView('analytics')">
-          {{ copy().analytics }}
-        </button>
-      }
-      @if (settings()) {
-        <button type="button" [attr.aria-pressed]="activeView() === 'settings'" (click)="selectView('settings')">
-          {{ copy().settings }}
-        </button>
-      }
-    </nav>
+    <app-aq-draft-editor-navigation [views]="editorViews()" [activeView]="activeView()"
+      (viewSelected)="selectEditorView($event)" />
   }
   @if (canArchive() && (!settings() || activeView() === 'settings')) {
     @if (archiveRevision(); as reviewedRevision) {

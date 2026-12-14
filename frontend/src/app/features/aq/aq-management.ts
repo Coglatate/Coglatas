@@ -24,8 +24,13 @@ import { aqPresentationSchedule } from './aq-presentation-schedule';
 import { AQ_EVENT_CONTROLS, AQ_EVENT_MANAGEMENT_ENGLISH_COPY } from './aq-event-management-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
+import { aqDraftEditorLabels } from './aq-draft-editor-copy';
+import { AqDraftEditorNavigation, type AqDraftEditorView } from './aq-draft-editor-navigation';
 import { AqDraftInspector } from './aq-draft-inspector';
-import { AqDraftQuestionCard } from './aq-draft-question-card';
+import { AqDraftQuestionCard, type AqDraftMove } from './aq-draft-question-card';
+import { AqDraftSectionCard } from './aq-draft-section-card';
+import { canMoveDraftQuestion, draftCanvasRows, draftSectionsFromFields, orderDraftQuestionsBySection } from './aq-draft-sections';
+import { branchReferencedQuestionKeys } from './aq-question-removal';
 import { AqWorkspaceDraftPresence } from './aq-workspace-draft-presence';
 import { AqWorkspaceDraftOutline } from './aq-workspace-draft-outline';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
@@ -39,7 +44,7 @@ import { AqDesignPreview } from './aq-design-preview';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
 import { AqTargetAppearanceDesigner, type CustomDraftTheme, type DraftThemeSelection } from './aq-target-appearance-designer';
 import { targetThemeCopy } from './aq-target-theme-copy';
-import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme, type AqSurveyTheme } from './aq-survey-theme';
+import { aqBuiltInThemes, AqSurveyThemeStyle, type AqBuiltInTheme, type AqCustomTheme, type AqSurveyTheme } from './aq-survey-theme';
 import { AqDescriptionView } from './aq-description-view';
 import { maximumAqDescriptionLength } from './aq-description';
 import { currentSurveyOrderAlgorithmVersion } from './aq-attempt-order';
@@ -266,11 +271,13 @@ interface QuestionDraft {
   revision: number;
   questions: DraftQuestion[];
   archiveEnabled?: boolean;
+  sections?: SurveySection[];
   publicThemePreset?: AqBuiltInTheme;
   customTheme?: CustomDraftTheme;
   branch?: { rules: AqDraftBranchRule[] };
   header?: AqDraftHeader;
 }
+interface EventDraftContent { fields: SurveyField[]; sections: SurveySection[] }
 interface QuestionComparisonSource { id: string; versionNo: number; fields: SurveyField[] }
 interface Approval {
   invitation: { id: string; versionNo: number };
@@ -314,15 +321,22 @@ function sameLabelTranslations(previous?: SurveyLabelTranslations, next?: Survey
   return previous?.ja === next?.ja && previous?.en === next?.en;
 }
 
+function sameSection(previous?: SurveySection, next?: SurveySection): boolean {
+  return previous?.sectionKey === next?.sectionKey && previous?.label === next?.label &&
+    sameLabelTranslations(previous?.labelTranslations, next?.labelTranslations);
+}
+
+function sameSections(previous: SurveySection[], next: SurveySection[]): boolean {
+  return previous.length === next.length && previous.every((section, index) => sameSection(section, next[index]));
+}
+
 function sameQuestion(previous: SurveyField, next: SurveyField): boolean {
   const previousSection = previous.constraints?.section;
   const nextSection = next.constraints?.section;
   return previous.label === next.label && sameAnswerContract(previous, next)
     && previous.constraints?.choiceOrderVersion === next.constraints?.choiceOrderVersion
     && sameLabelTranslations(previous.constraints?.labelTranslations, next.constraints?.labelTranslations)
-    && previousSection?.sectionKey === nextSection?.sectionKey
-    && previousSection?.label === nextSection?.label
-    && sameLabelTranslations(previousSection?.labelTranslations, nextSection?.labelTranslations)
+    && sameSection(previousSection, nextSection)
     && (previous.options ?? []).every((option, index) => {
       const nextOption = next.options?.[index];
       return option.label === nextOption?.label && sameLabelTranslations(option.labelTranslations, nextOption?.labelTranslations);
@@ -394,7 +408,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqEventTemplatePicker, AqProjectFormLifecycle, AqBranchReviewHistory, AqDraftInspector, AqDraftQuestionCard, AqWorkspaceDraftOutline, AqWorkspaceDraftPresence, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDropList, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqEventTemplatePicker, AqProjectFormLifecycle, AqBranchReviewHistory, AqDraftEditorNavigation, AqDraftInspector, AqDraftQuestionCard, AqDraftSectionCard, AqWorkspaceDraftOutline, AqWorkspaceDraftPresence, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDropList, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css', './aq-editor-layout.css', './aq-event-editor.css'],
   templateUrl: './aq-management.html',
 })
@@ -686,9 +700,37 @@ export class AqManagement {
   protected readonly questionVersions = computed(() =>
     this.editingKind() === 'common' ? this.versions : this.targetVersions);
   protected readonly fields = signal<SurveyField[]>([]);
-  private readonly eventEditorScope = computed(() => this.editingKind() === 'target'
+  protected readonly eventEditorScope = computed(() => this.editingKind() === 'target'
     ? 'target/' + this.targetId() : 'common/' + this.formId());
+  protected readonly eventEditorCopy = computed(() => aqDraftEditorLabels[this.i18n.locale()]);
+  protected readonly eventEditorView = linkedSignal<string, AqDraftEditorView>({
+    source: () => this.eventEditorScope(),
+    computation: () => 'questions',
+  });
+  protected readonly eventEditorViews = computed<readonly AqDraftEditorView[]>(() => {
+    const views: AqDraftEditorView[] = ['questions'];
+    if (this.editingKind() === 'target') views.push('design');
+    views.push('preview');
+    if (this.branchReviewForms().length || this.branchReviewTargets().length || this.commonBranchDraft()) {
+      views.push('branching');
+    }
+    views.push('publication');
+    return views;
+  });
+  protected readonly eventEditorActiveView = computed(() => {
+    const view = this.eventEditorView();
+    return this.eventEditorViews().includes(view) ? view : 'questions';
+  });
+  protected readonly targetPreviewAppearance = { publicThemePreset: null };
+  protected readonly eventPreviewTheme = computed<AqCustomTheme | undefined>(() => {
+    if (this.editingKind() !== 'target') return undefined;
+    const appearance = this.pinnedAppearance();
+    const theme = this.draftThemePreview() ?? (typeof appearance === 'object' ? appearance.theme : undefined);
+    return theme ? { ...theme, mode: 'mode' in theme && theme.mode === 'dark' ? 'dark' : 'light' } : undefined;
+  });
   private readonly eventQuestionCards = viewChildren(AqDraftQuestionCard);
+  private readonly eventSectionCards = viewChildren(AqDraftSectionCard);
+  private readonly eventAddSectionButton = viewChild<ElementRef<HTMLButtonElement>>('eventAddSectionButton');
   private readonly eventInspector = viewChild(AqDraftInspector);
   private readonly eventQuestionKey = linkedSignal<string, string | undefined>({
     source: () => this.eventEditorScope(),
@@ -710,14 +752,25 @@ export class AqManagement {
     const key = this.eventInsertionAfter();
     return key ? this.fields().findIndex(field => field.fieldKey === key) + 1 : 0;
   });
-  protected readonly eventSections = computed(() => {
-    const sections = new Map<string, SurveySection>();
-    for (const field of this.fields()) {
-      const section = field.constraints?.section;
-      if (section) sections.set(section.sectionKey, section);
-    }
-    return Array.from(sections.values());
+  protected readonly eventSections = signal<SurveySection[]>([]);
+  protected readonly eventCanvasRows = computed(() => draftCanvasRows(this.fields(), this.eventSections()));
+  protected readonly conflictingEventSections = computed(() => {
+    const draft = this.conflictReview();
+    if (!draft) return undefined;
+    const saved = draft.sections ?? draftSectionsFromFields(draft.questions.map(question => question.field));
+    const proposed = this.eventSections();
+    return sameSections(saved, proposed) ? undefined : { saved, proposed };
   });
+  private savedEventSections: SurveySection[] = [];
+  protected readonly eventSectionKeysInUse = computed(() =>
+    new Set(this.fields().map(field => field.constraints?.section?.sectionKey)));
+  protected readonly eventSectionsIncomplete = computed(() => this.eventSections().some(section =>
+    !section.label.trim() || !this.eventSectionKeysInUse().has(section.sectionKey)));
+  protected readonly eventReferencedQuestions = computed(() =>
+    branchReferencedQuestionKeys(this.fields(), this.commonBranchDraft()?.rules ?? []));
+  protected readonly eventQuestionLimitReached = computed(() => this.fields().length >= 200);
+  protected readonly canSortEventQuestion = (index: number, item: CdkDrag<string>): boolean =>
+    this.canMoveEventQuestion(this.fields().findIndex(field => field.fieldKey === item.data), index);
   protected readonly eventActiveSection = computed(() =>
     this.eventSections().find(section => section.sectionKey === this.eventSectionKey()));
   protected readonly eventActiveQuestion = computed(() => {
@@ -732,8 +785,8 @@ export class AqManagement {
     return current ? this.fields().filter(field => field.constraints?.section?.sectionKey === current.sectionKey).length : 0;
   });
   protected readonly eventInsertCopy = computed(() => this.i18n.locale() === 'ja'
-    ? { after: (position: number) => `設問 ${position} の後に追加します。`, end: '末尾に追加' }
-    : { after: (position: number) => `New question will follow question ${position}.`, end: 'Add at the end' });
+    ? { after: (position: number) => `設問 ${position} の後に追加します。`, end: '設問を追加する位置をリセット' }
+    : { after: (position: number) => `New question will follow question ${position}.`, end: 'Reset insertion position' });
   protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
   protected readonly questionDifferences = computed(() => {
     const source = this.questionComparisonSource();
@@ -753,8 +806,8 @@ export class AqManagement {
       moved: currentRetained.filter((field, index) => previousRetained[index].fieldKey !== field.fieldKey),
     };
   });
-  protected readonly questionUndo = signal<SurveyField[][]>([]);
-  protected readonly questionRedo = signal<SurveyField[][]>([]);
+  protected readonly questionUndo = signal<EventDraftContent[]>([]);
+  protected readonly questionRedo = signal<EventDraftContent[]>([]);
   protected readonly questionDraftStatus = signal<'saving' | 'loading' | 'saved' | 'loaded' | 'missing' | 'unsaved' | 'conflict' | 'restore-conflict' | 'archived' | 'failed' | null>(null);
   protected readonly conflictReview = signal<QuestionDraft | null>(null);
   protected readonly conflictReviewFailed = signal(false);
@@ -1948,8 +2001,17 @@ export class AqManagement {
     this.showEventProperties();
   }
 
-  protected openEventSection(key: string): void {
+  protected selectEventSection(key: string): void {
     this.eventSectionKey.set(key);
+  }
+
+  protected focusEventSection(key: string): void {
+    this.selectEventSection(key);
+    this.eventSectionCards().find(card => card.section().sectionKey === key)?.focus();
+  }
+
+  protected openEventSection(key: string): void {
+    this.selectEventSection(key);
     this.showEventProperties();
   }
 
@@ -1958,30 +2020,83 @@ export class AqManagement {
     afterNextRender(() => this.eventInspector()?.focus(), { injector: this.injector });
   }
 
-  protected returnFromEventProperties(key?: string): void {
+  protected returnFromEventProperties(kind: 'question' | 'section', key: string): void {
     this.eventPropertiesOpen.set(false);
-    const fieldKey = key ?? this.fields().find(field =>
-      field.constraints?.section?.sectionKey === this.eventSectionKey())?.fieldKey;
-    if (fieldKey) {
-      afterNextRender(() => this.focusEventQuestion(fieldKey), { injector: this.injector });
-    }
+    afterNextRender(() => {
+      if (kind === 'question') this.focusEventQuestion(key);
+      else this.focusEventSection(key);
+    }, { injector: this.injector });
   }
 
   protected dismissEventProperties(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing || !this.eventPropertiesOpen()) return;
     event.preventDefault();
-    this.returnFromEventProperties(this.eventActiveQuestion()?.field.fieldKey);
+    const section = this.eventActiveSection();
+    const question = this.eventActiveQuestion()?.field;
+    if (section) this.returnFromEventProperties('section', section.sectionKey);
+    else if (question) this.returnFromEventProperties('question', question.fieldKey);
+  }
+
+  protected addEventSection(): void {
+    const sections = this.eventSections();
+    if (sections.length >= 200) return;
+    const section = { sectionKey: createCryptographicUuid(), label: '' };
+    if (this.updateEventDraft(this.fields(), [...sections, section])) {
+      afterNextRender(() => {
+        this.eventSectionCards().find(card => card.section().sectionKey === section.sectionKey)?.focusLabel();
+      }, { injector: this.injector });
+    }
+  }
+
+  protected renameEventSection(section: SurveySection, label: string): void {
+    this.updateEventSection({ ...section, label });
+  }
+
+  protected translateEventSection(section: SurveySection, language: AppLocale, label: string): void {
+    this.updateEventSection({ ...section, labelTranslations: updateLabelTranslation(section.labelTranslations, language, label) });
+  }
+
+  private updateEventSection(section: SurveySection): void {
+    const sections = this.eventSections().map(item => item.sectionKey === section.sectionKey ? section : item);
+    const fields = this.fields().map(field => field.constraints?.section?.sectionKey === section.sectionKey
+      ? { ...field, constraints: { ...field.constraints, section } } : field);
+    this.updateEventDraft(fields, sections);
+  }
+
+  protected moveEventSection(index: number, { offset, trigger, opposite }: AqDraftMove): void {
+    const sections = reordered(this.eventSections(), index, index + offset);
+    if (this.updateEventDraft(orderDraftQuestionsBySection(this.fields(), sections), sections)) {
+      restoreReorderFocus(trigger, opposite, this.injector);
+    }
+  }
+
+  protected eventSectionHasPendingDeletion(key: string): boolean {
+    return this.draftQuestions.some(({ field }) => field.constraints?.section?.sectionKey === key &&
+      !this.fields().some(current => current.fieldKey === field.fieldKey));
+  }
+
+  protected removeEventSection(key: string): void {
+    if (this.eventSectionKeysInUse().has(key) || this.eventSectionHasPendingDeletion(key)) return;
+    const sections = this.eventSections();
+    const index = sections.findIndex(section => section.sectionKey === key);
+    if (index < 0 || !this.updateEventDraft(this.fields(), sections.filter(section => section.sectionKey !== key))) return;
+    const neighbor = sections[index + 1] ?? sections[index - 1];
+    afterNextRender(() => {
+      if (neighbor) this.focusEventSection(neighbor.sectionKey);
+      else this.eventAddSectionButton()?.nativeElement.focus();
+    }, { injector: this.injector });
   }
 
   protected assignEventQuestionSection(field: SurveyField, key: string): void {
-    const section = this.eventSections().find(item => item.sectionKey === key);
-    if (field.constraints?.section === section) return;
-    this.updateQuestions(fields => fields.map(item => {
-      if (item.fieldKey !== field.fieldKey) return item;
-      const constraints = { ...item.constraints, section };
+    const sections = this.eventSections();
+    const section = sections.find(item => item.sectionKey === key);
+    if (sameSection(field.constraints?.section, section)) return;
+    this.updateQuestions(fields => {
+      const constraints = { ...field.constraints, section };
       if (!section) delete constraints.section;
-      return { ...item, constraints: Object.keys(constraints).length ? constraints : undefined };
-    }));
+      const moved = { ...field, constraints: Object.keys(constraints).length ? constraints : undefined };
+      return orderDraftQuestionsBySection([...fields.filter(item => item.fieldKey !== field.fieldKey), moved], sections);
+    });
   }
 
   protected insertEventQuestionAfter(key: string, input: HTMLInputElement): void {
@@ -1991,6 +2106,7 @@ export class AqManagement {
 
   protected addField(event: Event): void {
     event.preventDefault();
+    if (this.busy() || this.eventQuestionLimitReached()) return;
     const label = this.questionLabel().trim();
     const type = this.questionKind();
     const options = this.options().split('\n').map(value => value.trim()).filter(Boolean);
@@ -2006,7 +2122,7 @@ export class AqManagement {
     };
     this.updateQuestions(fields => {
       const index = fields.findIndex(item => item.fieldKey === this.eventInsertionAfter());
-      if (index < 0) return [...fields, field];
+      if (index < 0) return orderDraftQuestionsBySection([...fields, field], this.eventSections());
       const section = fields[index].constraints?.section;
       const inserted = section ? { ...field, constraints: { ...field.constraints, section } } : field;
       return [...fields.slice(0, index + 1), inserted, ...fields.slice(index + 1)];
@@ -2044,7 +2160,7 @@ export class AqManagement {
   }
 
   protected duplicateField(key: string): void {
-    if (this.busy()) return;
+    if (this.busy() || this.eventQuestionLimitReached()) return;
     this.updateQuestions(fields => duplicateSurveyQuestion(fields, key));
   }
 
@@ -2064,7 +2180,8 @@ export class AqManagement {
   }
 
   protected addOption(fieldKey: string): void {
-    this.updateOptions(fieldKey, options => [...options, { optionKey: createCryptographicUuid(), label: '' }]);
+    this.updateOptions(fieldKey, options => options.length < 100
+      ? [...options, { optionKey: createCryptographicUuid(), label: '' }] : options);
   }
 
   protected canRemoveOption(field: SurveyField): boolean {
@@ -2106,30 +2223,46 @@ export class AqManagement {
   }
 
   protected removeField(key: string): void {
-    this.updateQuestions(items => items.filter(item => item.fieldKey !== key));
+    if (this.eventReferencedQuestions().has(key)) return;
+    const fields = this.fields();
+    const index = fields.findIndex(field => field.fieldKey === key);
+    if (index < 0 || !this.updateEventDraft(fields.filter(field => field.fieldKey !== key))) return;
+    const neighbor = fields[index + 1] ?? fields[index - 1];
+    afterNextRender(() => {
+      if (neighbor) this.focusEventQuestion(neighbor.fieldKey);
+      else this.eventAddSectionButton()?.nativeElement.focus();
+    }, { injector: this.injector });
+  }
+
+  protected canMoveEventQuestion(from: number, destination: number): boolean {
+    return canMoveDraftQuestion(this.fields(), from, destination);
   }
 
   protected moveField(key: string, offset: -1 | 1, trigger: HTMLButtonElement, opposite: HTMLButtonElement): void {
-    this.updateQuestions(items => {
-      const index = items.findIndex(item => item.fieldKey === key);
-      return reordered(items, index, index + offset);
-    });
-    restoreReorderFocus(trigger, opposite, this.injector);
+    const fields = this.fields();
+    const index = fields.findIndex(item => item.fieldKey === key);
+    if (this.canMoveEventQuestion(index, index + offset) &&
+        this.updateEventDraft(reordered(fields, index, index + offset))) {
+      restoreReorderFocus(trigger, opposite, this.injector);
+    }
   }
 
   protected dropField(event: CdkDragDrop<SurveyField[], SurveyField[], string>): void {
     if (event.previousContainer !== event.container) return;
-    this.updateQuestions(items =>
-      reordered(items, items.findIndex(item => item.fieldKey === event.item.data), event.currentIndex));
+    const fields = this.fields();
+    const index = fields.findIndex(item => item.fieldKey === event.item.data);
+    if (this.canMoveEventQuestion(index, event.currentIndex)) {
+      this.updateEventDraft(reordered(fields, index, event.currentIndex));
+    }
   }
 
   protected undoQuestionEdit(): void {
     const undo = this.questionUndo();
     const previous = undo.at(-1);
     if (this.busy() || !previous) return;
-    this.questionRedo.update(redo => [...redo, this.fields()]);
+    this.questionRedo.update(redo => [...redo, { fields: this.fields(), sections: this.eventSections() }]);
     this.questionUndo.set(undo.slice(0, -1));
-    this.fields.set(previous);
+    this.applyEventDraft(previous);
     this.markDraftEdited();
   }
 
@@ -2137,21 +2270,31 @@ export class AqManagement {
     const redo = this.questionRedo();
     const next = redo.at(-1);
     if (this.busy() || !next) return;
-    this.questionUndo.update(undo => [...undo, this.fields()]);
+    this.questionUndo.update(undo => [...undo, { fields: this.fields(), sections: this.eventSections() }]);
     this.questionRedo.set(redo.slice(0, -1));
-    this.fields.set(next);
+    this.applyEventDraft(next);
     this.markDraftEdited();
   }
 
   private updateQuestions(update: (fields: SurveyField[]) => SurveyField[]): void {
-    if (this.busy()) return;
-    const current = this.fields();
-    const next = update(current);
-    if (next.length === current.length && next.every((field, index) => field === current[index])) return;
+    if (!this.busy()) this.updateEventDraft(update(this.fields()));
+  }
+
+  private updateEventDraft(fields: SurveyField[], sections = this.eventSections()): boolean {
+    if (this.busy()) return false;
+    const current = { fields: this.fields(), sections: this.eventSections() };
+    if (fields.length === current.fields.length && fields.every((field, index) => field === current.fields[index]) &&
+        sameSections(sections, current.sections)) return false;
     this.questionUndo.update(undo => [...undo.slice(-(QUESTION_HISTORY_LIMIT - 1)), current]);
     this.questionRedo.set([]);
-    this.fields.set(next);
+    this.applyEventDraft({ fields, sections });
     this.markDraftEdited();
+    return true;
+  }
+
+  private applyEventDraft({ fields, sections }: EventDraftContent): void {
+    this.fields.set(fields);
+    this.eventSections.set(sections);
   }
 
   private markDraftEdited(autosave = true): void {
@@ -2215,10 +2358,10 @@ export class AqManagement {
     this.questionAutosaveTimer = undefined;
   }
 
-  private resetQuestionHistory(fields: SurveyField[]): void {
+  private resetQuestionHistory(fields: SurveyField[], sections = draftSectionsFromFields(fields)): void {
     this.questionUndo.set([]);
     this.questionRedo.set([]);
-    this.fields.set(fields);
+    this.applyEventDraft({ fields, sections });
   }
 
   protected focusSection(headingId: string): void {
@@ -2332,7 +2475,7 @@ export class AqManagement {
       expectedVersionNo: 0, restoreFromVersionId: versionId,
     });
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
-      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.resetQuestionHistory(draft.questions.map(question => question.field), draft.sections);
       this.compatibleCorrection.set(false);
       this.questionDraftStatus.set('loaded');
     }, 'restore-conflict');
@@ -2371,7 +2514,7 @@ export class AqManagement {
         return;
       }
 
-      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.resetQuestionHistory(draft.questions.map(question => question.field), draft.sections);
       this.questionDraftStatus.set('loaded');
     });
   }
@@ -2410,7 +2553,7 @@ export class AqManagement {
       this.draftQuestions = draft.questions;
       this.setSavedDraftTheme(draft.publicThemePreset, draft.customTheme);
       this.rememberDraftDetails(draft);
-      this.resetQuestionHistory(draft.questions.map(question => question.field));
+      this.resetQuestionHistory(draft.questions.map(question => question.field), draft.sections);
       this.questionDraftStatus.set('loaded');
     } catch (error) {
       if (!current()) return;
@@ -2446,6 +2589,8 @@ export class AqManagement {
     const path = this.currentQuestionDraftPath();
     if (!path || this.busy()) return;
     const fields = this.fields();
+    const sections = this.eventSections();
+    const sectionsChanged = !sameSections(sections, this.savedEventSections);
     const expectedVersionNo = this.questionDraftPath === path ? this.questionDraftRevision : 0;
     const preset = this.draftThemePreset();
     const themeChanged = this.editingKind() === 'target' && this.draftThemeChanged();
@@ -2455,18 +2600,21 @@ export class AqManagement {
     const header = selectedHeader === undefined ? undefined : {
       selection: selectedHeader?.selection ?? null, expectedContentSha256: selectedHeader?.contentSha256,
     };
-    const singleChange = !themeChanged && !branch && !header && expectedVersionNo > 0
+    const singleChange = !themeChanged && !sectionsChanged && !branch && !header && expectedVersionNo > 0
       ? this.singleDraftQuestionChange(fields) : undefined;
     const operation = singleChange
       ? this.api.command<QuestionDraft>('PATCH', path + '/questions', singleChange)
       : this.api.command<QuestionDraft>('PUT', path, { expectedVersionNo, fields,
+          ...(sectionsChanged || sections.length ? { sections } : {}),
           ...(themeChanged ? { appearance } : {}), ...(header ? { header } : {}),
           ...(branch ? { branch } : {}) });
 
     this.writeQuestionDraftStatus(path, 'saving', operation, draft => {
       const persisted = draft.questions.map(question => question.field);
-      if (persisted.length !== fields.length || persisted.some((field, index) => !sameQuestion(field, fields[index]))) {
-        this.resetQuestionHistory(persisted);
+      const persistedSections = draft.sections ?? draftSectionsFromFields(persisted);
+      if (persisted.length !== fields.length || persisted.some((field, index) => !sameQuestion(field, fields[index])) ||
+          !sameSections(persistedSections, sections)) {
+        this.resetQuestionHistory(persisted, persistedSections);
       }
 
       this.questionDraftStatus.set('saved');
@@ -2480,7 +2628,9 @@ export class AqManagement {
     if (changes.length !== 1) return undefined;
 
     const field = changes[0];
-    return { expectedVersionNo: this.draftQuestions.find(question => question.field.fieldKey === field.fieldKey)!.versionNo, field };
+    const previous = this.draftQuestions.find(question => question.field.fieldKey === field.fieldKey)!;
+    if (!sameSection(field.constraints?.section, previous.field.constraints?.section)) return undefined;
+    return { expectedVersionNo: previous.versionNo, field };
   }
 
   private writeQuestionDraftStatus(path: string, pending: 'saving' | 'loading',
@@ -2507,6 +2657,10 @@ export class AqManagement {
         if (generation !== this.generation) return;
         this.busy.set(false);
         if (!current()) return;
+        if (!Array.isArray(draft.questions)) {
+          this.questionDraftStatus.set('failed');
+          return;
+        }
         this.questionDraftPath = path;
         this.questionDraftRevision = draft.revision;
         this.questionDraftArchiveEnabled.set(draft.archiveEnabled === true);
@@ -2519,6 +2673,11 @@ export class AqManagement {
         if (generation !== this.generation) return;
         this.busy.set(false);
         if (!current()) return;
+        if (isAccessLost(failure)) {
+          this.failed.set(true);
+          this.clearEventAccess();
+          return;
+        }
         const conflict = normalizeApiError(failure).httpStatus === 409;
         this.questionDraftStatus.set(conflict ? conflictStatus : 'failed');
       },
@@ -2539,6 +2698,7 @@ export class AqManagement {
   }
 
   private rememberDraftDetails(draft: QuestionDraft): void {
+    this.savedEventSections = draft.sections ?? draftSectionsFromFields(draft.questions.map(question => question.field));
     this.savedCommonBranch.set(this.editingKind() === 'common' && draft.revision > 0
       ? { formId: this.formId(), revision: draft.revision, rules: draft.branch?.rules ?? [] }
       : null);
@@ -2559,6 +2719,7 @@ export class AqManagement {
     this.savedEventHeader.set(null);
     this.questionDraftArchiveEnabled.set(false);
     this.draftQuestions = [];
+    this.savedEventSections = [];
     this.setSavedDraftTheme();
     this.conflictReview.set(null);
     this.conflictReviewFailed.set(false);
@@ -2583,7 +2744,7 @@ export class AqManagement {
     const form = this.forms.items().find(item => item.id === this.formId());
     const target = this.targets.items().find(item => item.id === this.targetId());
     const version = kind === 'common' ? form?.versionNo : target?.versionNo;
-    if (!version || this.invalidQuestionLabels() || this.invalidQuestionSettings()) return;
+    if (!version || this.invalidQuestionLabels() || this.invalidQuestionSettings() || this.eventSectionsIncomplete()) return;
     const path = kind === 'common' ? 'forms/' + aqSegment(form!.id) + '/versions'
       : 'survey-targets/' + aqSegment(target!.id) + '/question-set-versions';
     if (this.invalidCorrection()) return;
