@@ -177,3 +177,16 @@ values, capture only immutable address and workspace identity in the concurrent
 registration closure, and make the nullable TryRemove output explicit. Assign
 HttpClient BaseAddress after acquiring the using-owned client. No registration
 behavior or test assertion is removed. Fresh hosted InspectCode is required.
+
+## Logical recovery mismatch localization
+
+The hosted #3074 logical recovery qualification passed before the shared-link
+schema migration. Subsequent #3077/#3109 and #3138 runs failed; the most recent
+closed diagnostic identifies one changed constraint and one changed trigger,
+with rows, sequences, roles, memberships and database security still equal.
+Add only finite diagnostic counters for constraint kind, changed fields,
+internal/user trigger classification and three source-known relation groups.
+Arbitrary relation names, definitions, raw expressions and OIDs remain private.
+The strict schema and portable catalog acceptance criteria are untouched.
+Root cause remains unconfirmed pending the new native receipt; do not drop
+constraints or rewrite the already-applied integration migration speculatively.

@@ -480,6 +480,42 @@ class CatalogMetadataContracts(unittest.TestCase):
             self.assertEqual(diagnostic["interpretation"], "OTHER_OR_UNMATCHED_RECORDS")
             self.assertEqual(diagnostic["counts"]["EXACT_RECORDS"], 3)
 
+    def test_changed_enrollment_objects_have_only_closed_owner_kind_and_field_counts(self):
+        source = catalog_rows()
+        source[0][1:5] = ["public", "shared_registration_links", CANARY.decode(), "c"]
+        source[2][1:4] = ["public", "workspaces", CANARY.decode()]
+        restored = copy.deepcopy(source)
+        restored[0][8] = "OTHER_RAW_TREE"
+        restored[0][9] = "OTHER_DEFINITION"
+        restored[2][6] = "OTHER_TRIGGER_DEFINITION"
+        observed = self.diagnose(source, restored)["counts"]
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_ON_SHARED_REGISTRATION_LINKS"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_KIND_CHECK"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_FIELD_RAW_TREE"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_FIELD_DEFINITION"])
+        self.assertEqual(0, observed["OTHER_CHANGED_CONSTRAINT_FIELD_VALIDATED"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_ON_WORKSPACES"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_KIND_USER_DEFINED"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_FIELD_DEFINITION"])
+        self.assertEqual(0, observed["OTHER_CHANGED_TRIGGER_FIELD_ENABLED"])
+        self.assertEqual(2, observed["OTHER_CHANGED_RECORDS"])
+
+    def test_unknown_names_and_non_public_lookalikes_never_become_output_keys(self):
+        source = catalog_rows()
+        source[0][2] = "shared_registration_links"
+        source[2][1:4] = ["public", CANARY.decode(), "RI_ConstraintTrigger_a_100"]
+        source[2][5] = True
+        restored = copy.deepcopy(source)
+        restored[0][5] = False
+        restored[2][4] = "D"
+        observed = self.diagnose(source, restored)["counts"]
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_ON_OTHER"])
+        self.assertEqual(0, observed["OTHER_CHANGED_CONSTRAINT_ON_SHARED_REGISTRATION_LINKS"])
+        self.assertEqual(1, observed["OTHER_CHANGED_CONSTRAINT_FIELD_VALIDATED"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_ON_OTHER"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_KIND_INTERNAL"])
+        self.assertEqual(1, observed["OTHER_CHANGED_TRIGGER_FIELD_ENABLED"])
+
     def test_added_removed_and_duplicate_records_do_not_invent_matches(self):
         rows = catalog_rows()
         diagnostic = self.diagnose(rows, rows[:-1])

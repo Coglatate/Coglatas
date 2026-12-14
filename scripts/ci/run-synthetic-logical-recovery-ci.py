@@ -188,6 +188,35 @@ def catalog_diagnostic(before: bytes, after: bytes) -> dict:
                                  catalog[key][0][3]) is not None for key in missing)
         for tag in ("CONSTRAINT", "INDEX", "TRIGGER", "TABLE_SECURITY"):
             counts[f"OTHER_CHANGED_{tag}_RECORDS"] = 0
+        # Fixed counter names only. These distinguish the new enrollment schema
+        # from other relations without exporting catalog names, SQL, OIDs,
+        # definitions, raw trees, or values. None is used by acceptance.
+        groups = {
+            "shared_registration_links": "SHARED_REGISTRATION_LINKS",
+            "workspaces": "WORKSPACES",
+            "workspace_task_workflow_defaults": "WORKSPACE_WORKFLOW_DEFAULTS",
+        }
+        constraint_kinds = {
+            "c": "CHECK", "f": "FOREIGN_KEY", "p": "PRIMARY_KEY",
+            "u": "UNIQUE", "t": "CONSTRAINT_TRIGGER", "x": "EXCLUSION",
+            "n": "NOT_NULL",
+        }
+        for tag in ("CONSTRAINT", "TRIGGER"):
+            for group in (*groups.values(), "OTHER"):
+                counts[f"OTHER_CHANGED_{tag}_ON_{group}"] = 0
+        for kind in (*constraint_kinds.values(), "OTHER"):
+            counts[f"OTHER_CHANGED_CONSTRAINT_KIND_{kind}"] = 0
+        fields = {
+            "constraint": {4: "KIND", 5: "VALIDATED", 6: "DEFERRABLE",
+                           7: "DEFERRED", 8: "RAW_TREE", 9: "DEFINITION"},
+            "trigger": {4: "ENABLED", 5: "INTERNAL", 6: "DEFINITION"},
+        }
+        for tag, field_names in fields.items():
+            for name in field_names.values():
+                counts[f"OTHER_CHANGED_{tag.upper()}_FIELD_{name}"] = 0
+        for kind in ("INTERNAL", "USER_DEFINED", "INTERNAL_STATUS_CHANGED"):
+            counts[f"OTHER_CHANGED_TRIGGER_KIND_{kind}"] = 0
+
         for identity in source.keys() & restored.keys():
             left, left_bytes = source[identity]
             right, right_bytes = restored[identity]
@@ -201,7 +230,21 @@ def catalog_diagnostic(before: bytes, after: bytes) -> dict:
                 category = "INDEX_RAW_TREE_FIELDS_ONLY"
             else:
                 category = "OTHER_CHANGED_RECORDS"
-                counts[f"OTHER_CHANGED_{identity[0].replace('-', '_').upper()}_RECORDS"] += 1
+                tag = identity[0]
+                counts[f"OTHER_CHANGED_{tag.replace('-', '_').upper()}_RECORDS"] += 1
+                if tag in fields:
+                    group = groups.get(left[2], "OTHER") if left[1] == "public" else "OTHER"
+                    counts[f"OTHER_CHANGED_{tag.upper()}_ON_{group}"] += 1
+                    for position, label in fields[tag].items():
+                        if left[position] != right[position]:
+                            counts[f"OTHER_CHANGED_{tag.upper()}_FIELD_{label}"] += 1
+                    if tag == "constraint":
+                        kind = constraint_kinds.get(left[4], "OTHER") if left[4] == right[4] else "OTHER"
+                        counts[f"OTHER_CHANGED_CONSTRAINT_KIND_{kind}"] += 1
+                    else:
+                        kind = ("INTERNAL_STATUS_CHANGED" if left[5] != right[5]
+                                else "INTERNAL" if left[5] else "USER_DEFINED")
+                        counts[f"OTHER_CHANGED_TRIGGER_KIND_{kind}"] += 1
             counts[category] += 1
         # Closed diagnostic labels never relax the strict byte-for-byte oracle.
         if before == after:
