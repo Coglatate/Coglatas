@@ -40,7 +40,7 @@ interface RotatedCode { versionNo: number; state: string }
 
 const copy = {
   en: {
-    heading: 'Public Survey', draft: 'No question version is active.',
+    heading: 'Public Survey', questionVersions: 'Question version', distribution: 'Response link and reception', draft: 'No question version is active.',
     awaitingLink: 'Issue a response link to make the active version reachable.',
     open: 'The response link is active and reception is open.',
     closed: 'The response link is active and reception is closed.',
@@ -76,7 +76,7 @@ const copy = {
     failed: 'The publication could not be confirmed. Reload its current state before trying again.',
   },
   ja: {
-    heading: '公開アンケート', draft: '公開に使用する設問の版がありません。',
+    heading: '公開アンケート', questionVersions: '公開する設問の版', distribution: '回答リンクと受付', draft: '公開に使用する設問の版がありません。',
     awaitingLink: '回答者がアクセスできるように、回答リンクを発行してください。',
     open: '回答リンクは有効で、回答を受け付けています。',
     closed: '回答リンクは有効です。回答の受付を終了しました。',
@@ -132,43 +132,53 @@ const copy = {
             : current.receptionReason === 'windowExpired' ? labels().windowExpired
             : current.receptionOpen ? labels().open : labels().closed }}
         </p>
-        @if (!versions().length && !current.formVersionId) { <p>{{ labels().noVersions }}</p> }
-        <label>{{ labels().version }}
-          <select [value]="selected()" [disabled]="busy() || failed()"
-            (change)="chooseVersion($any($event.target).value)">
-            <option value="">{{ labels().select }}</option>
-            @if (activeVersionOutsidePage(); as activeId) {
-              <option [value]="activeId" [selected]="activeId === selected()">{{ labels().activeVersion }}</option>
-            }
-            @for (version of versions(); track version.id) {
-              <option [value]="version.id" [selected]="version.id === selected()">
-                {{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().number(version.versionNo) }}
-              </option>
-            }
-          </select>
-        </label>
-        <div class="aq-publication-actions">
-          @if (nextCursor()) {
-            <button type="button" [disabled]="busy() || failed()" (click)="loadMore()">{{ labels().more }}</button>
-          }
-          <button type="button" [disabled]="busy() || failed() || !selected()"
-            (click)="reviewVersion()">{{ labels().publish }}</button>
+        <div class="aq-publication-stages">
+          <section class="aq-publication-stage">
+            <h4>{{ labels().questionVersions }}</h4>
+            @if (!versions().length && !current.formVersionId) { <p>{{ labels().noVersions }}</p> }
+            <label>{{ labels().version }}
+              <select [value]="selected()" [disabled]="busy() || failed()"
+                (change)="chooseVersion($any($event.target).value)">
+                <option value="">{{ labels().select }}</option>
+                @if (activeVersionOutsidePage(); as activeId) {
+                  <option [value]="activeId" [selected]="activeId === selected()">{{ labels().activeVersion }}</option>
+                }
+                @for (version of versions(); track version.id) {
+                  <option [value]="version.id" [selected]="version.id === selected()">
+                    {{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().number(version.versionNo) }}
+                  </option>
+                }
+              </select>
+            </label>
+            <div class="aq-publication-actions">
+              @if (nextCursor()) {
+                <button type="button" [disabled]="busy() || failed()" (click)="loadMore()">{{ labels().more }}</button>
+              }
+              <button type="button" class="aq-primary" [disabled]="busy() || failed() || !selected()"
+                (click)="reviewVersion()">{{ labels().publish }}</button>
+            </div>
+          </section>
           @if (current.formVersionId) {
-            <button type="button" [disabled]="busy() || failed()" (click)="beginReview('entry')">
-              {{ current.hasActivePublicCode ? labels().rotate : labels().issue }}
-            </button>
-            @if (current.hasActivePublicCode) {
-              <button type="button" [disabled]="busy() || failed()" (click)="showShare.set(!showShare())"
-                [attr.aria-expanded]="showShare()">{{ labels().view }}</button>
-              <button type="button" [disabled]="busy() || failed()" (click)="beginReview('reception')">
-                {{ current.receptionOpen ? labels().close : labels().reopen }}
-              </button>
-            }
-          }
-          @if (current.headerImageRef) {
-            <button type="button" [disabled]="busy() || failed()" (click)="beginReview('revokeHeader')">
-              {{ labels().removeHeader }}
-            </button>
+            <section class="aq-publication-stage">
+              <h4>{{ labels().distribution }}</h4>
+              <div class="aq-publication-actions">
+                <button type="button" [disabled]="busy() || failed()" (click)="beginReview('entry')">
+                  {{ current.hasActivePublicCode ? labels().rotate : labels().issue }}
+                </button>
+                @if (current.hasActivePublicCode) {
+                  <button type="button" [disabled]="busy() || failed()" (click)="showShare.set(!showShare())"
+                    [attr.aria-expanded]="showShare()">{{ labels().view }}</button>
+                  <button type="button" [disabled]="busy() || failed()" (click)="beginReview('reception')">
+                    {{ current.receptionOpen ? labels().close : labels().reopen }}
+                  </button>
+                }
+                @if (current.headerImageRef) {
+                  <button type="button" [disabled]="busy() || failed()" (click)="beginReview('revokeHeader')">
+                    {{ labels().removeHeader }}
+                  </button>
+                }
+              </div>
+            </section>
           }
         </div>
         @if (review(); as action) {
@@ -227,7 +237,7 @@ const copy = {
             <summary>{{ labels().window }}</summary>
             <form (submit)="saveWindow($event, current)">
               <p>{{ labels().windowHint }}</p>
-              <div class="aq-publication-actions">
+              <div class="aq-reception-dates">
                 <label>{{ labels().start }}
                   <input type="datetime-local" step="1" [value]="startDraft()"
                     (input)="startDraft.set($any($event.target).value)" [disabled]="busy() || failed()" />

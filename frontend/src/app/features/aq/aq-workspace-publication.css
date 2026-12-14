@@ -45,3 +45,57 @@
 
 .aq-publication-header-image[data-placement="center"] { margin-inline: auto; }
 .aq-publication-header-image[data-placement="end"] { margin-inline-start: auto; }
+
+.aq-workspace-publication > h3 {
+  margin-block-start: 0;
+}
+
+.aq-publication-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--coglatas-space-3);
+}
+
+.aq-publication-stage {
+  min-inline-size: 0;
+  padding: var(--coglatas-space-3);
+  border-block-start: 1px solid var(--coglatas-color-border-default);
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+
+.aq-publication-stage h4 {
+  margin-block: 0 var(--coglatas-space-2);
+  color: var(--coglatas-color-text-heading);
+}
+
+.aq-publication-stage label,
+.aq-reception-dates {
+  display: grid;
+  gap: var(--coglatas-space-2);
+}
+
+.aq-reception-dates {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.aq-page .aq-publication-actions button:not(.aq-primary),
+.aq-page .aq-publication-review button {
+  max-inline-size: 100%;
+  color: var(--coglatas-color-text-primary);
+  border: 1px solid var(--coglatas-color-border-strong);
+  background: var(--coglatas-color-bg-control);
+}
+
+.aq-page .aq-publication-actions button:not(.aq-primary, :disabled):hover,
+.aq-page .aq-publication-review button:not(:disabled):hover {
+  background: var(--coglatas-color-bg-hover);
+}
+
+.aq-publication-actions button:disabled,
+.aq-publication-review button:disabled {
+  opacity: .65;
+}
+
+.aq-reception-window form {
+  margin-block-start: var(--coglatas-space-2);
+}
