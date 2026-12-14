@@ -36,11 +36,30 @@ A null response is deliberately not a guarantee that no write occurred:
 the caller may change context after a durable commit. A lost issuance
 response must be handled through authorized recovery/revocation, not
 automatic retry or token retrieval. Provider exceptions propagate without
-returning credentials. The subsequent review and read-projection
-commands must share the same current-facts and scoped transaction contract.
+returning credentials. The subsequent read-projection commands must share the same current-facts
+and scoped transaction contract.
 
 Five real PostgreSQL test cases exercise hash-only issuance, token-resolved
 submission, duplicate and cross-Tenant denial, absent/invalid authority,
 last-slot concurrent submissions, issuance rollback, revocation and expiry.
 The synthetic facts adapter asserts that it is called inside the current
 transaction; it is not evidence for real authority locking.
+
+## Bounded manual batch decision
+
+The candidate uses an all-or-nothing batch of 1–50 distinct request IDs.
+All link rows are acquired in deterministic ID order, then current manager
+facts and exact request rows are resolved. Approval also requires current
+applicant facts (active account/Tenant identity, verified identity, no
+existing Workspace membership), with no online applicant session
+requirement. Rejection does not require an eligible applicant. A stale,
+foreign, self-review, expired, revoked or ineligible item prevents saving
+any decision. All transitions are evaluated before one SaveChanges and
+commit; no partial success, capacity change, role change, membership
+provisioning or session grant is returned. The host must qualify a
+consistent lock order against existing account/membership writers before
+runtime registration. The all-or-nothing behavior and 50-item bound are
+proposals, not approved public API semantics.
+
+The new tests cover committed batch approval, invalid-last-item rollback,
+current applicant eligibility denial and rejection, plus invalid shape.

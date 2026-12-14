@@ -167,6 +167,100 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
             Assert.Empty(await db.Set<WorkspaceAdmissionRequest>().ToListAsync());
         });
 
+    [PostgreSqlFact]
+    public Task BulkReviewCommitsAllSelectedDecisionsWithoutChangingCapacity() =>
+        WithFixtureAsync(async fixture =>
+        {
+            var command = fixture.Commands(fixture.Manager());
+            var issued = await command.IssueAsync(fixture.WorkspaceId, 2, 7);
+            Assert.NotNull(issued);
+            var first = await fixture.Commands(fixture.Applicant()).SubmitAsync(issued.Token);
+            var second = await fixture.Commands(fixture.Applicant()).SubmitAsync(issued.Token);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            WorkspaceAdmissionReviewItem[] items =
+            [
+                new(issued.LinkId, first.RequestId, 1, 3),
+                new(issued.LinkId, second.RequestId, 1, 3)
+            ];
+
+            Assert.False(await fixture.Commands(fixture.Applicant()).ReviewBatchAsync(fixture.WorkspaceId, true, items));
+            Assert.False(await command.ReviewBatchAsync(Guid.NewGuid(), true, items));
+            Assert.True(await command.ReviewBatchAsync(fixture.WorkspaceId, true, items));
+            Assert.False(await command.ReviewBatchAsync(fixture.WorkspaceId, false, items));
+
+            await using var db = fixture.Factory.CreateDbContext();
+            var rows = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync();
+            Assert.Equal(2, rows.Count);
+            Assert.All(rows, row =>
+            {
+                Assert.Equal(WorkspaceAdmissionRequestStatus.Approved, row.Status);
+                Assert.Equal(2L, row.VersionNo);
+                Assert.Equal(Now, row.ReviewedAtUtc);
+                Assert.NotNull(row.ReviewedByUserId);
+            });
+            var link = await db.Set<WorkspaceAdmissionLink>().SingleAsync();
+            Assert.Equal(2, link.SubmittedRequestCount);
+            Assert.Equal(3L, link.VersionNo);
+        });
+
+    [PostgreSqlFact]
+    public Task InvalidLastItemAndIneligibleApplicantLeaveEveryRequestPending() =>
+        WithFixtureAsync(async fixture =>
+        {
+            var command = fixture.Commands(fixture.Manager());
+            var issued = await command.IssueAsync(fixture.WorkspaceId, 2, 7);
+            Assert.NotNull(issued);
+            var first = await fixture.Commands(fixture.Applicant()).SubmitAsync(issued.Token);
+            var secondActor = fixture.Applicant();
+            var second = await fixture.Commands(secondActor).SubmitAsync(issued.Token);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            var one = new WorkspaceAdmissionReviewItem(issued.LinkId, first.RequestId, 1, 3);
+            var two = new WorkspaceAdmissionReviewItem(issued.LinkId, second.RequestId, 1, 3);
+
+            Assert.False(await command.ReviewBatchAsync(fixture.WorkspaceId, true, [one, one]));
+            Assert.False(await command.ReviewBatchAsync(fixture.WorkspaceId, true, [one, two with { ExpectedLinkVersionNo = 2 }]));
+            Assert.False(await command.ReviewBatchAsync(fixture.WorkspaceId, true, [one, two with { ExpectedRequestVersionNo = 2 }]));
+            Assert.False(await command.ReviewBatchAsync(fixture.WorkspaceId, true, [one, two with { RequestId = Guid.NewGuid() }]));
+            fixture.Authority.IneligibleApplicantId = secondActor.UserId;
+            Assert.False(await command.ReviewBatchAsync(fixture.WorkspaceId, true, [one, two]));
+
+            await using (var observer = fixture.Factory.CreateDbContext())
+            {
+                var rows = await observer.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync();
+                Assert.Equal(2, rows.Count);
+                Assert.All(rows, row =>
+                {
+                    Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, row.Status);
+                    Assert.Equal(1L, row.VersionNo);
+                    Assert.Null(row.ReviewedAtUtc);
+                });
+            }
+
+            // Rejection does not imply a current applicant is eligible to join.
+            Assert.True(await command.ReviewBatchAsync(fixture.WorkspaceId, false, [one, two]));
+            await using var db = fixture.Factory.CreateDbContext();
+            Assert.All(await db.Set<WorkspaceAdmissionRequest>().ToListAsync(),
+                row => Assert.Equal(WorkspaceAdmissionRequestStatus.Rejected, row.Status));
+        });
+
+    [Fact]
+    public void RejectsInvalidBatchShapeBeforeAnyStoreOperation()
+    {
+        var linkId = Guid.NewGuid();
+        var item = new WorkspaceAdmissionReviewItem(linkId, Guid.NewGuid(), 1, 2);
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid(null));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([]));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item, item]));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item with { RequestId = Guid.Empty }]));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item with { ExpectedRequestVersionNo = 0 }]));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([item, item with { RequestId = Guid.NewGuid(), ExpectedLinkVersionNo = 3 }]));
+        var fifty = Enumerable.Range(0, 50).Select(_ => item with { RequestId = Guid.NewGuid() }).ToArray();
+        Assert.True(WorkspaceAdmissionReviewBatch.IsValid(fifty));
+        Assert.False(WorkspaceAdmissionReviewBatch.IsValid([.. fifty, item]));
+    }
+
     private static Task WithFixtureAsync(Func<Fixture, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
@@ -235,6 +329,7 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
 
         public int Reads => Volatile.Read(ref _reads);
         public Func<WorkspaceAdmissionAuthoritySnapshot, WorkspaceAdmissionAuthoritySnapshot>? Transform { get; set; }
+        public Guid? IneligibleApplicantId { get; set; }
 
         public void Add(ActorContext actor, bool verified, WorkspaceRole? role)
         {
@@ -254,6 +349,19 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
                 return Task.FromResult<WorkspaceAdmissionAuthoritySnapshot?>(null);
 
             return Task.FromResult<WorkspaceAdmissionAuthoritySnapshot?>(Transform?.Invoke(facts) ?? facts);
+        }
+
+        public Task<WorkspaceAdmissionApplicantSnapshot?> ReadApplicantLockedAsync(AdmissionContext db,
+            WorkspaceAdmissionScope scope, Guid applicantUserId, CancellationToken cancellationToken)
+        {
+            Assert.NotNull(db.Database.CurrentTransaction);
+            if (scope.TenantId != tenantId || scope.WorkspaceId != workspaceId ||
+                !_facts.TryGetValue(applicantUserId, out var facts) || facts.TenantId != tenantId)
+                return Task.FromResult<WorkspaceAdmissionApplicantSnapshot?>(null);
+
+            return Task.FromResult<WorkspaceAdmissionApplicantSnapshot?>(new WorkspaceAdmissionApplicantSnapshot(
+                scope.TenantId, scope.WorkspaceId, applicantUserId, facts.ActiveAccount, facts.ActiveTenantIdentity,
+                facts.VerifiedIdentity && IneligibleApplicantId != applicantUserId, facts.WorkspaceMembershipStatus.HasValue));
         }
     }
 

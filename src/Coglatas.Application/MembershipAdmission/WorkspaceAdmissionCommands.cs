@@ -18,6 +18,9 @@ public interface IWorkspaceAdmissionCommandStore
 
     Task<bool> TryRevokeAsync(WorkspaceAdmissionActor actor, Guid workspaceId, Guid linkId,
         long expectedLinkVersionNo, CancellationToken cancellationToken);
+
+    Task<bool> TryReviewBatchAsync(WorkspaceAdmissionActor actor, Guid workspaceId, bool approve,
+        IReadOnlyList<WorkspaceAdmissionReviewItem> items, CancellationToken cancellationToken);
 }
 
 /// <summary>Creation-only result. Explicit authorized transport must project the secret.</summary>
@@ -43,6 +46,39 @@ public sealed class WorkspaceAdmissionIssuedLink
     public string Token { get; }
 
     public override string ToString() => nameof(WorkspaceAdmissionIssuedLink);
+}
+
+/// <summary>Identity and versions selected by the reviewer; no role or actor authority.</summary>
+public sealed record WorkspaceAdmissionReviewItem(Guid LinkId, Guid RequestId,
+    long ExpectedRequestVersionNo, long ExpectedLinkVersionNo);
+
+public static class WorkspaceAdmissionReviewBatch
+{
+    public const int MaximumItems = 50;
+
+    public static bool IsValid(IReadOnlyList<WorkspaceAdmissionReviewItem>? items)
+    {
+        if (items is null || items.Count is < 1 or > MaximumItems)
+            return false;
+
+        var requests = new HashSet<Guid>();
+        var linkVersions = new Dictionary<Guid, long>();
+        foreach (var item in items)
+        {
+            if (item is null || item.LinkId == Guid.Empty || item.RequestId == Guid.Empty ||
+                item.ExpectedRequestVersionNo < 1 || item.ExpectedLinkVersionNo < 1 ||
+                !requests.Add(item.RequestId))
+                return false;
+
+            if (linkVersions.TryGetValue(item.LinkId, out var version) &&
+                version != item.ExpectedLinkVersionNo)
+                return false;
+
+            linkVersions[item.LinkId] = item.ExpectedLinkVersionNo;
+        }
+
+        return true;
+    }
 }
 
 public sealed record WorkspaceAdmissionSubmissionReceipt(Guid WorkspaceId, Guid RequestId,
@@ -108,5 +144,21 @@ public sealed class WorkspaceAdmissionCommands(ICurrentUser currentUser, ICurren
 
         var revoked = await store.TryRevokeAsync(actor, workspaceId, linkId, expectedLinkVersionNo, cancellationToken);
         return revoked && WorkspaceAdmissionActor.Capture(currentUser, currentTenant) == actor;
+    }
+
+    /// <summary>
+    /// Atomic manual review of a bounded selection. Success describes only
+    /// durable review decisions, never membership or access.
+    /// </summary>
+    public async Task<bool> ReviewBatchAsync(Guid workspaceId, bool approve,
+        IReadOnlyList<WorkspaceAdmissionReviewItem>? items, CancellationToken cancellationToken = default)
+    {
+        var actor = WorkspaceAdmissionActor.Capture(currentUser, currentTenant);
+        if (actor is null || workspaceId == Guid.Empty || !WorkspaceAdmissionReviewBatch.IsValid(items))
+            return false;
+
+        var capturedItems = items!.ToArray();
+        var reviewed = await store.TryReviewBatchAsync(actor, workspaceId, approve, capturedItems, cancellationToken);
+        return reviewed && WorkspaceAdmissionActor.Capture(currentUser, currentTenant) == actor;
     }
 }

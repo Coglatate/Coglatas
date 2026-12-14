@@ -21,6 +21,18 @@ internal sealed class WorkspaceAdmissionStoredCredential(Guid tenantId, Guid wor
 }
 
 /// <summary>
+/// Current applicant facts at review time, without requiring the applicant
+/// to be online. No client assertion can supply these facts.
+/// </summary>
+public sealed record WorkspaceAdmissionApplicantSnapshot(Guid TenantId, Guid WorkspaceId, Guid ApplicantUserId,
+    bool ActiveAccount, bool ActiveTenantIdentity, bool VerifiedIdentity, bool HasWorkspaceMembership)
+{
+    public bool AllowsApproval(WorkspaceAdmissionScope scope, Guid applicantUserId) =>
+        TenantId == scope.TenantId && WorkspaceId == scope.WorkspaceId && ApplicantUserId == applicantUserId &&
+        ActiveAccount && ActiveTenantIdentity && VerifiedIdentity && !HasWorkspaceMembership;
+}
+
+/// <summary>
 /// Adapter contract: read and lock current authoritative facts in this exact
 /// context and transaction, in a qualified lock order. Missing verified
 /// identity or authority must return null/denial. No production adapter exists.
@@ -29,11 +41,14 @@ public interface IWorkspaceAdmissionTransactionAuthority<in TContext> where TCon
 {
     Task<WorkspaceAdmissionAuthoritySnapshot?> ReadLockedAsync(TContext db, WorkspaceAdmissionActor actor,
         Guid workspaceId, CancellationToken cancellationToken);
+
+    Task<WorkspaceAdmissionApplicantSnapshot?> ReadApplicantLockedAsync(TContext db,
+        WorkspaceAdmissionScope scope, Guid applicantUserId, CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// Integrated isolated PostgreSQL command path for issuance, applicant
-/// submission and revocation. Not registered in runtime DI or AppDbContext. No membership
+/// submission, revocation and atomic manual review. Not registered in runtime DI or AppDbContext. No membership
 /// writes or external transport. The adapter is not a client-trust boundary.
 /// </summary>
 public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
@@ -141,6 +156,78 @@ public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
         catch (InvalidOperationException)
         {
             return false;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> TryReviewBatchAsync(WorkspaceAdmissionActor actor, Guid workspaceId, bool approve,
+        IReadOnlyList<WorkspaceAdmissionReviewItem> items, CancellationToken cancellationToken)
+    {
+        if (workspaceId == Guid.Empty || actor.TenantId == Guid.Empty ||
+            actor.UserId == Guid.Empty || actor.SessionId == Guid.Empty ||
+            !WorkspaceAdmissionReviewBatch.IsValid(items))
+            return false;
+
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var scope = new WorkspaceAdmissionScope(actor.TenantId, workspaceId);
+        var links = new Dictionary<Guid, WorkspaceAdmissionLink>();
+
+        // All link locks precede authority reads. Stable link order prevents
+        // opposite selection order from creating a link/link deadlock.
+        foreach (var linkId in items.Select(item => item.LinkId).Distinct().Order())
+        {
+            var link = await PostgreSqlWorkspaceAdmissionStore<TContext>.LockLinkAsync(
+                db, scope, linkId, cancellationToken);
+            if (link is null)
+                return false;
+
+            links.Add(linkId, link);
+        }
+
+        var facts = await authority.ReadLockedAsync(db, actor, workspaceId, cancellationToken);
+        if (!WorkspaceAdmissionAuthorityPolicy.Allows(actor, workspaceId, WorkspaceAdmissionOperation.Review, facts))
+            return false;
+
+        var requests = new List<(WorkspaceAdmissionReviewItem Item, WorkspaceAdmissionRequest Request)>(items.Count);
+        foreach (var item in items)
+        {
+            var request = await db.Set<WorkspaceAdmissionRequest>().AsTracking().SingleOrDefaultAsync(row =>
+                row.TenantId == scope.TenantId && row.WorkspaceId == scope.WorkspaceId &&
+                row.LinkId == item.LinkId && row.Id == item.RequestId, cancellationToken);
+            if (request is null || request.ApplicantUserId == actor.UserId)
+                return false;
+
+            requests.Add((item, request));
+        }
+
+        if (approve)
+        {
+            foreach (var applicantId in requests.Select(row => row.Request.ApplicantUserId).Distinct().Order())
+            {
+                var applicant = await authority.ReadApplicantLockedAsync(db, scope, applicantId, cancellationToken);
+                if (applicant is null || !applicant.AllowsApproval(scope, applicantId))
+                    return false;
+            }
+        }
+
+        // Capture time only after the required locks and reads. No changes
+        // are saved if any item fails. Context disposal drops staged state.
+        var now = clock.UtcNow;
+        foreach (var (item, request) in requests)
+        {
+            try
+            {
+                request.Review(links[item.LinkId], scope, actor.UserId, approve,
+                    item.ExpectedRequestVersionNo, item.ExpectedLinkVersionNo, now);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);
