@@ -64,6 +64,11 @@ public sealed class AqCsrfResponseContractTests
         await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{presence}/{Guid.NewGuid():D}/lifecycle");
         await AssertSurveyRejectionAsync(client, HttpMethod.Patch, $"{presence}/malformed-resource-id/lifecycle");
 
+        var targetPresence = $"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-targets";
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{targetPresence}/{Guid.NewGuid():D}/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{targetPresence}/malformed-resource-id/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"/api/v1/core/workspaces/malformed-resource-id/survey-targets/{Guid.NewGuid():D}/editor-presence");
+
         using var unrelated = await client.PostAsync("/api/v1/core/forms/unmarked-probe", content: null);
         Assert.Equal(HttpStatusCode.Forbidden, unrelated.StatusCode);
         using var unrelatedBody = JsonDocument.Parse(await unrelated.Content.ReadAsStringAsync());
