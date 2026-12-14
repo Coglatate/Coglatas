@@ -20,6 +20,7 @@ export interface AqDraftMove {
 })
 export class AqDraftQuestionCard {
   readonly field = input.required<SurveyField>();
+  readonly total = input<number>();
   readonly position = input.required<number>();
   readonly selected = input(false);
   readonly editingBlocked = input(false);

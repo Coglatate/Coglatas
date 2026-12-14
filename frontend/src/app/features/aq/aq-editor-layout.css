@@ -1,0 +1,56 @@
+.aq-editor-shell {
+  container: aq-draft / inline-size;
+}
+
+.aq-authoring-layout:not([hidden]) {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.aq-form-canvas fieldset {
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+
+@container aq-draft (width < 42rem) {
+  .aq-form-canvas fieldset {
+    padding-inline: .65rem;
+  }
+
+  .aq-authoring-layout:not(.aq-properties-open) app-aq-draft-inspector,
+  .aq-properties-open :is(app-aq-workspace-draft-outline, .aq-form-canvas) {
+    display: none;
+  }
+}
+
+@container aq-draft (min-width: 42rem) {
+  .aq-authoring-layout:has(app-aq-workspace-draft-outline) {
+    grid-template-columns: minmax(10rem, 1fr) minmax(0, 2.75fr);
+    grid-template-areas: "outline canvas" "inspector canvas";
+    grid-template-rows: max-content 1fr;
+  }
+
+  .aq-authoring-layout:has(app-aq-workspace-draft-outline) .aq-form-canvas {
+    grid-area: canvas;
+  }
+
+  app-aq-workspace-draft-outline { grid-area: outline; }
+
+  .aq-authoring-layout:has(app-aq-workspace-draft-outline) app-aq-draft-inspector {
+    grid-area: inspector;
+  }
+}
+
+@container aq-draft (min-width: 61rem) {
+  .aq-authoring-layout:has(app-aq-workspace-draft-outline) {
+    grid-template-columns: minmax(10rem, 1fr) minmax(0, 2.7fr) minmax(12rem, 1.1fr);
+    grid-template-areas: "outline canvas inspector";
+    grid-template-rows: auto;
+  }
+
+  app-aq-draft-inspector,
+  app-aq-workspace-draft-outline {
+    position: sticky;
+    inset-block-start: .75rem;
+  }
+}

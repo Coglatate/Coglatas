@@ -2259,8 +2259,10 @@ describe('AqManagement workspace navigation', () => {
     button('aq-load-question-draft').click();
     harness.detectChanges();
     expect(confirmation()?.checked).toBe(false);
-    expect(root.querySelector('app-aq-common-question-row')).toBeNull();
-    expect(root.querySelector('app-aq-question-settings')).not.toBeNull();
+    expect(root.querySelector('app-aq-draft-question-card app-aq-common-question-row')).not.toBeNull();
+    button('aq-question-properties').click();
+    harness.detectChanges();
+    expect(root.querySelector('app-aq-draft-inspector app-aq-question-settings')).not.toBeNull();
     confirmation()!.click();
     harness.detectChanges();
     enterReason('Update the rating');
@@ -2341,7 +2343,9 @@ describe('AqManagement workspace navigation', () => {
     label.value = 'Updated question';
     label.dispatchEvent(new Event('input'));
     harness.detectChanges();
-    const widget = row.querySelector('app-aq-question-settings')!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-question-properties"]')!.click();
+    harness.detectChanges();
+    const widget = root.querySelector('app-aq-draft-inspector app-aq-question-settings')!;
     widget.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
     const update = (setting: string, value: string) => {
       const input = widget.querySelector<HTMLInputElement>(`[data-setting="${setting}"]`)!;
