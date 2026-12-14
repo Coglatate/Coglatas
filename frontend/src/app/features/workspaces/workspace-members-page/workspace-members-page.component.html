@@ -12,6 +12,9 @@
       <button type="button" class="workspace-members__retry" data-testid="workspace-member-management-retry" (click)="management.recheck()">{{ i18n.translate('members.management.recheck') }}</button>
     }
   </header>
+  @if (management.access().workspaceId === workspaceId && management.access().canAddMember) {
+    <app-shared-registration-links [workspaceId]="workspaceId" />
+  }
   @if (management.saved()) {
     <p role="status" data-testid="workspace-member-management-saved">{{ i18n.translate('members.management.saved') }}</p>
   }

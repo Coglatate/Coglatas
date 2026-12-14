@@ -1,0 +1,46 @@
+<main class="shared-registration-page" data-testid="shared-registration-page">
+  <section class="registration-panel">
+    <h1>{{ i18n.translate('sharedRegistration.title') }}</h1>
+    <p>{{ i18n.translate('sharedRegistration.description') }}</p>
+    @if (state() === 'checking') {
+      <p role="status">{{ i18n.translate('sharedRegistration.checking') }}</p>
+    } @else if (state() === 'signedIn') {
+      <p role="alert">{{ i18n.translate('sharedRegistration.signedIn') }}</p>
+      <a routerLink="/workspaces">{{ i18n.translate('sharedRegistration.workspaces') }}</a>
+    } @else if (state() === 'denied') {
+      <p role="alert">{{ i18n.translate('sharedRegistration.unavailable') }}</p>
+    } @else if (state() === 'uncertain') {
+      <p role="status">{{ i18n.translate('sharedRegistration.uncertain') }}</p>
+      <a routerLink="/login">{{ i18n.translate('sharedRegistration.signIn') }}</a>
+    } @else {
+      <form (ngSubmit)="submit()" data-testid="shared-registration-form">
+        <label>
+          {{ i18n.translate('sharedRegistration.name') }}
+          <input name="displayName" autocomplete="name" required maxlength="120"
+            [ngModel]="displayName()" (ngModelChange)="displayName.set($event)" [disabled]="state() === 'submitting'" />
+        </label>
+        <label>
+          {{ i18n.translate('sharedRegistration.email') }}
+          <input name="email" type="email" autocomplete="email" required maxlength="320"
+            [ngModel]="email()" (ngModelChange)="email.set($event)" [disabled]="state() === 'submitting'" />
+        </label>
+        <label>
+          {{ i18n.translate('sharedRegistration.password') }}
+          <input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="1024"
+            [ngModel]="password()" (ngModelChange)="password.set($event)" [disabled]="state() === 'submitting'" />
+        </label>
+        <label>
+          {{ i18n.translate('sharedRegistration.confirmPassword') }}
+          <input name="passwordAgain" type="password" autocomplete="new-password" required minlength="8" maxlength="1024"
+            [ngModel]="passwordAgain()" (ngModelChange)="passwordAgain.set($event)" [disabled]="state() === 'submitting'" />
+        </label>
+        @if (feedback() && state() === 'ready') {
+          <p role="alert">{{ i18n.translate('sharedRegistration.rejected') }}</p>
+        }
+        <button type="submit" [disabled]="!canSubmit()" data-testid="shared-registration-submit">
+          {{ i18n.translate(state() === 'submitting' ? 'sharedRegistration.submitting' : 'sharedRegistration.submit') }}
+        </button>
+      </form>
+    }
+  </section>
+</main>
