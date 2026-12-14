@@ -55,7 +55,10 @@ describe('AqManagement workspace navigation', () => {
       case 'survey-campaigns/campaign/qr-share':
         return share();
       case 'forms':
-        return of({ items: [{ id: 'form', title: 'Form', versionNo: 1 }] });
+        return of({
+          items: [{ id: 'form', title: 'Form', versionNo: 1 }],
+          createOwners: [{ scopeType: 'project', scopeId: 'project' }],
+        });
       case 'forms/form/versions':
         return of({ items: [{ id: 'version', versionNo: 1, state: 'published' }] });
       case 'forms/form/versions/version':
@@ -121,6 +124,37 @@ describe('AqManagement workspace navigation', () => {
     durableEvents$.next({ ...hint, aggregateId: 'workspace' });
     harness.detectChanges();
     expect(read).toHaveBeenCalledWith('forms', { eventId: 'event' });
+  });
+
+  it('creates an Event Survey with the selected authorized Group owner', async () => {
+    read.mockImplementation(path => path === 'forms' ? of({
+      items: [],
+      createOwners: [{ scopeType: 'project', scopeId: 'project' }, { scopeType: 'group', scopeId: 'group' }],
+    }) : readDefault(path));
+    command.mockReturnValue(of({ id: 'group-survey', versionNo: 1 }));
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const root = harness.routeNativeElement!;
+    const owners = root.querySelector<HTMLSelectElement>('[data-testid="aq-form-create-owner"]')!;
+    expect(Array.from(owners.options, option => option.value)).toEqual(['project', 'group']);
+    owners.value = 'group';
+    owners.dispatchEvent(new Event('change'));
+    const form = owners.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = 'Group research';
+    title.dispatchEvent(new Event('input'));
+    form.requestSubmit();
+    expect(command).toHaveBeenCalledWith('POST', 'forms', {
+      owner: { scopeType: 'group', scopeId: 'group' }, purpose: 'survey', title: 'Group research',
+    });
+  });
+
+  it('does not offer Event Survey creation when the catalogue grants no owning scope', async () => {
+    read.mockImplementation(path => path === 'forms' ? of({ items: [], createOwners: [] }) : readDefault(path));
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project' }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    expect(harness.routeNativeElement!.querySelector('[data-testid="aq-standard-template"]')).toBeNull();
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('discovers a Project Survey archive and confirms restoration with its catalogue revision', async () => {
@@ -669,6 +703,62 @@ describe('AqManagement workspace navigation', () => {
     });
     expect(root.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value).toBe('instantiated');
     expect(read.mock.calls.some(([path]) => path === 'forms/instantiated/question-draft')).toBe(true);
+  });
+
+  it('creates an Event draft from a previewed library version and reuses the intent after a failed request', async () => {
+    eventScope.mockReturnValue(of({ projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
+    read.mockImplementation(path => {
+      switch (path) {
+        case 'survey-templates': return of({ items: [
+          { id: 'personal', title: 'My survey', scope: 'personal' },
+          { id: 'workspace', title: 'Team survey', scope: 'workspace' },
+          { id: 'tenant', title: 'Organization survey', scope: 'tenant' },
+        ] });
+        case 'survey-templates/tenant/versions': return of({ items: [
+          { id: 'version2', title: 'Organization survey', versionNo: 2 },
+        ] });
+        case 'survey-templates/tenant/versions/version2':
+          return of({ id: 'version2', title: 'Organization survey', versionNo: 2, fields });
+        default: return readDefault(path);
+      }
+    });
+    command.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of({ id: 'instantiated', state: 'draft', versionNo: 1 }));
+    const harness = await RouterTestingHarness.create('/manage/event');
+    select(harness, 'aq-standard-template', 'library');
+    const picker = harness.routeNativeElement!.querySelector('app-aq-event-template-picker')!;
+    const form = picker.closest('form')!;
+    const title = form.querySelector('input')!;
+    title.value = 'Organization feedback';
+    title.dispatchEvent(new Event('input'));
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    expect(read).toHaveBeenCalledWith('survey-templates', { scopeType: 'all', scopeId: 'workspace' });
+    expect([...picker.querySelectorAll('select option')].slice(1).map(option => option.textContent)).toEqual([
+      'My survey · 個人', 'Team survey · ワークスペース', 'Organization survey · テナント',
+    ]);
+    const pick = (index: number, value: string) => {
+      const field = picker.querySelectorAll('select')[index];
+      field.value = value;
+      field.dispatchEvent(new Event('change'));
+      harness.detectChanges();
+    };
+    pick(0, 'tenant');
+    expect(submit.disabled).toBe(true);
+    pick(1, 'version2');
+    expect(picker.querySelector('details li')?.textContent).toBe('First');
+    expect(submit.disabled).toBe(false);
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'project', scopeId: 'project' }, purpose: 'survey', title: 'Organization feedback',
+      template: { templateId: 'tenant', templateVersionId: 'version2', intentId: expect.any(String) },
+    });
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    harness.detectChanges();
+    expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+    expect(harness.routeNativeElement!.querySelector<HTMLSelectElement>('[data-testid="aq-common-form"]')?.value)
+      .toBe('instantiated');
   });
 
   it('duplicates only the loaded published common version into a named draft in the current project', async () => {
@@ -2169,8 +2259,10 @@ describe('AqManagement workspace navigation', () => {
     button('aq-load-question-draft').click();
     harness.detectChanges();
     expect(confirmation()?.checked).toBe(false);
-    expect(root.querySelector('app-aq-common-question-row')).toBeNull();
-    expect(root.querySelector('app-aq-question-settings')).not.toBeNull();
+    expect(root.querySelector('app-aq-draft-question-card app-aq-common-question-row')).not.toBeNull();
+    button('aq-question-properties').click();
+    harness.detectChanges();
+    expect(root.querySelector('app-aq-draft-inspector app-aq-question-settings')).not.toBeNull();
     confirmation()!.click();
     harness.detectChanges();
     enterReason('Update the rating');
@@ -2251,7 +2343,9 @@ describe('AqManagement workspace navigation', () => {
     label.value = 'Updated question';
     label.dispatchEvent(new Event('input'));
     harness.detectChanges();
-    const widget = row.querySelector('app-aq-question-settings')!;
+    root.querySelector<HTMLButtonElement>('[data-testid="aq-question-properties"]')!.click();
+    harness.detectChanges();
+    const widget = root.querySelector('app-aq-draft-inspector app-aq-question-settings')!;
     widget.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
     const update = (setting: string, value: string) => {
       const input = widget.querySelector<HTMLInputElement>(`[data-setting="${setting}"]`)!;

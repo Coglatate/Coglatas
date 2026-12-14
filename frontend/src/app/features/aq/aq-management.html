@@ -452,24 +452,45 @@
     @if (workspace !== 'publication') {
     <section class="aq-management-section" aria-labelledby="aq-management-questions">
       <h2 id="aq-management-questions" #questionsHeading tabindex="-1">{{ copy.questions }}</h2>
-      @if (projectId()) {
+      @if (formCreateOwners().length) {
         <form (submit)="createForm($event)">
+          @if (formCreateOwners().length > 1) {
+            <label>{{ formOwnerCopy().label }}
+              <select [value]="formCreateScope()" [disabled]="busy()" data-testid="aq-form-create-owner"
+                (change)="formCreateScope.set($any($event.target).value)">
+                @for (owner of formCreateOwners(); track owner.scopeType) {
+                  <option [value]="owner.scopeType">{{ formOwnerCopy()[owner.scopeType] }}</option>
+                }
+              </select>
+            </label>
+          }
           <label>{{ controls.newFormName }} <input type="text" required [value]="formTitle()" (input)="formTitle.set($any($event.target).value)"></label>
           <label>{{ formDescriptionLabel }}
             <textarea [maxLength]="formDescriptionLimit" [value]="formDescription()" (input)="formDescription.set($any($event.target).value)"></textarea>
           </label>
           <label>{{ copy.formTemplate }}
             <select data-testid="aq-standard-template" [disabled]="busy()"
-              (change)="standardTemplateVersion.set($any($event.target).value)">
+              (change)="selectFormTemplate($any($event.target).value)">
               <option value="" [selected]="!standardTemplateVersion()">{{ copy.blankForm }}</option>
               <optgroup [label]="copy.standardTemplates">
                 <option [value]="presentationFeedbackTemplate" [selected]="standardTemplateVersion() === presentationFeedbackTemplate">
                   {{ copy.presentationFeedbackTemplate }}
                 </option>
               </optgroup>
+              @if (catalogueWorkspace()) {
+                <option value="library" [selected]="standardTemplateVersion() === 'library'">{{ eventTemplateLibraryLabel() }}</option>
+              }
             </select>
           </label>
-          <button type="submit" [disabled]="busy()">{{ controls.addCommonForm }}</button>
+          @if (standardTemplateVersion() === 'library') {
+            @if (catalogueWorkspace(); as workspaceId) {
+              <app-aq-event-template-picker [workspaceId]="workspaceId" [disabled]="busy()"
+                (selection)="eventLibraryTemplate.set($event)" />
+            }
+          }
+          <button type="submit" [disabled]="busy() || (standardTemplateVersion() === 'library' && !eventLibraryTemplate())">
+            {{ controls.addCommonForm }}
+          </button>
         </form>
       }
       <label>{{ controls.commonForm }}
@@ -638,109 +659,73 @@
           <button type="button" data-testid="aq-redo-question-edit" [disabled]="busy() || !questionRedo().length"
             (click)="redoQuestionEdit()">{{ copy.redoQuestionEdit }}</button>
         </div>
-        <ul class="aq-list" cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="busy()"
-          data-testid="aq-question-drop-list" (cdkDropListDropped)="dropField($event)">
-          @for (field of fields(); track field.fieldKey; let i = $index) {
-            <li cdkDrag [cdkDragData]="field.fieldKey">
-              <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
-                <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
-              </span>
-              <ng-template #questionDetails>
-                <label>{{ controls.question }} {{ i + 1 }}{{ controls.japanese }}<input type="text" lang="ja" maxlength="1000" [readOnly]="busy()"
-                  [value]="field.constraints?.labelTranslations?.ja ?? ''" (input)="translateField(field.fieldKey, 'ja', $any($event.target).value)"></label>
-                <label>{{ controls.question }} {{ i + 1 }}{{ controls.english }}<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
-                  [value]="field.constraints?.labelTranslations?.en ?? ''" (input)="translateField(field.fieldKey, 'en', $any($event.target).value)"></label>
-                <p class="aq-meta">{{ copy.fieldTypes[field.type] }} · {{ field.required ? copy.required : copy.optional }}</p>
-              </ng-template>
-              @if (editingKind() === 'common') {
-                <app-aq-common-question-row [settingsLanguage]="workspaceLocale" [label]="controls.question + ' ' + (i + 1)" [field]="field" [busy]="busy()"
-                  (labelChanged)="renameField(field.fieldKey, $event)" (settingChanged)="setQuestionSetting(field.fieldKey, $event)">
-                  <ng-container [ngTemplateOutlet]="questionDetails" />
-                </app-aq-common-question-row>
-              } @else {
-                <label>{{ controls.question }} {{ i + 1 }}
-                  <input type="text" [value]="field.label" [readOnly]="busy()"
-                    (input)="renameField(field.fieldKey, $any($event.target).value)">
-                </label>
-                <ng-container [ngTemplateOutlet]="questionDetails" />
-                <app-aq-question-settings [language]="workspaceLocale" [field]="field" [busy]="busy()"
-                  (changed)="setQuestionSetting(field.fieldKey, $event)" />
-              }
-              @if (isChoiceField(field)) {
-                <label>
-                  <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
-                    [disabled]="busy()" (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
-                  {{ copy.shuffleChoices }}
-                </label>
-                <ul cdkDropList [cdkDropListData]="field.options ?? []" [cdkDropListDisabled]="busy()"
-                  data-testid="aq-option-drop-list" (cdkDropListDropped)="dropOption(field.fieldKey, $event)">
-                  @for (option of field.options; track option.optionKey; let optionIndex = $index) {
-                    <li cdkDrag [cdkDragData]="option.optionKey">
-                      <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
-                        <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
-                      </span>
-                      <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}
-                        <input type="text" required data-testid="aq-option-label" [value]="option.label"
-                          [disabled]="busy()" (input)="renameOption(field.fieldKey, option.optionKey, $any($event.target).value)">
-                      </label>
-                      <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}{{ controls.japanese }}<input type="text" lang="ja" maxlength="1000" [readOnly]="busy()"
-                        [value]="option.labelTranslations?.ja ?? ''" (input)="translateOption(field.fieldKey, option.optionKey, 'ja', $any($event.target).value)"></label>
-                      <label>{{ copy.optionLabel }} {{ optionIndex + 1 }}{{ controls.english }}<input type="text" lang="en" maxlength="1000" [readOnly]="busy()"
-                        [value]="option.labelTranslations?.en ?? ''" (input)="translateOption(field.fieldKey, option.optionKey, 'en', $any($event.target).value)"></label>
-                      <div class="aq-question-order">
-                        <button #optionUp type="button" data-testid="aq-option-move-up"
-                          [attr.aria-label]="copy.moveUp + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
-                          [disabled]="busy() || optionIndex === 0"
-                          (click)="moveOption(field.fieldKey, option.optionKey, -1, optionUp, optionDown)">{{ copy.moveUp }}</button>
-                        <button #optionDown type="button" data-testid="aq-option-move-down"
-                          [attr.aria-label]="copy.moveDown + ' ' + copy.optionLabel + ' ' + (optionIndex + 1)"
-                          [disabled]="busy() || optionIndex === (field.options?.length ?? 0) - 1"
-                          (click)="moveOption(field.fieldKey, option.optionKey, 1, optionDown, optionUp)">{{ copy.moveDown }}</button>
-                        <button type="button" data-testid="aq-option-remove"
-                          [attr.aria-label]="copy.removeOption + ' ' + (optionIndex + 1)"
-                          [disabled]="busy() || !canRemoveOption(field)"
-                          (click)="removeOption(field.fieldKey, option.optionKey)">{{ copy.removeOption }}</button>
-                      </div>
+        <div class="aq-editor-shell" data-testid="aq-event-editor">
+          <div class="aq-authoring-layout" [class.aq-properties-open]="eventPropertiesOpen()"
+            (keydown.escape)="dismissEventProperties($event)">
+            <app-aq-workspace-draft-outline [fields]="fields()" [sections]="eventSections()"
+              [activeQuestion]="eventActiveQuestion()?.field?.fieldKey"
+              [activeSection]="eventActiveSection()?.sectionKey"
+              (questionSelected)="focusEventQuestion($event)" (sectionSelected)="openEventSection($event)" />
+            <div class="aq-form-canvas">
+              <fieldset class="aq-event-question-fieldset" [disabled]="busy()">
+                <ul class="aq-list" cdkDropList [cdkDropListData]="fields()" [cdkDropListDisabled]="busy()"
+                  data-testid="aq-question-drop-list" (cdkDropListDropped)="dropField($event)">
+                  @for (field of fields(); track field.fieldKey; let i = $index) {
+                    <li cdkDrag [cdkDragData]="field.fieldKey">
+                      <app-aq-draft-question-card [field]="field" [position]="i + 1" [total]="fields().length"
+                        [selected]="eventActiveQuestion()?.field?.fieldKey === field.fieldKey" [editingBlocked]="busy()"
+                        [canMoveUp]="i > 0" [canMoveDown]="i < fields().length - 1" [removableOption]="canRemoveOption(field)"
+                        (selectedByFocus)="selectEventQuestion(field.fieldKey)" (propertiesOpened)="openEventProperties(field.fieldKey)"
+                        (questionMoved)="moveField(field.fieldKey, $event.offset, $event.trigger, $event.opposite)"
+                        (inserted)="insertEventQuestionAfter(field.fieldKey, eventQuestionLabel)"
+                        (duplicated)="duplicateField(field.fieldKey)" (removed)="removeField(field.fieldKey)"
+                        (renamed)="renameField(field.fieldKey, $event)" (translated)="translateField(field.fieldKey, $event.language, $event.label)"
+                        (optionAdded)="addOption(field.fieldKey)" (optionDropped)="dropOption(field.fieldKey, $event)"
+                        (optionRenamed)="renameOption(field.fieldKey, $event.key, $event.label)"
+                        (optionMoved)="moveOption(field.fieldKey, $event.key, $event.offset, $event.trigger, $event.opposite)"
+                        (optionRemoved)="removeOption(field.fieldKey, $event)"
+                        (optionTranslated)="translateOption(field.fieldKey, $event.key, $event.language, $event.label)">
+                        <label aq-question-options>
+                          <input type="checkbox" data-testid="aq-choice-order" [checked]="!!field.constraints?.choiceOrderVersion"
+                            (change)="setChoiceOrder(field.fieldKey, $any($event.target).checked)">
+                          {{ copy.shuffleChoices }}
+                        </label>
+                      </app-aq-draft-question-card>
                     </li>
-                  }
+                  } @empty { <li>{{ controls.noQuestions }}</li> }
                 </ul>
-                <button type="button" data-testid="aq-option-add" [disabled]="busy()"
-                  (click)="addOption(field.fieldKey)">{{ copy.addOption }}</button>
-              }
-              <div class="aq-question-order">
-                <button #questionUp type="button" data-testid="aq-question-move-up"
-                  [attr.aria-label]="copy.moveUp + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
-                  [disabled]="busy() || i === 0" (click)="moveField(field.fieldKey, -1, questionUp, questionDown)">{{ copy.moveUp }}</button>
-                <button #questionDown type="button" data-testid="aq-question-move-down"
-                  [attr.aria-label]="copy.moveDown + ': ' + field.label + ' (' + (i + 1) + '/' + fields().length + ')'"
-                  [disabled]="busy() || i === fields().length - 1" (click)="moveField(field.fieldKey, 1, questionDown, questionUp)">{{ copy.moveDown }}</button>
-                <button type="button" data-testid="aq-question-duplicate" [disabled]="busy()"
-                  [attr.aria-label]="copy.duplicateQuestion + ' ' + field.label"
-                  (click)="duplicateField(field.fieldKey)">{{ copy.duplicateQuestion }}</button>
-                <button type="button" [disabled]="busy()" (click)="removeField(field.fieldKey)">{{ controls.removeQuestion }}</button>
-              </div>
-            </li>
-          } @empty { <li>{{ controls.noQuestions }}</li> }
-        </ul>
-        <form [attr.lang]="i18n.localeTag()" (submit)="addField($event)">
-          <label>{{ questionCreationCopy().label }} <input type="text" required [value]="questionLabel()"
-            (input)="questionLabel.set($any($event.target).value)"></label>
-          <label>{{ questionCreationCopy().type }}
-            <select [value]="questionKind()" (change)="questionKind.set($any($event.target).value)">
-              @for (kind of questionKinds; track kind) {
-                <option [value]="kind" [selected]="questionKind() === kind">{{ questionCreationCopy().types[kind] }}</option>
-              }
-            </select>
-          </label>
-          @if (questionKind() === 'singleChoice' || questionKind() === 'multipleChoice') {
-            <label>{{ questionCreationCopy().options }}
-              <textarea required [value]="options()" (input)="options.set($any($event.target).value)"></textarea>
-            </label>
-          }
-          <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)">
-            {{ questionCreationCopy().required }}</label>
-          <button type="submit" [disabled]="busy()">{{ questionCreationCopy().add }}</button>
-        </form>
+              </fieldset>
+              <form [attr.lang]="i18n.localeTag()" (submit)="addField($event)">
+                <label>{{ questionCreationCopy().label }} <input #eventQuestionLabel type="text" required [value]="questionLabel()"
+                  (input)="questionLabel.set($any($event.target).value)"></label>
+                <label>{{ questionCreationCopy().type }}
+                  <select [value]="questionKind()" (change)="questionKind.set($any($event.target).value)">
+                    @for (kind of questionKinds; track kind) {
+                      <option [value]="kind" [selected]="questionKind() === kind">{{ questionCreationCopy().types[kind] }}</option>
+                    }
+                  </select>
+                </label>
+                @if (questionKind() === 'singleChoice' || questionKind() === 'multipleChoice') {
+                  <label>{{ questionCreationCopy().options }}
+                    <textarea required [value]="options()" (input)="options.set($any($event.target).value)"></textarea>
+                  </label>
+                }
+                <label><input type="checkbox" [checked]="questionRequired()" (change)="questionRequired.set($any($event.target).checked)">
+                  {{ questionCreationCopy().required }}</label>
+                @if (eventInsertionPosition(); as position) {
+                  <p class="aq-meta">{{ eventInsertCopy().after(position) }}</p>
+                  <button type="button" (click)="eventInsertionAfter.set(undefined)">{{ eventInsertCopy().end }}</button>
+                }
+                <button type="submit" [disabled]="busy()">{{ questionCreationCopy().add }}</button>
+              </form>
+            </div>
+            <app-aq-draft-inspector [question]="eventActiveQuestion()" [section]="eventActiveSection()"
+              [sections]="eventSections()" [sectionQuestionCount]="eventSectionQuestionCount()" [editingBlocked]="busy()"
+              (settingsChanged)="setQuestionSetting($event.key, $event.change)"
+              (sectionAssigned)="assignEventQuestionSection($event.field, $event.sectionKey)"
+              (questionFocused)="returnFromEventProperties($event)" (sectionFocused)="returnFromEventProperties()" />
+          </div>
+        </div>
         @if (editingKind() === 'common' && formId()) {
           <app-aq-design-preview [formId]="formId()" [title]="selectedFormTitle()"
             [persistedDescription]="selectedFormDescription()" [fields]="fields()" />

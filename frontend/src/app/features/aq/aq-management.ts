@@ -1,15 +1,15 @@
-import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, untracked, viewChild, viewChildren } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { LucideGripVertical } from '@lucide/angular';
-import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap, tap } from 'rxjs';
 import { AqEventLifecycleControls } from './aq-event-lifecycle';
 import { AqProjectFormLifecycle } from './aq-project-form-lifecycle';
 import { AqEventOverview } from './aq-event-overview';
+import { AqEventTemplatePicker, type AqEventTemplateChoice } from './aq-event-template-picker';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
-import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
+import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, SurveySection, aqSegment, surveyFormCreateBody } from './aq-api';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService, type AppLocale } from '../../core/i18n/i18n.service';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -24,7 +24,9 @@ import { aqPresentationSchedule } from './aq-presentation-schedule';
 import { AQ_EVENT_CONTROLS, AQ_EVENT_MANAGEMENT_ENGLISH_COPY } from './aq-event-management-copy';
 import { AQ_WORKSPACE_COPY } from './aq-workspace-copy';
 import { AqBranchReviewHistory } from './aq-branch-review-history';
-import { AqCommonQuestionRow } from './aq-common-question-row';
+import { AqDraftInspector } from './aq-draft-inspector';
+import { AqDraftQuestionCard } from './aq-draft-question-card';
+import { AqWorkspaceDraftOutline } from './aq-workspace-draft-outline';
 import { duplicateSurveyQuestion } from './aq-question-duplication';
 import { updateLabelTranslation, updateQuestionLabelTranslation } from './aq-label-translations';
 import { AqDesignImagePicker } from './aq-design-image-picker';
@@ -48,7 +50,7 @@ import { AqReceptionNoticeToggle } from './aq-reception-notice-toggle';
 import { AqTargetReportCount } from './aq-target-report-count';
 import { formatReceptionTime, receptionInstant } from './aq-reception-time';
 import { RECEPTION_DATE_COPY } from './aq-reception-copy';
-import { AqQuestionSettingChange, AqQuestionSettings, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
+import { AqQuestionSettingChange, applyQuestionSetting, validQuestionSettings } from './aq-question-settings';
 import { reordered, restoreReorderFocus } from './aq-reorder';
 
 type PresentationFeedback = 'presentationCreated' | 'presentationSaved' | 'presentationDuplicated'
@@ -254,6 +256,8 @@ interface CommonRolloutReview {
     currentCommonVersionId: string; currentCommonVersionNo: number }[];
 }
 interface FormSummary { id: string; title: string; versionNo: number; description?: string; lifecycleRevision?: string }
+interface EventFormOwner { scopeType: 'project' | 'group'; scopeId: string }
+interface EventFormCatalogue extends Page<FormSummary> { createOwners?: EventFormOwner[] }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 
@@ -389,8 +393,8 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqProjectFormLifecycle, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
-  styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css'],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqEventTemplatePicker, AqProjectFormLifecycle, AqBranchReviewHistory, AqDraftInspector, AqDraftQuestionCard, AqWorkspaceDraftOutline, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDropList, NgTemplateOutlet, RouterLink],
+  styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css', './aq-editor-layout.css', './aq-event-editor.css'],
   templateUrl: './aq-management.html',
 })
 export class AqManagement {
@@ -538,7 +542,7 @@ export class AqManagement {
   protected readonly archivedLifecycle = signal(false);
   protected readonly lifecycleWorkspace = signal('');
   protected readonly surveyCatalogueRevision = signal(0);
-  private readonly catalogueWorkspace = computed(() =>
+  protected readonly catalogueWorkspace = computed(() =>
     this.eventScope()?.relatedScope?.workspaceId ?? this.lifecycleWorkspace());
   protected readonly reviewingEventPublication = signal(false);
   protected readonly eventPublicationUncertain = signal(false);
@@ -548,6 +552,11 @@ export class AqManagement {
     return !!this.data() && !!scope?.projectId && scope.id === this.id &&
       (scope.status === 0 || scope.status === 'Draft' || scope.status === 'draft');
   });
+  protected readonly formCreateScope = signal<'project' | 'group'>('project');
+  protected readonly formCreateOwners = signal<EventFormOwner[]>([]);
+  protected readonly formOwnerCopy = computed(() => this.i18n.locale() === 'ja'
+    ? { label: '所有範囲', project: 'プロジェクト', group: 'グループ' }
+    : { label: 'Owning scope', project: 'Project', group: 'Group' });
   protected readonly formTitle = signal('');
   protected readonly formDescription = signal('');
   protected readonly formDescriptionLimit = maximumAqDescriptionLength;
@@ -556,6 +565,10 @@ export class AqManagement {
   }
   protected readonly presentationFeedbackTemplate = AQ_PRESENTATION_FEEDBACK_TEMPLATE;
   protected readonly standardTemplateVersion = signal('');
+  protected readonly eventLibraryTemplate = signal<AqEventTemplateChoice | null>(null);
+  protected readonly eventTemplateLibraryLabel = computed(() => this.i18n.locale() === 'ja'
+    ? 'テンプレートライブラリ' : 'Template library');
+  private eventTemplateIntent?: { fingerprint: string; intentId: string };
   protected readonly copyFormTitle = signal<string | null>(null);
   protected readonly loadedCommonVersionId = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
@@ -672,6 +685,54 @@ export class AqManagement {
   protected readonly questionVersions = computed(() =>
     this.editingKind() === 'common' ? this.versions : this.targetVersions);
   protected readonly fields = signal<SurveyField[]>([]);
+  private readonly eventEditorScope = computed(() => this.editingKind() === 'target'
+    ? 'target/' + this.targetId() : 'common/' + this.formId());
+  private readonly eventQuestionCards = viewChildren(AqDraftQuestionCard);
+  private readonly eventInspector = viewChild(AqDraftInspector);
+  private readonly eventQuestionKey = linkedSignal<string, string | undefined>({
+    source: () => this.eventEditorScope(),
+    computation: () => undefined,
+  });
+  private readonly eventSectionKey = linkedSignal<string, string | undefined>({
+    source: () => this.eventEditorScope(),
+    computation: () => undefined,
+  });
+  protected readonly eventPropertiesOpen = linkedSignal({
+    source: () => this.eventEditorScope(),
+    computation: () => false,
+  });
+  protected readonly eventInsertionAfter = linkedSignal<string, string | undefined>({
+    source: () => this.eventEditorScope(),
+    computation: () => undefined,
+  });
+  protected readonly eventInsertionPosition = computed(() => {
+    const key = this.eventInsertionAfter();
+    return key ? this.fields().findIndex(field => field.fieldKey === key) + 1 : 0;
+  });
+  protected readonly eventSections = computed(() => {
+    const sections = new Map<string, SurveySection>();
+    for (const field of this.fields()) {
+      const section = field.constraints?.section;
+      if (section) sections.set(section.sectionKey, section);
+    }
+    return Array.from(sections.values());
+  });
+  protected readonly eventActiveSection = computed(() =>
+    this.eventSections().find(section => section.sectionKey === this.eventSectionKey()));
+  protected readonly eventActiveQuestion = computed(() => {
+    if (this.eventActiveSection()) return undefined;
+    const selected = this.fields().findIndex(field => field.fieldKey === this.eventQuestionKey());
+    const index = Math.max(0, selected);
+    const field = this.fields()[index];
+    return field && { field, position: index + 1 };
+  });
+  protected readonly eventSectionQuestionCount = computed(() => {
+    const current = this.eventActiveSection();
+    return current ? this.fields().filter(field => field.constraints?.section?.sectionKey === current.sectionKey).length : 0;
+  });
+  protected readonly eventInsertCopy = computed(() => this.i18n.locale() === 'ja'
+    ? { after: (position: number) => `設問 ${position} の後に追加します。`, end: '末尾に追加' }
+    : { after: (position: number) => `New question will follow question ${position}.`, end: 'Add at the end' });
   protected readonly questionComparisonSource = signal<QuestionComparisonSource | null>(null);
   protected readonly questionDifferences = computed(() => {
     const source = this.questionComparisonSource();
@@ -842,6 +903,7 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.eventTemplateIntent = undefined;
       this.lifecycleWorkspace.set('');
       this.focusEvaluationOnLoad = route.snapshot.fragment === 'aq-management-questions';
       this.receptionStart.set('');
@@ -852,7 +914,7 @@ export class AqManagement {
       this.presentationSearchText.set('');
       this.presentationSearch.set('');
       this.projectId.set('');
-      this.standardTemplateVersion.set('');
+      this.selectFormTemplate('');
       this.selectForm('');
       this.preview.set(null);
       this.programCode.set('');
@@ -944,12 +1006,15 @@ export class AqManagement {
       },
     });
     if (this.workspace === 'publication') return;
-    this.api.read<Page<FormSummary>>('forms', { eventId: this.id }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.readFormCatalogue().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (generation === this.generation) this.forms.replace(page);
       },
       error: () => {
-        if (generation === this.generation) this.forms.reset();
+        if (generation === this.generation) {
+          this.forms.reset();
+          this.formCreateOwners.set([]);
+        }
       },
     });
     if (this.workspace === 'evaluation') return;
@@ -978,8 +1043,23 @@ export class AqManagement {
     if (!this.id || !this.catalogueWorkspace()) return;
     this.surveyCatalogueRevision.update(revision => revision + 1);
     if (this.workspace === 'publication' || this.archivedLifecycle()) return;
-    this.forms.loadFirst(this.api.read<Page<FormSummary>>('forms', { eventId: this.id }), this.destroyRef, () => {});
+    this.formCreateOwners.set([]);
+    this.forms.loadFirst(this.readFormCatalogue(), this.destroyRef, () => {});
     void this.refreshOpenedQuestionDraft();
+  }
+
+  private readFormCatalogue(): Observable<Page<FormSummary>> {
+    const generation = this.generation;
+    const eventId = this.id;
+    const catalogue = this.api.read<EventFormCatalogue>('forms', { eventId });
+    return catalogue.pipe(tap<EventFormCatalogue>(page => {
+      if (generation !== this.generation || eventId !== this.id) return;
+      const owners = page.createOwners ?? [];
+      this.formCreateOwners.set(owners);
+      if (!owners.some(owner => owner.scopeType === this.formCreateScope())) {
+        this.formCreateScope.set(owners[0]?.scopeType ?? 'project');
+      }
+    }));
   }
 
   protected loadMoreForms(): void {
@@ -1034,6 +1114,7 @@ export class AqManagement {
     this.campaigns.reset();
     this.approvals.reset();
     this.forms.reset();
+    this.formCreateOwners.set([]);
     this.targets.reset();
     ++this.targetGeneration;
   }
@@ -1052,9 +1133,12 @@ export class AqManagement {
     this.eventPublicationUncertain.set(false);
     this.busy.set(false);
     this.projectId.set('');
+    this.formCreateOwners.set([]);
+    this.formCreateScope.set('project');
     this.formTitle.set('');
     this.formDescription.set('');
-    this.standardTemplateVersion.set('');
+    this.selectFormTemplate('');
+    this.eventTemplateIntent = undefined;
     this.preview.set(null);
     this.programCode.set('');
     this.clearPresentationSearch();
@@ -1734,18 +1818,34 @@ export class AqManagement {
     }, this.previewKey), '名簿を取り込みました。', () => this.preview.set(null));
   }
 
+  protected selectFormTemplate(value: string): void {
+    this.eventLibraryTemplate.set(null);
+    this.standardTemplateVersion.set(value);
+  }
+
   protected createForm(event: Event): void {
     event.preventDefault();
     const title = this.formTitle().trim();
-    const scopeId = this.projectId();
+    const owner = this.formCreateOwners().find(item => item.scopeType === this.formCreateScope()) ?? this.formCreateOwners()[0];
     const template = this.standardTemplateVersion();
     const description = this.formDescription().trim();
-    if (!title || !scopeId || description.length > this.formDescriptionLimit) return;
-    const request = surveyFormCreateBody('project', scopeId, title, template, description);
+    if (!title || !owner || description.length > this.formDescriptionLimit) return;
+    const library = template === 'library' ? this.eventLibraryTemplate() : null;
+    if (template === 'library' && (!library || !this.catalogueWorkspace())) return;
+    const base = surveyFormCreateBody(owner.scopeType, owner.scopeId, title, library ? undefined : template, description);
+    let request: typeof base & { template?: AqEventTemplateChoice & { intentId: string } } = base;
+    if (library) {
+      const fingerprint = JSON.stringify([this.id, base, library]);
+      if (this.eventTemplateIntent?.fingerprint !== fingerprint) {
+        this.eventTemplateIntent = { fingerprint, intentId: createCryptographicUuid() };
+      }
+      request = { ...base, template: { ...library, intentId: this.eventTemplateIntent.intentId } };
+    }
     this.act(this.api.command<{ id: string; versionNo: number }>('POST', 'forms', request), this.controls.commonFormAdded, created => {
       this.formTitle.set('');
       this.formDescription.set('');
-      this.standardTemplateVersion.set('');
+      this.selectFormTemplate('');
+      this.eventTemplateIntent = undefined;
       if (template) {
         this.forms.replace({
           items: [...this.forms.items().filter(form => form.id !== created.id), { id: created.id, title, versionNo: created.versionNo, description: request.description }],
@@ -1832,6 +1932,62 @@ export class AqManagement {
     }, false);
   }
 
+  protected selectEventQuestion(key: string): void {
+    this.eventQuestionKey.set(key);
+    this.eventSectionKey.set(undefined);
+  }
+
+  protected focusEventQuestion(key: string): void {
+    this.selectEventQuestion(key);
+    this.eventQuestionCards().find(card => card.field().fieldKey === key)?.focus();
+  }
+
+  protected openEventProperties(key: string): void {
+    this.selectEventQuestion(key);
+    this.showEventProperties();
+  }
+
+  protected openEventSection(key: string): void {
+    this.eventSectionKey.set(key);
+    this.showEventProperties();
+  }
+
+  private showEventProperties(): void {
+    this.eventPropertiesOpen.set(true);
+    afterNextRender(() => this.eventInspector()?.focus(), { injector: this.injector });
+  }
+
+  protected returnFromEventProperties(key?: string): void {
+    this.eventPropertiesOpen.set(false);
+    const fieldKey = key ?? this.fields().find(field =>
+      field.constraints?.section?.sectionKey === this.eventSectionKey())?.fieldKey;
+    if (fieldKey) {
+      afterNextRender(() => this.focusEventQuestion(fieldKey), { injector: this.injector });
+    }
+  }
+
+  protected dismissEventProperties(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || !this.eventPropertiesOpen()) return;
+    event.preventDefault();
+    this.returnFromEventProperties(this.eventActiveQuestion()?.field.fieldKey);
+  }
+
+  protected assignEventQuestionSection(field: SurveyField, key: string): void {
+    const section = this.eventSections().find(item => item.sectionKey === key);
+    if (field.constraints?.section === section) return;
+    this.updateQuestions(fields => fields.map(item => {
+      if (item.fieldKey !== field.fieldKey) return item;
+      const constraints = { ...item.constraints, section };
+      if (!section) delete constraints.section;
+      return { ...item, constraints: Object.keys(constraints).length ? constraints : undefined };
+    }));
+  }
+
+  protected insertEventQuestionAfter(key: string, input: HTMLInputElement): void {
+    this.eventInsertionAfter.set(key);
+    input.focus();
+  }
+
   protected addField(event: Event): void {
     event.preventDefault();
     const label = this.questionLabel().trim();
@@ -1842,11 +1998,19 @@ export class AqManagement {
       this.failed.set(true);
       return;
     }
-    this.updateQuestions(fields => [...fields, {
+    const field: SurveyField = {
       fieldKey: createCryptographicUuid(), label, type, required: this.questionRequired(),
       ...(choice ? { options: options.map(value => ({ optionKey: createCryptographicUuid(), label: value })) } : {}),
       ...(type === 'scale' ? { constraints: { minimum: 1, maximum: 5, step: 1 } } : {}),
-    }]);
+    };
+    this.updateQuestions(fields => {
+      const index = fields.findIndex(item => item.fieldKey === this.eventInsertionAfter());
+      if (index < 0) return [...fields, field];
+      const section = fields[index].constraints?.section;
+      const inserted = section ? { ...field, constraints: { ...field.constraints, section } } : field;
+      return [...fields.slice(0, index + 1), inserted, ...fields.slice(index + 1)];
+    });
+    this.eventInsertionAfter.set(undefined);
     this.questionLabel.set('');
     this.options.set('');
   }
