@@ -20,9 +20,10 @@ export function consumeWorkspaceAdmissionFragment(
       return null;
     }
   }
-  return !query && /^#token=[0-9a-f]{64}$/u.test(fragment) ? fragment.slice(7) : null;
+  return !query && fragment.startsWith('#token=') && isWorkspaceAdmissionToken(fragment.slice(7))
+    ? fragment.slice(7) : null;
 }
 
 export function isWorkspaceAdmissionToken(token: unknown): token is string {
-  return typeof token === 'string' && /^[0-9a-f]{64}$/u.test(token);
+  return typeof token === 'string' && token.length === 64 && /^[0-9a-f]{64}$/u.test(token);
 }

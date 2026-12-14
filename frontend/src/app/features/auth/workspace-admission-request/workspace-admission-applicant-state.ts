@@ -23,10 +23,12 @@ export class WorkspaceAdmissionApplicantState {
   private request: Subscription | null = null;
   private generation = 0;
   private disposed = false;
+  private readonly sessionIsCurrent: () => boolean;
 
   constructor(private readonly api: WorkspaceAdmissionApplicantApi, token: string | null,
     private readonly actorIsCurrent: () => boolean) {
-    this.#token = isWorkspaceAdmissionToken(token) ? token : null;
+    this.sessionIsCurrent = api.captureCurrentContext();
+    this.#token = isWorkspaceAdmissionToken(token) && this.sessionIsCurrent() ? token : null;
   }
 
   refresh(): void {
@@ -71,7 +73,7 @@ export class WorkspaceAdmissionApplicantState {
   }
 
   private canOperate(): boolean {
-    if (this.disposed || !this.actorIsCurrent()) {
+    if (this.disposed || !this.sessionIsCurrent() || !this.actorIsCurrent()) {
       this.dispose();
       return false;
     }
@@ -112,7 +114,8 @@ export class WorkspaceAdmissionApplicantState {
   }
 
   private isCurrent(generation: number): boolean {
-    return !this.disposed && this.generation === generation && this.actorIsCurrent();
+    return !this.disposed && this.generation === generation &&
+      this.sessionIsCurrent() && this.actorIsCurrent();
   }
 
   private unavailable(): void {

@@ -33,5 +33,6 @@ describe('workspace admission fragment', () => {
     expect(isWorkspaceAdmissionToken(token)).toBe(true);
     expect(isWorkspaceAdmissionToken(null)).toBe(false);
     expect(isWorkspaceAdmissionToken(token + ' ')).toBe(false);
+    expect(isWorkspaceAdmissionToken(token + '\n')).toBe(false);
   });
 });

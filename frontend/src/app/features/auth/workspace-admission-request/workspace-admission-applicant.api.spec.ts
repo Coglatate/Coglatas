@@ -78,6 +78,19 @@ describe('WorkspaceAdmissionApplicantApi and state', () => {
     expect(results).toEqual([null]);
   });
 
+  it('never reuses an old state owner after an authenticated snapshot replacement', () => {
+    state.refresh();
+    csrf();
+    expectTokenPost('/api/admission/own').flush({ data: receipt('eligible') });
+    const intent = state.projection()!;
+    auth.setMockSession({ ...DEFAULT_AUTH_SESSION });
+    state.submit(intent);
+    state.refresh();
+    http.expectNone('/api/admission/submit');
+    http.expectNone('/api/admission/own');
+    expect(state.projection()).toBeNull();
+  });
+
   it('submits exactly once for a current explicit projection then reads the authoritative result', () => {
     state.refresh();
     csrf();

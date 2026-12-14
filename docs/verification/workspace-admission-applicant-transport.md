@@ -10,7 +10,9 @@ and explicit submit intent. No routes or providers are registered.
 The future landing owner must consume and remove the canonical fragment
 before routing/analytics, refuse invalid or query-based credentials and
 keep the returned secret only in transient memory. It must construct the
-state after a valid current Tenant session, dispose before any actor,
+state after a valid current Tenant session. The state also captures the initial
+authenticated snapshot and refuses reuse after its replacement, even if a
+parent guard was not changed. The parent must dispose before any actor,
 session or Tenant replacement (including same-actor login), and dispose
 on navigation. This initial candidate does not persist a token across
 sign-in or Tenant selection; an applicant must reopen their original link

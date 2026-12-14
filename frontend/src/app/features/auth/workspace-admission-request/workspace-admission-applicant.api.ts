@@ -14,7 +14,7 @@ export interface WorkspaceAdmissionOwnReceipt {
 
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const id = (value: unknown): value is string =>
-  typeof value === 'string' && guid.test(value) && value !== '00000000-0000-0000-0000-000000000000';
+  typeof value === 'string' && value.length === 36 && guid.test(value) && value !== '00000000-0000-0000-0000-000000000000';
 const object = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
@@ -39,6 +39,10 @@ export function parseOwnAdmissionReceipt(envelope: unknown): WorkspaceAdmissionO
  */
 export class WorkspaceAdmissionApplicantApi {
   constructor(private readonly http: HttpClient, private readonly auth: AuthSessionFacade) {}
+
+  captureCurrentContext(): () => boolean {
+    return this.auth.captureCurrentRequestGuard();
+  }
 
   readOwn(token: string, isCurrent: () => boolean): Observable<WorkspaceAdmissionOwnReceipt | null> {
     return this.post('/api/admission/own', token, isCurrent, parseOwnAdmissionReceipt);
