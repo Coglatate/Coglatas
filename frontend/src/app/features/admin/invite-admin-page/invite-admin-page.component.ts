@@ -171,13 +171,10 @@ export class InviteAdminPageComponent {
         this.status.set(workspaces.length > 0 ? 'ready' : 'empty');
         this.loadInvites();
       },
-      error: (error: { status?: number }) => {
-        this.status.set(error.status === 401 || error.status === 403 ? 'permissionDenied' : 'error');
-        this.message.set(
-          error.status === 401 || error.status === 403
-            ? 'Admin access is required.'
-            : 'Workspace API request failed.'
-        );
+      error: (error: unknown) => {
+        const denied = isHttpStatus(error, 401) || isHttpStatus(error, 403);
+        this.status.set(denied ? 'permissionDenied' : 'error');
+        this.message.set(denied ? 'Admin access is required.' : 'Workspace API request failed.');
       }
     });
   }
@@ -319,8 +316,8 @@ export class InviteAdminPageComponent {
   private loadInvites(): void {
     this.http.get<PagedResponseDto<InviteDto>>('/api/admin/invites', { withCredentials: true }).subscribe({
       next: (response) => this.invites.set((response.items ?? []).map(toInviteRow)),
-      error: (error: { status?: number }) => {
-        if (error.status === 401 || error.status === 403) {
+      error: (error: unknown) => {
+        if (isHttpStatus(error, 401) || isHttpStatus(error, 403)) {
           this.clearCreatedInvites();
           this.createDialogOpen.set(false);
           this.status.set('permissionDenied');
