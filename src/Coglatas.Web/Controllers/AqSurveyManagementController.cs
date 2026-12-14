@@ -202,6 +202,13 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         string? reception = null) =>
         Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct, search, state, createdByMe, sort, reception));
 
+    [HttpGet("workspaces/{workspaceId:guid}/scoped-survey-forms")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ScopedSurveyForms(Guid workspaceId, [FromQuery, BindRequired] string ownerType,
+        [FromQuery, BindRequired] Guid ownerId, CancellationToken ct, string? cursor = null, int pageSize = 25,
+        string? state = null) =>
+        Respond(await service.ListScopedSurveyFormsAsync(workspaceId, ownerType, ownerId, cursor, pageSize, state, ct));
+
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms/{formId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqFormSummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceForm(Guid workspaceId, Guid formId, CancellationToken ct) =>

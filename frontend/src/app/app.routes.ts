@@ -212,6 +212,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/aq/aq-personal-templates').then(module => module.AqPersonalTemplates),
       },
       {
+        path: 'workspaces/:workspaceId/scoped-surveys',
+        canActivate: [workspaceContextGuard],
+        canDeactivate: [confirmAqDraftExit],
+        loadComponent: () => import('./features/aq/aq-scoped-surveys').then(module => module.AqScopedSurveys),
+      },
+      {
         path: 'workspaces/:workspaceId/survey-forms/new',
         canActivate: [workspaceContextGuard],
         loadComponent: () => import('./features/aq/aq-survey-creation').then(module => module.AqSurveyCreation),

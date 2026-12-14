@@ -446,22 +446,54 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(restoreReview).toBeHidden();
   await expect(catalogueOption).toHaveCount(1);
 
-  checkpoint('group-survey-fixture');
+  checkpoint('group-survey-create-from-forms-home');
   const groupEventId = fixture('GROUP_EVENT_ID');
   const groupTitle = 'Synthetic Group survey ' + suffix;
+  const groupId = fixture('SURVEY_GROUP_ID');
+  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('aq-scoped-surveys').click();
+  await page.getByRole('combobox', { name: 'アンケートの所有範囲' }).selectOption('group');
+  const owner = page.getByTestId('aq-scoped-survey-owner');
+  await expect(owner.locator(`option[value="${groupId}"]`)).toHaveCount(1);
+  await owner.selectOption(groupId);
+  const createGroupForm = page.getByTestId('aq-scoped-survey-create');
+  await createGroupForm.getByRole('textbox', { name: 'タイトル' }).fill(groupTitle);
+  const [groupCreated] = await Promise.all([
+    observe(page, 'POST', formPath),
+    createGroupForm.getByRole('button', { name: 'アンケートの下書きを作成' }).click(),
+  ]);
+  expect(groupCreated.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'group', scopeId: groupId }, purpose: 'survey', title: groupTitle,
+  });
+  const groupSurvey = await readData<{ id: string }>(groupCreated, 201);
+  const groupEditor = page.locator('app-aq-workspace-draft-editor');
+  await expect(groupEditor.getByRole('heading', { name: groupTitle })).toBeVisible();
+  await groupEditor.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
+  const groupQuestion = 'How could the Group improve?';
+  await groupEditor.getByRole('textbox', { name: '設問 1', exact: true }).fill(groupQuestion);
+  const savedGroupDraft = await readSavedWorkspaceDraft(page, groupSurvey.id);
+  expect(savedGroupDraft.questions[0].field.label).toBe(groupQuestion);
+  await groupEditor.locator('.aq-editor-heading').getByRole('button').click();
+  const groupRow = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: groupTitle, exact: true }) });
+  await expect(groupRow).toBeVisible();
+  const groupHistory = observe(page, 'GET', `${formPath}/${groupSurvey.id}/history`);
+  await groupRow.getByRole('button', { name: 'フォームの履歴 · ' + groupTitle, exact: true }).click();
+  expect((await readData<{ items: unknown[] }>(await groupHistory, 200)).items.length).toBeGreaterThan(0);
+  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
   await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  checkpoint('group-survey-create-from-event');
   await page.getByTestId('aq-form-create-owner').selectOption('group');
-  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(groupTitle);
-  const [groupCreated] = await Promise.all([
+  const eventGroupTitle = 'Synthetic linked Group survey ' + suffix;
+  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(eventGroupTitle);
+  const [eventGroupCreated] = await Promise.all([
     observe(page, 'POST', formPath),
     page.getByRole('button', { name: '共通フォームを追加', exact: true }).click(),
   ]);
-  expect(groupCreated.request().postDataJSON()).toMatchObject({
-    owner: { scopeType: 'group', scopeId: fixture('SURVEY_GROUP_ID') }, purpose: 'survey', title: groupTitle,
+  expect(eventGroupCreated.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'group', scopeId: groupId }, purpose: 'survey', title: eventGroupTitle,
   });
-  const groupSurvey = await readData<{ id: string }>(groupCreated, 201);
-  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
+  expect((await readData<{ id: string }>(eventGroupCreated, 201)).id).not.toBe(groupSurvey.id);
   const groupOption = selectedForm.locator(`option[value="${groupSurvey.id}"]`);
   await expect(groupOption).toHaveCount(1);
   await selectedForm.selectOption(groupSurvey.id);
