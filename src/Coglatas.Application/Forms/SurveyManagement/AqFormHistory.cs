@@ -17,13 +17,15 @@ public sealed partial class AqSurveyManagementService
             return Failure<AqManagementPage<AqFormHistoryItem>>(authorized.ErrorDetail!);
 
         string[] provenance = ["aq.form.create", "aq.form.duplicate", "aq.form.template.instantiate"];
-        string[] drafts = ["aq.form.draft.save", "aq.form.draft.archive", "aq.form.draft.restore"];
+        string[] draftLifecycle = ["aq.form.draft.archive", "aq.form.draft.restore"];
+        string[] drafts = ["aq.form.draft.save", .. draftLifecycle];
         string[] publications = ["aq.form.version.publish", "aq.form.version.publish-unlinked"];
         var formActions = category switch
         {
             null => [.. provenance, .. drafts],
             "provenance" => provenance,
             "draft" => drafts,
+            "draft-lifecycle" => draftLifecycle,
             _ => [],
         };
         var publicationActions = category is null or "publication" ? publications : [];

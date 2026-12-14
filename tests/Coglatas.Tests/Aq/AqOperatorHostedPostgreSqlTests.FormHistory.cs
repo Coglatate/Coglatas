@@ -78,6 +78,16 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             var timestamps = entries.Select(entry => entry.GetProperty("recordedAtUtc").GetDateTimeOffset()).ToArray();
             Assert.Equal(timestamps.OrderDescending(), timestamps);
 
+            const string lifecycleCategory = "?category=draft-lifecycle";
+            var lifecycleFirst = await GetAsync(host.Client, history + lifecycleCategory + "&pageSize=1");
+            var lifecycleCursor = Uri.EscapeDataString(lifecycleFirst.GetProperty("nextCursor").GetString()!);
+            var lifecycleNext = await GetAsync(host.Client, history + lifecycleCategory + "&pageSize=1&cursor=" + lifecycleCursor);
+            Assert.Equal(["draft-archived", "draft-restored"], lifecycleFirst.GetProperty("items").EnumerateArray()
+                .Concat(lifecycleNext.GetProperty("items").EnumerateArray())
+                .Select(entry => entry.GetProperty("kind").GetString()!).Order(StringComparer.Ordinal));
+            using (var wrongFilter = await host.Client.GetAsync(history + "?category=draft&cursor=" + lifecycleCursor))
+                Assert.Equal(HttpStatusCode.BadRequest, wrongFilter.StatusCode);
+
             var publication = await GetAsync(host.Client, history + "?category=publication");
             var publicationEntry = Assert.Single(publication.GetProperty("items").EnumerateArray());
             Assert.Equal(versionId, publicationEntry.GetProperty("publicationId").GetGuid());
@@ -140,6 +150,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             manage.RevokedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
             using (var denied = await host.Client.GetAsync(history + "?category=draft&cursor=" + cursor))
+                Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+            using (var denied = await host.Client.GetAsync(history + lifecycleCategory + "&cursor=" + lifecycleCursor))
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
             using (var denied = await host.Client.GetAsync(detailRoute))
                 Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
