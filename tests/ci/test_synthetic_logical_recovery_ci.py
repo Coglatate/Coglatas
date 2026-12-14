@@ -397,6 +397,101 @@ def named_index_bytes(rows):
     return ("\n".join(json.dumps(row) for row in rows) + "\n").encode()
 
 
+class PortableProjectionDiagnosticContracts(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        def row(name, generated):
+            identity = ["public", CANARY.decode(),
+                        ["generated-ri", "a", "public", "child", name,
+                         "pg_catalog", "RI_FKey_restrict_del", ""] if generated
+                        else ["exact-name", name]]
+            return dict(identity=identity, type=9, enabled="O", internal=generated,
+                        deferrable=False, initiallyDeferred=False, argumentCount=0,
+                        argumentsHex="", columns=[], qualificationPresent=False,
+                        oldTable=None, newTable=None, function={"source": CANARY.decode()},
+                        referencedRelation=None, supportingIndex=None, constraint=None,
+                        partition={}, parent=None, exactDefinition=None)
+
+        rows = [row("first", True), row("second", True), row("third", False)]
+        catalog = {key: [] for key in ("relations", "constraints", "indexes", "functions",
+                                       "policies", "schemas", "defaults", "roles",
+                                       "memberships", "migrations")}
+        catalog["triggers"] = {
+            "version": 1, "rowCount": len(rows), "rows": rows,
+            "firingOrders": [
+                [["public", CANARY.decode(), "AFTER", "ROW", "DELETE", "origin"],
+                 [rows[0]["identity"], rows[1]["identity"]]],
+                [["public", CANARY.decode(), "AFTER", "ROW", "DELETE", "replica"],
+                 [rows[0]["identity"], rows[2]["identity"]]],
+            ],
+        }
+        return {"version": 1, "catalog": catalog}
+
+    def diagnose(self, left, right):
+        diagnostic = caller.portable_catalog_diagnostic(json.dumps(left).encode(),
+                                                        json.dumps(right).encode())
+        self.assertEqual(set(diagnostic), {"availability", "counts"})
+        self.assertNotIn(CANARY.decode(), json.dumps(diagnostic))
+        self.assertTrue(all(type(value) is int and value >= 0
+                            for value in diagnostic["counts"].values()))
+        return diagnostic
+
+    def test_ri_order_only_and_mixed_order_are_distinct_from_row_change(self):
+        source = self.fixture()
+        restored = copy.deepcopy(source)
+        for order in restored["catalog"]["triggers"]["firingOrders"]:
+            order[1].reverse()
+        result = self.diagnose(source, restored)
+        self.assertEqual("AVAILABLE", result["availability"])
+        counts = result["counts"]
+        self.assertEqual(1, counts["CHANGED_CATEGORY_TRIGGERS"])
+        self.assertEqual(0, counts["CHANGED_TRIGGER_ROWS"])
+        self.assertEqual(2, counts["CHANGED_FIRING_GROUPS"])
+        self.assertEqual(1, counts["REORDERED_GENERATED_RI_ONLY_GROUPS"])
+        self.assertEqual(1, counts["REORDERED_MIXED_OR_EXACT_GROUPS"])
+        self.assertEqual(0, counts["CHANGED_FIRING_MEMBERSHIP"])
+
+    def test_row_property_and_other_category_changes_are_independent(self):
+        source = self.fixture()
+        restored = copy.deepcopy(source)
+        restored["catalog"]["constraints"].append([CANARY.decode()])
+        restored["catalog"]["triggers"]["rows"][0]["enabled"] = "D"
+        restored["catalog"]["triggers"]["firingOrders"][0][1].pop()
+        counts = self.diagnose(source, restored)["counts"]
+        self.assertEqual(1, counts["CHANGED_CATEGORY_CONSTRAINTS"])
+        self.assertEqual(1, counts["CHANGED_TRIGGER_ROWS"])
+        self.assertEqual(1, counts["CHANGED_TRIGGER_FIELD_ENABLED"])
+        self.assertEqual(1, counts["CHANGED_FIRING_MEMBERSHIP"])
+        self.assertEqual(0, counts["REORDERED_GENERATED_RI_ONLY_GROUPS"])
+
+    def test_unknown_category_duplicate_identity_and_dangling_order_fail_closed(self):
+        source = self.fixture()
+        for mutation in (
+            lambda doc: doc["catalog"].update({CANARY.decode(): []}),
+            lambda doc: doc["catalog"]["triggers"]["rows"].__setitem__(
+                1, doc["catalog"]["triggers"]["rows"][0]),
+            lambda doc: doc["catalog"]["triggers"]["firingOrders"][0][1].append(
+                ["public", "other", ["exact-name", CANARY.decode()]]),
+        ):
+            restored = copy.deepcopy(source)
+            mutation(restored)
+            self.assertEqual({"availability": "UNAVAILABLE", "counts": {}},
+                             self.diagnose(source, restored))
+
+    def test_equal_projection_and_malformed_json_never_affect_oracle(self):
+        source = self.fixture()
+        observed = self.diagnose(source, source)["counts"]
+        self.assertEqual(0, observed["CHANGED_CATEGORY_TRIGGERS"])
+        self.assertEqual(0, observed["CHANGED_FIRING_GROUPS"])
+        for invalid in (b"", b'{"version":1,"version":1}', b'{"x":NaN}'):
+            self.assertEqual({"availability": "UNAVAILABLE", "counts": {}},
+                             caller.portable_catalog_diagnostic(json.dumps(source).encode(), invalid))
+        result = complete()
+        result["portableCatalog"]["exactBytesEqual"] = False
+        result["catalogDiagnostic"]["portableProjection"] = self.diagnose(source, source)
+        self.assertFalse(caller.portable_comparisons_pass(result))
+
+
 class CatalogMetadataContracts(unittest.TestCase):
     def assert_closed(self, diagnostic):
         self.assertEqual(set(diagnostic), {"availability", "sourceCatalogSha256",
