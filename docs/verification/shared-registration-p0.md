@@ -124,3 +124,14 @@ The old token-only fragment remains accepted when a Tenant is already resolved.
 Added real session-mode fresh-cookie, foreign-hint, signed-in actor and scoped
 membership tests, plus QR and client parser cases. Removed the exact redundant
 using reported by #3125 InspectCode SARIF. Hosted checks pending.
+
+## Closed SEC-ARCH evidence catalogue follow-up
+
+The #3123 full backend TRX passed 5,205 cases, including the repaired RLS fixtures,
+but the sanitized capture command rejected the execution inputs. The existing
+closed catalogue admits only explicitly listed SecurityArchitecture test methods;
+the two shared-registration HTTP methods were absent. Register their exact
+identities and raise the expected case count from 355 to 357, preserving rejection
+of unclassified/duplicate cases and missing, skipped, failed and aborted outcomes.
+No approval, policy, activation or historical receipt is changed. Fresh hosted
+capture and independent artifact reconciliation remain required.
