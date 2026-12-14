@@ -30,7 +30,8 @@ public static class FeedbackCsvFormatter
             "detail" => DetailColumns,
             _ => null
         };
-        return allowed is not null && request.Columns is { Count: > 0 } columns &&
+        return SurveyFeedbackService.ValidVersionRef(request.VersionRef) &&
+            allowed is not null && request.Columns is { Count: > 0 } columns &&
             columns.Count <= allowed.Count &&
             columns.Distinct(StringComparer.Ordinal).Count() == columns.Count &&
             columns.All(allowed.Contains);
@@ -109,7 +110,7 @@ public static class FeedbackCsvFormatter
 
         // The original CSV fingerprint remains the format-independent grant boundary.
         // Only an actual CSV download needs the complete canonical byte buffer.
-        var digest = DescribeSource(source, output.CompleteHash(), cancellationToken);
+        var digest = DescribeSource(source, output.CompleteHash(), request.VersionRef, cancellationToken);
         var content = alternate?.ToArray() ?? output.GetContent();
         cancellationToken.ThrowIfCancellationRequested();
         return Result<ProjectionResult>.Success(new ProjectionResult(content, digest));
@@ -326,7 +327,8 @@ public static class FeedbackCsvFormatter
         }
     }
 
-    private static string DescribeSource(FeedbackCsvSnapshot source, byte[] contentHash, CancellationToken cancellationToken)
+    private static string DescribeSource(FeedbackCsvSnapshot source, byte[] contentHash, string? versionRef,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var version = new MemoryStream();
@@ -337,6 +339,11 @@ public static class FeedbackCsvFormatter
             writer.Write(workspace.TenantId.ToByteArray());
             writer.Write(workspace.PublicationId.ToByteArray());
             writer.Write(workspace.VersionId.ToByteArray());
+        }
+        else if (versionRef is not null)
+        {
+            writer.Write("survey-feedback-csv/publication-v1");
+            writer.Write(versionRef);
         }
         else
         {

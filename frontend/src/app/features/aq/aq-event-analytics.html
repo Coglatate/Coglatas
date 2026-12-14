@@ -136,7 +136,7 @@
       <header class="aq-panel aq-analytics-summary">
         <div class="aq-analytics-context">
           <h2 id="aq-event-analytics-presentation-heading">{{ selected()?.title }}</h2>
-          <a [routerLink]="['/aq/feedback', selected()?.id]">{{ labels().feedback }}</a>
+          <a [routerLink]="['/aq/feedback', selected()?.id]" [queryParams]="versionRef() ? { versionRef: versionRef() } : null">{{ labels().feedback }}</a>
         </div>
         <p class="aq-analytics-count" role="status">{{ labels().responses }} <strong>{{ current.responses }}</strong></p>
       </header>

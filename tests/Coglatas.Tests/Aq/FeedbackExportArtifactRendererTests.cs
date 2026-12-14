@@ -16,11 +16,13 @@ public sealed class FeedbackExportArtifactRendererTests
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData("aggregate")]
-    [InlineData("detail")]
-    public void RendersAllFourFormatsFromTheSamePinnedProjection(string mode)
+    [InlineData("aggregate", null)]
+    [InlineData("detail", null)]
+    [InlineData("aggregate", "published-v2")]
+    [InlineData("detail", "published-v2")]
+    public void RendersAllFourFormatsFromTheSamePinnedProjection(string mode, string? versionRef)
     {
-        var fixture = CreateFixture(mode);
+        var fixture = CreateFixture(mode, versionRef: versionRef);
         var result = fixture.Render();
 
         Assert.True(result.IsSuccess);
@@ -172,7 +174,7 @@ public sealed class FeedbackExportArtifactRendererTests
                 FieldAccessPolicySnapshot.StandardAuthorized);
 
     private static Fixture CreateFixture(string mode, bool empty = false, string? answer = null,
-        string? columnsJson = null)
+        string? columnsJson = null, string? versionRef = null)
     {
         var tenant = Guid.NewGuid();
         var actor = Guid.NewGuid();
@@ -186,7 +188,7 @@ public sealed class FeedbackExportArtifactRendererTests
         var source = new FeedbackCsvSnapshot(1, 1, 1, [new(Guid.NewGuid(), 1, false)],
             empty ? [] : [submission], empty ? [] : [visible, hidden]);
         var selection = new FeedbackCsvRequest(mode, mode == "detail" ? ["questionLabel", "answerValue"] :
-            ["questionLabel", "responseCount"]);
+            ["questionLabel", "responseCount"], versionRef);
         var seedContext = new AuthorizationContext(actor, tenant, "SurveyFeedback", RedactionPurpose.ExportBuild,
             "synthetic-render", RedactionAuthorizationState.Allowed, mode == "detail" ?
                 FieldAccessPolicySnapshot.ThroughConfidential : FieldAccessPolicySnapshot.StandardAuthorized);
@@ -194,7 +196,7 @@ public sealed class FeedbackExportArtifactRendererTests
         Assert.True(baseline.IsSuccess);
         var request = SurveyFeedbackExportRequest.Prepare(Guid.NewGuid(), tenant, presentation, actor, mode,
             columnsJson ?? JsonSerializer.Serialize(selection.Columns), baseline.Value!.SourceDigest,
-            "synthetic-request", Now.AddMinutes(30));
+            "synthetic-request", Now.AddMinutes(30), versionRef);
         var execution = Assert.IsType<SurveyFeedbackExportExecution>(
             SurveyFeedbackExportExecution.Queue(request, Now).TryClaim(Now, TimeSpan.FromMinutes(2)));
         return new Fixture(request, execution, scope, source, selection, seedContext, new TestClock());
