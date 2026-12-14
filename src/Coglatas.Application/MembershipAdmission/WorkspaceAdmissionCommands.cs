@@ -147,8 +147,9 @@ public sealed class WorkspaceAdmissionCommands(ICurrentUser currentUser, ICurren
     }
 
     /// <summary>
-    /// Atomic manual review of a bounded selection. Success describes only
-    /// durable review decisions, never membership or access.
+    /// Atomic manual review of a bounded selection with required store effects.
+    /// Success describes a committed operation, not a session or access token.
+    /// The production effects adapter must stage canonical membership on approval.
     /// </summary>
     public async Task<bool> ReviewBatchAsync(Guid workspaceId, bool approve,
         IReadOnlyList<WorkspaceAdmissionReviewItem>? items, CancellationToken cancellationToken = default)

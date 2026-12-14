@@ -47,13 +47,24 @@ public interface IWorkspaceAdmissionTransactionAuthority<in TContext> where TCon
 }
 
 /// <summary>
-/// Integrated isolated PostgreSQL command path for issuance, applicant
-/// submission, revocation and atomic manual review. Not registered in runtime DI or AppDbContext. No membership
-/// writes or external transport. The adapter is not a client-trust boundary.
+/// Required transactional effects of a validated review. A successful stage
+/// must not save, commit, open another transaction, or dispatch external work.
+/// A false/exception requires disposal of the whole caller transaction.
+/// </summary>
+public interface IWorkspaceAdmissionReviewEffects<in TContext> where TContext : DbContext
+{
+    Task<bool> StageAsync(TContext db, WorkspaceAdmissionActor actor, WorkspaceAdmissionScope scope,
+        IReadOnlyList<WorkspaceAdmissionRequest> reviewedRequests, bool approve, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Integrated isolated PostgreSQL command path. Review requires explicit
+/// transaction-local effects; no production registration or transport exists.
 /// </summary>
 public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
     IDbContextFactory<TContext> contextFactory, IClock clock,
-    IWorkspaceAdmissionTransactionAuthority<TContext> authority) : IWorkspaceAdmissionCommandStore
+    IWorkspaceAdmissionTransactionAuthority<TContext> authority,
+    IWorkspaceAdmissionReviewEffects<TContext> reviewEffects) : IWorkspaceAdmissionCommandStore
     where TContext : DbContext
 {
     public async Task<WorkspaceAdmissionLink?> TryIssueAsync(WorkspaceAdmissionActor actor, Guid workspaceId,
@@ -214,6 +225,11 @@ public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
             }
         }
 
+        // An approval cannot create two memberships for the same applicant,
+        // including distinct requests created under different links.
+        if (approve && requests.Select(row => row.Request.ApplicantUserId).Distinct().Count() != requests.Count)
+            return false;
+
         // Capture time only after the required locks and reads. No changes
         // are saved if any item fails. Context disposal drops staged state.
         var now = clock.UtcNow;
@@ -229,6 +245,10 @@ public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
                 return false;
             }
         }
+
+        if (!await reviewEffects.StageAsync(db, actor, scope, requests.Select(row => row.Request).ToArray(),
+                approve, cancellationToken))
+            return false;
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

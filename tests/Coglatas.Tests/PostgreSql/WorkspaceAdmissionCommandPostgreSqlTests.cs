@@ -289,7 +289,7 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
         {
             Factory = new AdmissionFactory(connectionString);
             Authority = new SyntheticAuthority(TenantId, WorkspaceId);
-            _store = new PostgreSqlWorkspaceAdmissionCommands<AdmissionContext>(Factory, Clock, Authority);
+            _store = new PostgreSqlWorkspaceAdmissionCommands<AdmissionContext>(Factory, Clock, Authority, new SyntheticReviewEffects());
         }
 
         public ActorContext Manager() => Actor(verified: true, role: WorkspaceRole.Admin, tenantId: TenantId);
@@ -362,6 +362,25 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
             return Task.FromResult<WorkspaceAdmissionApplicantSnapshot?>(new WorkspaceAdmissionApplicantSnapshot(
                 scope.TenantId, scope.WorkspaceId, applicantUserId, facts.ActiveAccount, facts.ActiveTenantIdentity,
                 facts.VerifiedIdentity && IneligibleApplicantId != applicantUserId, facts.WorkspaceMembershipStatus.HasValue));
+        }
+    }
+
+    // These prior isolated provider tests qualify decisions, not membership.
+    // The full AppDbContext tests exercise the actual required effects adapter.
+    private sealed class SyntheticReviewEffects : IWorkspaceAdmissionReviewEffects<AdmissionContext>
+    {
+        public Task<bool> StageAsync(AdmissionContext db, WorkspaceAdmissionActor actor, WorkspaceAdmissionScope scope,
+            IReadOnlyList<WorkspaceAdmissionRequest> reviewedRequests, bool approve, CancellationToken cancellationToken)
+        {
+            Assert.NotNull(db.Database.CurrentTransaction);
+            Assert.All(reviewedRequests, request =>
+            {
+                Assert.Equal(scope, request.Scope);
+                Assert.Equal(actor.UserId, request.ReviewedByUserId);
+                Assert.Equal(approve ? WorkspaceAdmissionRequestStatus.Approved :
+                    WorkspaceAdmissionRequestStatus.Rejected, request.Status);
+            });
+            return Task.FromResult(true);
         }
     }
 
