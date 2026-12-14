@@ -444,14 +444,27 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(restoreReview).toBeHidden();
   await expect(catalogueOption).toHaveCount(1);
 
-  checkpoint('group-survey-fixture');
+  checkpoint('group-survey-create-from-forms-home');
   const groupEventId = fixture('GROUP_EVENT_ID');
   const groupTitle = 'Synthetic Group survey ' + suffix;
-  const groupCreated = await csrfAwareRequest(page.request, 'POST', formPath, {
-    data: { owner: { scopeType: 'group', scopeId: fixture('SURVEY_GROUP_ID') }, purpose: 'survey', title: groupTitle },
+  const groupId = fixture('SURVEY_GROUP_ID');
+  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('aq-scoped-surveys').click();
+  await page.getByRole('combobox', { name: 'アンケートの所有範囲' }).selectOption('group');
+  const owner = page.getByTestId('aq-scoped-survey-owner');
+  await expect(owner.locator(`option[value="${groupId}"]`)).toHaveCount(1);
+  await owner.selectOption(groupId);
+  const createGroupForm = page.getByTestId('aq-scoped-survey-create');
+  await createGroupForm.getByRole('textbox', { name: 'タイトル' }).fill(groupTitle);
+  const [groupCreated] = await Promise.all([
+    observe(page, 'POST', formPath),
+    createGroupForm.getByRole('button', { name: 'アンケートの下書きを作成' }).click(),
+  ]);
+  expect(groupCreated.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'group', scopeId: groupId }, purpose: 'survey', title: groupTitle,
   });
-  expect(groupCreated.status()).toBe(201);
-  const { data: groupSurvey } = await groupCreated.json() as { data: { id: string } };
+  const groupSurvey = await readData<{ id: string }>(groupCreated, 201);
+  await expect(page.locator('app-aq-workspace-draft-editor').getByRole('heading', { name: groupTitle })).toBeVisible();
   const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
   await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');

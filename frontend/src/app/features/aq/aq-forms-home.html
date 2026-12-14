@@ -30,6 +30,11 @@
     @if (currentWorkspace && canOpenCatalogue()) {
       <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-templates']">{{ text.personalTemplates }}</a>
     }
+    @if (currentWorkspace) {
+      <a [routerLink]="['/workspaces', currentWorkspace.id, 'scoped-surveys']" data-testid="aq-scoped-surveys">
+        {{ text.scopedSurveys }}
+      </a>
+    }
   </nav>
 
   <section class="forms-catalogue" aria-labelledby="forms-catalogue-title">
