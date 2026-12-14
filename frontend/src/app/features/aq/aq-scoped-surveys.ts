@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap, type Observable } from 'rxjs';
@@ -36,7 +36,7 @@ const copy = {
     ownersError: 'Could not load survey owners.', unavailable: 'Survey management is unavailable for this owner.',
     retry: 'Retry', previous: 'Previous', next: 'Next', newForm: 'Create draft survey',
     title: 'Title', description: 'Description', createError: 'Could not create the survey. Check the catalogue before trying again.',
-    empty: 'This owner has no surveys in this view.', edit: 'Open editor', history: 'View history',
+    empty: 'This owner has no surveys in this view.', edit: 'Open editor',
     openState: 'Catalogue status', active: 'Active', archived: 'Archived', draft: 'Draft', published: 'Published',
   },
   ja: {
@@ -46,7 +46,7 @@ const copy = {
     ownersError: 'アンケートの所有者を読み込めませんでした。', unavailable: 'この所有者のアンケートを管理できません。',
     retry: '再試行', previous: '前へ', next: '次へ', newForm: 'アンケートの下書きを作成',
     title: 'タイトル', description: '説明', createError: 'アンケートを作成できませんでした。再試行する前に一覧を確認してください。',
-    empty: 'この表示に該当するアンケートはありません。', edit: 'エディターを開く', history: '履歴を表示',
+    empty: 'この表示に該当するアンケートはありません。', edit: 'エディターを開く',
     openState: '表示するステータス', active: '有効', archived: 'アーカイブ済み', draft: '下書き', published: '公開済み',
   },
 } as const;
@@ -60,9 +60,9 @@ const copy = {
     <main class="aq-page" [attr.lang]="i18n.localeTag()">
       @let text = labels();
       <a routerLink="/aq/forms">{{ text.home }}</a>
-      <h1>{{ text.heading }}</h1>
+      <h1 #heading tabindex="-1">{{ text.heading }}</h1>
       @if (opened(); as form) {
-        <app-aq-workspace-draft-editor [formId]="form.id" [title]="form.title"
+        <app-aq-workspace-draft-editor #editorHost tabindex="-1" [formId]="form.id" [title]="form.title"
           [formVersionNo]="form.versionNo" [description]="form.description ?? null" (closed)="closeEditor()" />
       } @else {
         <label>{{ text.ownerType }}
@@ -130,11 +130,7 @@ const copy = {
                       <button type="button" [disabled]="pending()" (click)="openEditor(form)">{{ text.edit }}</button>
                     }
                     @if (form.canReadHistory) {
-                      <button type="button" [attr.aria-expanded]="historyId() === form.id"
-                        (click)="historyId.set(historyId() === form.id ? '' : form.id)">{{ text.history }}</button>
-                      @if (historyId() === form.id) {
-                        <app-aq-form-history [formId]="form.id" [title]="form.title" />
-                      }
+                      <app-aq-form-history [formId]="form.id" [title]="form.title" />
                     }
                   </li>
                 }
@@ -160,8 +156,11 @@ export class AqScopedSurveys {
   private readonly realtime = inject(RealtimeFacade);
   private readonly document = inject(DOCUMENT);
   private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly params = toSignal(inject(ActivatedRoute).paramMap);
   private readonly editor = viewChild(AqWorkspaceDraftEditor);
+  private readonly editorHost = viewChild<ElementRef<HTMLElement>>('editorHost', { read: ElementRef });
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly pageSize = pageSize;
   protected readonly increment = (value: number) => value + 1;
@@ -197,7 +196,6 @@ export class AqScopedSurveys {
   protected readonly createFailed = linkedSignal(() => { this.ownerKey(); return false; });
   protected readonly pending = linkedSignal(() => { this.ownerKey(); return false; });
   protected readonly opened = linkedSignal<FormRow | null>(() => { this.ownerKey(); return null; });
-  protected readonly historyId = linkedSignal(() => { this.catalogueQuery(); return ''; });
   private readonly catalogueQuery = computed(() => {
     const scope = this.scope();
     const ownerId = this.ownerId();
@@ -246,14 +244,15 @@ export class AqScopedSurveys {
   }
 
   protected openEditor(form: FormRow): void {
-    this.historyId.set('');
     this.opened.set(form);
+    afterNextRender(() => this.editorHost()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected closeEditor(): void {
     if (this.hasUnsavedChanges() && !confirmAqDraftDiscard(this.document, this.i18n.locale())) return;
     this.opened.set(null);
     this.catalogueRevision.update(this.increment);
+    afterNextRender(() => this.heading().nativeElement.focus(), { injector: this.injector });
   }
 
   protected goBack(): void {

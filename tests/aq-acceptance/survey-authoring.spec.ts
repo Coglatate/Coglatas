@@ -464,7 +464,19 @@ test('authors and publishes a generic survey and Event common survey through the
     owner: { scopeType: 'group', scopeId: groupId }, purpose: 'survey', title: groupTitle,
   });
   const groupSurvey = await readData<{ id: string }>(groupCreated, 201);
-  await expect(page.locator('app-aq-workspace-draft-editor').getByRole('heading', { name: groupTitle })).toBeVisible();
+  const groupEditor = page.locator('app-aq-workspace-draft-editor');
+  await expect(groupEditor.getByRole('heading', { name: groupTitle })).toBeVisible();
+  await groupEditor.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
+  const groupQuestion = 'How could the Group improve?';
+  await groupEditor.getByRole('textbox', { name: '設問 1', exact: true }).fill(groupQuestion);
+  const savedGroupDraft = await readSavedWorkspaceDraft(page, groupSurvey.id);
+  expect(savedGroupDraft.questions[0].field.label).toBe(groupQuestion);
+  await groupEditor.locator('.aq-editor-heading').getByRole('button').click();
+  const groupRow = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: groupTitle, exact: true }) });
+  await expect(groupRow).toBeVisible();
+  const groupHistory = observe(page, 'GET', `${formPath}/${groupSurvey.id}/history`);
+  await groupRow.getByRole('button', { name: 'フォームの履歴 · ' + groupTitle, exact: true }).click();
+  expect((await readData<{ items: unknown[] }>(await groupHistory, 200)).items.length).toBeGreaterThan(0);
   const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
   await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
