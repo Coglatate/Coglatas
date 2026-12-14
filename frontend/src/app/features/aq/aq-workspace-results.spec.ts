@@ -9,11 +9,11 @@ import { AqApi } from './aq-api';
 import { AqWorkspaceResults } from './aq-workspace-results';
 
 describe('Workspace Survey results workspaces', () => {
-  function render(mode: 'responses' | 'analytics', read: ReturnType<typeof vi.fn>) {
+  function render(mode: 'responses' | 'analytics', read: ReturnType<typeof vi.fn>, command = vi.fn()) {
     const locale = signal<'en' | 'ja'>('en');
     TestBed.configureTestingModule({
       providers: [
-        { provide: AqApi, useValue: { read } },
+        { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: {
           locale, formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s,
         } },
@@ -243,6 +243,33 @@ describe('Workspace Survey results workspaces', () => {
     button('Close details').click();
     fixture.detectChanges();
     expect(root.ownerDocument.activeElement).toBe(trigger);
+  });
+
+  it('explains the date filter and requests the full selected version when exporting the summary', () => {
+    const command = vi.fn().mockReturnValue(of({
+      exportRequestId: '00000000-0000-4000-8000-000000000001', state: 'queued', execution: 'durable',
+    }));
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
+      if (path.endsWith('/versions/old')) return of({ fields: [] });
+      return of({ responses: 1, questions: [], canExportAggregate: true });
+    });
+    const { fixture, root, locale, button } = render('analytics', read, command);
+    expect(root.textContent).not.toContain('The date filter applies only to the summary.');
+    const form = root.querySelector('form')!;
+    form.querySelector<HTMLInputElement>('input[type=date]')!.value = '2026-12-14';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(rootPath + 'summary', {
+      versionId: 'old', submittedFrom: new Date(2026, 11, 14).toISOString(),
+    });
+    expect(root.textContent).toContain('The date filter applies only to the summary.');
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(root.textContent).toContain('日付の絞り込みは集計にのみ適用されます。');
+    button('CSVを準備').click();
+    expect(command).toHaveBeenCalledWith('POST', rootPath + 'exports?versionId=old',
+      expect.objectContaining({ mode: 'aggregate' }), expect.any(String));
   });
 
   it('ignores an earlier summary when the question version changes', () => {
