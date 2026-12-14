@@ -16,6 +16,15 @@ if [[ "$dotnet_root" == --runtime-only ]]; then
   dotnet_root="$artifact_root"
 fi
 split_stamp="$artifact_root/dotnet-build-sha"
+scope_file="$artifact_root/dotnet-build-scope"
+migration_scope=false
+if [[ -e "$scope_file" ]]; then
+  [[ -f "$scope_file" && "$(cat "$scope_file")" == source-projects-v1 && -f "$split_stamp" ]] || {
+    echo "Unsupported or incomplete runtime .NET build scope." >&2
+    exit 1
+  }
+  migration_scope=true
+fi
 dotnet_archive="$artifact_root/dotnet-release-build.tar"
 restored_dotnet=true
 
@@ -47,7 +56,15 @@ if [[ -f "$split_stamp" ]]; then
       echo "Split .NET artifact source revision does not match expected revision." >&2
       exit 1
     }
-    dotnet_archive="$dotnet_root/dotnet-release-build.tar"
+    if [[ "$migration_scope" == true ]]; then
+      [[ -f "$dotnet_root/dotnet-build-scope" && "$(cat "$dotnet_root/dotnet-build-scope")" == source-projects-v1 ]] || {
+        echo "Split migration artifact scope differs from runtime producer." >&2
+        exit 1
+      }
+      dotnet_archive="$dotnet_root/dotnet-migration-build.tar"
+    else
+      dotnet_archive="$dotnet_root/dotnet-release-build.tar"
+    fi
   fi
 fi
 if [[ "$restored_dotnet" == true ]]; then
@@ -58,6 +75,15 @@ if [[ "$restored_dotnet" == true ]]; then
   # Remove a stale stamp so an incomplete archive cannot inherit a previous restore.
   rm -f "$dotnet_sha_file"
   tar -xf "$dotnet_archive" -C "$repo_root"
+  if [[ "$migration_scope" == true ]]; then
+    for required in src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.dll \
+      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.deps.json \
+      src/Coglatas.Web/bin/Release/net11.0/Coglatas.Web.runtimeconfig.json \
+      src/Coglatas.Infrastructure/bin/Release/net11.0/Coglatas.Infrastructure.dll \
+      src/Coglatas.Web/obj/project.assets.json src/Coglatas.Infrastructure/obj/project.assets.json; do
+      [[ -s "$repo_root/$required" ]] || { echo "Migration output is missing: $required" >&2; exit 1; }
+    done
+  fi
 fi
 [[ -f "$dotnet_sha_file" ]] || {
   echo "Redistributed .NET artifact is missing its SHA stamp." >&2

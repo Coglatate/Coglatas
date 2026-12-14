@@ -82,6 +82,20 @@ jobs:
           tar -cf "$RUNNER_TEMP/dotnet-release-build.tar" \
             artifacts/ci/dotnet-build-sha \
             "${build_dirs[@]}"
+          du -h "$RUNNER_TEMP/dotnet-release-build.tar"
+          du -sh "${build_dirs[@]}"
+
+      - name: Package source-project migration outputs
+        run: bash scripts/ci/package-dotnet-migration.sh "$RUNNER_TEMP/main-dotnet-migration"
+
+      - name: Upload source-project migration outputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: main-dotnet-migration
+          path: ${{ runner.temp }}/main-dotnet-migration
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
 
       - name: Publish backend from the same build
         shell: bash
@@ -110,6 +124,7 @@ jobs:
           mv "$RUNNER_TEMP/dotnet-release-build.tar" "$RUNNER_TEMP/main-dotnet-build/"
           mv "$RUNNER_TEMP/backend-publish.tar" "$RUNNER_TEMP/main-backend-publish/"
           cp artifacts/ci/dotnet-build-sha "$RUNNER_TEMP/main-backend-publish/"
+          cp "$RUNNER_TEMP/main-dotnet-migration/dotnet-build-scope" "$RUNNER_TEMP/main-backend-publish/"
           cp artifacts/openapi/coglatas-openapi.json "$RUNNER_TEMP/main-openapi/openapi/"
           ls -lh "$RUNNER_TEMP/main-dotnet-build" "$RUNNER_TEMP/main-backend-publish" "$RUNNER_TEMP/main-openapi/openapi"
 
@@ -120,7 +135,7 @@ jobs:
           path: ${{ runner.temp }}/main-dotnet-build
           if-no-files-found: error
           retention-days: 7
-          compression-level: 1
+          compression-level: 6
 
       - name: Upload backend publish outputs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -129,7 +144,7 @@ jobs:
           path: ${{ runner.temp }}/main-backend-publish
           if-no-files-found: error
           retention-days: 1
-          compression-level: 1
+          compression-level: 6
 
       - name: Upload authoritative OpenAPI
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -138,7 +153,7 @@ jobs:
           path: ${{ runner.temp }}/main-openapi
           if-no-files-found: error
           retention-days: 7
-          compression-level: 1
+          compression-level: 6
 
   main-frontend-build:
     name: Main Frontend producer
@@ -230,7 +245,7 @@ jobs:
           path: ${{ runner.temp }}/main-frontend-build
           if-no-files-found: error
           retention-days: 7
-          compression-level: 1
+          compression-level: 6
 
   browser-engine-compatibility:
     name: Browser engines from Main frontend artifact
@@ -292,6 +307,7 @@ jobs:
           expected="$GITHUB_SHA"
           dotnet_sha="$(tr -d '\r\n' < "$RUNNER_TEMP/main-backend-publish/source-sha")"
           [[ "$(tr -d '\r\n' < "$RUNNER_TEMP/main-backend-publish/dotnet-build-sha")" == "$expected" ]]
+          [[ "$(cat "$RUNNER_TEMP/main-backend-publish/dotnet-build-scope")" == source-projects-v1 ]]
           frontend_sha="$(tr -d '\r\n' < "$RUNNER_TEMP/main-frontend-build/source-sha")"
           [[ "$dotnet_sha" == "$expected" ]]
           [[ "$frontend_sha" == "$expected" ]]
@@ -341,8 +357,9 @@ jobs:
           printf '%s\n' "$IMAGE_NAME" > "$out/runtime-image-name"
           docker image inspect --format '{{.Id}}' "$IMAGE_NAME" > "$out/runtime-image-id"
           cp "$RUNNER_TEMP/main-backend-publish/dotnet-build-sha" "$out/dotnet-build-sha"
+          cp "$RUNNER_TEMP/main-backend-publish/dotnet-build-scope" "$out/dotnet-build-scope"
           cp artifacts/ci/frontend-build-sha "$out/frontend-build-sha"
-          docker save "$IMAGE_NAME" | gzip -1 > "$out/runtime-image.tar.gz"
+          docker save "$IMAGE_NAME" | gzip -6 > "$out/runtime-image.tar.gz"
           ls -lh "$out"
 
       - name: Upload runtime image artifact (stable name)
@@ -465,10 +482,10 @@ jobs:
         with:
           name: main-build-artifacts
           path: ${{ runner.temp }}/actor-inputs
-      - name: Download Release outputs for migration without rebuilding
+      - name: Download source-project migration outputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: main-dotnet-build
+          name: main-dotnet-migration
           path: ${{ runner.temp }}/actor-dotnet
       - name: Restore exact producer runtime without rebuilding
         run: bash scripts/ci/restore-main-build-artifacts.sh "$RUNNER_TEMP/actor-inputs" "$GITHUB_SHA" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/actor-dotnet"
