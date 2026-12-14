@@ -217,6 +217,9 @@ describe('AQ survey creation', () => {
     const command = vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     const { root, click, submit, navigate } = render(undefined, command);
     click('Presentation feedback');
+    const activeSource = root.querySelector('.source-card button[aria-pressed="true"]');
+    expect(activeSource?.textContent?.trim()).toBe('Presentation feedback');
+    expect(activeSource?.querySelector('.source-marker')?.getAttribute('aria-hidden')).toBe('true');
     expect(root.textContent).toContain('What stood out from the presentation?');
     submit();
     expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', expect.objectContaining({
