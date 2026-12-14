@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
@@ -146,6 +147,58 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await db.SaveChangesAsync();
             using var deniedHistory = await host.Client.GetAsync(olderPath);
             await AssertErrorAsync(deniedHistory, HttpStatusCode.NotFound, "NotFound");
+        });
+
+    [PostgreSqlFact]
+    public Task ArchivedFormBlocksExistingEventDistributionWhilePreservingResponses() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var programRoute = $"/api/v1/public/events/{survey.ProgramCode}/presentations";
+            var formRoute = SurveyRoute + survey.TargetCode;
+            using (var program = await GetDataAsync(guest, programRoute))
+                Assert.Single(program.RootElement.GetProperty("data").GetProperty("presentations").EnumerateArray());
+            const string key = "form-archive-accepted-intent";
+            using (var accepted = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey)))
+                await ReadMinimalReceiptAsync(accepted);
+            var before = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
+
+            // Cover persisted archived rows where historical campaign and code state is still active.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE form_definitions SET "Status" = 'Archived' WHERE "Id" = {target.FormDefinitionId}""");
+
+            using (var program = await GetDataAsync(guest, programRoute))
+                Assert.Empty(program.RootElement.GetProperty("data").GetProperty("presentations").EnumerateArray());
+            using (var form = await guest.GetAsync(formRoute))
+                await AssertErrorAsync(form, HttpStatusCode.NotFound, "NotFound");
+            using (var replay = await SubmitAsync(guest, survey.TargetCode, key, Payload(survey)))
+                await AssertErrorAsync(replay, HttpStatusCode.NotFound, "NotFound");
+            using (var fresh = await SubmitAsync(guest, survey.TargetCode, "archived-form-new-intent", Payload(survey)))
+                await AssertErrorAsync(fresh, HttpStatusCode.NotFound, "NotFound");
+            Assert.Equal(before, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+            using (var readiness = await GetDataAsync(host.Client, $"/api/v1/core/events/{activity.Id:D}/program-readiness"))
+                Assert.Contains(readiness.RootElement.GetProperty("data").GetProperty("issues").EnumerateArray(),
+                    issue => issue.GetProperty("code").GetString() == "ProgramCampaignUnpublished");
+            using (var qr = await host.Client.GetAsync($"/api/v1/core/survey-campaigns/{campaign.Id:D}/qr-share?targetId={target.Id:D}"))
+                await AssertErrorAsync(qr, HttpStatusCode.NotFound, "NotFound");
+            using (var enable = await PatchAsync(host.Client, $"/api/v1/core/survey-campaigns/{campaign.Id:D}",
+                new { expectedVersionNo = campaign.VersionNo, enabled = true }))
+                await AssertErrorAsync(enable, HttpStatusCode.NotFound, "NotFound");
+            using (var rotate = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/core/survey-targets/{target.Id:D}/public-code/rotate")
+                { Content = JsonContent.Create(new { expectedVersionNo = target.VersionNo }) })
+            using (var denied = await SendAsync(host.Client, rotate, includeCsrf: true))
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+            using (var create = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/core/events/{activity.Id:D}/survey-campaigns")
+                { Content = JsonContent.Create(new { formDefinitionId = target.FormDefinitionId }) })
+            using (var denied = await SendAsync(host.Client, create, includeCsrf: true))
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
         });
 
     [PostgreSqlFact]

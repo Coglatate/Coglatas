@@ -55,6 +55,8 @@ public sealed partial class AqSurveyManagementService
             var versionError = CheckVersion<AqChangedCode>(target.VersionNo, request.ExpectedVersionNo);
             if (versionError is not null)
                 return versionError;
+            if (rotate && !await IsActiveDistributionFormAsync(target.FormDefinitionId, token))
+                return NotFound<AqChangedCode>();
             if (target.PublishedSchemaId is null)
                 return Conflict<AqChangedCode>("Publish the survey target before issuing a code.");
 
@@ -180,7 +182,7 @@ public sealed partial class AqSurveyManagementService
     private async Task<Result<IReadOnlyList<AqPresentationQrEntry>>> ListQrEntriesAsync(
         SurveyCampaign campaign, Guid? targetId, Guid[]? selectedTargetIds, CancellationToken cancellationToken)
     {
-        if (!campaign.IsPublished)
+        if (!campaign.IsPublished || !await IsActiveDistributionFormAsync(campaign.FormDefinitionId, cancellationToken))
             return NotFound<IReadOnlyList<AqPresentationQrEntry>>();
 
         var items = await store.PageAsync<SurveyTarget>(x => x.CampaignId == campaign.Id && x.PublishedSchemaId != null

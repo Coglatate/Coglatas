@@ -341,6 +341,7 @@ public sealed class SurveyCampaign : AuditableEntity, ITenantEntity
     {
         if (activityEvent.IsDeleted || owningProject.IsDeleted || definition.IsDeleted
             || activityEvent.TenantId != owningProject.TenantId || activityEvent.TenantId != definition.TenantId
+            || definition.Status == FormStatus.Archived
             || activityEvent.ProjectId != owningProject.Id || activityEvent.WorkspaceId is not null
             || activityEvent.GroupId is not null || definition.Purpose != FormPurpose.Survey
             || (definition.ProjectId != owningProject.Id && definition.WorkspaceId != owningProject.WorkspaceId
