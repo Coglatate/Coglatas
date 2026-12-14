@@ -1,7 +1,7 @@
 <section class="admin-invites" data-testid="invite-admin-page">
   <header class="admin-invites__header">
     <h1>Invites</h1>
-    <button type="button" class="admin-invites__refresh" (click)="load()" [disabled]="submitting()">Refresh</button>
+    <button type="button" class="admin-invites__refresh" (click)="load()" [disabled]="operationBusy() || createDialogOpen() || revokeDialogOpen()" data-testid="invite-admin-refresh">Refresh</button>
   </header>
 
   @if (status() === 'loading') {
@@ -14,8 +14,8 @@
     <app-empty-state title="No workspace available" message="Create or seed a workspace before issuing invites." />
   } @else {
     <div class="admin-invites__actions">
-      <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('single')" [disabled]="submitting()" data-testid="invite-admin-open-create">Create invite</button>
-      <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('bulk')" [disabled]="submitting()" data-testid="invite-admin-open-bulk">Create bulk invites</button>
+      <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('single')" [disabled]="operationBusy()" data-testid="invite-admin-open-create">Create invite</button>
+      <button type="button" class="admin-invites__refresh" (click)="openCreateDialog('bulk')" [disabled]="operationBusy()" data-testid="invite-admin-open-bulk">Create bulk invites</button>
     </div>
     <app-coglatas-dialog
       [open]="createDialogOpen()"
@@ -157,7 +157,7 @@
       <app-empty-state title="No invites" message="No invites were returned by the API." />
     } @else {
       <div class="admin-invites__desktop"><app-data-grid ariaLabel="Invites" migrationTarget="admin-invites" [rows]="invites()" [columns]="inviteColumns" (actionInvoked)="handleGridAction($event)" /></div>
-      <ul class="admin-invites__mobile" aria-label="Invites">@for (invite of invites(); track invite.id) { <li><strong>{{ invite.email }}</strong><span>{{ invite.role }} · {{ invite.status }} · {{ invite.expiresAt }}</span>@if (invite.status === 'Pending') { <button type="button" (click)="requestRevoke(invite)">Revoke</button> }</li> }</ul>
+      <ul class="admin-invites__mobile" aria-label="Invites">@for (invite of invites(); track invite.id) { <li><strong>{{ invite.email }}</strong><span>{{ invite.role }} · {{ invite.status }} · {{ invite.expiresAt }}</span>@if (invite.status === 'Pending') { <button type="button" [disabled]="operationBusy()" (click)="requestRevoke(invite)">Revoke</button> }</li> }</ul>
     }
   }
 </section>

@@ -105,6 +105,11 @@ export class InviteAdminPageComponent {
   readonly revokeTarget = signal<InviteRow | null>(null);
   readonly bulkEmails = signal('');
   readonly revoking = signal(false);
+  private readonly loadingWorkspaces = signal(false);
+  private readonly loadingInviteList = signal(false);
+  readonly operationBusy = computed(() =>
+    this.loadingWorkspaces() || this.loadingInviteList() || this.submitting() || this.revoking()
+  );
   readonly inviteColumns: readonly AppDataGridColumnDef<InviteRow>[] = [
     { field: 'email', headerName: 'Email', flex: 2 },
     { field: 'role', headerName: 'Role' },
@@ -131,7 +136,7 @@ export class InviteAdminPageComponent {
   private readonly canSubmitForWorkspace = computed(
     () =>
       this.status() === 'ready' &&
-      !this.submitting() &&
+      !this.operationBusy() &&
       this.selectedWorkspaceId().length > 0 &&
       Number.isInteger(this.role())
   );
@@ -162,13 +167,16 @@ export class InviteAdminPageComponent {
   }
 
   load(): void {
-    if (this.submitting()) {
+    if (this.operationBusy() || this.createDialogOpen() || this.revokeDialogOpen()) {
       return;
     }
+    this.loadingWorkspaces.set(true);
     this.clearCreatedInvites();
     this.status.set('loading');
     this.message.set(null);
-    this.http.get<readonly WorkspaceDto[]>('/api/workspaces', { withCredentials: true }).subscribe({
+    this.http.get<readonly WorkspaceDto[]>('/api/workspaces', { withCredentials: true })
+      .pipe(finalize(() => this.loadingWorkspaces.set(false)))
+      .subscribe({
       next: (response) => {
         const workspaces = response.map(toWorkspaceOption).filter((workspace) => workspace.id.length > 0);
         this.workspaces.set(workspaces);
@@ -185,7 +193,7 @@ export class InviteAdminPageComponent {
   }
 
   openCreateDialog(mode: InviteCreateMode): void {
-    if (this.status() !== 'ready' || this.submitting()) {
+    if (this.status() !== 'ready' || this.operationBusy()) {
       return;
     }
     this.message.set(null);
@@ -283,14 +291,26 @@ export class InviteAdminPageComponent {
     }
   }
 
-  requestRevoke(row: InviteRow): void { this.revokeTarget.set(row); this.revokeDialogOpen.set(true); }
+  requestRevoke(row: InviteRow): void {
+    if (this.status() !== 'ready' || this.operationBusy() || row.status !== 'Pending') {
+      return;
+    }
+    this.revokeTarget.set(row);
+    this.revokeDialogOpen.set(true);
+  }
   revokeInvite(): void {
     const target = this.revokeTarget();
-    if (!target?.id || this.revoking()) { return; }
+    if (!target?.id || this.status() !== 'ready' || this.operationBusy()) { return; }
     this.revoking.set(true);
     this.http.post(`/api/admin/invites/${target.id}/revoke`, {}, { withCredentials: true }).pipe(finalize(() => this.revoking.set(false))).subscribe({
       next: () => { this.revokeDialogOpen.set(false); this.revokeTarget.set(null); this.createdNotice.set('Invite revoked.'); this.loadInvites(); },
-      error: (error: unknown) => this.message.set(this.formatInviteError(error)),
+      error: (error: unknown) => {
+        this.handleCreateError(error);
+        if (this.status() === 'permissionDenied') {
+          this.revokeDialogOpen.set(false);
+          this.revokeTarget.set(null);
+        }
+      },
     });
   }
 
@@ -319,17 +339,26 @@ export class InviteAdminPageComponent {
   }
 
   private loadInvites(): void {
-    this.http.get<PagedResponseDto<InviteDto>>('/api/admin/invites', { withCredentials: true }).subscribe({
-      next: (response) => this.invites.set((response.items ?? []).map(toInviteRow)),
-      error: (error: unknown) => {
-        if (isHttpStatus(error, 401) || isHttpStatus(error, 403)) {
-          this.clearCreatedInvites();
-          this.createDialogOpen.set(false);
-          this.status.set('permissionDenied');
-          this.message.set('Admin access is required.');
+    this.loadingInviteList.set(true);
+    this.http.get<PagedResponseDto<InviteDto>>('/api/admin/invites', { withCredentials: true })
+      .pipe(finalize(() => this.loadingInviteList.set(false)))
+      .subscribe({
+        next: (response) => this.invites.set((response.items ?? []).map(toInviteRow)),
+        error: (error: unknown) => {
+          if (isHttpStatus(error, 401) || isHttpStatus(error, 403)) {
+            this.clearCreatedInvites();
+            this.createDialogOpen.set(false);
+            this.revokeDialogOpen.set(false);
+            this.revokeTarget.set(null);
+            this.status.set('permissionDenied');
+            this.message.set('Admin access is required.');
+          } else {
+            // A failed listing is not a failed creation. Preserve the only
+            // authorized creation response rather than forcing a new issue.
+            this.message.set('Invite list could not be refreshed. Any created links remain available.');
+          }
         }
-      }
-    });
+      });
   }
 
   private toExpiresAtIso(): string | null {

@@ -329,6 +329,67 @@ describe('InviteAdminPageComponent', () => {
     expect(component.bulkEmails()).toBe('previous@example.invalid');
   });
 
+  for (const mode of ['single', 'bulk'] as const) {
+    it(`serializes refresh and preserves the authorized ${mode} link across a failed list refresh`, () => {
+      component.load();
+      const workspaceRequest = httpMock.expectOne('/api/workspaces');
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      const refresh = root.querySelector('[data-testid="invite-admin-refresh"]') as HTMLButtonElement;
+      expect(refresh.disabled).toBe(true);
+      component.load();
+      refresh.click();
+      httpMock.expectNone('/api/workspaces');
+
+      workspaceRequest.flush([{ id: 'workspace-a', name: 'Workspace A' }]);
+      const initialList = httpMock.expectOne('/api/admin/invites');
+      component.load();
+      component.openCreateDialog(mode);
+      expect(component.createDialogOpen()).toBe(false);
+      httpMock.expectNone('/api/workspaces');
+      initialList.flush({ items: [] });
+
+      component.openCreateDialog(mode);
+      component.email.set('first@example.invalid');
+      component.bulkEmails.set('first@example.invalid');
+      component.confirmCreateInvite();
+      httpMock.expectOne('/api/security/csrf-token').flush({ token: 'csrf-serialized', headerName: 'X-CSRF-Token' });
+      const request = httpMock.expectOne(mode === 'single' ? '/api/admin/invites' : '/api/admin/invites/bulk');
+      component.load();
+      httpMock.expectNone('/api/workspaces');
+
+      const url = 'https://portal.example.test/app/register/invite?token=serialization-synthetic';
+      const response = { id: 'invite-a', email: 'first@example.invalid', role: 3, inviteUrl: url };
+      request.flush(mode === 'single' ? response : [response]);
+      const followup = httpMock.expectOne('/api/admin/invites');
+      component.load();
+      component.openCreateDialog(mode);
+      httpMock.expectNone('/api/workspaces');
+      expect(component.createDialogOpen()).toBe(false);
+      followup.flush({ error: 'Unavailable' }, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(component.status()).toBe('ready');
+      expect(component.operationBusy()).toBe(false);
+      expect(component.message()).toContain('Any created links remain available');
+      expect(mode === 'single' ? component.createdInvite()?.inviteUrl : component.createdBulkInvites()[0]?.inviteUrl).toBe(url);
+      expect(root.textContent).toContain(url);
+    });
+  }
+
+  it('allows explicit retry after a failed serialized workspace load', () => {
+    component.load();
+    httpMock.expectOne('/api/workspaces').flush({ error: 'Unavailable' }, { status: 500, statusText: 'Server Error' });
+    expect(component.status()).toBe('error');
+    expect(component.operationBusy()).toBe(false);
+
+    component.load();
+    httpMock.expectOne('/api/workspaces').flush([{ id: 'workspace-a', name: 'Workspace A' }]);
+    httpMock.expectOne('/api/admin/invites').flush({ items: [] });
+    expect(component.status()).toBe('ready');
+    expect(component.operationBusy()).toBe(false);
+  });
+
   function flushInitialLoad(): void {
     const workspacesRequest = httpMock.expectOne('/api/workspaces');
     expect(workspacesRequest.request.withCredentials).toBe(true);
