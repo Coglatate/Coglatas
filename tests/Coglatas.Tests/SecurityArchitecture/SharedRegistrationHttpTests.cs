@@ -158,8 +158,9 @@ public sealed class SharedRegistrationHttpTests
                 { token, tenantId = workspace.TenantId, displayName = "Synthetic", email = "shared-fresh@example.invalid", password = Password });
             Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
             Assert.True(accepted.Headers.TryGetValues("Set-Cookie", out var cookies));
-            Assert.Contains(cookies!, cookie => cookie.StartsWith("coglatas_tenant=", StringComparison.Ordinal));
-            Assert.Contains(cookies!, cookie => cookie.StartsWith(".Coglatas.Auth=", StringComparison.Ordinal));
+            var issuedCookies = cookies.ToArray();
+            Assert.Contains(issuedCookies, cookie => cookie.StartsWith("coglatas_tenant=", StringComparison.Ordinal));
+            Assert.Contains(issuedCookies, cookie => cookie.StartsWith(".Coglatas.Auth=", StringComparison.Ordinal));
             using var current = await guest.GetAsync("/api/tenants/current");
             Assert.Equal(HttpStatusCode.OK, current.StatusCode);
             using var tenantBody = JsonDocument.Parse(await current.Content.ReadAsStringAsync());
@@ -209,9 +210,11 @@ public sealed class SharedRegistrationHttpTests
 
             // Separate CSRF/auth cookie jars, one actual loopback source address.
             // No spoofed IP headers, limiter bypass, retries or mocked storage.
+            var address = app.Address;
+            var workspaceId = workspace.Id;
             var users = await Task.WhenAll(Enumerable.Range(0, capacity).Select(async index =>
             {
-                using var guest = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
+                using var guest = await CreateAnonymousAsync(address, SecurityCiFixtureSeed.TenantASlug);
                 var email = $"shared-nat-{index:D2}@example.invalid";
                 using var response = await guest.PostAsJsonAsync(RegisterPath, Payload(token, email));
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -220,7 +223,7 @@ public sealed class SharedRegistrationHttpTests
                 using var current = JsonDocument.Parse(await me.Content.ReadAsStringAsync());
                 Assert.Equal(email, current.RootElement.GetProperty("email").GetString());
                 Assert.Contains(current.RootElement.GetProperty("workspaces").EnumerateArray(),
-                    row => row.GetProperty("id").GetGuid() == workspace.Id);
+                    row => row.GetProperty("id").GetGuid() == workspaceId);
                 return current.RootElement.GetProperty("userId").GetGuid();
             }));
             Assert.Equal(capacity, users.Distinct().Count());
