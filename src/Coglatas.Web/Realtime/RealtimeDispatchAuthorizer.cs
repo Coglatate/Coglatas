@@ -1,4 +1,5 @@
 using Coglatas.Application.Auth;
+using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Messaging;
 using Coglatas.Application.Projects;
@@ -19,7 +20,8 @@ public sealed class RealtimeDispatchAuthorizer(
     IFileAuthorizationService fileAuthorization,
     INotificationTargetResolver notifications,
     IRealtimeEventTargetResolver eventTargets,
-    SurveyFeedbackAuthorization? feedback = null) : IRealtimeDispatchAuthorizer
+    SurveyFeedbackAuthorization? feedback = null,
+    AqSurveyManagementService? surveys = null) : IRealtimeDispatchAuthorizer
 {
     public async Task<bool> CanReceiveAsync(HubSubscription subscription, RealtimeSubscriptionType targetType, Guid targetResourceId, DurableEventEnvelope envelope, CancellationToken cancellationToken = default)
     {
@@ -51,6 +53,14 @@ public sealed class RealtimeDispatchAuthorizer(
         if (!session.IsValid)
         {
             return false;
+        }
+
+        if (envelope.EventType == RealtimeEventCatalog.WorkspaceDraftInvalidated)
+        {
+            return surveys is not null && targetType == RealtimeSubscriptionType.Workspace &&
+                RealtimeEventCatalog.IsWorkspaceDraftInvalidation(envelope) &&
+                await surveys.CanReceiveDraftInvalidationAsync(subscription.TenantId, subscription.UserId,
+                    targetResourceId, envelope.AggregateId, cancellationToken);
         }
 
         if (envelope.EventType == SurveyFeedbackInvalidation.EventName)

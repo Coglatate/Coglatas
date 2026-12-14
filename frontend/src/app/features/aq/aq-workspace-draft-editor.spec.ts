@@ -8,6 +8,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
+import type { DurableRealtimeEvent } from '../../core/realtime/realtime.models';
 import { AqApi, SurveyField } from './aq-api';
 import { AqDesignImagePicker } from './aq-design-image-picker';
 import type { AqDraftHeader } from './aq-draft-header';
@@ -20,12 +21,14 @@ describe('Workspace survey draft editor', () => {
   const field: SurveyField = { fieldKey: 'question', label: 'Published question', type: 'text', required: false };
 
   let catchUp: RealtimeCatchUpCallback;
+  let invalidations: Subject<DurableRealtimeEvent>;
 
   function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
+    invalidations = new Subject<DurableRealtimeEvent>();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(), provideHttpClientTesting(),
-        { provide: RealtimeFacade, useValue: { registerCatchUp: (_: string, callback: RealtimeCatchUpCallback) => {
+        { provide: RealtimeFacade, useValue: { durableEvents$: invalidations, registerSubscription: () => () => {}, registerCatchUp: (_: string, callback: RealtimeCatchUpCallback) => {
           catchUp = callback;
           return () => {};
         } } },
@@ -122,6 +125,127 @@ describe('Workspace survey draft editor', () => {
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 3 });
     expect([...root.querySelectorAll<HTMLInputElement>('app-aq-common-question-row input[type=text]')]
       .map(input => input.value)).toEqual([local.label, latestOther.label]);
+  });
+
+  it('reconciles a reconnect received during an in-flight save', async () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Local save' };
+    const remote = { ...field, label: 'Committed after the local save' };
+    const save = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValueOnce(of(draft(6, remote)));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(1);
+    save.next(draft(5, local));
+    save.complete();
+    fixture.detectChanges();
+
+    await reconciliation;
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('re-reads after a question PATCH supersedes an outstanding draft response', async () => {
+    vi.useFakeTimers();
+    const local = { ...field, label: 'Locally edited' };
+    const remote = { ...field, label: 'Latest committed question' };
+    const initial = { revision: 4, questions: [{ field, versionNo: 4 }] };
+    const staleRead = new Subject<typeof initial>();
+    const save = new Subject<typeof initial>();
+    const read = vi.fn().mockReturnValueOnce(of(initial)).mockReturnValueOnce(staleRead)
+      .mockReturnValueOnce(of({ revision: 6, questions: [{ field: remote, versionNo: 6 }] }));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    rename(fixture.nativeElement, local.label);
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 4 });
+    staleRead.next(initial);
+    staleRead.complete();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(2);
+    save.next({ revision: 5, questions: [{ field: local, versionNo: 5 }] });
+    save.complete();
+    fixture.detectChanges();
+    await reconciliation;
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('cancels a queued refresh when the editor is destroyed during a save', async () => {
+    vi.useFakeTimers();
+    const save = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValue(of(draft(4, field)));
+    const command = vi.fn().mockReturnValue(save);
+    const fixture = render(read, command);
+    rename(fixture.nativeElement, 'Local save');
+    vi.advanceTimersByTime(1000);
+    expect(command).toHaveBeenCalledTimes(1);
+
+    const reconciliation = catchUp({ deniedOwners: new Set() });
+    fixture.destroy();
+    await reconciliation;
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one authoritative read across overlapping reconnect callbacks', async () => {
+    const remote = { ...field, label: 'Remote draft revision' };
+    const response = new Subject<ReturnType<typeof draft>>();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValue(response);
+    const fixture = render(read, vi.fn());
+
+    const first = catchUp({ deniedOwners: new Set() });
+    const second = catchUp({ deniedOwners: new Set() });
+    expect(read).toHaveBeenCalledTimes(2);
+    response.next(draft(5, remote));
+    response.complete();
+    await Promise.all([first, second]);
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+  });
+
+  it('ignores hints for other forms and reconciles matching live hints during a draft read', async () => {
+    const firstRead = new Subject<ReturnType<typeof draft>>();
+    const remote = { ...field, label: 'Latest committed question' };
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
+      .mockReturnValueOnce(firstRead).mockReturnValueOnce(of(draft(6, remote)));
+    const fixture = render(read, vi.fn());
+    const hint = {
+      eventType: 'Forms.WorkspaceDraftInvalidated.v1', aggregateType: 'Form', aggregateId: 'survey',
+    } as DurableRealtimeEvent;
+    invalidations.next({ ...hint, aggregateId: 'other-form' });
+    expect(read).toHaveBeenCalledTimes(1);
+
+    invalidations.next(hint);
+    expect(read).toHaveBeenCalledTimes(2);
+    invalidations.next(hint);
+    invalidations.next(hint);
+    expect(read).toHaveBeenCalledTimes(2);
+    const settled = catchUp({ deniedOwners: new Set() });
+    firstRead.next(draft(4, field));
+    firstRead.complete();
+    await settled;
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
   });
 
   it('clears draft content and stops autosave when the reconnect read loses access', async () => {

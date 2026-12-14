@@ -172,7 +172,7 @@ export class RealtimeFacade {
     });
   }
 
-  registerSubscription(owner: string, request: RealtimeSubscriptionRequest): () => void {
+  registerSubscription(owner: string, request: RealtimeSubscriptionRequest, onAuthorized?: () => void): () => void {
     validateSubscription(request);
     const key = subscriptionKey(request);
     const existing = this.desiredSubscriptions.get(key);
@@ -184,8 +184,12 @@ export class RealtimeFacade {
 
     if (this.isSynchronized()) {
       const authorizationEpoch = this.synchronizationEpoch;
-      void this.authorizeSubscription(request, authorizationEpoch).catch(() =>
-        this.recoverTransportAfterGroupOperationFailure(authorizationEpoch));
+      void this.authorizeSubscription(request, authorizationEpoch).then(result => {
+        if (result.allowed && this.isSynchronizationCurrent(authorizationEpoch) &&
+            this.desiredSubscriptions.get(key)?.owners.has(owner)) {
+          onAuthorized?.();
+        }
+      }).catch(() => this.recoverTransportAfterGroupOperationFailure(authorizationEpoch));
     }
     return () => this.removeSubscription(owner, request);
   }
