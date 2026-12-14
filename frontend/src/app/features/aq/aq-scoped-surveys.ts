@@ -15,6 +15,7 @@ import { AqWorkspaceDraftEditor } from './aq-workspace-draft-editor';
 type OwnerType = 'project' | 'group';
 interface Owner { id: string; name: string }
 interface OwnersPage { items: Owner[]; totalCount: number }
+interface ProjectsPage { items: { id: string; title: string }[]; totalCount: number }
 interface FormRow {
   id: string;
   title: string;
@@ -63,7 +64,8 @@ const copy = {
       <h1 #heading tabindex="-1">{{ text.heading }}</h1>
       @if (opened(); as form) {
         <app-aq-workspace-draft-editor #editorHost tabindex="-1" [formId]="form.id" [title]="form.title"
-          [formVersionNo]="form.versionNo" [description]="form.description ?? null" (closed)="closeEditor()" />
+          [presenceWorkspaceId]="scope()?.workspaceId" [formVersionNo]="form.versionNo"
+          [description]="form.description ?? null" (closed)="closeEditor()" />
       } @else {
         <label>{{ text.ownerType }}
           <select [value]="ownerType()" [disabled]="pending()" (change)="changeOwnerType($event)">
@@ -212,7 +214,10 @@ export class AqScopedSurveys {
   private readonly ownersResult = toSignal(toObservable(this.ownersQuery).pipe(switchMap(query => {
     if (!query) return of(null);
     const request = query.type === 'project'
-      ? this.http.get<OwnersPage>('/api/projects', { params: { workspaceId: query.workspaceId, page: query.page, pageSize } })
+      ? this.http.get<ProjectsPage>('/api/projects', { params: { workspaceId: query.workspaceId, page: query.page, pageSize } })
+        .pipe(map(page => ({ totalCount: page.totalCount, items: page.items.map(project => ({
+          id: project.id, name: project.title,
+        })) })))
       : this.http.get<Owner[]>('/api/workspaces/' + aqSegment(query.workspaceId) + '/groups')
         .pipe(map(items => ({ items, totalCount: items.length })));
     return readResult(query.key, request);
