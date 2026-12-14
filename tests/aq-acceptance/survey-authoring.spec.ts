@@ -75,7 +75,7 @@ async function editWithKeyboard(row: Locator, label: string, openSettings?: () =
   await expect(minimum).toHaveValue('3');
 }
 
-async function openWorkspaceProperties(editor: Locator, position: number): Promise<Locator> {
+async function openQuestionProperties(editor: Locator, position: number): Promise<Locator> {
   await editor.getByRole('button', { name: '設問のプロパティ ' + position, exact: true }).press('Enter');
   const properties = editor.locator('app-aq-draft-inspector');
   await expect(properties).toBeVisible();
@@ -172,7 +172,7 @@ test('authors and publishes a generic survey and Event common survey through the
   };
   const firstEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
-  await editWithKeyboard(workspaceRow, 'Workspace common review', () => openWorkspaceProperties(workspaceEditor, 1));
+  await editWithKeyboard(workspaceRow, 'Workspace common review', () => openQuestionProperties(workspaceEditor, 1));
   await returnToWorkspaceCard(workspaceEditor.locator('app-aq-draft-inspector'));
   const firstSave = await readWorkspaceSave('workspace-first-save', firstEditor);
   expect(firstSave.questions[0].field).toMatchObject({ label: 'Workspace common review', constraints: { minLength: 3 } });
@@ -212,10 +212,10 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('textbox', { name: 'セクション 1', exact: true }).fill('Introduction');
   await addSection.click();
   await page.getByRole('textbox', { name: 'セクション 2', exact: true }).fill('Details');
-  const secondProperties = await openWorkspaceProperties(workspaceEditor, 2);
+  const secondProperties = await openQuestionProperties(workspaceEditor, 2);
   await secondProperties.getByRole('combobox', { name: '設問 2 · セクション', exact: true }).selectOption({ label: 'Details' });
   await returnToWorkspaceCard(secondProperties);
-  const firstProperties = await openWorkspaceProperties(workspaceEditor, 1);
+  const firstProperties = await openQuestionProperties(workspaceEditor, 1);
   await firstProperties.getByRole('combobox', { name: '設問 1 · セクション', exact: true }).selectOption({ label: 'Introduction' });
   await returnToWorkspaceCard(firstProperties);
   const sectionSave = observe(page, 'PUT', draftPath);
@@ -234,7 +234,7 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(redone.sections).toEqual(sectioned.sections);
   await page.reload();
   await expect(page).toHaveURL(editorUrl);
-  const savedProperties = await openWorkspaceProperties(workspaceEditor, 1);
+  const savedProperties = await openQuestionProperties(workspaceEditor, 1);
   await expect(savedProperties.getByRole('combobox', { name: '設問 1 · セクション', exact: true }))
     .toHaveValue(sectioned.sections![0].sectionKey);
   await returnToWorkspaceCard(savedProperties);
@@ -275,7 +275,7 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Event draft question');
   await page.getByRole('button', { name: '設問を追加', exact: true }).click();
   const eventRow = page.locator('app-aq-common-question-row');
-  await editWithKeyboard(eventRow, 'Event common review');
+  await editWithKeyboard(eventRow, 'Event common review', () => openQuestionProperties(page.getByTestId('aq-event-editor'), 1));
   const eventDraftPath = `${formPath}/${eventForm.id}/question-draft`;
   const eventSave = observe(page, 'PUT', eventDraftPath);
   await page.getByTestId('aq-save-question-draft').click();
@@ -373,10 +373,12 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(page.locator('#aq-management-questions')).toBeFocused();
   await expect(page.getByText('発表の設問を読み込みました。', { exact: true })).toBeVisible();
   const questions = page.getByTestId('aq-question-drop-list');
-  await expect(questions.locator('app-aq-common-question-row')).toHaveCount(0);
+  await expect(questions.locator('app-aq-draft-question-card')).toHaveCount(0);
   await page.getByRole('textbox', { name: '質問文', exact: true }).fill('Presentation question');
   await page.getByRole('button', { name: '設問を追加', exact: true }).click();
-  await editWithKeyboard(questions.locator('li'), 'Presentation supplemental review');
+  await expect(questions.locator('app-aq-draft-question-card')).toHaveCount(1);
+  await editWithKeyboard(questions.locator('app-aq-common-question-row'), 'Presentation supplemental review',
+    () => openQuestionProperties(page.getByTestId('aq-event-editor'), 1));
 
   checkpoint('presentation-draft');
   const targetPath = `${core}/survey-targets/${target.id}`;

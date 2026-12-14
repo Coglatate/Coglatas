@@ -76,7 +76,7 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
   selector: 'app-aq-workspace-draft-editor',
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
   imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqDesignImagePicker, AqDraftHeaderPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, AqWorkspaceDraftPresence, CdkDrag, CdkDropList],
-  styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css'],
+  styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css', './aq-editor-layout.css'],
   templateUrl: './aq-workspace-draft-editor.html',
 })
 export class AqWorkspaceDraftEditor implements OnInit {
