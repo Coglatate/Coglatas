@@ -33,18 +33,22 @@ const copy = {
   imports: [AqFormHistory],
   template: `
     @if (outcome(); as message) { <p role="status">{{ labels()[message] }}</p> }
-    @if (active()?.lifecycleRevision) {
-      <button type="button" [disabled]="busy()" (click)="review.set({ row: active()!, archive: true })">{{ labels().archive }}</button>
+    @if (active(); as row) {
+      @if (row.lifecycleRevision) {
+        <button #archiveAction type="button" [disabled]="busy()" aria-haspopup="dialog"
+          (click)="openReview(row, true, archiveAction, reviewDialog, cancelAction)">{{ labels().archive }}</button>
+      }
     }
     <details (toggle)="openArchives($event)">
-      <summary>{{ labels().archived }}</summary>
+      <summary #archiveSummary>{{ labels().archived }}</summary>
       @if (rows().length > 0) {
         <ul>
           @for (row of rows(); track row.id) {
             <li>
               {{ row.title }}
               <app-aq-form-history [formId]="row.id" [title]="row.title" />
-              <button type="button" [disabled]="busy()" (click)="review.set({ row, archive: false })">{{ labels().restore }}</button>
+              <button #restoreAction type="button" [disabled]="busy()" aria-haspopup="dialog"
+                (click)="openReview(row, false, restoreAction, reviewDialog, cancelAction)">{{ labels().restore }}</button>
             </li>
           }
         </ul>
@@ -59,14 +63,18 @@ const copy = {
         <button type="button" (click)="readArchives()">{{ labels().more }}</button>
       }
     </details>
-    @if (review(); as checked) {
-      @if (!checked.archive || checked.row === active()) {
-        <p id="aq-project-form-lifecycle-confirm">{{ checked.row.title }} — {{ checked.archive ? labels().archiveNotice : labels().restoreNotice }}</p>
-        <button type="button" [disabled]="busy()" aria-describedby="aq-project-form-lifecycle-confirm"
-          (click)="apply(checked.row, checked.archive)">{{ checked.archive ? labels().archive : labels().restore }}</button>
-        <button type="button" [disabled]="busy()" (click)="review.set(null)">{{ labels().cancel }}</button>
+    <dialog #reviewDialog [attr.aria-labelledby]="titleId" [attr.aria-describedby]="noticeId"
+      (cancel)="$event.preventDefault(); closeReview()">
+      @if (review(); as checked) {
+        <h3 [id]="titleId">{{ checked.archive ? labels().archive : labels().restore }} · {{ checked.row.title }}</h3>
+        <p [id]="noticeId">{{ checked.archive ? labels().archiveNotice : labels().restoreNotice }}</p>
       }
-    }
+      <button #cancelAction type="button" autofocus [attr.aria-disabled]="busy() ? 'true' : null"
+        (click)="closeReview()">{{ labels().cancel }}</button>
+      <button type="button" [disabled]="busy()" (click)="apply(archiveSummary)">
+        {{ review()?.archive ? labels().archive : labels().restore }}
+      </button>
+    </dialog>
   `,
 })
 export class AqProjectFormLifecycle {
@@ -79,6 +87,11 @@ export class AqProjectFormLifecycle {
   private readonly i18n = inject(I18nService);
   private generation = 0;
   private archivesOpen = false;
+  private loadedEventId = '';
+  private reviewDialog: HTMLDialogElement | null = null;
+  private reviewTrigger: HTMLButtonElement | null = null;
+  protected readonly titleId = createLocalOpaqueId('aq-form-review');
+  protected readonly noticeId = this.titleId + '-notice';
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly rows = signal<FormRow[]>([]);
   protected readonly cursor = signal<string | undefined>(undefined);
@@ -92,8 +105,10 @@ export class AqProjectFormLifecycle {
     const owner = createLocalOpaqueId('aq-project-form-lifecycle');
     this.destroy.onDestroy(realtime.registerProtectedStateClearer(owner, () => this.clear()));
     effect(() => {
-      this.eventId();
+      const eventId = this.eventId();
       this.catalogueRevision();
+      if (eventId === this.loadedEventId && untracked(this.busy)) return;
+      this.loadedEventId = eventId;
       this.clear();
       if (this.archivesOpen) untracked(() => this.readArchives());
     });
@@ -121,29 +136,50 @@ export class AqProjectFormLifecycle {
         error: () => {
           if (generation !== this.generation || id !== this.eventId()) return;
           this.resetArchivePage();
-          this.review.set(null);
+          this.closeReview();
           this.readState.set('failed');
         },
       });
   }
 
-  protected apply(row: FormRow, archive: boolean): void {
+  protected openReview(row: FormRow, archive: boolean, trigger: HTMLButtonElement, dialog: HTMLDialogElement, cancel: HTMLButtonElement): void {
+    if (!row.lifecycleRevision || this.busy() || dialog.open) return;
+    this.review.set({ row, archive });
+    this.reviewTrigger = trigger;
+    this.reviewDialog = dialog;
+    dialog.showModal();
+    cancel.focus();
+  }
+
+  protected closeReview(): void {
+    if (!this.busy()) this.dismissReview();
+  }
+
+  protected apply(focusAfter: HTMLElement): void {
     const id = this.eventId();
-    if (!id || !row.lifecycleRevision || this.busy()) return;
+    const checked = this.review();
+    if (!id || !checked || this.busy()) return;
+    const { row, archive } = checked;
+    const current = archive ? this.active() : this.rows().find(item => item.id === row.id);
+    if (!row.lifecycleRevision || current?.id !== row.id || current.lifecycleRevision !== row.lifecycleRevision) {
+      this.dismissReview();
+      return;
+    }
     const generation = this.generation;
     this.busy.set(true);
     this.api.command<boolean>('PATCH', 'events/' + aqSegment(id) + '/forms/' + aqSegment(row.id) + '/lifecycle',
       { state: archive ? 'archived' : 'active', expectedRevision: row.lifecycleRevision })
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
-        next: () => this.finish(id, generation, 'done'),
-        error: () => this.finish(id, generation, 'error'),
+        next: () => this.finish(id, generation, focusAfter, 'done'),
+        error: () => this.finish(id, generation, focusAfter, 'error'),
       });
   }
 
-  private finish(id: string, generation: number, outcome: 'done' | 'error'): void {
+  private finish(id: string, generation: number, focusAfter: HTMLElement, outcome: 'done' | 'error'): void {
     if (generation !== this.generation || id !== this.eventId()) return;
     this.clear();
     this.outcome.set(outcome);
+    focusAfter.focus();
     this.changed.emit();
     if (this.archivesOpen) this.readArchives();
   }
@@ -152,8 +188,16 @@ export class AqProjectFormLifecycle {
     ++this.generation;
     this.resetArchivePage();
     this.busy.set(false);
-    this.review.set(null);
+    this.dismissReview();
     this.outcome.set(null);
+  }
+
+  private dismissReview(): void {
+    this.reviewDialog?.close();
+    if (this.reviewTrigger?.isConnected) this.reviewTrigger.focus();
+    this.reviewDialog = null;
+    this.reviewTrigger = null;
+    this.review.set(null);
   }
 
   private resetArchivePage(): void {
