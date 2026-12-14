@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Application.Realtime;
@@ -362,14 +361,18 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var enable = await PatchAsync(host.Client, $"/api/v1/core/survey-campaigns/{campaign.Id:D}",
                 new { expectedVersionNo = campaign.VersionNo, enabled = true }))
                 await AssertErrorAsync(enable, HttpStatusCode.NotFound, "NotFound");
-            using (var rotate = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/core/survey-targets/{target.Id:D}/public-code/rotate")
-                { Content = JsonContent.Create(new { expectedVersionNo = target.VersionNo }) })
-            using (var denied = await SendAsync(host.Client, rotate, includeCsrf: true))
+            using (var rotate = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/core/survey-targets/{target.Id:D}/public-code/rotate"))
+            {
+                rotate.Content = JsonContent.Create(new { expectedVersionNo = target.VersionNo });
+                using var denied = await SendAsync(host.Client, rotate, includeCsrf: true);
                 await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
-            using (var create = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/core/events/{activity.Id:D}/survey-campaigns")
-                { Content = JsonContent.Create(new { formDefinitionId = target.FormDefinitionId }) })
-            using (var denied = await SendAsync(host.Client, create, includeCsrf: true))
+            }
+            using (var create = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/core/events/{activity.Id:D}/survey-campaigns"))
+            {
+                create.Content = JsonContent.Create(new { formDefinitionId = target.FormDefinitionId });
+                using var denied = await SendAsync(host.Client, create, includeCsrf: true);
                 await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+            }
         });
 
     [PostgreSqlFact]
@@ -432,10 +435,12 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
                 Assert.Equal("application/pdf", exported.Content.Headers.ContentType?.MediaType);
             }
-            using (var copy = new HttpRequestMessage(HttpMethod.Post, $"{campaignPath}/targets/{target.Id:D}/link-copy")
-                { Content = JsonContent.Create(new { codeGenerationRef = targetBindingId }) })
-            using (var copied = await SendAsync(host.Client, copy, includeCsrf: true))
+            using (var copy = new HttpRequestMessage(HttpMethod.Post, $"{campaignPath}/targets/{target.Id:D}/link-copy"))
+            {
+                copy.Content = JsonContent.Create(new { codeGenerationRef = targetBindingId });
+                using var copied = await SendAsync(host.Client, copy, includeCsrf: true);
                 Assert.Equal(HttpStatusCode.OK, copied.StatusCode);
+            }
             _ = await RotateArchiveFixtureCodeAsync(host, $"/api/v1/core/survey-targets/{otherTarget.Id:D}/public-code", otherTarget.VersionNo);
 
             var distributionAudits = db.AuditLogs.AsNoTracking().Where(row => row.TenantId == host.Tenant.Id
