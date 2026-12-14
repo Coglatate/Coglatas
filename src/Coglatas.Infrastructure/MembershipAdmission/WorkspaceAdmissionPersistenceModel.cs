@@ -59,5 +59,21 @@ public static class WorkspaceAdmissionPersistenceModel
         request.HasOne<WorkspaceAdmissionLink>().WithMany()
             .HasForeignKey(item => new { item.TenantId, item.WorkspaceId, item.LinkId })
             .OnDelete(DeleteBehavior.Restrict);
+
+        var credential = modelBuilder.Entity<WorkspaceAdmissionStoredCredential>();
+        credential.ToTable("workspace_admission_credentials", table =>
+            table.HasCheckConstraint("ck_admission_credential_hash", """
+                "TokenHash" ~ '^[0-9A-F]{64}
+    }
+}
+
+                """));
+        credential.HasKey(item => new { item.TenantId, item.WorkspaceId, item.LinkId });
+        credential.Property(item => item.TokenHash).HasMaxLength(64).IsRequired();
+        credential.HasIndex(item => item.TokenHash).IsUnique();
+        credential.HasOne<WorkspaceAdmissionLink>().WithOne()
+            .HasForeignKey<WorkspaceAdmissionStoredCredential>(item =>
+                new { item.TenantId, item.WorkspaceId, item.LinkId })
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

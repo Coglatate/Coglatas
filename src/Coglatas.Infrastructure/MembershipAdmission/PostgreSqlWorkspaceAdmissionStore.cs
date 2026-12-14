@@ -115,7 +115,7 @@ public sealed class PostgreSqlWorkspaceAdmissionStore<TContext>(
         return true;
     }
 
-    private static async Task<WorkspaceAdmissionLink?> LockLinkAsync(TContext db,
+    internal static async Task<WorkspaceAdmissionLink?> LockLinkAsync(TContext db,
         WorkspaceAdmissionScope scope, Guid linkId, CancellationToken cancellationToken)
     {
         // All three writes take the same scoped row lock in the same order.

@@ -1,0 +1,38 @@
+# Integrated manual admission command candidate
+
+Status: **ISOLATED / NOT_REGISTERED / RELEASE_NO_GO**.
+
+This combined candidate contains #3025 and #3038 at pinned revisions, plus
+a real Application command owner and an opt-in PostgreSQL adapter. It does
+not land either predecessor; do not merge both the combined and component
+changes independently.
+
+The issuance command captures the current server actor and scoped Tenant,
+validates bounded settings and generates an opaque credential. Within a
+fresh PostgreSQL transaction, the adapter reads current authority through
+an explicitly transaction-bound contract, checks the shared policy and
+inserts the link and unique hash mapping together. Only a committed result
+can expose the raw credential to the issuing caller; default serialization
+does not include it. The applicant submits only a token. Its hash resolves
+a link in the current Tenant, the store locks that exact link, rereads
+current facts, checks applicant eligibility and duplicates, and atomically
+reserves capacity with a Pending request. No client-supplied Workspace,
+applicant ID or link version is used in this submission command.
+
+The current-facts adapter is deliberately an interface, not a production
+implementation. It must lock the required account/session, Tenant,
+Workspace, membership and verified identity facts in a qualified order
+until commit. Tests use synthetic authority; they cannot prove the real
+authority or identity provider. The existing isolated store remains a
+provider-level qualification path, not a second runtime command owner.
+Neither store is registered. No production schema, foreign keys to actual
+identity entities, RLS, rate limits, audit, endpoint, routing, automatic
+admission or membership provisioning is added. The candidate still needs
+approved semantics and production qualification.
+
+A null response is deliberately not a guarantee that no write occurred:
+the caller may change context after a durable commit. A lost issuance
+response must be handled through authorized recovery/revocation, not
+automatic retry or token retrieval. Provider exceptions propagate without
+returning credentials. The subsequent review/revoke and read-projection
+commands must share the same current-facts and scoped transaction contract.
