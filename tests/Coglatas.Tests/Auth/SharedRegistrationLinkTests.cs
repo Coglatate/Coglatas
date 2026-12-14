@@ -44,6 +44,26 @@ public sealed class SharedRegistrationLinkTests
         Assert.False(revoked.TryChangeSettings(revoked.VersionNo, 10, 10, Now));
     }
 
+    [Fact]
+    public void OwnSurveyPolicyIsOptInAndVersionedWithoutResettingCapacity()
+    {
+        var link = Create(5, 7);
+        Assert.False(link.EnableOwnSurveyAuthoring);
+        Assert.True(link.TryConsume(Now));
+        Assert.False(link.TryChangeSettings(1, 6, 7, Now, true));
+        Assert.False(link.EnableOwnSurveyAuthoring);
+        Assert.True(link.TryChangeSettings(link.VersionNo, 6, 7, Now, true));
+        Assert.True(link.EnableOwnSurveyAuthoring);
+        Assert.True(link.TryChangeSettings(link.VersionNo, 7, 7, Now));
+        Assert.True(link.EnableOwnSurveyAuthoring);
+        Assert.True(link.TryChangeSettings(link.VersionNo, 7, 7, Now, false));
+        Assert.False(link.EnableOwnSurveyAuthoring);
+        Assert.Equal(1, link.RegistrationCount);
+        Assert.True(link.TryRevoke(link.VersionNo, Now));
+        Assert.False(link.TryChangeSettings(link.VersionNo, 7, 7, Now, true));
+        Assert.False(link.EnableOwnSurveyAuthoring);
+    }
+
     private static SharedRegistrationLink Create(int limit, int days) =>
         SharedRegistrationLink.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             new string('A', 64), limit, days, Now)!;

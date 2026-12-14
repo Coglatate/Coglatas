@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
+using Coglatas.Application.Tenancy;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
@@ -20,7 +21,8 @@ public sealed class AuthService(
     IClock clock,
     IUnitOfWork unitOfWork,
     AuthSecurityOptions securityOptions,
-    ISharedRegistrationLinkRepository? sharedRegistrationLinks = null) : IAuthService, ISharedRegistrationService
+    ISharedRegistrationLinkRepository? sharedRegistrationLinks = null,
+    ICapabilityGrantRepository? capabilityGrants = null) : IAuthService, ISharedRegistrationService
 {
     private const int MinimumPasswordLength = 8;
     private const string GenericLoginError = "Invalid email or password.";
@@ -178,7 +180,8 @@ public sealed class AuthService(
             var link = await sharedRegistrationLinks.FindRegistrationLinkForUpdateAsync(tokenHash, ct);
             if (link is null || !link.CanRegister(clock.UtcNow) || link.TenantId == Guid.Empty ||
                 link.WorkspaceId == Guid.Empty || link.IssuedByUserId == Guid.Empty ||
-                !string.Equals(link.TokenHash, tokenHash, StringComparison.Ordinal))
+                !string.Equals(link.TokenHash, tokenHash, StringComparison.Ordinal) ||
+                (link.EnableOwnSurveyAuthoring && capabilityGrants is null))
                 return Result<LoginResponse>.Failure(denied);
 
             var tenant = await tenants.GetTenantAsync(link.TenantId, ct);
@@ -216,6 +219,28 @@ public sealed class AuthService(
                 TenantId = link.TenantId, WorkspaceId = link.WorkspaceId, UserId = user.Id,
                 Role = WorkspaceRole.Member, Status = MembershipStatus.Active, JoinedAt = now
             }, ct);
+
+            if (link.EnableOwnSurveyAuthoring && capabilityGrants is not null)
+            {
+                // Dedicated capability; never equivalent to Workspace management or broad Survey grants.
+                var grant = new CapabilityGrant
+                {
+                    TenantId = link.TenantId, SubjectUserId = user.Id,
+                    CapabilityKey = CapabilityKeys.SurveyOwnAuthor,
+                    ScopeType = CapabilityScopeType.Workspace, ScopeId = link.WorkspaceId,
+                    GrantedByUserId = link.IssuedByUserId, GrantedAt = now, VersionNo = 1
+                };
+                await capabilityGrants.AddAsync(grant, ct);
+                await auditLogger.LogAsync(new AuditLogEntry(link.IssuedByUserId,
+                    "CapabilityGranted", "CapabilityGrant", grant.Id,
+                    "Own-survey capability granted by shared registration.", WorkspaceId: link.WorkspaceId,
+                    TenantId: link.TenantId, Metadata: new Dictionary<string, object?>
+                    {
+                        ["subjectUserId"] = user.Id, ["capabilityKey"] = grant.CapabilityKey,
+                        ["scopeType"] = grant.ScopeType.ToString(), ["scopeId"] = grant.ScopeId,
+                        ["linkId"] = link.Id
+                    }), ct);
+            }
 
             var session = CreateSession(user);
             await sessions.AddAsync(session, ct);

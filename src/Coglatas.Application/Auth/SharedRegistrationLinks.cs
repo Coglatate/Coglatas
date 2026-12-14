@@ -52,11 +52,11 @@ public sealed class SharedRegistrationCredentials(ITokenHasher tokenHasher)
 
 public sealed record SharedRegistrationLinkMetadata(Guid LinkId, Guid WorkspaceId, int RegistrationLimit,
     int RegistrationCount, DateTimeOffset IssuedAtUtc, DateTimeOffset ExpiresAtUtc, DateTimeOffset? RevokedAtUtc,
-    long VersionNo)
+    long VersionNo, bool EnableOwnSurveyAuthoring = false)
 {
     internal static SharedRegistrationLinkMetadata FromLink(SharedRegistrationLink link) =>
         new(link.Id, link.WorkspaceId, link.RegistrationLimit, link.RegistrationCount,
-            link.IssuedAtUtc, link.ExpiresAtUtc, link.RevokedAtUtc, link.VersionNo);
+            link.IssuedAtUtc, link.ExpiresAtUtc, link.RevokedAtUtc, link.VersionNo, link.EnableOwnSurveyAuthoring);
 }
 
 /// <summary>Raw token is returned by successful issuance only; metadata reads never contain it.</summary>
@@ -95,7 +95,11 @@ public sealed class SharedRegistrationLinkManager(
     }
 
     public Task<Result<SharedRegistrationLinkIssued>> IssueAsync(Guid workspaceId, int registrationLimit,
-        int validForDays, CancellationToken cancellationToken = default)
+        int validForDays, CancellationToken cancellationToken = default) =>
+        IssueAsync(workspaceId, registrationLimit, validForDays, false, cancellationToken);
+
+    public Task<Result<SharedRegistrationLinkIssued>> IssueAsync(Guid workspaceId, int registrationLimit,
+        int validForDays, bool enableOwnSurveyAuthoring, CancellationToken cancellationToken = default)
     {
         var actor = WorkspaceAdmissionActor.Capture(currentUser, currentTenant);
         if (actor is null || workspaceId == Guid.Empty ||
@@ -110,7 +114,7 @@ public sealed class SharedRegistrationLinkManager(
             var token = _credentials.NewToken();
             var hash = _credentials.HashForLookup(token);
             var link = hash is null ? null : SharedRegistrationLink.Create(actor.TenantId, workspaceId,
-                actor.UserId, hash, registrationLimit, validForDays, clock.UtcNow);
+                actor.UserId, hash, registrationLimit, validForDays, clock.UtcNow, enableOwnSurveyAuthoring);
             if (link is null) return Result<SharedRegistrationLinkIssued>.Failure(Unavailable);
 
             await links.AddAsync(link, ct);
@@ -122,13 +126,18 @@ public sealed class SharedRegistrationLinkManager(
     }
 
     public Task<Result<SharedRegistrationLinkMetadata>> ChangeSettingsAsync(Guid workspaceId, Guid linkId,
-        long expectedVersionNo, int registrationLimit, int validForDays, CancellationToken cancellationToken = default)
+        long expectedVersionNo, int registrationLimit, int validForDays, CancellationToken cancellationToken = default) =>
+        ChangeSettingsAsync(workspaceId, linkId, expectedVersionNo, registrationLimit, validForDays, null, cancellationToken);
+
+    public Task<Result<SharedRegistrationLinkMetadata>> ChangeSettingsAsync(Guid workspaceId, Guid linkId,
+        long expectedVersionNo, int registrationLimit, int validForDays, bool? enableOwnSurveyAuthoring,
+        CancellationToken cancellationToken = default)
     {
         if (!SharedRegistrationLink.AreValidSettings(registrationLimit, validForDays))
             return Task.FromResult(Result<SharedRegistrationLinkMetadata>.Failure(Unavailable));
 
         return MutateAsync(workspaceId, linkId, "SharedRegistrationLinkSettingsChanged",
-            link => link.TryChangeSettings(expectedVersionNo, registrationLimit, validForDays, clock.UtcNow),
+            link => link.TryChangeSettings(expectedVersionNo, registrationLimit, validForDays, clock.UtcNow, enableOwnSurveyAuthoring),
             cancellationToken);
     }
 
@@ -168,6 +177,7 @@ public sealed class SharedRegistrationLinkManager(
             {
                 ["registrationLimit"] = link.RegistrationLimit,
                 ["registrationCount"] = link.RegistrationCount,
+                ["enableOwnSurveyAuthoring"] = link.EnableOwnSurveyAuthoring,
                 ["versionNo"] = link.VersionNo
             }), cancellationToken);
 }

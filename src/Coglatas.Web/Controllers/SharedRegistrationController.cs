@@ -37,13 +37,15 @@ public sealed class SharedRegistrationInput
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationIssueInput(
     [Range(1, 500)] int RegistrationLimit,
-    [Range(1, 30)] int ValidForDays);
+    [Range(1, 30)] int ValidForDays,
+    bool EnableOwnSurveyAuthoring = false);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationSettingsInput(
     long ExpectedVersionNo,
     [Range(1, 500)] int RegistrationLimit,
-    [Range(1, 30)] int ValidForDays);
+    [Range(1, 30)] int ValidForDays,
+    bool? EnableOwnSurveyAuthoring = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SharedRegistrationRevokeInput(long ExpectedVersionNo);
@@ -162,7 +164,8 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
         if (tenantId == Guid.Empty)
             return Unavailable();
 
-        var result = await manager.IssueAsync(workspaceId, input.RegistrationLimit, input.ValidForDays, cancellationToken);
+        var result = await manager.IssueAsync(workspaceId, input.RegistrationLimit, input.ValidForDays,
+            input.EnableOwnSurveyAuthoring, cancellationToken);
         if (!result.IsSuccess || result.Value is null)
             return Unavailable();
 
@@ -185,7 +188,7 @@ public sealed class SharedRegistrationLinksController(SharedRegistrationLinkMana
             return Unavailable();
 
         var result = await manager.ChangeSettingsAsync(workspaceId, linkId, input.ExpectedVersionNo,
-            input.RegistrationLimit, input.ValidForDays, cancellationToken);
+            input.RegistrationLimit, input.ValidForDays, input.EnableOwnSurveyAuthoring, cancellationToken);
         return result.IsSuccess && result.Value is not null
             ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
     }
