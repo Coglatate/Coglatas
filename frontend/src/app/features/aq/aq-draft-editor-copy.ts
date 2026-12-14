@@ -37,6 +37,7 @@ export const aqDraftEditorLabels = {
     publishNotice: 'This creates a fixed first version of these questions.',
     publishNext: 'Review new question version', publishNextNotice: 'Previous versions and their responses stay in history.',
     publishChangeReason: 'Reason for publishing a new question version',
+    reviewInvalidated: 'The draft changed. Review the latest questions before publishing.',
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
@@ -77,6 +78,7 @@ export const aqDraftEditorLabels = {
     publishNotice: '保存した設問から変更できない初回公開版を作成します。',
     publishNext: '新しい設問の版を確認', publishNextNotice: '以前の版とその回答は履歴に保存されます。',
     publishChangeReason: '新しい版を公開する理由',
+    reviewInvalidated: '下書きが変更されました。公開する前に最新の設問を確認してください。',
     cancelPublish: 'キャンセル', publishConflict: '公開状態が変更されました。一覧に戻ってアンケートを開き直してください。',
   },
 } as const;

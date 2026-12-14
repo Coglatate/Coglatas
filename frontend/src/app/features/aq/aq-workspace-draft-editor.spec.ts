@@ -6,6 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Subject, of, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi, SurveyField } from './aq-api';
 import { AqDesignImagePicker } from './aq-design-image-picker';
 import type { AqDraftHeader } from './aq-draft-header';
@@ -17,10 +18,16 @@ describe('Workspace survey draft editor', () => {
   const path = 'forms/survey/question-draft';
   const field: SurveyField = { fieldKey: 'question', label: 'Published question', type: 'text', required: false };
 
+  let catchUp: RealtimeCatchUpCallback;
+
   function render(read: ReturnType<typeof vi.fn>, command: ReturnType<typeof vi.fn>, canPublish = false, locale = signal<'en' | 'ja'>('en')) {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(), provideHttpClientTesting(),
+        { provide: RealtimeFacade, useValue: { registerCatchUp: (_: string, callback: RealtimeCatchUpCallback) => {
+          catchUp = callback;
+          return () => {};
+        } } },
         { provide: AqApi, useValue: { read, command } },
         { provide: I18nService, useValue: { locale, localeTag: locale } },
       ],
@@ -46,6 +53,92 @@ describe('Workspace survey draft editor', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('withdraws publication confirmation when reconnect discovers a new draft revision', async () => {
+    const remote = { ...field, label: 'Question revised by another editor' };
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field))).mockReturnValueOnce(of(draft(5, remote)));
+    const command = vi.fn().mockReturnValue(of({ id: 'version', versionNo: 2 }));
+    const fixture = render(read, command, true);
+    const root: HTMLElement = fixture.nativeElement;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+    button('Review first publication')!.click();
+    fixture.detectChanges();
+    const staleConfirmation = button('Publish saved questions');
+    expect(staleConfirmation).toBeDefined();
+
+    await catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    expect(button('Publish saved questions')).toBeUndefined();
+    expect(root.textContent).toContain('The draft changed. Review the latest questions before publishing.');
+    staleConfirmation?.click();
+    expect(command).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLInputElement>('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(remote.label);
+
+    button('Review first publication')!.click();
+    fixture.detectChanges();
+    button('Publish saved questions')!.click();
+    expect(command).toHaveBeenCalledWith('POST', 'forms/survey/versions', {
+      action: 'publish', expectedVersionNo: 1, expectedDraftRevision: 5,
+    });
+  });
+
+  it('stops autosave and preserves both sides when reconnect finds a competing change', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
+      .mockReturnValueOnce(of(draft(5, { ...field, label: 'Saved elsewhere' })));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, 'Unsaved here');
+
+    await catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    vi.advanceTimersByTime(1000);
+    expect(command).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Unsaved here');
+    expect([...root.querySelectorAll('input')].some(input => input.value === 'Saved elsewhere')).toBe(true);
+  });
+
+  it('preserves a pending per-question save when another question changes during reconnect', async () => {
+    vi.useFakeTimers();
+    const other = { ...field, fieldKey: 'other', label: 'Other question' };
+    const latestOther = { ...other, label: 'Other editor saved here' };
+    const local = { ...field, label: 'Local editor saved here' };
+    const initial = { revision: 4, questions: [{ field, versionNo: 3 }, { field: other, versionNo: 4 }] };
+    const remote = { revision: 5, questions: [{ field, versionNo: 3 }, { field: latestOther, versionNo: 5 }] };
+    const saved = { revision: 6, questions: [{ field: local, versionNo: 6 }, { field: latestOther, versionNo: 5 }] };
+    const read = vi.fn().mockReturnValueOnce(of(initial)).mockReturnValueOnce(of(remote));
+    const command = vi.fn().mockReturnValue(of(saved));
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, local.label);
+
+    await catchUp({ deniedOwners: new Set() });
+    vi.advanceTimersByTime(1000);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', path + '/questions', { field: local, expectedVersionNo: 3 });
+    expect([...root.querySelectorAll<HTMLInputElement>('app-aq-common-question-row input[type=text]')]
+      .map(input => input.value)).toEqual([local.label, latestOther.label]);
+  });
+
+  it('clears draft content and stops autosave when the reconnect read loses access', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const command = vi.fn();
+    const fixture = render(read, command);
+    const root: HTMLElement = fixture.nativeElement;
+    rename(root, 'Protected pending change');
+
+    await catchUp({ deniedOwners: new Set() });
+    fixture.detectChanges();
+    vi.advanceTimersByTime(1000);
+    expect(command).not.toHaveBeenCalled();
+    expect(root.querySelector('app-aq-common-question-row')).toBeNull();
+    expect(root.textContent).not.toContain('Sample survey');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
   });
 
   it('saves and removes the version-pinned header through the revision-aware draft writer', () => {
