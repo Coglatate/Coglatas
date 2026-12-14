@@ -5,7 +5,9 @@ using Coglatas.Application.Realtime;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
+using Coglatas.Application.Common.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
@@ -275,6 +277,20 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
             await host.LoginAsync();
 
+            async Task<bool> CanSharePresence(Guid tenantId, Guid actorId, Guid workspaceId)
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                services.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
+                return await services.GetRequiredService<AqSurveyManagementService>()
+                    .CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, form.Id, CancellationToken.None);
+            }
+
+            Assert.True(await CanSharePresence(host.Tenant.Id, host.Actor.Id, host.Workspace.Id));
+            Assert.False(await CanSharePresence(host.Tenant.Id, host.OtherWorkspaceRecipient.Id, host.Workspace.Id));
+            Assert.False(await CanSharePresence(Guid.NewGuid(), host.Actor.Id, host.Workspace.Id));
+            Assert.False(await CanSharePresence(host.Tenant.Id, host.Actor.Id, Guid.NewGuid()));
+
             var list = groupOwned ? $"/api/v1/core/forms?eventId={activity.Id:D}" :
                 $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
             var lifecycle = groupOwned ? $"/api/v1/core/events/{activity.Id:D}/forms/{form.Id:D}/lifecycle" :
@@ -298,6 +314,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             using (var archive = await PatchAsync(host.Client, lifecycle,
                 new { state = "archived", expectedRevision = review.GetProperty("lifecycleRevision").GetString() }))
                 Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+            Assert.False(await CanSharePresence(host.Tenant.Id, host.Actor.Id, host.Workspace.Id));
 
             foreach (var survey in new[] { first, second })
             {
