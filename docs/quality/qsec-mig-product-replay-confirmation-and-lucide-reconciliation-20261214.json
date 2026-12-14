@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "status": "EXACT_PREVIOUS_CANDIDATE_HOSTED_COHORT_CONFIRMED_CURRENT_RECONCILIATION_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "529d3c5a166a7b61cf275717ee1ef95b019af846",
+  "treeSha": "cecc1e41ac21a164dba19343299cef4fb3e0b2eb",
+  "previousMainSha": "2e249d4021dc5bbf6c3d3a007ceb2492cb0bb554",
+  "reconciledMainSha": "19f88396f168740aac30e427736eb784edf90c60",
+  "mainReconciliation": {
+    "changedPaths": [
+      "frontend/package-lock.json",
+      "frontend/package.json",
+      "frontend/scripts/angular22-third-party-compatibility.node-test.mjs"
+    ],
+    "exactMainBlobTransfers": 2,
+    "overlap": {
+      "path": "frontend/scripts/angular22-third-party-compatibility.node-test.mjs",
+      "priorEdit": "docs.dependencies['react'] -> docs.dependencies.react",
+      "priorEditExactlyReproduced": true
+    },
+    "lucide": "1.87.0 -> 1.91.0",
+    "angularCliDevKitBuild": "22.3.0 retained",
+    "angularUnitTestPathsChanged": 0
+  },
+  "coverage": {
+    "runId": 49190970660,
+    "attempt": 1,
+    "conclusion": "SUCCESS",
+    "ordinaryAngular": {
+      "runId": 49190970661,
+      "jobId": 151325777438,
+      "passedFiles": 201,
+      "passedTests": 2698
+    },
+    "instrumentedAngular": {
+      "jobId": 151328615309,
+      "passedFiles": 201,
+      "passedTests": 2698
+    },
+    "linuxBackend": {
+      "jobId": 151328615309,
+      "passed": 5122,
+      "failed": 0,
+      "skipped": 0
+    },
+    "windowsPortable": {
+      "jobId": 151325776758,
+      "passed": 161,
+      "failed": 0,
+      "skipped": 0
+    },
+    "artifacts": [
+      {
+        "id": 16710352543,
+        "name": "qsec-product-coverage-evidence",
+        "sha256": "d7df301e756cd0eeb7d5e0a57084e3a23a0ff32d8a4f4202e360b0954fcfcf05"
+      },
+      {
+        "id": 16710253142,
+        "name": "sonar-dotnet-coverage",
+        "sha256": "05bbef29dc37208f5fc781927174fdfff818f2aad27652e1d9faef4dcc830b8d"
+      },
+      {
+        "id": 16709125369,
+        "name": "sonar-windows-dotnet-coverage",
+        "sha256": "b9f1fe255f582e7eff291327c4904e470be6c15abd12985016759fef71fbcd24"
+      }
+    ],
+    "verification": "Hosted job log counts and upload digests match Actions artifact metadata; ZIP bytes, native report contents, hashes and per-source mapping not independently recomputed in this observation."
+  },
+  "lint": {
+    "candidate": {
+      "runId": 49190970727,
+      "jobId": 151325777198,
+      "eslint": 97637,
+      "stylelint": 3026,
+      "overCeilingRules": 133
+    },
+    "exactPreviousMain": {
+      "runId": 49190970661,
+      "jobId": 151325777258,
+      "eslint": 97744,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "result": "Both enforce runs failed; counts from logs, not independent per-rule comparison."
+  },
+  "qualification": {
+    "runId": 49190970661,
+    "passedJobs": 7,
+    "failedJobs": 1,
+    "failedLane": "Exact Main frontend lint control"
+  },
+  "otherChecks": {
+    "actionsStaticAnalysis": {
+      "runId": 49190970675,
+      "result": "SUCCESS"
+    },
+    "legacyNameGuard": {
+      "runId": 49190970744,
+      "result": "SUCCESS"
+    }
+  },
+  "constraints": {
+    "release": "RELEASE_NO_GO",
+    "thresholdsChanged": false,
+    "pythonProductCoverageTarget": false,
+    "retiredAnalyzerExecution": false,
+    "requiredChecksChanged": false,
+    "mainWrite": false
+  },
+  "pending": [
+    "New reconciled exact candidate hosted CI",
+    "Independent native archive verification",
+    "Lint debt and SDK security warning disposition",
+    "Replacement SAST and external retirement controls",
+    "Formal gate adoption and temporary workflow removal"
+  ]
+}

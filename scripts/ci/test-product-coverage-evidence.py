@@ -52,7 +52,7 @@ class ProductCoverageEvidenceTests(unittest.TestCase):
             ("name: Independent Product Coverage Evidence (qualification)", "name: QSEC product coverage requalification (temporary)", 1),
             ("  workflow_dispatch:\n    inputs:\n      base_sha:\n        description: Full reviewed ancestor SHA for changed-product-source inventory\n        required: true\n        type: string", "  push:\n    branches: [\"migration/qsec-mig-main-reconciliation-20261212\"]\n    paths:\n      - \".github/workflows/qsec-product-coverage-requalification.yml\"\n      - \"scripts/ci/test-product-coverage-evidence.py\"\n      - \"scripts/ci/verify_product_coverage_evidence.py\"", 1),
             ("if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'", "if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801' && github.event_name == 'push' && github.ref == 'refs/heads/migration/qsec-mig-main-reconciliation-20261212'", 2),
-            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"2e249d4021dc5bbf6c3d3a007ceb2492cb0bb554\"", 1),
+            ("QSEC_BASE_SHA: ${{ inputs.base_sha }}", "QSEC_BASE_SHA: \"19f88396f168740aac30e427736eb784edf90c60\"", 1),
             ("# Product-only evidence; not a required gate or release authorization.",
              "# Temporary exact-branch, path-triggered replay; remove before Main merge.\n"
              "# Product-only evidence; not a required gate or release authorization.", 1),
