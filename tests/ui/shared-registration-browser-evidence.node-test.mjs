@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { profiles, verifySharedRegistrationReceipt } from './shared-registration-browser-evidence.mjs';
+
+const sha = 'a'.repeat(40);
+function fixture() {
+  return { schemaVersion: 1, sourceSha: sha, scope: 'ISOLATED_SHARED_REGISTRATION_REAL_BROWSER',
+    qualification: 'BOUNDED_PASS', release: 'RELEASE_NO_GO', cases: profiles.map(profile => ({
+      name: 'shared-' + profile + '-journey', distinctRegisteredUsers: 2, fullLinkDenied: true,
+      settingsChanged: true, revokedLinkDenied: true, metadataPrivacyVerified: true, qrVerified: true,
+      actionDisablementVerified: true,
+    })) };
+}
+test('requires two exact independent browser profile receipts on the same revision', () => {
+  assert.equal(verifySharedRegistrationReceipt(fixture(), sha), 2);
+});
+test('missing, duplicated, false, stale and unknown evidence cannot pass', () => {
+  for (const mutate of [
+    r => r.cases.pop(), r => { r.cases[1] = r.cases[0]; },
+    r => { r.cases[0].distinctRegisteredUsers = 1; }, r => { r.cases[0].fullLinkDenied = false; },
+    r => { r.cases[1].actionDisablementVerified = false; }, r => { r.cases[0].qrVerified = false; },
+    r => { r.sourceSha = 'b'.repeat(40); }, r => { r.qualification = 'INCOMPLETE'; },
+    r => { r.cases[0].token = 'synthetic-unexpected'; }, r => { r.cases[1].name = 'unexpected-profile'; },
+    r => { r.release = 'GO'; },
+  ]) {
+    const report = fixture();
+    mutate(report);
+    assert.throws(() => verifySharedRegistrationReceipt(report, sha));
+  }
+});
