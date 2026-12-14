@@ -159,7 +159,7 @@ export class AqScopedSurveys {
   private readonly injector = inject(Injector);
   private readonly params = toSignal(inject(ActivatedRoute).paramMap);
   private readonly editor = viewChild(AqWorkspaceDraftEditor);
-  private readonly editorHost = viewChild<ElementRef<HTMLElement>>('editorHost', { read: ElementRef });
+  private readonly editorHost = viewChild('editorHost', { read: ElementRef<HTMLElement> });
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly pageSize = pageSize;
