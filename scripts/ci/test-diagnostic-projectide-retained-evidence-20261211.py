@@ -17,7 +17,7 @@ class ProducerSourceTests(unittest.TestCase):
                     audit.require_source(candidate["merge"], candidate)
 
     def test_ordinary_producer_requires_merge_not_head(self):
-        for case in ("2228-messaging", "2228-current-messaging", "2228-r09-messaging"):
+        for case in ("2228-messaging", "2228-current-messaging", "2228-r09-messaging", "2550-r06-browser"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["merge"], candidate)
@@ -73,6 +73,42 @@ class ProducerSourceTests(unittest.TestCase):
         extra[0]["extra.txt"] = b"unexpected"
         with self.assertRaises(ValueError):
             audit.verify_container_receipts(candidate, extra)
+
+    def test_browser_source_requires_exact_merge_head_base_tree(self):
+        candidate = audit.CASES["2550-r06-browser"]
+        source = {"source_sha": candidate["merge"], "pr_head": candidate["head"],
+                  "pr_base": audit.case_base(candidate), "tree_sha": candidate["tree"]}
+        audit.require_browser_source(source, candidate)
+        for field in source:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.require_browser_source({**source, field: "f" * 40}, candidate)
+
+    def test_browser_attempt_requires_actual_single_attempt_zero_pass(self):
+        row = {"outcome": "PASS", "expected": "passed",
+               "attempts": [{"retry": 0, "status": "passed"}]}
+        audit.require_first_attempt_browser([row])
+        for invalid in ({**row, "outcome": "RETRY_PASS"},
+                        {**row, "expected": "skipped"},
+                        {**row, "attempts": []},
+                        {**row, "attempts": [{"retry": 1, "status": "passed"}]},
+                        {**row, "attempts": [{"retry": 0, "status": "failed"}]},
+                        {**row, "attempts": row["attempts"] * 2}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                audit.require_first_attempt_browser([invalid])
+        with self.assertRaises(ValueError):
+            audit.require_first_attempt_browser([])
+
+    def test_browser_cohort_refuses_missing_or_retried_cases(self):
+        result = {"selected_ids": 896, "outcomes": {"PASS": 896},
+                  "projects": {"chromium-desktop": 448, "chromium-mobile": 448},
+                  "locale_labels": {"chromium-desktop": {"en": 224, "ja": 224},
+                                    "chromium-mobile": {"en": 224, "ja": 224}}}
+        audit.require_browser_summary(result)
+        for change in ({"selected_ids": 895}, {"outcomes": {"PASS": 895, "RETRY_PASS": 1}},
+                       {"projects": {"chromium-desktop": 896}},
+                       {"locale_labels": {"chromium-desktop": {"en": 448}}}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                audit.require_browser_summary({**result, **change})
 
     def test_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):

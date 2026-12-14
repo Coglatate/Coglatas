@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [2228-r09-entry, 2228-r09-parity, 2228-r09-messaging, 2550-r06-container]
+        case: [2550-r06-browser]
     steps:
       - name: Checkout diagnostic verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -27,6 +27,13 @@ jobs:
           ref: '2a796d176e57b07fe7a55dfd8cb41d498be38a75'
           persist-credentials: false
           path: canonical
+      - name: Checkout exact browser candidate for read-only source comparison
+        if: matrix.case == '2550-r06-browser'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
+          persist-credentials: false
+          path: browser-candidate
       - name: Verify original retained archives without modifying candidate
         shell: bash
         env:

@@ -3,6 +3,10 @@ from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 import json
+import importlib.util
+import os
+import re
+from tempfile import TemporaryDirectory
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -18,6 +22,8 @@ CASES.update(json.loads(r'''{"2228-current-entry":{"base":"959d6775fe847aa574d2b
 CASES.update(json.loads(r'''{"2827-current-entry":{"base":"959d6775fe847aa574d2b205dcddc0a456b37553","run":48994431449,"head":"3e11d989252c93910f0c0e7ad5ed581c8f01da0e","merge":"c2034f10fd43ba42840f224d6bc1243e8e4515da","tree":"89ad29be73eb8dd8b0410c273926d2d28cefff68","mode":"entry","archives":[[16624904235,"projectide-pure-entry-ubuntu-24.04-1",1151189,"dcb396e02fe7f785fb4e3f40d6a6a8d0a92b148da8d14fd6f892a6c3065be152"],[16624988011,"projectide-pure-entry-windows-latest-1",1148648,"c34b79a4afc8414d621b641085f9419b972ca9d2b1b076d13d97411c48f293fa"]]}}'''))
 # Current R06/R09 source-bound cases; retained historical cases remain unchanged.
 CASES.update(json.loads(r'''{"2228-r09-entry":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591087,"mode":"entry","archives":[[16673458571,"projectide-pure-entry-ubuntu-24.04-1",1150955,"fa8d07c13726fd5b206dc5ee93a11f854062095aa895efaabf833e966a3dbc7a"],[16674090595,"projectide-pure-entry-windows-latest-1",1150856,"80d2b808cded87ff78659bc35a7067ebb2c10f0ae31862f134ad7ab6677b5068"]]},"2228-r09-parity":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591104,"mode":"parity","archives":[[16673294273,"projectide-prototype-ubuntu-24.04-1",1984425,"d923187a705f8020e5aac2e1701be438a43cf0b0531f2660ddd868d095a272ea"],[16674065474,"projectide-prototype-windows-latest-1",1983436,"d49389d4f1c8a12fb74093f3564c0671a0b5aae44ae70ae4c75706b10b1e5514"]]},"2228-r09-messaging":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591216,"mode":"messaging-current","archives":[[16674045723,"functional-lane-functional-fast-collaboration-1",454,"a000172fdf2bf88d3d32d5fc056928a741be7d6c574ecfe828247cd756c2a8f0"],[16673452988,"functional-execution-diagnostics-functional-fast-collaboration-1",2560,"a10df4195201760ac849c9bb1f88fc49fdb4dccb4c63112d39b86900108b030c"]]},"2550-r06-container":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"700f314f4e1da797f427ccd81201703611cbba2c","merge":"3271122ec645d40d4694ed02ff9a3382f3ebc614","tree":"f257278ab1ff7c0241c84966ec2f108f2666bfe6","run":49107709707,"mode":"container-receipts","producer_head":"1088e98858688d148a10b980848a4317352bb834","archives":[[16673737395,"qualification-2550-compose-default",289,"278fc8a41be83d6b65a96edfe44c11a742e17967aad0bb48784b1777a644338e"],[16673418696,"qualification-2550-compose-host",288,"9754cd8608aa30fc1cf6c33f394b88eb6fc4a22f76244fc1e0609f6c0b4f9a99"],[16673428265,"qualification-2550-prebuilt",295,"3457ca97d8a24afcf62e346174aba1b6a005eeaf86186430fa66d84d5556f9b3"]]}}'''))
+# Independent replay of the exact R06 browser producer and all four shard ZIPs.
+CASES.update(json.loads(r'''{"2550-r06-browser":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"700f314f4e1da797f427ccd81201703611cbba2c","merge":"3271122ec645d40d4694ed02ff9a3382f3ebc614","tree":"f257278ab1ff7c0241c84966ec2f108f2666bfe6","run":49107624068,"mode":"browser-pilot","archives":[[16673308328,"pilot-shard-chromium-desktop-1",142983,"eba255ff07999f526f204ba2850c2cebe8fb5cf6253753f5324b8cf59a28c884"],[16674350895,"pilot-shard-chromium-desktop-2",282424,"5752138cf12608f0f7705ac9074926c302fd2f023ac4718559f07bf8e7bee4a8"],[16673513092,"pilot-shard-chromium-mobile-1",143074,"57641238b1db0686d06a29b377b5391ea4708cec8cf9844b4b1f8ee07cc79947"],[16673602999,"pilot-shard-chromium-mobile-2",377519,"d370e78ca3039ecc0cf9c8c49c11f48b8a2f3174c7c3d3c70cf27e28c176f726"],[16674037245,"projectide-browser-pilot-receipt",2520,"525bf9c1e52f519f6fab760486f1805237c92e259dc0b8285095e07d9136dc5f"]]}}'''))
 LIMIT = 64_000_000
 
 def require(condition, message):
@@ -61,7 +67,7 @@ def expected_execution_sha(candidate):
     """Supplemental producers explicitly checkout HEAD; ordinary CI tests its merge."""
     if candidate["mode"] in {"entry", "parity", "container-receipts"}:
         return candidate["head"]
-    if candidate["mode"] in {"messaging", "messaging-current"}:
+    if candidate["mode"] in {"messaging", "messaging-current", "browser-pilot"}:
         return candidate["merge"]
     raise ValueError("Unknown producer execution mode")
 
@@ -94,7 +100,8 @@ def checked_source(candidate):
     paths = {"entry": ".github/workflows/projectide-entry-isolated.yml",
              "parity": ".github/workflows/projectide-artifact-candidates.yml",
              "messaging": ".github/workflows/ci.yml",
-             "messaging-current": ".github/workflows/ci.yml"}
+             "messaging-current": ".github/workflows/ci.yml",
+             "browser-pilot": ".github/workflows/projectide-browser-pilot.yml"}
     require(run["head_sha"] == candidate["head"] and run["repository"]["id"] == REPO_ID
             and run["event"] == "pull_request" and run["path"] == paths[candidate["mode"]],
             "Workflow producer identity mismatch")
@@ -306,6 +313,144 @@ def verify_container_receipts(candidate, archives):
     return {"lanes": results, "diagnostic_producer": candidate["producer_head"],
             "synthetic_only": True, "real_data_migration": "NOT_QUALIFIED", "merge_credit": False}
 
+def require_browser_source(source, candidate):
+    require_source(source["source_sha"], candidate)
+    require(source["pr_head"] == candidate["head"]
+            and source["pr_base"] == case_base(candidate)
+            and source["tree_sha"] == candidate["tree"],
+            "Browser pilot source/tree/base mismatch")
+
+def require_first_attempt_browser(rows):
+    require(bool(rows) and all(row["outcome"] == "PASS"
+            and row["expected"] == "passed"
+            and len(row["attempts"]) == 1
+            and row["attempts"][0]["retry"] == 0
+            and row["attempts"][0]["status"] == "passed" for row in rows),
+            "Browser execution is not first-attempt passing-only")
+
+def require_browser_summary(result):
+    require(result["selected_ids"] == 896 and result["outcomes"] == {"PASS": 896}
+            and result["projects"] == {"chromium-desktop": 448, "chromium-mobile": 448}
+            and result["locale_labels"] == {
+                "chromium-desktop": {"en": 224, "ja": 224},
+                "chromium-mobile": {"en": 224, "ja": 224}},
+            "Unexpected R06 browser cohort or outcomes")
+
+def git_bytes(root, *args):
+    return subprocess.check_output(["git", "-C", str(root), *args], timeout=60)
+
+def verify_browser_pilot(candidate, archives, canonical):
+    source_root = canonical.parent / "browser-candidate"
+    require(git_bytes(source_root, "rev-parse", "HEAD").decode().strip() == candidate["head"]
+            and git_bytes(source_root, "rev-parse", "HEAD^{tree}").decode().strip() == candidate["tree"],
+            "Candidate checkout identity mismatch")
+    for path in ("scripts/ci/projectide-browser-pilot.py", "scripts/ci/ci_safe_xml.py"):
+        require((canonical / path).read_bytes() == (source_root / path).read_bytes(),
+                "Canonical validator differs from producer tree")
+    # Run only the landed canonical validator, never code from downloaded ZIPs.
+    spec = importlib.util.spec_from_file_location(
+        "pilot_validator", canonical / "scripts/ci/projectide-browser-pilot.py")
+    pilot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pilot)
+    manifest = git_bytes(source_root, "ls-tree", "-r", candidate["head"], "--",
+                         "frontend", "tests/ui", "package.json", "package-lock.json",
+                         ".npmrc", ".gitattributes", "playwright.config.ts",
+                         "scripts/ci/npm-ci-retry.sh", "scripts/ci/verify-npm-lockfile.mjs")
+    specs = git_bytes(source_root, "ls-files", "tests/ui/projectide-*.spec.ts").decode().splitlines()
+    shared = pilot.shared_projectide_specs(
+        (source_root / "tests/ui/run-angular-playwright.mjs").read_text(encoding="utf-8"), specs)
+    supplemental = sorted(set(specs) - set(shared))
+    fixtures = git_bytes(source_root, "ls-files", "frontend/public/assets/projectide/*.json").decode().splitlines()
+    fixture_map = {"assets/projectide/" + Path(path).name: path for path in fixtures}
+    require(bool(fixtures) and len(fixture_map) == len(fixtures), "Invalid source fixture roster")
+    require(len(archives) == 5 and set(archives[4]) == {"pilot-receipt.json"},
+            "Browser archive roster mismatch")
+    consolidated = read_json(archives[4]["pilot-receipt.json"])
+    required = {"source.json", "canonical-identities.json", "shard-identities.json",
+                "canonical-list.raw.json", "shared-list.raw.json", "shard-list.raw.json",
+                "source-git-tree.txt", "spec-arguments.txt", "served-assets.json",
+                "browser.json", "browser.xml", "receipt.json", "playwright-exit.txt"}
+    scratch = os.environ.get("RUNNER_TEMP")
+    with TemporaryDirectory(prefix="retained-browser-", dir=scratch) as temporary:
+        root = Path(temporary)
+        for spec_row, files in zip(candidate["archives"][:4], archives[:4]):
+            name = spec_row[1]
+            require(name in pilot.SHARD_NAMES and required <= set(files),
+                    "Missing browser evidence or unexpected shard")
+            require(files["source-git-tree.txt"] == manifest, "Git manifest differs from actual candidate")
+            source = read_json(files["source.json"])
+            require_browser_source(source, candidate)
+            require(source["canonical_specs"] == specs and source["shared_specs"] == shared
+                    and source["supplemental_specs"] == supplemental,
+                    "Browser spec selection differs from tracked source")
+            require(files["spec-arguments.txt"].decode().splitlines() == pilot.spec_arguments(supplemental),
+                    "Browser arguments differ from source selector")
+            raw_lists = [read_json(files[key + "-list.raw.json"]) for key in ("canonical", "shared", "shard")]
+            require(all(not raw["errors"] for raw in raw_lists), "Browser discovery reported errors")
+            full, shared_raw, selected = [pilot.inventory(raw) for raw in raw_lists]
+            require(full == pilot.by_id(read_json(files["canonical-identities.json"]))
+                    and selected == pilot.by_id(read_json(files["shard-identities.json"]))
+                    and set(shared_raw) == set(source["shared_ids"])
+                    and source["canonical_ids"] == len(full),
+                    "Raw discovery and identity inventories differ")
+            require({f"tests/ui/{row['file']}" for row in full.values()} == set(specs)
+                    and {f"tests/ui/{row['file']}" for row in shared_raw.values()} == set(shared)
+                    and all(pilot.identities(row) == pilot.identities(full[key])
+                            for key, row in shared_raw.items()),
+                    "Discovery paths or shared IDs differ from canonical")
+            assets = read_json(files["served-assets.json"])
+            seen = set()
+            for asset in assets:
+                path = asset["path"]
+                require(path not in seen and isinstance(asset["bytes"], int) and asset["bytes"] > 0
+                        and bool(re.fullmatch(r"[0-9a-f]{64}", asset["build_sha256"]))
+                        and asset["build_sha256"] == asset["served_sha256"],
+                        "Served asset identity invalid")
+                seen.add(path)
+                if path in fixture_map:
+                    blob = git_bytes(source_root, "rev-parse", "HEAD:" + fixture_map[path]).decode().strip()
+                    raw = git_bytes(source_root, "cat-file", "blob", blob)
+                    require(asset["source_blob"] == blob and asset["bytes"] == len(raw)
+                            and digest(raw) == asset["served_sha256"], "Fixture differs from Git bytes")
+                else:
+                    require("source_blob" not in asset and (path == "index.html"
+                            or ("/" not in path and path.endswith((".js", ".css")))),
+                            "Unexpected non-fixture asset")
+            require(set(fixture_map) <= seen and "index.html" in seen
+                    and any(path.endswith(".js") for path in seen), "Incomplete served asset roster")
+            receipt = read_json(files["receipt.json"])
+            raw = read_json(files["browser.json"])
+            rows = pilot.attempts_for_shard(selected, pilot.inventory(raw))
+            require_first_attempt_browser(rows)
+            require(receipt["cases"] == rows and receipt["retry_attempts"] == 0
+                    and receipt["counts"] == {"PASS": len(rows)}
+                    and not receipt["runner_errors"] and not raw["errors"]
+                    and files["playwright-exit.txt"].strip() == b"0",
+                    "Original shard receipt or exit result is not first-attempt PASS")
+            # Copy only fixed, validated filenames to fresh scratch for the landed reconciler.
+            directory = root / name
+            directory.mkdir()
+            for filename in required:
+                (directory / filename).write_bytes(files[filename])
+        prior_sha = os.environ.get("GITHUB_SHA")
+        os.environ["GITHUB_SHA"] = candidate["merge"]
+        try:
+            pilot.reconcile(root)
+        finally:
+            if prior_sha is None:
+                del os.environ["GITHUB_SHA"]
+            else:
+                os.environ["GITHUB_SHA"] = prior_sha
+        replay = read_json((root / "pilot-receipt.json").read_bytes())
+        require(replay == consolidated, "Reconstructed receipt differs from original producer receipt")
+        require_browser_summary(replay)
+        return {"selected_ids": replay["selected_ids"], "outcomes": replay["outcomes"],
+                "projects": replay["projects"], "locale_labels": replay["locale_labels"],
+                "source_manifest_sha256": replay["source_manifest_sha256"],
+                "served_assets_sha256": replay["served_assets_sha256"],
+                "source_fixture_count": len(fixtures), "original_receipt_match": "PASS",
+                "new_browser_execution": False, "merge_credit": False}
+
 def main():
     case, root, output = sys.argv[1:]
     canonical = Path(root).resolve()
@@ -320,6 +465,8 @@ def main():
         result = verify_current_messaging(candidate, archives)
     elif candidate["mode"] == "container-receipts":
         result = verify_container_receipts(candidate, archives)
+    elif candidate["mode"] == "browser-pilot":
+        result = verify_browser_pilot(candidate, archives, canonical)
     else:
         if candidate["mode"] == "entry":
             results = [verify_entry(a, candidate, canonical) for a in archives]
