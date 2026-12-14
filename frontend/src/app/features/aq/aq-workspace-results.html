@@ -90,9 +90,14 @@
           @if (detailBusy()) { <p role="status">{{ text().loading }}</p> }
           @if (detailError()) { <p role="alert">{{ text().error }}</p> }
           @if (detail(); as response) {
-            <p><code>{{ response.id }}</code></p>
-            <p><time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time>
-              · {{ text().number(response.versionNo) }} · {{ text().submitted }}</p>
+            <dl class="response-metadata">
+              <div><dt>{{ text().identity }}</dt><dd><code>{{ response.id }}</code></dd></div>
+              <div><dt>{{ text().time }}</dt>
+                <dd><time [attr.datetime]="response.submittedAt">{{ i18n.formatDateTime(response.submittedAt, dateOptions) }}</time></dd>
+              </div>
+              <div><dt>{{ text().version }}</dt><dd>{{ text().number(response.versionNo) }}</dd></div>
+              <div><dt>{{ text().status }}</dt><dd>{{ text().submitted }}</dd></div>
+            </dl>
             @if (visibleAnswers().length) {
               <dl>
                 @for (answer of visibleAnswers(); track answer.id) {

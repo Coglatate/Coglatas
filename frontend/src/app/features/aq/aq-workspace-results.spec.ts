@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -8,11 +9,12 @@ import { AqWorkspaceResults } from './aq-workspace-results';
 
 describe('Workspace Survey results workspaces', () => {
   function render(mode: 'responses' | 'analytics', read: ReturnType<typeof vi.fn>) {
+    const locale = signal<'en' | 'ja'>('en');
     TestBed.configureTestingModule({
       providers: [
         { provide: AqApi, useValue: { read } },
         { provide: I18nService, useValue: {
-          locale: () => 'en', formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s,
+          locale, formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s,
         } },
       ],
     });
@@ -21,7 +23,7 @@ describe('Workspace Survey results workspaces', () => {
     fixture.componentRef.setInput('mode', mode);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    return { fixture, root, button: (name: string) =>
+    return { fixture, root, locale, button: (name: string) =>
       [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === name)! };
   }
 
@@ -41,7 +43,7 @@ describe('Workspace Survey results workspaces', () => {
       return of({ items: params?.cursor ? [{ ...entry, id: 'second' }] : [entry], total: 2, matchingTotal: 2,
         nextCursor: params?.cursor ? undefined : 'cursor' });
     });
-    const { fixture, root, button } = render('responses', read);
+    const { fixture, root, locale, button } = render('responses', read);
     expect(read).toHaveBeenCalledWith(rootPath + 'response-catalogue', { pageSize: '25' });
     const trigger = button('View response');
     trigger.focus();
@@ -50,6 +52,18 @@ describe('Workspace Survey results workspaces', () => {
     await fixture.whenStable();
     expect(root.ownerDocument.activeElement).toBe(root.querySelector('.detail h4'));
     expect(read).toHaveBeenCalledWith(rootPath + 'responses/first');
+    const metadata = root.querySelector('.response-metadata')!;
+    expect(Array.from(metadata.querySelectorAll('dt'), term => term.textContent?.trim()))
+      .toEqual(['Response ID', 'Submitted at', 'Question version', 'Status']);
+    expect(Array.from(metadata.querySelectorAll('dd'), detail => detail.textContent?.trim()))
+      .toEqual(['first', entry.submittedAt, 'Version 1', 'Submitted']);
+    expect(metadata.querySelector('time')?.dateTime).toBe(entry.submittedAt);
+    locale.set('ja');
+    fixture.detectChanges();
+    expect(Array.from(metadata.querySelectorAll('dt'), term => term.textContent?.trim()))
+      .toEqual(['回答 ID', '回答日時', '設問の版', '状態']);
+    locale.set('en');
+    fixture.detectChanges();
     expect(root.textContent).toContain('Original question');
     expect(root.textContent).toContain('Original option');
     expect(root.textContent).toContain(AQ_FEEDBACK_DETAIL_COPY.en.unavailableQuestionLabel);
