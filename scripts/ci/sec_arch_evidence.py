@@ -31,6 +31,7 @@ CATALOG = {
     "SharedRegistrationHttpTests": {
         "SharedLinkSupportsTwoSeparateCookieSessionsAndCurrentManagerSettings": 1,
         "FreshSessionTenantBrowserRegistersWithScopedHintAndReceivesCookiesOnlyOnSuccess": 1,
+        "SharedSchoolNatAdmitsTwentyFourDistinctConcurrentAccountsWithinLinkCapacity": 1,
     },
     "SecurityArchitectureApiInventoryTests": {
         "ActualComposedHostInventoryPreservesAnonymousAndProtectedMetadataWithoutAcceptance": 1,

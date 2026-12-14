@@ -135,3 +135,18 @@ identities and raise the expected case count from 355 to 357, preserving rejecti
 of unclassified/duplicate cases and missing, skipped, failed and aborted outcomes.
 No approval, policy, activation or historical receipt is changed. Fresh hosted
 capture and independent artifact reconciliation remain required.
+
+## School NAT registration budget
+
+Only the new shared-registration endpoint uses a separate source-partitioned
+fixed-window policy of 120 requests/minute. The existing login and email-bound
+invite policies remain at 10/minute, and link capacity, expiry, CSRF, duplicate
+identity and Tenant constraints remain unchanged. This is an initial bounded
+classroom budget, not a promise of 120 completed registrations/minute or a
+production load qualification. HTTP 429 retains the normal Retry-After response.
+
+Add real Kestrel limit/isolation checks and a real migrated PostgreSQL test with
+24 distinct concurrent cookie jars from one actual source address, followed by
+capacity denial. The closed SEC-ARCH catalogue now explicitly requires 358
+cases, including the added native regression. Hosted results pending; no
+production activation or existing security boundary weakening is implied.
