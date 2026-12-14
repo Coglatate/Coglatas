@@ -76,7 +76,11 @@ async function editWithKeyboard(row: Locator, label: string, openSettings?: () =
 }
 
 async function openQuestionProperties(editor: Locator, position: number): Promise<Locator> {
-  await editor.getByRole('button', { name: '設問のプロパティ ' + position, exact: true }).press('Enter');
+  const trigger = editor.getByRole('button', { name: '設問のプロパティ ' + position, exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
   const properties = editor.locator('app-aq-draft-inspector');
   await expect(properties).toBeVisible();
   return properties;
@@ -502,8 +506,20 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(groupOption).toHaveCount(0);
 
   checkpoint('group-survey-restore');
+  await expect(selectedForm).toBeEnabled();
   if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) {
-    await summary.press('Enter');
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    const [archivedCatalogue] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' && url.pathname === formPath &&
+          url.searchParams.get('eventId') === groupEventId && url.searchParams.get('state') === 'archived';
+      }, { timeout: 25_000 }),
+      page.keyboard.press('Enter'),
+    ]);
+    const archived = await readData<{ items: { id: string }[] }>(archivedCatalogue, 200);
+    expect(archived.items).toContainEqual(expect.objectContaining({ id: groupSurvey.id }));
   }
   const groupRestore = lifecycle.getByRole('listitem').filter({ hasText: groupTitle })
     .getByRole('button', { name: restoreName, exact: true });
