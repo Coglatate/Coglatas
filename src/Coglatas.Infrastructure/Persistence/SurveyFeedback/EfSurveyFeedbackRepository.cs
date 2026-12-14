@@ -269,9 +269,10 @@ public sealed class EfSurveyFeedbackRepository(AppDbContext dbContext) : ISurvey
             .Where(schema => schema.TenantId == tenantId && submissions.Any(submission =>
                 submission.SurveyTargetId == schema.SurveyTargetId && submission.PublishedSurveySchemaId == schema.Id))
             .GroupBy(schema => schema.VersionRef)
-            .Select(group => new FeedbackSummaryVersion(group.Key, group.Max(schema => schema.PublishedAtUtc)))
+            .Select(group => new { VersionRef = group.Key, PublishedAtUtc = group.Max(schema => schema.PublishedAtUtc) })
             .OrderByDescending(version => version.PublishedAtUtc).ThenBy(version => version.VersionRef)
-            .Take(limit + 1).ToArrayAsync(cancellationToken);
+            .Take(limit + 1).Select(version => new FeedbackSummaryVersion(version.VersionRef, version.PublishedAtUtc))
+            .ToArrayAsync(cancellationToken);
         return new FeedbackSummaryVersions(versions.Take(limit).ToArray(), versions.Length > limit);
     }
 
