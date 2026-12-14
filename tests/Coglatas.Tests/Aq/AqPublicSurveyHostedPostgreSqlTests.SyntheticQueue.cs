@@ -11,6 +11,7 @@ using Coglatas.Web.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using AdmissionHost = Coglatas.Tests.PostgreSql.ConversationAdmissionHostedHttpTests.AdmissionHost;
 
 namespace Coglatas.Tests.Aq;
 
@@ -89,6 +90,56 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 return result;
             }
         });
+
+    [PostgreSqlFact]
+    public Task IndependentHostedSyntheticQueuesShareLastSlotAndReplayOverHttp() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                var configuration = new Dictionary<string, string?>
+                {
+                    ["AQ:EnablePublicSurveys"] = "true",
+                    ["AQ:SyntheticSubmissionQueue"] = "true",
+                    ["AQ:SyntheticSubmissionRouteObservation"] = "true",
+                };
+
+                // Distinct Kestrel hosts, service providers, guest clients and
+                // singleton limiters; only the disposable PostgreSQL authority is shared.
+                await using var firstHost = await AdmissionHost.CreateAsync(database,
+                    configurationOverrides: configuration, environmentName: "Test", enableAqSyntheticQueueFixture: true);
+                await using var secondHost = await AdmissionHost.CreateAsync(database,
+                    configurationOverrides: configuration, environmentName: "Test", enableAqSyntheticQueueFixture: true);
+                Assert.NotEqual(firstHost.Client.BaseAddress, secondHost.Client.BaseAddress);
+                Assert.NotSame(firstHost.Services, secondHost.Services);
+                var firstQueue = Assert.IsType<AqSyntheticSubmissionQueue>(
+                    firstHost.Services.GetRequiredService<IAqSyntheticSubmissionQueue>());
+                var secondQueue = Assert.IsType<AqSyntheticSubmissionQueue>(
+                    secondHost.Services.GetRequiredService<IAqSyntheticSubmissionQueue>());
+                Assert.NotSame(firstQueue, secondQueue);
+
+                var (project, activity) = await AqPostgreSqlScenario.SeedEventAsync(database, firstHost);
+                var survey = await SeedAsync(database, firstHost, project, activity);
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+                var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
+                campaign.SetPublication(campaign.VersionNo, true, true, new(1));
+                await db.SaveChangesAsync();
+
+                using var firstGuest = AqPostgreSqlScenario.CreateGuestClient(firstHost);
+                using var secondGuest = AqPostgreSqlScenario.CreateGuestClient(secondHost);
+                var winner = await AssertOneCapacityWinnerAsync(database, campaign.Id, firstGuest, secondGuest,
+                    survey, survey, "independent-hosted-queue");
+
+                // Replay through both hosts, including whichever lost the race.
+                // Preserve the original minimal receipt, values, counters and audit.
+                var beforeReplay = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+                using (var replay = await SubmitAsync(firstGuest, survey.TargetCode, winner.Key, Payload(survey)))
+                    Assert.Equal(winner.Receipt, await ReadMinimalReceiptAsync(replay));
+                Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+                using (var replay = await SubmitAsync(secondGuest, survey.TargetCode, winner.Key, Payload(survey)))
+                    Assert.Equal(winner.Receipt, await ReadMinimalReceiptAsync(replay));
+                Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+            });
 
     [PostgreSqlFact]
     public Task SyntheticRouteObservationCountsActualScopedPathAndNotMissingCode() =>
