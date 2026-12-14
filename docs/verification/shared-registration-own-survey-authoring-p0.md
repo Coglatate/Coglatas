@@ -77,3 +77,16 @@ appearance, publish, response/export or navigation/toggle exposure is added.
 A hosted native case covers own creation/edit, cross-author denial, unrelated
 scope denial, grant revocation and membership removal. Actual execution and
 publication/distribution authorization remain open.
+
+
+## Combined rollback fixture isolation
+
+The #3160 build-test receipts (49324858799 and 49324927005) identify the
+populated Event-header downgrade probe as a cross-feature fixture conflict.
+Its later synthetic tenant seeded a shared-registration link before requesting
+an older Forms boundary, so the valid shared-registration retention guard
+correctly refused first. Explicitly omit only that unrelated synthetic row in
+the header-specific probe and assert the shared-link table is empty. Preserve
+the default fixture, both historical header assertions, the independent
+populated shared-link rollback tests and all production migration guards.
+Fresh hosted verification is required.
