@@ -74,6 +74,25 @@
         <a routerLink="/aq/manage">{{ text.permissions }}</a>
       </div>
     } @else {
+      @if (recentForms().length && !hasFilters()) {
+        <section class="forms-recent" aria-labelledby="forms-recent-title">
+          <h3 id="forms-recent-title">{{ text.recent }}</h3>
+          <ul>
+            @for (form of recentForms(); track form.id) {
+              @let activity = form.lastEditedAtUtc ?? form.createdAtUtc;
+              <li>
+                <a [routerLink]="['/workspaces', currentWorkspace.id, 'survey-forms', form.id, 'edit']">
+                  <svg lucideFileText aria-hidden="true"></svg>
+                  <span>{{ form.title }}</span>
+                  @if (activity && formatDate(activity); as date) {
+                    <small>{{ form.lastEditedAtUtc ? text.editedOn : text.createdOn }} <time [attr.datetime]="activity">{{ date }}</time></small>
+                  }
+                </a>
+              </li>
+            }
+          </ul>
+        </section>
+      }
       <form class="forms-toolbar" (submit)="applyFilters($event)">
         <label class="forms-search">
           {{ text.search }}
