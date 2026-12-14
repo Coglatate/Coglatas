@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { filter, firstValueFrom } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -108,6 +108,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected readonly busy = computed(() => ['loading', 'saving', 'publishing', 'archiving'].includes(this.status()));
   protected readonly editingBlocked = computed(() => ['loading', 'publishing', 'archiving', 'conflict', 'unavailable'].includes(this.status()));
   private draftOperation = 0;
+  private draftInvalidation = 0;
+  private draftRefresh: { path: string; done: Promise<void> } | undefined;
   private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly draftContent = signal<DraftContent>({ fields: [], sections: [] });
   protected readonly header = computed(() => this.draftContent().header);
@@ -303,35 +305,72 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   ngOnInit(): void {
     this.destroy.onDestroy(() => this.cancelAutosave());
-    this.destroy.onDestroy(this.realtime.registerCatchUp(createLocalOpaqueId('aq-workspace-draft'),
-      () => this.refreshDraftAfterReconnect()));
+    const owner = createLocalOpaqueId('aq-workspace-draft');
+    this.destroy.onDestroy(this.realtime.registerCatchUp(owner, () => this.refreshDraft()));
+    effect(onCleanup => {
+      const workspaceId = this.workspaceId();
+      if (workspaceId) {
+        onCleanup(this.realtime.registerSubscription(owner, { subscriptionType: 'workspace', resourceId: workspaceId },
+          () => this.invalidateDraft()));
+      }
+    }, { injector: this.injector });
+    this.realtime.durableEvents$.pipe(
+      filter(event => event.eventType === 'Forms.WorkspaceDraftInvalidated.v1' &&
+        event.aggregateType === 'Form' && event.aggregateId === this.formId()),
+      takeUntilDestroyed(this.destroy),
+    ).subscribe(() => this.invalidateDraft());
     this.load();
   }
 
-  private async refreshDraftAfterReconnect(): Promise<void> {
+  private invalidateDraft(): void {
+    ++this.draftInvalidation;
+    void this.refreshDraft().catch(() => {
+      // The existing reconnect catch-up recovers from missed or failed hints.
+    });
+  }
+
+  private refreshDraft(): Promise<void> {
     const path = this.path();
+    if (this.draftRefresh?.path === path) return this.draftRefresh.done;
+
+    const done = this.reconcileDraft(path).finally(() => {
+      if (this.draftRefresh?.done === done) this.draftRefresh = undefined;
+    });
+    this.draftRefresh = { path, done };
+    return done;
+  }
+
+  private async reconcileDraft(path: string): Promise<void> {
+    while (!this.destroy.destroyed && this.path() === path) {
+      const invalidation = this.draftInvalidation;
+      if (await this.tryReconcileDraft(path) && invalidation === this.draftInvalidation) return;
+    }
+  }
+
+  // A local operation can invalidate a read that was already in flight.
+  private async tryReconcileDraft(path: string): Promise<boolean> {
     while (this.refreshBlocked()) {
       await firstValueFrom(this.refreshBlocked$.pipe(
         filter(blocked => !blocked && !this.refreshBlocked()),
         takeUntilDestroyed(this.destroy),
       ), { defaultValue: false });
-      if (this.destroy.destroyed || path !== this.path()) return;
+      if (this.destroy.destroyed || path !== this.path()) return true;
     }
-    if (this.status() === 'unavailable' || this.revision() === null) return;
-    const operation = ++this.draftOperation;
+    if (this.status() === 'unavailable' || this.revision() === null) return true;
+    const operation = this.draftOperation;
     const sameEditor = () => path === this.path() && !this.destroy.destroyed;
 
     try {
       const draft = await firstValueFrom(this.api.read<QuestionDraft>(path + '/question-draft')
         .pipe(takeUntilDestroyed(this.destroy)), { defaultValue: undefined });
-      if (!draft || !sameEditor()) return;
-      if (operation !== this.draftOperation) return this.refreshDraftAfterReconnect();
-      if (draft.revision === this.revision()) return;
+      if (!draft || !sameEditor()) return true;
+      if (operation !== this.draftOperation) return false;
+      if (draft.revision === this.revision()) return true;
 
       if (this.confirmingPublish()) this.reviewInvalidated.set(true);
       this.reviewedDraftRevision.set(null);
       this.archiveRevision.set(null);
-      if (this.publishConflict()) return;
+      if (this.publishConflict()) return true;
 
       const branchChanged = this.branchPreview()?.hasUnsavedChanges();
       if (this.changed() || branchChanged || this.status() === 'conflict') {
@@ -339,12 +378,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
           ? this.singleQuestionChange(this.fields(), this.sections()) : undefined;
         // A normal question PATCH can still atomically preserve another editor's change.
         if (this.status() !== 'conflict' && local && draft.questions.some(({ field, versionNo }) =>
-          field.fieldKey === local.field.fieldKey && versionNo === local.versionNo)) return;
+          field.fieldKey === local.field.fieldKey && versionNo === local.versionNo)) return true;
 
         this.cancelAutosave();
         this.conflictDraft.set(draft);
         this.status.set('conflict');
-        return;
+        return true;
       }
 
       this.resetEditHistory();
@@ -352,11 +391,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
       this.receive(draft);
       if (!draft.revision) this.loadVersions();
     } catch (error) {
-      if (!sameEditor()) return;
-      if (operation !== this.draftOperation) return this.refreshDraftAfterReconnect();
+      if (!sameEditor()) return true;
+      if (operation !== this.draftOperation) return false;
       if (![401, 403, 404].includes(normalizeApiError(error).httpStatus)) throw error;
       this.fail(error);
     }
+    return true;
   }
 
   protected load(): void {

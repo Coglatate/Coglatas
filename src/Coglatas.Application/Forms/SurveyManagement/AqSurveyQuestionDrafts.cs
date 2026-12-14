@@ -188,7 +188,10 @@ public sealed partial class AqSurveyManagementService
             if (existing is null)
                 await AddNewQuestionDraftAsync(ownerId, forTarget, draft, token);
             if (draft.Revision != previousRevision)
+            {
                 await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token, request.Appearance);
+                await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
+            }
 
             return Success(ToDraft(draft));
         }, cancellationToken);
@@ -240,6 +243,7 @@ public sealed partial class AqSurveyManagementService
                     ["draftId"] = draft.Id,
                     ["draftRevision"] = draft.Revision
                 });
+            await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
             return Success(ToDraft(draft));
         }, cancellationToken);
 
@@ -267,6 +271,7 @@ public sealed partial class AqSurveyManagementService
                     ["draftId"] = draft.Id,
                     ["draftRevision"] = draft.Revision
                 });
+            await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
             return Success(ToDraft(null));
         }, cancellationToken);
 
@@ -304,7 +309,10 @@ public sealed partial class AqSurveyManagementService
                 if (!draft.TryUpdateQuestion(field, request.ExpectedVersionNo.Value))
                     return DraftConflict();
                 if (draft.Revision != previousRevision)
+                {
                     await AuditDraftRevisionAsync(ownerId, forTarget, draft.Revision, token);
+                    await InvalidateWorkspaceDraftAsync(ownerId, forTarget, token);
+                }
 
                 return Success(ToDraft(draft));
             }, cancellationToken);

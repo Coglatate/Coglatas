@@ -2,7 +2,7 @@ import { signal, type Signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -28,7 +28,7 @@ describe('AQ workspace survey forms', () => {
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
-        { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled, registerCatchUp: () => () => {} } },
+        { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled, durableEvents$: EMPTY, registerSubscription: () => () => {}, registerCatchUp: () => () => {} } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
           queryParamMap: of(convertToParamMap(editorView ? { view: editorView } : {})),
