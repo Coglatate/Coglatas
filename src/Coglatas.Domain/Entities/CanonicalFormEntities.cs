@@ -22,8 +22,8 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
     public const int MaximumConfirmationMessageLength = 1000;
 
     public Guid? WorkspaceId { get; private set; }
-    public Guid? GroupId { get; private set; }
-    public Guid? ProjectId { get; private set; }
+    public Guid? GroupId { get; private init; }
+    public Guid? ProjectId { get; private init; }
     public Guid CreatedByUserId { get; private set; }
     public string Title { get; private set; } = string.Empty;
     public string? Description { get; private set; }
