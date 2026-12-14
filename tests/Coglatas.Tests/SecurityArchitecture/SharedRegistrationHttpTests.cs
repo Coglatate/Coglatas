@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Coglatas.Infrastructure.Persistence;
 using Coglatas.Tests.PostgreSql;
@@ -58,6 +57,10 @@ public sealed class SharedRegistrationHttpTests
             using var foreign = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantBSlug);
             using var foreignDenied = await foreign.PostAsJsonAsync(RegisterPath, Payload(token, "shared-foreign@example.invalid"));
             Assert.Equal(HttpStatusCode.NotFound, foreignDenied.StatusCode);
+            var tenantId = await db.Workspaces.Where(row => row.Id == workspaceId).Select(row => row.TenantId).SingleAsync();
+            using var overrideDenied = await foreign.PostAsJsonAsync(RegisterPath, new
+                { token, tenantId, displayName = "Synthetic", email = "shared-override@example.invalid", password = Password });
+            Assert.Equal(HttpStatusCode.NotFound, overrideDenied.StatusCode);
 
             using var first = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
             using var second = await CreateAnonymousAsync(app.Address, SecurityCiFixtureSeed.TenantASlug);
@@ -116,21 +119,89 @@ public sealed class SharedRegistrationHttpTests
         });
     }
 
+    [PostgreSqlFact]
+    public async Task FreshSessionTenantBrowserRegistersWithScopedHintAndReceivesCookiesOnlyOnSuccess()
+    {
+        await PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+        {
+            await using var app = await SecurityArchitectureSignalRFixture.StartAsync(database, sessionTenantResolution: true);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var workspace = await db.Workspaces.AsNoTracking().SingleAsync(row => row.Slug == SecurityCiFixtureSeed.TenantAWorkspaceSlug);
+            var foreignTenantId = await db.Tenants.Where(row => row.Slug == SecurityCiFixtureSeed.TenantBSlug)
+                .Select(row => row.Id).SingleAsync();
+            var path = $"/api/workspaces/{workspace.Id}/registration-links";
+            using var owner = await app.LoginAsync("owner", SecurityCiFixtureSeed.TenantASlug,
+                SecurityCiFixtureSeed.TenantAOwnerEmail);
+            using var issue = await owner.PostAsJsonAsync(path, new { registrationLimit = 2, validForDays = 7 });
+            Assert.Equal(HttpStatusCode.Created, issue.StatusCode);
+            using var body = JsonDocument.Parse(await issue.Content.ReadAsStringAsync());
+            var data = body.RootElement.GetProperty("data");
+            var token = data.GetProperty("token").GetString()!;
+            var linkId = data.GetProperty("link").GetProperty("linkId").GetGuid();
+            Assert.Equal(workspace.TenantId, data.GetProperty("tenantId").GetGuid());
+            Assert.Equal("#shared=" + token + "&tenant=" + workspace.TenantId.ToString("D"),
+                new Uri(data.GetProperty("share").GetProperty("url").GetString()!).Fragment);
+
+            using var guest = await CreateAnonymousAsync(app.Address, null);
+            using var missingHint = await guest.PostAsJsonAsync(RegisterPath, Payload(token, "shared-no-tenant@example.invalid"));
+            Assert.Equal(HttpStatusCode.NotFound, missingHint.StatusCode);
+
+            using var wrongHint = await guest.PostAsJsonAsync(RegisterPath, new
+                { token, tenantId = foreignTenantId, displayName = "Synthetic", email = "shared-wrong-tenant@example.invalid", password = Password });
+            Assert.Equal(HttpStatusCode.NotFound, wrongHint.StatusCode);
+            Assert.False(wrongHint.Headers.TryGetValues("Set-Cookie", out _));
+            using var meBefore = await guest.GetAsync("/api/auth/me");
+            Assert.Equal(HttpStatusCode.Unauthorized, meBefore.StatusCode);
+
+            using var accepted = await guest.PostAsJsonAsync(RegisterPath, new
+                { token, tenantId = workspace.TenantId, displayName = "Synthetic", email = "shared-fresh@example.invalid", password = Password });
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            Assert.True(accepted.Headers.TryGetValues("Set-Cookie", out var cookies));
+            Assert.Contains(cookies!, cookie => cookie.StartsWith("coglatas_tenant=", StringComparison.Ordinal));
+            Assert.Contains(cookies!, cookie => cookie.StartsWith(".Coglatas.Auth=", StringComparison.Ordinal));
+            using var current = await guest.GetAsync("/api/tenants/current");
+            Assert.Equal(HttpStatusCode.OK, current.StatusCode);
+            using var tenantBody = JsonDocument.Parse(await current.Content.ReadAsStringAsync());
+            Assert.Equal(workspace.TenantId, tenantBody.RootElement.GetProperty("tenantId").GetGuid());
+            using var me = await guest.GetAsync("/api/auth/me");
+            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+            using var meBody = JsonDocument.Parse(await me.Content.ReadAsStringAsync());
+            Assert.Contains(meBody.RootElement.GetProperty("workspaces").EnumerateArray(),
+                row => row.GetProperty("id").GetGuid() == workspace.Id);
+
+            using var authenticatedOther = await app.LoginAsync("beta", SecurityCiFixtureSeed.TenantBSlug,
+                SecurityCiFixtureSeed.TenantBOwnerEmail);
+            using var existingActor = await authenticatedOther.PostAsJsonAsync(RegisterPath, new
+                { token, tenantId = workspace.TenantId, displayName = "Synthetic", email = "shared-authenticated@example.invalid", password = Password });
+            Assert.Equal(HttpStatusCode.NotFound, existingActor.StatusCode);
+            using var stillBeta = await authenticatedOther.GetAsync("/api/tenants/current");
+            Assert.Equal(HttpStatusCode.OK, stillBeta.StatusCode);
+            using var betaBody = JsonDocument.Parse(await stillBeta.Content.ReadAsStringAsync());
+            Assert.Equal(foreignTenantId, betaBody.RootElement.GetProperty("tenantId").GetGuid());
+
+            var persisted = await db.SharedRegistrationLinks.AsNoTracking().SingleAsync(row => row.Id == linkId);
+            Assert.Equal(1, persisted.RegistrationCount);
+            Assert.Equal(1, await db.Users.CountAsync(row => row.NormalizedEmail.StartsWith("SHARED-")));
+        });
+    }
+
     private static object Payload(string token, string email) =>
         new { token, displayName = "Synthetic participant", email, password = Password };
 
-    private static HttpClient CreateClient(Uri address, string tenant)
+    private static HttpClient CreateClient(Uri address, string? tenant)
     {
         var client = new HttpClient(new HttpClientHandler
         {
             AllowAutoRedirect = false,
             CookieContainer = new CookieContainer()
         }) { BaseAddress = address };
-        client.DefaultRequestHeaders.Add("X-Tenant-Slug", tenant);
+        if (tenant is not null)
+            client.DefaultRequestHeaders.Add("X-Tenant-Slug", tenant);
         return client;
     }
 
-    private static async Task<HttpClient> CreateAnonymousAsync(Uri address, string tenant)
+    private static async Task<HttpClient> CreateAnonymousAsync(Uri address, string? tenant)
     {
         var client = CreateClient(address, tenant);
         try

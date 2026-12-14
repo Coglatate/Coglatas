@@ -23,6 +23,12 @@ describe('shared registration metadata boundary', () => {
     const origin = 'https://portal.example.test';
     expect(parseIssuedRegistrationUrl({ data: { link, token } }, workspaceId, 20, origin))
       .toBe(origin + '/app/register/invite#shared=' + token);
+    const tenantId = '00000000-0000-4000-8000-000000000003';
+    const sessionIssue = { data: { link, token, tenantId } };
+    expect(parseIssuedRegistrationUrl(sessionIssue, workspaceId, 20, origin, tenantId))
+      .toBe(origin + '/app/register/invite#shared=' + token + '&tenant=' + tenantId);
+    expect(parseIssuedRegistrationUrl(sessionIssue, workspaceId, 20, origin, linkId)).toBeNull();
+    expect(parseIssuedRegistrationUrl(sessionIssue, workspaceId, 20, origin)).toBeNull();
     expect(parseIssuedRegistrationUrl({ data: { link: row, token } }, workspaceId, 20, origin)).toBeNull();
     expect(parseIssuedRegistrationUrl({ data: { link, token } }, workspaceId, 10, origin)).toBeNull();
   });

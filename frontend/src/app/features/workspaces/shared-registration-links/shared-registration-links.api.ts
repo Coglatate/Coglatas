@@ -1,4 +1,4 @@
-import { isSharedRegistrationToken, sharedRegistrationUrl } from '../../auth/shared-registration/shared-registration-entry';
+import { isSharedRegistrationTenant, isSharedRegistrationToken, sharedRegistrationUrl } from '../../auth/shared-registration/shared-registration-entry';
 
 export interface SharedRegistrationLinkRow {
   readonly linkId: string;
@@ -60,13 +60,15 @@ export function parseRegistrationPage(response: unknown, workspaceId: string, pa
   }
   return { items, hasMore: data['hasMore'] };
 }
-export function parseIssuedRegistrationUrl(response: unknown, workspaceId: string, limit: number, origin: string): string | null {
+export function parseIssuedRegistrationUrl(response: unknown, workspaceId: string, limit: number, origin: string, currentTenantId?: string): string | null {
   const data = record(record(response)?.['data']);
   const link = parseRow(data?.['link'], workspaceId);
   const token = data?.['token'];
   if (!link || link.registrationLimit !== limit || link.registrationCount !== 0 ||
       link.versionNo !== 1 || link.revokedAtUtc !== null || !isSharedRegistrationToken(token)) return null;
-  return sharedRegistrationUrl(origin, token);
+  const tenantId = data?.['tenantId'];
+  if (tenantId != null && (!isSharedRegistrationTenant(tenantId) || tenantId !== currentTenantId)) return null;
+  return sharedRegistrationUrl(origin, token, tenantId);
 }
 /** The QR must match the exact locally derived issuance URL; never load remote images. */
 export function parseIssuedRegistrationQr(response: unknown, expectedUrl: string): string | null {

@@ -1,5 +1,6 @@
 export interface SharedRegistrationEntry {
   readonly token: string | null;
+  readonly tenantId?: string;
 }
 
 const LANDING = '/app/register/invite';
@@ -7,6 +8,12 @@ let pending: SharedRegistrationEntry | null = null;
 
 export function isSharedRegistrationToken(value: unknown): value is string {
   return typeof value === 'string' && value.length === 64 && /^[0-9a-f]{64}$/u.test(value);
+}
+
+export function isSharedRegistrationTenant(value: unknown): value is string {
+  return typeof value === 'string' &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(value) &&
+    value !== '00000000-0000-0000-0000-000000000000';
 }
 
 /** Remove the fragment and query before initial Angular routing. Never accept query credentials. */
@@ -22,8 +29,14 @@ export function consumeSharedRegistrationEntry(
   } catch {
     return { token: null };
   }
-  const token = fragment.startsWith('#shared=') ? fragment.slice(8) : null;
-  return { token: !query && isSharedRegistrationToken(token) ? token : null };
+  if (query || !fragment.startsWith('#shared=')) return { token: null };
+  const parts = fragment.slice(8).split('&');
+  const token = parts[0];
+  if (!isSharedRegistrationToken(token)) return { token: null };
+  if (parts.length === 1) return { token };
+  const tenantId = parts[1]?.startsWith('tenant=') ? parts[1].slice(7) : null;
+  return parts.length === 2 && isSharedRegistrationTenant(tenantId)
+    ? { token, tenantId } : { token: null };
 }
 
 export function captureSharedRegistrationEntry(
@@ -43,12 +56,12 @@ export function takeSharedRegistrationEntry(): SharedRegistrationEntry | null {
   return entry;
 }
 
-export function sharedRegistrationUrl(origin: string, token: unknown): string | null {
-  if (!isSharedRegistrationToken(token)) return null;
+export function sharedRegistrationUrl(origin: string, token: unknown, tenantId?: unknown): string | null {
+  if (!isSharedRegistrationToken(token) || (tenantId != null && !isSharedRegistrationTenant(tenantId))) return null;
   try {
     const base = new URL(origin);
     if (base.origin !== origin || !['http:', 'https:'].includes(base.protocol)) return null;
-    return base.origin + LANDING + '#shared=' + token;
+    return base.origin + LANDING + '#shared=' + token + (tenantId ? '&tenant=' + tenantId : '');
   } catch {
     return null;
   }
