@@ -138,7 +138,7 @@ public sealed class AppDbContextWorkspaceAdmissionReadStore(IDbContextFactory<Ap
         // Revoked verification, unrelated membership and invalid tokens must
         // not reveal Workspace names or other applicants' information.
         var ownApprovedMembership = own?.Status == WorkspaceAdmissionRequestStatus.Approved &&
-            facts?.WorkspaceMembershipStatus == MembershipStatus.Active;
+            facts.WorkspaceMembershipStatus == MembershipStatus.Active;
         if (!canSubmit && !ownApprovedMembership)
             return null;
 
