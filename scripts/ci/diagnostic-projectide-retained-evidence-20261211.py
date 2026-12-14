@@ -26,6 +26,8 @@ CASES.update(json.loads(r'''{"2228-r09-entry":{"base":"2a796d176e57b07fe7a55dfd8
 CASES.update(json.loads(r'''{"2550-r06-browser":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"700f314f4e1da797f427ccd81201703611cbba2c","merge":"3271122ec645d40d4694ed02ff9a3382f3ebc614","tree":"f257278ab1ff7c0241c84966ec2f108f2666bfe6","run":49107624068,"mode":"browser-pilot","archives":[[16673308328,"pilot-shard-chromium-desktop-1",142983,"eba255ff07999f526f204ba2850c2cebe8fb5cf6253753f5324b8cf59a28c884"],[16674350895,"pilot-shard-chromium-desktop-2",282424,"5752138cf12608f0f7705ac9074926c302fd2f023ac4718559f07bf8e7bee4a8"],[16673513092,"pilot-shard-chromium-mobile-1",143074,"57641238b1db0686d06a29b377b5391ea4708cec8cf9844b4b1f8ee07cc79947"],[16673602999,"pilot-shard-chromium-mobile-2",377519,"d370e78ca3039ecc0cf9c8c49c11f48b8a2f3174c7c3d3c70cf27e28c176f726"],[16674037245,"projectide-browser-pilot-receipt",2520,"525bf9c1e52f519f6fab760486f1805237c92e259dc0b8285095e07d9136dc5f"]]}}'''))
 # R09 candidate after the isolated commit inventory correction; old cases remain historical.
 CASES.update(json.loads(r'''{"2228-r09-sha-entry":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"6926f1309368e9162f523cc27f7c74ae2204fc4a","merge":"4d43cc14f93d53934b2b71ed1e764c7b6b913663","tree":"8f3befc54294a4f80542d995ca2b766b973370d3","run":49236285635,"mode":"entry","required_control_names":["test_commit_inventory_refuses_malformed_ids_before_per_commit_queries","test_commit_inventory_rejects_unbound_range_endpoints_without_git","test_commit_inventory_retains_valid_exact_git_ids_and_ownership_checks"],"archives":[[16726952774,"projectide-pure-entry-ubuntu-24.04-1",1152173,"27d60c4819518d6283a04bc5e55a7c47eb7c7e5e2eb610bfcb28184347bb6cf9"],[16727466587,"projectide-pure-entry-windows-latest-1",1148987,"5cd959888ac848336c8a381117735c3a850c97aeb4f23f81ff06212de2cddbc5"]]},"2228-r09-sha-parity":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"6926f1309368e9162f523cc27f7c74ae2204fc4a","merge":"4d43cc14f93d53934b2b71ed1e764c7b6b913663","tree":"8f3befc54294a4f80542d995ca2b766b973370d3","run":49236285624,"mode":"parity","archives":[[16727087357,"projectide-prototype-ubuntu-24.04-1",1982085,"7fda90e0486f9854b49dc6f77ee91cdf2ec8f224b964509be0c85519379632d9"],[16727234448,"projectide-prototype-windows-latest-1",1982316,"c2d1a3393b2dc26f69efe8855b6f03c8b54040a86faca7384cca571e409cf18f"]]}}'''))
+# Current collaboration evidence for the post-SHA-validation candidate.
+CASES.update(json.loads(r'''{"2228-r09-sha-messaging":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"6926f1309368e9162f523cc27f7c74ae2204fc4a","merge":"4d43cc14f93d53934b2b71ed1e764c7b6b913663","tree":"8f3befc54294a4f80542d995ca2b766b973370d3","run":49236285788,"mode":"messaging-current","archives":[[16727952875,"functional-lane-functional-fast-collaboration-1",455,"2c8d4e5e56b5928f0a752d03714cd6459cc73aba108b03950568b71542de7b25"],[16728300584,"functional-execution-diagnostics-functional-fast-collaboration-1",2552,"fb344fdcd018dcad28cb99d6445444d9261eb16137ecf64c25e51837d589c929"]]}}'''))
 LIMIT = 64_000_000
 
 def require(condition, message):
@@ -283,6 +285,19 @@ def verify_messaging(candidate, archives):
     return {"attempts": reports, "first_attempt": "FAIL", "diagnostic_rerun": "PASS", "aggregate": "FAIL",
             "causal_fix": "NOT_ESTABLISHED", "merge_credit": False}
 
+def require_current_collaboration_steps(owners):
+    expected = {
+        "FUNC-MSG-001": {"MSG-01", "MSG-02", "MSG-03", "MSG-04", "MSG-THREAD",
+                         "MSG-THREAD-DENIAL", "MSG-RECOVERY"},
+        "FUNC-NOTIF-001": {"NOTIF-01", "NOTIF-02", "NOTIF-03", "NOTIF-04"},
+    }
+    require(set(owners) == set(expected), "Current collaboration owner roster mismatch")
+    for owner, steps in expected.items():
+        observed = owners[owner]["completed_steps"]
+        require(isinstance(observed, list) and len(observed) == len(steps)
+                and set(observed) == steps, "Current collaboration step roster mismatch")
+
+
 def verify_current_messaging(candidate, archives):
     from functional_diagnostics import validate_diagnostics, validate_png
     from functional_evidence import validate_lane
@@ -295,6 +310,7 @@ def verify_current_messaging(candidate, archives):
     validate_diagnostics(data, lane)
     owners = {}
     for journey in data["journeys"]:
+        require(journey["journeyId"] not in owners, "Duplicate collaboration owner")
         require(journey["status"] == "PASS" and journey["evidenceState"] == "COMPLETE"
                 and len(journey["attempts"]) == 1, "Current first-attempt evidence incomplete")
         item = journey["attempts"][0]
@@ -307,11 +323,7 @@ def verify_current_messaging(candidate, archives):
             validate_png(png)
         owners[journey["journeyId"]] = {"status": "PASS", "attempts": 1,
                                         "completed_steps": item["completedStepIds"]}
-    required = {"MSG-01", "MSG-02", "MSG-03", "MSG-04", "MSG-THREAD",
-                "MSG-THREAD-DENIAL", "MSG-RECOVERY"}
-    require(set(owners) == {"FUNC-MSG-001", "FUNC-NOTIF-001"}
-            and set(owners["FUNC-MSG-001"]["completed_steps"]) == required,
-            "Current messaging owner step roster mismatch")
+    require_current_collaboration_steps(owners)
     return {"current_first_attempt": "PASS", "owners": owners,
             "historical_first_attempt": "FAIL", "historical_causal_fix": "NOT_ESTABLISHED",
             "merge_credit": False}

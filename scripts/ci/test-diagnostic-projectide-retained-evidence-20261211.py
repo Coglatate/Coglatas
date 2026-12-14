@@ -17,7 +17,7 @@ class ProducerSourceTests(unittest.TestCase):
                     audit.require_source(candidate["merge"], candidate)
 
     def test_ordinary_producer_requires_merge_not_head(self):
-        for case in ("2228-messaging", "2228-current-messaging", "2228-r09-messaging", "2550-r06-browser"):
+        for case in ("2228-messaging", "2228-current-messaging", "2228-r09-messaging", "2550-r06-browser", "2228-r09-sha-messaging"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["merge"], candidate)
@@ -127,6 +127,21 @@ class ProducerSourceTests(unittest.TestCase):
                         lines + ["Ran 17 tests in 0.001s"] + tail):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 audit.verify_named_entry_controls(raw(changed), names)
+
+    def test_collaboration_rosters_require_both_complete_distinct_step_sets(self):
+        msg = ["MSG-01", "MSG-02", "MSG-03", "MSG-04", "MSG-THREAD",
+               "MSG-THREAD-DENIAL", "MSG-RECOVERY"]
+        notif = ["NOTIF-01", "NOTIF-02", "NOTIF-03", "NOTIF-04"]
+        def owners(messaging, notification):
+            return {"FUNC-MSG-001": {"completed_steps": messaging},
+                    "FUNC-NOTIF-001": {"completed_steps": notification}}
+        audit.require_current_collaboration_steps(owners(msg, notif))
+        for invalid in (owners(msg[:-1], notif), owners(msg, notif[:-1]),
+                        owners(msg + [msg[0]], notif), owners(msg, notif + [notif[0]]),
+                        owners(msg, notif[:-1] + ["NOTIF-OTHER"]),
+                        {"FUNC-MSG-001": {"completed_steps": msg}}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                audit.require_current_collaboration_steps(invalid)
 
     def test_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):
