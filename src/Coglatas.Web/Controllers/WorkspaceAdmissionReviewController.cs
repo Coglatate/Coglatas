@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Coglatas.Application.MembershipAdmission;
 using Coglatas.Web.Configuration;
 using Coglatas.Web.Models;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -78,6 +79,37 @@ public sealed class WorkspaceAdmissionInputBoundaryAttribute : ActionFilterAttri
 }
 
 /// <summary>
+/// An explicit API-only antiforgery filter. AddControllers does not install
+/// the MVC ViewFeatures implementation used by AutoValidateAntiforgeryToken.
+/// The existing middleware remains an independent enforcement layer.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class WorkspaceAdmissionAntiforgeryAttribute : Attribute, IAsyncAuthorizationFilter
+{
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
+    {
+        var http = context.HttpContext;
+        if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) ||
+            HttpMethods.IsOptions(http.Request.Method) || HttpMethods.IsTrace(http.Request.Method))
+            return;
+
+        var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
+        try
+        {
+            await antiforgery.ValidateRequestAsync(http);
+        }
+        catch (AntiforgeryValidationException)
+        {
+            context.Result = new ObjectResult(ApiEnvelope.Error(http, StatusCodes.Status403Forbidden,
+                "CsrfRejected", "A valid CSRF token is required."))
+            {
+                StatusCode = StatusCodes.Status403Forbidden
+            };
+        }
+    }
+}
+
+/// <summary>
 /// Candidate transport, deliberately excluded from normal MVC discovery.
 /// An isolated qualification host opts in explicitly. No production DI,
 /// migrations, endpoint inventory or activation change is made here.
@@ -85,7 +117,7 @@ public sealed class WorkspaceAdmissionInputBoundaryAttribute : ActionFilterAttri
 [NonController]
 [ApiController]
 [Authorize]
-[AutoValidateAntiforgeryToken]
+[WorkspaceAdmissionAntiforgery]
 [WorkspaceAdmissionInputBoundary]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class WorkspaceAdmissionReviewController(WorkspaceAdmissionCommands commands,

@@ -38,3 +38,27 @@ product authentication/Tenant-resolution/CSRF/error/HTTP inventory,
 production migration/RLS, actual browser routing, identity-provider,
 or operational qualification. No normal MVC discovery, production
 registration, role or policy activation, or deployment is permitted.
+
+## Integration CI repair
+
+Integrated head bfbaa43d1ee998016ec81b42fe0340769883a8d5 recorded two
+HTTP 500 regressions in PR CI 49257105989. The API-only MVC fixture uses
+AddControllers; the framework's view-oriented automatic antiforgery
+filter requires additional MVC ViewFeatures services. The repair replaces
+that dependency with an explicit IAntiforgery authorization filter that
+enforces all unsafe requests and returns a fixed canonical CSRF error.
+The independent global middleware remains in place. A new provider-backed
+HTTP test exercises endpoint enforcement even with global middleware
+disabled in the isolated fixture, and finite exception-type-only
+diagnostics support diagnosis of any residual HTTP host failures.
+Two InspectCode findings identified in the SARIF report are repaired
+without reducing assertions. The diagnosis and repair require fresh CI;
+the previous 500 responses did not establish the underlying exception.
+
+The Actor Replacement run failed at ADMISSION, before browser execution.
+Its producer is the prospective merge of integration with Main, whose
+tree differs from the reviewed integration head. The existing frozen
+source/tree/provenance requirement remains unchanged. Requalification
+should use a feature PR against the current integration base, with
+matching producer and reviewed-head trees. This does not establish that
+the prospective Main tree is qualified.

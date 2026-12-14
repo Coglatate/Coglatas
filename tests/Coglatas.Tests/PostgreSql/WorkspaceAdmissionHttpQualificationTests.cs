@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
@@ -147,6 +146,30 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task AdmissionApiAntiforgeryStillRejectsMissingTokenWithoutGlobalMiddleware() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            // Exercise the endpoint-owned filter on the API-only MVC host,
+            // without relying on the separate global CSRF middleware.
+            await using var host = await AdmissionHttpHost.StartAsync(fixture, enableGlobalCsrf: false);
+            using var manager = host.CreateClient();
+            await LoginAdmissionActorAsync(manager, fixture.Graph.ManagerId, fixture.Graph.SessionId);
+            using (var missing = await manager.PostAsJsonAsync(host.Path + "/links",
+                new { requestLimit = 2, validForDays = 7 }))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, missing.StatusCode);
+                using var error = JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
+                Assert.Equal("CsrfRejected", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+            await using (var observer = fixture.Factory.CreateDbContext())
+                Assert.Empty(await observer.Set<WorkspaceAdmissionLink>().ToListAsync());
+
+            using var accepted = await PostAdmissionAsync(manager, host.Path + "/links",
+                new { requestLimit = 2, validForDays = 7 });
+            Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        });
+
+    [PostgreSqlFact]
     public Task AdmissionHttpRejectsMalformedAndQueryCredentialsAndUsesExistingApplicantRateLimit() =>
         WithIntegratedAsync(async fixture =>
         {
@@ -208,7 +231,8 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
         object body, string? csrf = null)
     {
         csrf ??= await ReadAdmissionCsrfAsync(client);
-        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        request.Content = JsonContent.Create(body);
         request.Headers.Add(SecurityOptions.CsrfHeaderName, csrf);
         return await client.SendAsync(request);
     }
@@ -236,14 +260,15 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             CookieContainer = new CookieContainer()
         }) { BaseAddress = address };
 
-        public static async Task<AdmissionHttpHost> StartAsync(IntegratedFixture fixture, bool includeCandidate = true)
+        public static async Task<AdmissionHttpHost> StartAsync(IntegratedFixture fixture, bool includeCandidate = true,
+            bool enableGlobalCsrf = true)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
             builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             builder.Services.AddHttpContextAccessor();
             var security = new SecurityOptions { CookieSecurePolicy = CookieSecurePolicy.None };
-            builder.Services.Configure<SecurityOptions>(options => options.EnableCsrfProtection = true);
+            builder.Services.Configure<SecurityOptions>(options => options.EnableCsrfProtection = enableGlobalCsrf);
             builder.Services.AddAntiforgery(options => HttpSecurityPolicy.ConfigureAntiforgery(options, security));
             builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
             {
@@ -280,6 +305,20 @@ public sealed partial class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             if (includeCandidate)
                 mvc.ConfigureApplicationPartManager(manager => manager.FeatureProviders.Add(new AdmissionControllerFeatureProvider()));
             var app = builder.Build();
+            // Test-only finite diagnostics: never export exception messages,
+            // request bodies, credentials, SQL or personal data.
+            app.Use(async (context, next) =>
+            {
+                try
+                {
+                    await next(context);
+                }
+                catch (Exception exception)
+                {
+                    Console.Error.WriteLine("Admission HTTP fixture exception type: " + exception.GetType().FullName);
+                    throw;
+                }
+            });
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseRouting();
             app.UseAuthentication();
