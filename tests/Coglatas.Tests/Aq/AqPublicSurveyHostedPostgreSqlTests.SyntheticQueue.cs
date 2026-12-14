@@ -93,6 +93,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 
     [PostgreSqlFact]
     public Task IndependentHostedSyntheticQueuesShareLastSlotAndReplayOverHttp() =>
+        AssertIndependentHostedAdmissionAsync(secondQueueEnabled: true);
+
+    [PostgreSqlFact]
+    public Task MixedHostedQueueAndDirectAdmissionShareLastSlotAndReplayOverHttp() =>
+        AssertIndependentHostedAdmissionAsync(secondQueueEnabled: false);
+
+    private static Task AssertIndependentHostedAdmissionAsync(bool secondQueueEnabled) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
@@ -107,15 +114,28 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 // singleton limiters; only the disposable PostgreSQL authority is shared.
                 await using var firstHost = await AdmissionHost.CreateAsync(database,
                     configurationOverrides: configuration, environmentName: "Test", enableAqSyntheticQueueFixture: true);
+                var secondConfiguration = new Dictionary<string, string?>(configuration)
+                {
+                    ["AQ:SyntheticSubmissionQueue"] = secondQueueEnabled ? "true" : "false",
+                };
                 await using var secondHost = await AdmissionHost.CreateAsync(database,
-                    configurationOverrides: configuration, environmentName: "Test", enableAqSyntheticQueueFixture: true);
+                    configurationOverrides: secondConfiguration, environmentName: "Test", enableAqSyntheticQueueFixture: true);
                 Assert.NotEqual(firstHost.Client.BaseAddress, secondHost.Client.BaseAddress);
                 Assert.NotSame(firstHost.Services, secondHost.Services);
                 var firstQueue = Assert.IsType<AqSyntheticSubmissionQueue>(
                     firstHost.Services.GetRequiredService<IAqSyntheticSubmissionQueue>());
-                var secondQueue = Assert.IsType<AqSyntheticSubmissionQueue>(
-                    secondHost.Services.GetRequiredService<IAqSyntheticSubmissionQueue>());
-                Assert.NotSame(firstQueue, secondQueue);
+                if (secondQueueEnabled)
+                {
+                    var secondQueue = Assert.IsType<AqSyntheticSubmissionQueue>(
+                        secondHost.Services.GetRequiredService<IAqSyntheticSubmissionQueue>());
+                    Assert.NotSame(firstQueue, secondQueue);
+                }
+                else
+                {
+                    Assert.Null(secondHost.Services.GetService<IAqSyntheticSubmissionQueue>());
+                }
+                Assert.NotSame(firstHost.Services.GetRequiredService<IAqSyntheticSubmissionRouteObserver>(),
+                    secondHost.Services.GetRequiredService<IAqSyntheticSubmissionRouteObserver>());
 
                 var (project, activity) = await AqPostgreSqlScenario.SeedEventAsync(database, firstHost);
                 var survey = await SeedAsync(database, firstHost, project, activity);
@@ -140,6 +160,79 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                     Assert.Equal(winner.Receipt, await ReadMinimalReceiptAsync(replay));
                 Assert.Equal(beforeReplay, await CaptureReplayStateAsync(database, 1, survey.TargetId));
             });
+
+    [PostgreSqlFact]
+    public Task CancelledSyntheticQueueWaitDoesNotConsumeCapacityOrReceiptAndAllowsExplicitRetry() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var target = await db.Set<SurveyTarget>().SingleAsync(row => row.Id == survey.TargetId);
+            var campaign = await db.Set<SurveyCampaign>().SingleAsync(row => row.Id == target.CampaignId);
+            campaign.SetPublication(campaign.VersionNo, true, true, new(1));
+            await db.SaveChangesAsync();
+            var before = await CaptureReplayStateAsync(database, 0, survey.TargetId);
+
+            using var queue = new AqSyntheticSubmissionQueue();
+            await using var scope = host.Services.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var context = services.GetRequiredService<AppDbContext>();
+            var tenant = services.GetRequiredService<ICurrentTenantAccessor>();
+            var clock = services.GetRequiredService<IClock>();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var observation = new SyntheticQueueScopeObservation(queue, context, entered);
+            var store = new EfAqPublicSurveyStore(context, tenant,
+                services.GetRequiredService<IAqPublicProjectionCodec>(), clock,
+                services.GetRequiredService<ISurveyFeedbackInvalidation>(), observation);
+            var service = new AqPublicSurveyService(store, services.GetRequiredService<ICurrentUser>(), clock);
+            const string key = "synthetic-cancelled-queue-intent";
+            var priorTenantAvailable = tenant.IsAvailable;
+            var priorTenantSlug = tenant.TenantSlug;
+            var timeout = TimeSpan.FromSeconds(10);
+
+            using (var held = await queue.AcquireAsync(campaign.Id, CancellationToken.None))
+            {
+                Assert.NotNull(held);
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var pending = service.SubmitAsync(survey.TargetCode, key, Payload(survey),
+                    "cancelled-before-admission", cancellation.Token);
+                try
+                {
+                    await entered.Task.WaitAsync(timeout);
+                    Assert.False(pending.IsCompleted);
+                    Assert.Equal(1, observation.Acquisitions);
+                    Assert.Equal(campaign.Id, observation.ObservedCampaignId);
+                    Assert.False(observation.HadTransaction);
+                    Assert.Equal(ConnectionState.Closed, observation.ConnectionStateAtAcquisition);
+                    Assert.Equal(before, await CaptureReplayStateAsync(database, 0, survey.TargetId));
+                }
+                finally
+                {
+                    await cancellation.CancelAsync();
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(timeout));
+                }
+                Assert.Null(context.Database.CurrentTransaction);
+                Assert.Equal(ConnectionState.Closed, context.Database.GetDbConnection().State);
+                Assert.Equal(priorTenantAvailable, tenant.IsAvailable);
+                Assert.Equal(priorTenantSlug, tenant.TenantSlug);
+                Assert.Equal(before, await CaptureReplayStateAsync(database, 0, survey.TargetId));
+            }
+
+            // The canceled wait neither owns a receipt nor consumes the sole
+            // slot. The same intent can explicitly retry after release.
+            var accepted = await service.SubmitAsync(survey.TargetCode, key, Payload(survey),
+                "accepted-after-cancel", CancellationToken.None).WaitAsync(timeout);
+            Assert.Null(accepted.ErrorCode);
+            Assert.Equal(new AqPublicReceipt("accepted-after-cancel"), accepted.Receipt);
+            Assert.Equal(2, observation.Acquisitions);
+            var after = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+            var replay = await service.SubmitAsync(survey.TargetCode, key, Payload(survey),
+                "replayed-after-cancel", CancellationToken.None).WaitAsync(timeout);
+            Assert.Null(replay.ErrorCode);
+            Assert.Equal(accepted.Receipt, replay.Receipt);
+            Assert.Equal(3, observation.Acquisitions);
+            Assert.Equal(after, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+        });
 
     [PostgreSqlFact]
     public Task SyntheticRouteObservationCountsActualScopedPathAndNotMissingCode() =>
@@ -254,7 +347,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
     }
 
     private sealed class SyntheticQueueScopeObservation(
-        AqSyntheticSubmissionQueue queue, AppDbContext context) : IAqSyntheticSubmissionQueue
+        AqSyntheticSubmissionQueue queue, AppDbContext context,
+        TaskCompletionSource? entered = null) : IAqSyntheticSubmissionQueue
     {
         public int Acquisitions { get; private set; }
         public Guid ObservedCampaignId { get; private set; }
@@ -267,7 +361,9 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             HadTransaction = context.Database.CurrentTransaction is not null;
             ConnectionStateAtAcquisition = context.Database.GetDbConnection().State;
             Acquisitions++;
-            return queue.AcquireAsync(campaignId, cancellationToken);
+            var acquisition = queue.AcquireAsync(campaignId, cancellationToken);
+            entered?.TrySetResult();
+            return acquisition;
         }
     }
 }
