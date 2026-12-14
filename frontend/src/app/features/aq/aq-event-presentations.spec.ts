@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { I18nService } from '../../core/i18n/i18n.service';
-import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { RealtimeFacade, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
 import { AqApi } from './aq-api';
 import { AqEventPresentations } from './aq-event-presentations';
 
@@ -19,6 +19,7 @@ const second = { presentation: { ...first.presentation, id: 'second', title: 'Se
 
 async function open(read: ReturnType<typeof vi.fn>, command = vi.fn().mockReturnValue(of(first))) {
   let clear = () => {};
+  let catchUp: RealtimeCatchUpCallback = () => {};
   const eventScope = vi.fn().mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Annual Event' }));
   TestBed.configureTestingModule({ providers: [
     provideRouter([{ path: 'aq/manage/:eventId/presentations', component: AqEventPresentations }]),
@@ -26,7 +27,7 @@ async function open(read: ReturnType<typeof vi.fn>, command = vi.fn().mockReturn
     { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en-US' } },
     { provide: RealtimeFacade, useValue: {
       registerProtectedStateClearer: (_key: string, callback: () => void) => { clear = callback; return () => undefined; },
-      registerCatchUp: () => () => undefined,
+      registerCatchUp: (_key: string, callback: RealtimeCatchUpCallback) => { catchUp = callback; return () => undefined; },
     } },
   ] });
   const harness = await RouterTestingHarness.create('/aq/manage/event/presentations');
@@ -44,7 +45,7 @@ async function open(read: ReturnType<typeof vi.fn>, command = vi.fn().mockReturn
     finish.value = end;
     submit(form);
   }
-  return { harness, root, submit, create, command, invalidate: () => { clear(); harness.detectChanges(); } };
+  return { harness, root, submit, create, command, reconnect: () => catchUp({ deniedOwners: new Set() }), invalidate: () => { clear(); harness.detectChanges(); } };
 }
 
 it('uses the Event-scoped server search and chronological cursor while exposing distinct links', async () => {
@@ -84,6 +85,24 @@ it('rejects an invalid schedule and refreshes the catalogue after a confirmed cr
   });
   expect(read).toHaveBeenCalledTimes(2);
   expect(root.querySelector('[role=status]')?.textContent).toContain('Presentation added.');
+});
+
+it('keeps a presentation in progress submittable during realtime catch-up', async () => {
+  const pending = new Subject<unknown>();
+  const read = vi.fn().mockReturnValueOnce(of({ items: [first] })).mockReturnValue(pending);
+  const { harness, root, reconnect, create, command } = await open(read);
+  const title = root.querySelector<HTMLInputElement>('input[maxlength="200"]')!;
+  title.value = 'New presentation';
+  const refreshing = reconnect();
+  harness.detectChanges();
+
+  expect(title.matches(':disabled')).toBe(false);
+  expect(read).toHaveBeenCalledTimes(2);
+  create();
+  expect(command).toHaveBeenCalledTimes(1);
+  pending.next({ items: [first, second] });
+  pending.complete();
+  await refreshing;
 });
 
 it('reconciles an unconfirmed create through a read and preserves the entered fields', async () => {

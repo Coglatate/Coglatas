@@ -1451,6 +1451,14 @@ Branch-bearing drafts use version 1 storage when they have no appearance overrid
 
 The existing `GET /api/v1/core/survey-templates` accepts a case-insensitive `search` of up to 100 characters against current template titles. It applies search before pagination and omits retired templates. Existing personal, Workspace, and Tenant requests keep their scope boundaries. To search across the creation library, set `scopeType=all` and use the selected Workspace as `scopeId`. This returns only current templates from that authorized Workspace, the signed-in actor’s personal library, and the current Tenant library. The cursor binds the search and scope. The version preview and form creation operations apply their existing authorization independently.
 
+A committed Workspace Survey draft edit, restoration, archival, or question version
+publication stages a `Forms.WorkspaceDraftInvalidated.v1` hint in the same transaction.
+The envelope identifies the form and carries an empty payload with a system actor.
+Delivery through a Workspace route checks the current session, form ownership and
+draft-edit authority for each recipient. Editors read the authorized HTTP draft
+again after outstanding operations settle. Reconnect catch-up still reads HTTP
+when an event was missed. Delayed and duplicate events carry no draft snapshot.
+
 ## Workspace Survey appearance and public lifecycle
 
 Workspace Survey question drafts expose an optional `inheritedTheme` on reads and accept the existing appearance payload on revision-checked draft saves. A null preset resets the selection to Workspace defaults. Built-in presets and custom palettes share the Event survey scalar tokens. Submit appearance and branching updates in separate revision-checked requests. Each update preserves the other saved settings. Workspace question-version publication validates contrast and pins the resolved appearance to that immutable version. The active Workspace survey projects its selected version's pinned appearance. Existing versions with no pin keep the default public rendering. The Workspace contract supports scalar theme tokens.

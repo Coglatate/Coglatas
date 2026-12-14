@@ -322,6 +322,8 @@ public sealed partial class AqSurveyManagementService
                         Options = field.Options.Select(option => option with { OptionKey = Guid.NewGuid().ToString("N") }).ToArray()
                     }).ToArray());
                 store.Add(draft);
+                if (workspaceId is { } draftWorkspace)
+                    await StageWorkspaceDraftInvalidationAsync(form.Id, draftWorkspace, token);
             }
             await AuditAsync(actor, createdAction, form.Id, token);
             return Success(new AqFormCreated(form.Id, "draft", form.VersionNo));
@@ -411,6 +413,7 @@ public sealed partial class AqSurveyManagementService
                 : "aq.form.version.publish";
             await AuditQuestionVersionAsync(currentUser.UserId!.Value, action, version.Id, formId,
                 nextNumber, request.ExpectedDraftRevision, token);
+            await InvalidateWorkspaceDraftAsync(formId, false, token);
             return Success(new AqVersionSummary(version.Id, "published", version.Number));
         }, cancellationToken);
 

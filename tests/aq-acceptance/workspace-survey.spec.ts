@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type APIResponse, type Page, type Response } from '@playwright/test';
+import { expect, test, type APIResponse, type Page, type Response, type Route } from '@playwright/test';
 
 import { csrfAwareRequest } from '../functional/helpers/csrf';
 
@@ -671,6 +671,12 @@ test('preserves independent Workspace edits, resolves competing changes and rech
 
     checkpoint('collaboration-independent');
     const patchPath = draftPath + '/questions';
+    const liveSave = responseFor(page, 'PATCH', patchPath);
+    await question(page, 1).fill('Question delivered while connected');
+    expect((await liveSave).status()).toBe(200);
+    await expect(question(editor, 1)).toHaveValue('Question delivered while connected', { timeout: 25_000 });
+    await expect(editorConnection).toHaveText('Realtime updates connected.');
+
     const savingFirst = responseFor(page, 'PATCH', patchPath);
     const savingSecond = responseFor(editor, 'PATCH', patchPath);
     await Promise.all([
@@ -683,13 +689,33 @@ test('preserves independent Workspace edits, resolves competing changes and rech
     expect(independentlySaved.questions.map(({ field }) => field.label)).toEqual(expected);
 
     checkpoint('collaboration-competition');
-    await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), editor.reload({ waitUntil: 'domcontentloaded' })]);
-    await Promise.all([expect(question(page, 1)).toHaveValue(expected[0]), expect(question(editor, 2)).toHaveValue(expected[1])]);
-    const publisherSave = responseFor(page, 'PATCH', patchPath);
-    const editorSave = responseFor(editor, 'PATCH', patchPath);
+    await Promise.all([page, editor].flatMap(actor => [
+      expect(question(actor, 1)).toHaveValue(expected[0], { timeout: 25_000 }),
+      expect(question(actor, 2)).toHaveValue(expected[1], { timeout: 25_000 }),
+    ]));
+    // Both requests must leave with the same question version for this race.
+    const raceReady = Promise.withResolvers<void>();
+    const isQuestionPatch = (url: URL) => url.pathname === patchPath;
+    const competing: Response[] = [];
+    let writesWaiting = 0;
+    const releaseTogether = async (route: Route) => {
+      if (route.request().method() === 'PATCH') {
+        if (++writesWaiting === 2) raceReady.resolve();
+        await raceReady.promise;
+      }
+      await route.continue();
+    };
     const candidates = ['Competing publisher title', 'Competing editor title'];
-    await Promise.all([question(page, 1).fill(candidates[0]), question(editor, 1).fill(candidates[1])]);
-    const competing = await Promise.all([publisherSave, editorSave]);
+    await Promise.all([page.route(isQuestionPatch, releaseTogether), editor.route(isQuestionPatch, releaseTogether)]);
+    try {
+      const publisherSave = responseFor(page, 'PATCH', patchPath);
+      const editorSave = responseFor(editor, 'PATCH', patchPath);
+      await Promise.all([question(page, 1).fill(candidates[0]), question(editor, 1).fill(candidates[1])]);
+      competing.push(...await Promise.all([publisherSave, editorSave]));
+    } finally {
+      raceReady.resolve();
+      await Promise.all([page.unroute(isQuestionPatch, releaseTogether), editor.unroute(isQuestionPatch, releaseTogether)]);
+    }
     const expectedQuestionVersion = independentlySaved.questions[0].versionNo;
     expect(competing.map(result => result.request().postDataJSON()?.expectedVersionNo))
       .toEqual([expectedQuestionVersion, expectedQuestionVersion]);
@@ -712,8 +738,7 @@ test('preserves independent Workspace edits, resolves competing changes and rech
       data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: resolution.revision },
     });
     expect([403, 404]).toContain(denied.status());
-    await Promise.all([page.reload({ waitUntil: 'domcontentloaded' }), editor.reload({ waitUntil: 'domcontentloaded' })]);
-    await expect(question(page, 1)).toHaveValue(candidates[conflictIndex]);
+    await expect(question(page, 1)).toHaveValue(candidates[conflictIndex], { timeout: 25_000 });
     await expect(question(editor, 2)).toHaveValue(expected[1]);
     await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
     await expect(page.getByRole('button', { name: '保存した設問を公開', exact: true })).toBeVisible();
@@ -725,16 +750,21 @@ test('preserves independent Workspace edits, resolves competing changes and rech
       data: { action: 'publish', expectedVersionNo: 1, expectedDraftRevision: resolution.revision },
     });
     expect(stalePublication.status()).toBe(409);
+    await expect(question(page, 2)).toHaveValue('New revision during publication review', { timeout: 25_000 });
+    await expect(page.getByRole('button', { name: '保存した設問を公開', exact: true })).toHaveCount(0);
 
     checkpoint('collaboration-reconnect');
     const publisherContext = page.context();
     await publisherContext.setOffline(true);
     try {
       await expect(page.getByTestId('realtime-connection-state')).toHaveText('Offline. Core requests may be unavailable.');
+      const missedSave = responseFor(editor, 'PATCH', patchPath);
+      await question(editor, 2).fill('Remote edit while publisher was offline');
+      expect((await missedSave).status()).toBe(200);
     } finally {
       await publisherContext.setOffline(false);
     }
-    await expect(question(page, 2)).toHaveValue('New revision during publication review');
+    await expect(question(page, 2)).toHaveValue('Remote edit while publisher was offline', { timeout: 25_000 });
     await expect(page.getByRole('button', { name: '保存した設問を公開', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '初回公開を確認', exact: true }).click();
     const published = responseFor(page, 'POST', versionsPath);

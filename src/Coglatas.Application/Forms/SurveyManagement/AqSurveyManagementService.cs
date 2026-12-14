@@ -7,6 +7,7 @@ using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Events;
 using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.SurveyFeedback;
+using Coglatas.Application.Realtime;
 using Coglatas.Application.Tenancy;
 using Coglatas.Application.Workspaces;
 using Coglatas.Domain.Common;
@@ -38,7 +39,8 @@ public sealed partial class AqSurveyManagementService(
     IUserSessionService sessions,
     AqTestPublicationPolicy testPublications,
     IAqPublishedHeaderNormalizer headerNormalizer,
-    IAqHeaderReviewCodec headerReviews)
+    IAqHeaderReviewCodec headerReviews,
+    ITransactionalOutbox outbox)
 {
     private const string Manage = AqManagedEventAuthorization.ManageCapability;
     private const string Assign = "presentation.assign";

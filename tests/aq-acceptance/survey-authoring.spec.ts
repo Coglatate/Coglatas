@@ -392,8 +392,10 @@ test('authors and publishes a generic survey and Event common survey through the
   ]);
 });
 
-test('reschedules an Event and reorders its presentation agenda', async ({ page }) => {
+test('reschedules an Event and reorders its presentation agenda', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  checkpoint('agenda-seed');
   await loginViaApi(page.request, credentials('SYNTHETIC'));
   const now = Date.now();
   const title = 'Synthetic schedule ' + randomUUID();
@@ -418,6 +420,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await addPresentation('Later session', now + 90 * 60_000);
   const first = await addPresentation('Earlier session', now + 30 * 60_000);
 
+  checkpoint('agenda-open');
   await page.goto('/app/aq/manage/' + event.id);
   await page.getByRole('link', { name: 'スケジュール', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('/aq/manage/' + event.id + '/schedule$'));
@@ -426,6 +429,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   const agenda = page.locator('section[aria-labelledby="aq-schedule-agenda"]');
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Earlier session', 'Later session']);
 
+  checkpoint('agenda-event-dates');
   await page.getByRole('button', { name: '開催日時を変更', exact: true }).click();
   const eventDates = page.getByRole('region', { name: 'イベントの開催日時' });
   const eventEnd = new Date(now + 5 * 60 * 60_000).toISOString().slice(0, 16);
@@ -435,6 +439,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   expect((await savedEvent).status()).toBe(200);
   await expect(page.getByRole('status').filter({ hasText: 'イベントの開催日時を保存しました。' })).toBeVisible();
 
+  checkpoint('agenda-presentation-dates');
   await agenda.getByRole('button', { name: '発表日時を変更 · Earlier session' }).click();
   const editing = agenda.getByRole('group', { name: '発表日時を変更', exact: true });
   const lateStart = new Date(now + 120 * 60_000).toISOString().slice(0, 16);
@@ -446,6 +451,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await editing.getByRole('button', { name: '変更を保存' }).click();
   expect((await savedPresentation).status()).toBe(200);
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
+  checkpoint('agenda-reload');
   const reloadedEvent = observe(page, 'GET', '/api/events/' + event.id);
   const reloadedAgenda = observe(page, 'GET', presentations);
   await page.reload();
@@ -457,6 +463,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await expect(agenda.getByRole('heading', { level: 3 })).toHaveText(['Later session', 'Earlier session']);
   await expect(agenda.getByText('Updated Hall', { exact: true })).toBeVisible();
 
+  checkpoint('agenda-presentation-detail');
   const presentationPath = presentations + '/' + first;
   const opening = observe(page, 'GET', presentationPath);
   await agenda.getByRole('link', { name: 'Earlier session', exact: true }).click();
@@ -469,6 +476,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   expect((await renamed).status()).toBe(200);
   await expect(page.getByRole('heading', { level: 1, name: 'Updated presentation title' })).toBeVisible();
 
+  checkpoint('agenda-participants');
   const participantPath = core + '/presentations/' + first + '/participants';
   const assignments = observe(page, 'GET', participantPath);
   await page.getByRole('button', { name: '参加者を割り当てる', exact: true }).click();
@@ -483,6 +491,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   const saved = await readData<{ assignments: { personRef: string; role: string }[] }>(await assigning, 200);
   expect(saved.assignments).toEqual([{ personRef: member, role: 'presenter' }]);
 
+  checkpoint('agenda-catalogue-search');
   await page.getByRole('link', { name: '発表', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('/aq/manage/' + event.id + '/presentations$'));
   await expect(page.getByRole('heading', { level: 1, name: '発表', exact: true })).toBeVisible();
@@ -502,6 +511,7 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await page.getByRole('button', { name: '検索を解除' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Later session' })).toBeVisible();
 
+  checkpoint('agenda-catalogue-create');
   const adding = page.getByRole('region', { name: '発表を追加', exact: true });
   await adding.getByRole('textbox', { name: '発表名', exact: true }).fill('Catalogue session');
   await adding.getByRole('textbox', { name: '会場', exact: true }).fill('Catalogue Hall');

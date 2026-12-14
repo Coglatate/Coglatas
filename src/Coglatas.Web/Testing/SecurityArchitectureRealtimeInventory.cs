@@ -28,7 +28,7 @@ internal static class SecurityArchitectureRealtimeInventory
             }).ToArray(),
         subscriptionTypes = Enum.GetNames<RealtimeSubscriptionType>(),
         serverEvents = new[] { "DurableEvent" },
-        eventCatalogueGeneration = "AQ_ADDITIVE_V2",
+        eventCatalogueGeneration = "AQ_ADDITIVE_V3",
         events = RealtimeEventCatalog.EventTypes.Order(StringComparer.Ordinal).Select(eventType => new
         {
             eventType, payloadSchemaVersion = RealtimeEventCatalog.PayloadSchemaVersion1,
@@ -46,6 +46,7 @@ internal static class SecurityArchitectureRealtimeInventory
 
     private static string DeliveryBoundary(string eventType) => eventType switch
     {
+        RealtimeEventCatalog.WorkspaceDraftInvalidated => "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_DRAFT_EDIT_AUTHORITY_METADATA_ONLY",
         SurveyFeedbackInvalidation.EventName => "CURRENT_SESSION_USER_ROUTE_AND_CURRENT_PRESENTATION_FEEDBACK_AUTHORITY_METADATA_ONLY",
         "Security.AuthorizationStateChanged.v1" => "TENANT_MATCH_AND_CURRENT_RECIPIENT_INVALIDATION_TARGET_NO_PROTECTED_PAYLOAD",
         "Notifications.NotificationCreated.v1" => "CURRENT_SESSION_USER_ROUTE_AND_CURRENT_NOTIFICATION_TARGET",

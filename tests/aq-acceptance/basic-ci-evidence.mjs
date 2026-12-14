@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
+const eventAgendaCase = 'reschedules an Event and reorders its presentation agenda';
 const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
 
 export const suites = Object.freeze({
@@ -8,7 +9,7 @@ export const suites = Object.freeze({
     'issues and revokes Workspace survey access through Tenant grant administration',
     'renders pinned public sections and distributes the authorized target QR',
     'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header',
-    'reschedules an Event and reorders its presentation agenda',
+    eventAgendaCase,
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
@@ -122,10 +123,16 @@ const eventFirstUseCheckpoints = Object.freeze([
   'event-first-use-revoke-command', 'event-first-use-revoke-denial',
 ]);
 
+const eventAgendaCheckpoints = Object.freeze([
+  'agenda-seed', 'agenda-open', 'agenda-event-dates', 'agenda-presentation-dates', 'agenda-reload',
+  'agenda-presentation-detail', 'agenda-participants', 'agenda-catalogue-search', 'agenda-catalogue-create',
+]);
+
 function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
   const known = suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
   if (suite !== 'authoring') return known;
+  if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
   return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
 }
 

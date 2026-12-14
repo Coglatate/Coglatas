@@ -1008,6 +1008,16 @@ describe('RealtimeFacade', () => {
     expect(tenantCatchUps).toBe(2);
   });
 
+  it('reconciles a late subscription after the current transport authorizes it', async () => {
+    await enableAndAuthenticate();
+    const afterAuthorization = vi.fn();
+    facade.registerSubscription('new-editor', { subscriptionType: 'workspace', resourceId: RESOURCE_ID },
+      afterAuthorization);
+    expect(afterAuthorization).not.toHaveBeenCalled();
+    await settle();
+    expect(afterAuthorization).toHaveBeenCalledTimes(1);
+  });
+
   it('allocates presence sequences only for an authorized current Workspace connection', async () => {
     await enableAndAuthenticate();
     expect(facade.workspaceEditorPresenceBinding(RESOURCE_ID)).toBeNull();
@@ -1027,12 +1037,14 @@ describe('RealtimeFacade', () => {
     const lateWorkspaceId = '66666666-6666-4666-8666-666666666666';
     await enableAndAuthenticate();
 
+    const afterAuthorization = vi.fn();
     facade.registerSubscription('late-workspace-route', {
       subscriptionType: 'workspace',
       resourceId: lateWorkspaceId,
-    });
+    }, afterAuthorization);
     facade.clearForWorkspaceBoundary();
     await settle();
+    expect(afterAuthorization).not.toHaveBeenCalled();
 
     expect(transport.unsubscribed).toContainEqual({
       subscriptionType: 'workspace',

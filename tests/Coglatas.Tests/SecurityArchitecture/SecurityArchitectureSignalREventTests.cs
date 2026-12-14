@@ -540,7 +540,8 @@ public sealed class SecurityArchitectureSignalREventTests
 
     internal static EventRoute[] CatalogueRoutes()
     {
-        Assert.Equal(PreAqEventTargets.Keys.Append(SurveyFeedbackInvalidation.EventName).Order(StringComparer.Ordinal),
+        Assert.Equal(PreAqEventTargets.Keys.Append(SurveyFeedbackInvalidation.EventName)
+            .Append(RealtimeEventCatalog.WorkspaceDraftInvalidated).Order(StringComparer.Ordinal),
             RealtimeEventCatalog.EventTypes.Order(StringComparer.Ordinal));
         var routes = PreAqEventTargets.Select(item => new EventRoute(item.Key, item.Value)).Concat(
             [

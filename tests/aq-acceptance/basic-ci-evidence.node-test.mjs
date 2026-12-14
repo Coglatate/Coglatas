@@ -201,3 +201,20 @@ test('reports an Event CSV checkpoint only for the first-use case', () => {
   summary.failures[0].title = other.title;
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
+
+test('reports the Event agenda checkpoint only for the agenda case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('reschedules an Event'));
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'failed', retry: 0,
+    annotations: [{ type: 'aq-journey-checkpoint', description: 'agenda-presentation-dates', extra: 'PRIVATE_PATH' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'failed', checkpoint: 'agenda-presentation-dates',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs[0].title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});

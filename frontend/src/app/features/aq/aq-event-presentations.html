@@ -9,7 +9,7 @@
     <h1 id="aq-event-presentations-heading">{{ presentationLabels().presentations }}</h1>
     @if (scope()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
   </header>
-  @if (loading()) { <p role="status">{{ search() ? presentationLabels().presentationSearchLoading : labels().loading }}</p> }
+  @if (loading() && !refreshingWhileCreating()) { <p role="status">{{ search() ? presentationLabels().presentationSearchLoading : labels().loading }}</p> }
   @if (unavailable()) {
     <p role="alert">{{ labels().unavailable }}</p>
     <button type="button" class="coglatas-button coglatas-button--secondary" (click)="load()">{{ labels().reload }}</button>
@@ -79,7 +79,7 @@
           <p [attr.role]="message === 'presentationCreated' ? 'status' : 'alert'">{{ presentationLabels()[message] }}</p>
         }
         <form #createForm (submit)="create($event, createForm, titleInput.value, venueInput.value, startInput.value, endInput.value)">
-          <fieldset class="aq-grid aq-form-fields" [disabled]="saving() || loading() || unavailable() || !!activeAssignment()">
+          <fieldset class="aq-grid aq-form-fields" [disabled]="creationBlocked()">
             <label>{{ presentationLabels().presentationTitle }} <input type="text" #titleInput required maxlength="200"></label>
             <label>{{ presentationLabels().presentationVenue }} <input type="text" #venueInput maxlength="300"></label>
             <label>{{ presentationLabels().presentationCreateStart }} <input type="datetime-local" #startInput required></label>
