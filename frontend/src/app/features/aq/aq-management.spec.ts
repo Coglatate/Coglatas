@@ -26,6 +26,7 @@ describe('AqManagement workspace navigation', () => {
   let clearReportCount: () => void;
   let clearSelectedQr: (reason?: ProtectedStateClearReason) => void;
   let catchUpEventScope: RealtimeCatchUpCallback;
+  let catchUpEventLifecycle: RealtimeCatchUpCallback;
   let programPublished = false;
   let shareCode = 'a';
   let durableEvents$: Subject<{ eventType: string; aggregateType: string; aggregateId: string }>;
@@ -92,6 +93,7 @@ describe('AqManagement workspace navigation', () => {
           registerCatchUp: (owner: string, callback: RealtimeCatchUpCallback) => {
             if (owner.startsWith('aq-draft')) catchUp = callback;
             if (owner.startsWith('aq-event-scope')) catchUpEventScope = callback;
+            if (owner.startsWith('event-lifecycle')) catchUpEventLifecycle = callback;
             return () => {};
           },
           registerProtectedStateClearer: (owner: string, callback: (reason?: ProtectedStateClearReason) => void) => {
@@ -177,6 +179,50 @@ describe('AqManagement workspace navigation', () => {
     expect(read).toHaveBeenCalledWith('events/event/management-history', { cursor: 'older' });
     expect(details.textContent).toContain('Event published');
     expect(details.querySelectorAll('li')).toHaveLength(2);
+  });
+
+  it.each([false, true])('rechecks a pending Event archive review after catch-up (new revision: %s)', async changedRevision => {
+    const initial = { title: 'Event', state: 'published', revision: 'reviewed', workspaceId: '' };
+    const refreshed = new Subject<typeof initial>();
+    read.mockImplementation(path => path === 'events/event/lifecycle' ? of(initial) : readDefault(path));
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const control = harness.routeNativeElement!.querySelector('app-aq-event-lifecycle')!;
+    const action = control.querySelector('button')!;
+    action.focus();
+    action.click();
+    harness.detectChanges();
+    expect(action.hasAttribute('aria-describedby')).toBe(true);
+
+    read.mockImplementation(path => path === 'events/event/lifecycle' ? refreshed : readDefault(path));
+    await catchUpEventLifecycle({ deniedOwners: new Set() });
+    harness.detectChanges();
+    expect(control.querySelector('button')).toBe(action);
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    action.click();
+    expect(command).not.toHaveBeenCalled();
+
+    refreshed.next({ ...initial, revision: changedRevision ? 'replacement' : initial.revision });
+    harness.detectChanges();
+    expect(action.hasAttribute('aria-describedby')).toBe(!changedRevision);
+    expect(document.activeElement).toBe(action);
+    const write = new Subject<boolean>();
+    command.mockReturnValue(write);
+    action.click();
+    if (changedRevision) {
+      expect(command).not.toHaveBeenCalled();
+    } else {
+      expect(command).toHaveBeenCalledWith('PATCH', 'events/event/lifecycle', {
+        state: 'archived', expectedRevision: 'reviewed',
+      });
+      read.mockClear();
+      await catchUpEventLifecycle({ deniedOwners: new Set() });
+      harness.detectChanges();
+      expect(read).not.toHaveBeenCalled();
+      write.next(true);
+      harness.detectChanges();
+      expect(control.textContent).toContain('Event archived.');
+    }
   });
 
   it('reviews the exact Event revision and restores an archived Event as draft', async () => {
