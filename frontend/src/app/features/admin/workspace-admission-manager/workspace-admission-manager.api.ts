@@ -129,14 +129,14 @@ export class WorkspaceAdmissionManagerApi {
 
   listLinks(workspaceId: string, after: AdmissionLinkCursor | null, isCurrent: () => boolean) {
     if (!admissionId(workspaceId) || (after !== null && !linkCursor(after))) return of(null);
-    const params = after ? { take: '50', afterIssuedAtUtc: after.issuedAtUtc, afterLinkId: after.linkId } : { take: '50' };
+    const params: Record<string, string> = after ? { take: '50', afterIssuedAtUtc: after.issuedAtUtc, afterLinkId: after.linkId } : { take: '50' };
     return this.send('GET', workspaceId, '/links', null, params, isCurrent,
       response => parseAdmissionLinks(response, workspaceId));
   }
 
   listRequests(workspaceId: string, after: AdmissionRequestCursor | null, missingName: string, isCurrent: () => boolean) {
     if (!admissionId(workspaceId) || (after !== null && !requestCursor(after))) return of(null);
-    const params = after ? { take: '50', afterRequestedAtUtc: after.requestedAtUtc,
+    const params: Record<string, string> = after ? { take: '50', afterRequestedAtUtc: after.requestedAtUtc,
       afterLinkId: after.linkId, afterRequestId: after.requestId } : { take: '50' };
     return this.send('GET', workspaceId, '/requests', null, params, isCurrent,
       response => parseAdmissionRequests(response, workspaceId, missingName));

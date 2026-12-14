@@ -37,6 +37,8 @@ export class WorkspaceAdmissionManagerState {
   readonly nextRequests = this.nextRequestsState.asReadonly();
   readonly share = this.shareState.asReadonly();
   readonly busy = this.busyState.asReadonly();
+  readonly canIssue = computed(() => this.statusState() === 'ready' &&
+    (this.linksState() !== null || this.shareState() !== null));
   readonly context = computed<AdmissionReviewContext>(() => ({
     workspaceId: this.workspaceId, contextId: this.contextId,
     canReview: this.statusState() === 'ready' && this.pageState() !== null
