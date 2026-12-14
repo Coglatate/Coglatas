@@ -54,6 +54,10 @@ public sealed class AqCsrfResponseContractTests
         await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/{Guid.NewGuid():D}/publish");
         await AssertSurveyRejectionAsync(client, HttpMethod.Post, $"{route}/malformed-resource-id/publish");
 
+        var presence = $"/api/v1/core/workspaces/{Guid.NewGuid():D}/survey-forms";
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/{Guid.NewGuid():D}/editor-presence");
+        await AssertSurveyRejectionAsync(client, HttpMethod.Put, $"{presence}/malformed-resource-id/editor-presence");
+
         using var unrelated = await client.PostAsync("/api/v1/core/forms/unmarked-probe", content: null);
         Assert.Equal(HttpStatusCode.Forbidden, unrelated.StatusCode);
         using var unrelatedBody = JsonDocument.Parse(await unrelated.Content.ReadAsStringAsync());
@@ -89,6 +93,11 @@ public sealed class AqCsrfResponseContractTests
     private sealed class SurveyControllerPart : ApplicationPart, IApplicationPartTypeProvider
     {
         public override string Name => "AQ survey controllers";
-        public IEnumerable<TypeInfo> Types => [typeof(AqSurveyEntryCodesController).GetTypeInfo(), typeof(AqSurveyManagementController).GetTypeInfo()];
+        public IEnumerable<TypeInfo> Types =>
+        [
+            typeof(AqSurveyEntryCodesController).GetTypeInfo(),
+            typeof(AqSurveyManagementController).GetTypeInfo(),
+            typeof(AqWorkspaceEditorPresenceController).GetTypeInfo()
+        ];
     }
 }

@@ -28,6 +28,7 @@ import { surveyPages } from './aq-survey-pages';
 import { aqThemeContrastFailures, resolveAqDraftTheme, type AqBuiltInTheme, type AqCustomTheme,
   type AqDraftAppearance } from './aq-survey-theme';
 import { AqDraftBranchRule, AqWorkspaceBranchPreview } from './aq-workspace-branch-preview';
+import { AqWorkspaceDraftPresence } from './aq-workspace-draft-presence';
 import { AqWorkspaceDraftOutline } from './aq-workspace-draft-outline';
 
 interface DraftQuestion { field: SurveyField; versionNo: number }
@@ -74,7 +75,7 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
 @Component({
   selector: 'app-aq-workspace-draft-editor',
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
-  imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqDesignImagePicker, AqDraftHeaderPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, CdkDrag, CdkDropList],
+  imports: [NgTemplateOutlet, AqBranchReviewHistory, AqCommonQuestionRow, AqDesignPreview, AqDesignImagePicker, AqDraftHeaderPreview, AqWorkspaceBranchPreview, AqWorkspaceDraftOutline, AqDraftQuestionCard, AqDraftSectionCard, AqDraftInspector, AqDraftToolbar, AqWorkspaceDraftPresence, CdkDrag, CdkDropList],
   styleUrls: ['./aq-page.css', './aq-workspace-draft-editor.css'],
   templateUrl: './aq-workspace-draft-editor.html',
 })

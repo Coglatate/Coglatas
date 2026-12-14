@@ -17,6 +17,7 @@ const RESOURCE_ID = '22222222-2222-4222-8222-222222222222';
 const ACTIVE_WORKSPACE = { id: RESOURCE_ID, label: 'Current workspace' };
 
 class FakeRealtimeTransport implements RealtimeTransport {
+  readonly connectionId = 'current-hub-connection';
   readonly events = new Subject<unknown>();
   readonly invalidations = new Subject<void>();
   readonly statuses = new Subject<RealtimeTransportStatus>();
@@ -1015,6 +1016,21 @@ describe('RealtimeFacade', () => {
     expect(afterAuthorization).not.toHaveBeenCalled();
     await settle();
     expect(afterAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it('allocates presence sequences only for an authorized current Workspace connection', async () => {
+    await enableAndAuthenticate();
+    expect(facade.workspaceEditorPresenceBinding(RESOURCE_ID)).toBeNull();
+    facade.registerSubscription('editor-presence', { subscriptionType: 'workspace', resourceId: RESOURCE_ID });
+    await settle();
+    expect(facade.workspaceEditorPresenceBinding('66666666-6666-4666-8666-666666666666')).toBeNull();
+    expect(facade.workspaceEditorPresenceBinding(RESOURCE_ID))
+      .toEqual({ connectionId: transport.connectionId, sequence: 1 });
+    expect(facade.workspaceEditorPresenceBinding(RESOURCE_ID))
+      .toEqual({ connectionId: transport.connectionId, sequence: 2 });
+
+    facade.clearForWorkspaceBoundary();
+    expect(facade.workspaceEditorPresenceBinding(RESOURCE_ID)).toBeNull();
   });
 
   it('WorkspaceBoundaryUnsubscribesResourceAuthorizationThatCompletesAfterIntentWasCleared', async () => {

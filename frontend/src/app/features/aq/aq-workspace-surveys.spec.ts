@@ -28,7 +28,7 @@ describe('AQ workspace survey forms', () => {
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
-        { provide: RealtimeFacade, useValue: { authorizationRevision, initialSynchronizationSettled, durableEvents$: EMPTY, registerSubscription: () => () => {}, registerCatchUp: () => () => {} } },
+        { provide: RealtimeFacade, useValue: { durableEvents$: EMPTY, registerSubscription: () => () => {}, isSynchronized: () => false, workspaceEditorPresenceBinding: () => null, authorizationRevision, initialSynchronizationSettled, registerCatchUp: () => () => {} } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { surveyWorkspaceView: view } },
           queryParamMap: of(convertToParamMap(editorView ? { view: editorView } : {})),

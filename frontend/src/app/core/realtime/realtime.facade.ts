@@ -73,6 +73,7 @@ export class RealtimeFacade {
   // separate set represents only groups authorized on the current transport.
   private readonly desiredSubscriptions = new Map<string, SubscriptionEntry>();
   private readonly authorizedSubscriptionKeys = new Set<string>();
+  private editorPresenceSequence = 0;
   private readonly authorizationInFlight = new Map<string, Promise<RealtimeSubscriptionResult>>();
   private readonly catchUps = new Map<string, RealtimeCatchUpCallback>();
   private readonly staleGuards = new Map<string, RealtimeStaleEventGuard>();
@@ -192,6 +193,15 @@ export class RealtimeFacade {
       }).catch(() => this.recoverTransportAfterGroupOperationFailure(authorizationEpoch));
     }
     return () => this.removeSubscription(owner, request);
+  }
+
+  workspaceEditorPresenceBinding(workspaceId: string): { connectionId: string; sequence: number } | null {
+    const key = subscriptionKey({ subscriptionType: 'workspace', resourceId: workspaceId });
+    const connectionId = this.transport.connectionId;
+    if (!connectionId || !this.isSynchronized() || !this.canConnect() || !this.authorizedSubscriptionKeys.has(key)) {
+      return null;
+    }
+    return { connectionId, sequence: ++this.editorPresenceSequence };
   }
 
   registerCatchUp(owner: string, callback: RealtimeCatchUpCallback): () => void {

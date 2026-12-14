@@ -16,6 +16,52 @@ namespace Coglatas.Tests.Aq;
 public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
+    public Task WorkspaceEditorPresenceRequiresCurrentEditorAuthorityForTheExactForm() =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
+            {
+                await using var host = await AdmissionHost.CreateAsync(database);
+                await host.LoginAsync();
+                await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+                var membership = await db.WorkspaceMembers.SingleAsync(row =>
+                    row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
+                membership.Role = WorkspaceRole.Admin;
+                var editGrant = new CapabilityGrant
+                {
+                    TenantId = host.Tenant.Id,
+                    SubjectUserId = host.Actor.Id,
+                    GrantedByUserId = host.Actor.Id,
+                    CapabilityKey = "survey.questions.edit",
+                    ScopeType = CapabilityScopeType.Workspace,
+                    ScopeId = host.Workspace.Id,
+                    GrantedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+                };
+                db.Add(editGrant);
+                await db.SaveChangesAsync();
+
+                var draft = await WriteAsync(host.Client, HttpMethod.Post, "/api/v1/core/forms",
+                    new AqCreateFormRequest(new("workspace", host.Workspace.Id), "survey", "Presence scope", null),
+                    HttpStatusCode.Created);
+                var formId = draft.GetProperty("id").GetGuid();
+                await using var scope = host.Services.CreateAsyncScope();
+                scope.ServiceProvider.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
+                var surveys = scope.ServiceProvider.GetRequiredService<AqSurveyManagementService>();
+                var tenantId = host.Tenant.Id;
+                var actorId = host.Actor.Id;
+                var workspaceId = host.Workspace.Id;
+
+                Assert.True(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, formId, default));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, host.Recipient.Id, workspaceId, formId, default));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(Guid.NewGuid(), actorId, workspaceId, formId, default));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, Guid.NewGuid(), formId, default));
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, Guid.NewGuid(), default));
+
+                editGrant.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+                Assert.False(await surveys.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, formId, default));
+            });
+
+    [PostgreSqlFact]
     public Task WorkspaceDraftInvalidationCommitsWithDraftAndChecksCurrentRecipientAuthority() =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
