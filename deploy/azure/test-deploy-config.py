@@ -17,6 +17,7 @@ class DeploymentConfigTests(unittest.TestCase):
             "AllowedHosts": "localhost;aq.example.test",
             "Tenancy__DefaultTenantSlug": "default",
             "AQ__EnablePublicSurveys": "false",
+            "AQ__EnableWorkspaceSurveyExports": "false",
             "ConnectionStrings__DefaultConnection": "PRIVATE_SYNTHETIC_SECRET",
             **overrides,
         }
@@ -33,7 +34,7 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "aq.example.test default")
         result = self.validate(Tenancy__DefaultTenantSlug="restored-aq",
-                               AQ__EnablePublicSurveys="true")
+                               AQ__EnablePublicSurveys="true", AQ__EnableWorkspaceSurveyExports="true")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "aq.example.test restored-aq")
 
@@ -45,6 +46,8 @@ class DeploymentConfigTests(unittest.TestCase):
             {"AQ__EnablePublicSurveys": "yes"},
             {"AQ__EnablePublicSurveys": True},
             {"AQ__EnablePublicSurveys": None},
+            {"AQ__EnableWorkspaceSurveyExports": "yes"},
+            {"AQ__EnableWorkspaceSurveyExports": True},
         ]:
             with self.subTest(changes=changes):
                 self.assertNotEqual(self.validate(**changes).returncode, 0)

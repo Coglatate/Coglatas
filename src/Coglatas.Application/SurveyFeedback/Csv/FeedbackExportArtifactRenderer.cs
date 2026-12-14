@@ -44,7 +44,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
         SurveyFeedbackExportRequest request,
         SurveyFeedbackExportExecution execution,
         Guid claimToken,
-        PresentationFeedbackScope scope,
+        FeedbackExportScope scope,
         FeedbackCsvSnapshot source,
         AuthorizationContext context,
         CancellationToken cancellationToken)
@@ -54,7 +54,7 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
         if (!MatchesRequest(request, execution) || !execution.OwnsClaim(claimToken, clock.UtcNow))
             return Expired();
 
-        if (scope.TenantId != request.TenantId || scope.Id != request.PresentationId || scope.ResultsStopped ||
+        if (!scope.Matches(request) ||
             context.ActorId != request.RequesterId || context.TenantId != request.TenantId ||
             context.AuthorizationState != RedactionAuthorizationState.Allowed ||
             context.Purpose != RedactionPurpose.ExportBuild ||
@@ -127,7 +127,8 @@ public sealed class FeedbackExportArtifactRenderer(IRedactionService redaction, 
 
     private static bool MatchesRequest(SurveyFeedbackExportRequest request, SurveyFeedbackExportExecution execution) =>
         request.Id == execution.ExportRequestId && request.TenantId == execution.TenantId &&
-        request.PresentationId == execution.PresentationId && request.RequesterId == execution.RequesterId &&
+        request.PresentationId == execution.PresentationId && request.WorkspaceSurveyPublicationId == execution.WorkspaceSurveyPublicationId &&
+        request.FormVersionId == execution.FormVersionId && request.RequesterId == execution.RequesterId &&
         string.Equals(request.Mode, execution.Mode, StringComparison.Ordinal) &&
         string.Equals(request.SourceDigest, execution.SourceDigest, StringComparison.Ordinal) &&
         request.ExpiresAtUtc == execution.ExpiresAtUtc;

@@ -1,6 +1,8 @@
 using Coglatas.Application.Common;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.SurveyFeedback;
 using Coglatas.Web.Models;
+using Coglatas.Web.SurveyFeedback;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -17,8 +19,15 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status403Forbidden, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status404NotFound, "application/json")]
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status500InternalServerError, "application/json")]
-public sealed class AqSurveyManagementController(AqSurveyManagementService service) : ControllerBase
+public sealed class AqSurveyManagementController(AqSurveyManagementService service, AqWorkspaceSurveyResultsService workspaceResults,
+    WorkspaceSurveyExportRuntime? durableExports = null) : ControllerBase
 {
+    [HttpPost("events/{eventId:guid}/publish")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventPublication>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    public async Task<IActionResult> PublishDraftEvent(Guid eventId, CancellationToken ct) =>
+        Respond(await service.PublishDraftEventAsync(eventId, ct));
+
     [HttpGet("events/{eventId:guid}/presentations")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqManagedPresentation>>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> Presentations(Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25,
@@ -146,6 +155,12 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> Forms([FromQuery] Guid eventId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
         Respond(await service.ListFormsAsync(eventId, cursor, pageSize, ct));
 
+    [HttpGet("projects/aq-event-creation-access")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqProjectEventCreationAccess>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> ProjectEventCreationAccess(
+        [FromQuery] Guid projectId, [FromQuery] Guid workspaceId, CancellationToken ct) =>
+        Respond(await service.GetProjectEventCreationAccessAsync(workspaceId, projectId, ct));
+
     [HttpGet("forms/workspace-access")]
     [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyAccess>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceSurveyAccess([FromQuery] Guid workspaceId, CancellationToken ct) =>
@@ -153,8 +168,17 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
 
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormSummary>>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> WorkspaceForms(Guid workspaceId, CancellationToken ct, string? cursor = null, int pageSize = 25) =>
-        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct));
+    public async Task<IActionResult> WorkspaceForms(Guid workspaceId, CancellationToken ct, string? cursor = null,
+        int pageSize = 25, string? search = null, string? state = null) =>
+        Respond(await service.ListWorkspaceFormsAsync(workspaceId, cursor, pageSize, ct, search, state));
+
+    [HttpPatch("forms/{formId:guid}/metadata")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqFormSummary>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> UpdateWorkspaceSurveyMetadata(Guid formId, AqUpdateWorkspaceSurveyMetadataRequest request,
+        CancellationToken ct) => Respond(await service.UpdateWorkspaceSurveyMetadataAsync(formId, request, ct));
 
     [HttpGet("forms/{formId:guid}/history")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqFormHistoryItem>>>(StatusCodes.Status200OK, "application/json")]
@@ -297,6 +321,39 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     public async Task<IActionResult> PublishCommonVersion(Guid formId, AqPublishQuestionVersionRequest request, CancellationToken ct) =>
         Respond(await service.PublishCommonVersionAsync(formId, request, ct), StatusCodes.Status201Created);
+
+    [HttpGet("forms/{formId:guid}/workspace-publication")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyPublication(Guid formId, CancellationToken ct) =>
+        Respond(await service.GetWorkspacePublicationAsync(formId, ct));
+
+    [HttpPut("forms/{formId:guid}/workspace-publication")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> PublishWorkspaceSurvey(Guid formId, AqWorkspaceSurveyPublishRequest request, CancellationToken ct) =>
+        Respond(await service.PublishWorkspaceSurveyAsync(formId, request, ct));
+
+    [HttpPatch("forms/{formId:guid}/workspace-publication/reception")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveyPublication>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> SetWorkspaceSurveyReception(
+        Guid formId, AqWorkspaceSurveyReceptionRequest request, CancellationToken ct) =>
+        Respond(await service.SetWorkspaceSurveyReceptionAsync(formId, request, ct));
+
+    [HttpGet("forms/{formId:guid}/workspace-publication/responses")]
+    [ProducesResponseType<ApiSuccessEnvelope<FeedbackPage<AqWorkspaceSurveyResponse>>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveyResponses(Guid formId, Guid versionId, CancellationToken ct,
+        string? cursor = null, int pageSize = 25) =>
+        Respond(await workspaceResults.ReadResponsesAsync(formId, versionId, cursor, pageSize, ct));
+
+    [HttpGet("forms/{formId:guid}/workspace-publication/summary")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqWorkspaceSurveySummary>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> WorkspaceSurveySummary(Guid formId, Guid versionId, CancellationToken ct) =>
+        Respond(await workspaceResults.ReadSummaryAsync(formId, versionId, durableExports is not null, ct));
 
     [HttpGet("events/{eventId:guid}/survey-campaigns")]
     [ProducesResponseType<ApiSuccessEnvelope<AqManagementPage<AqCampaignSummary>>>(StatusCodes.Status200OK, "application/json")]

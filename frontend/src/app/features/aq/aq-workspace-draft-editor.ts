@@ -25,6 +25,16 @@ interface QuestionDraft {
   branch?: { rules: AqDraftBranchRule[] };
 }
 interface DraftContent { fields: SurveyField[]; sections: SurveySection[] }
+export interface AqDraftRecovery {
+  readonly formId: string;
+  readonly formVersionNo: number | undefined;
+  readonly revision: number;
+  readonly content: DraftContent;
+  readonly savedContent: DraftContent;
+  readonly savedQuestions: DraftQuestion[];
+  readonly undo: DraftContent[];
+  readonly redo: DraftContent[];
+}
 interface ConflictChange { key: string; position: number; saved: SurveyField | null; proposed?: SurveyField }
 interface SurveyVersion { id: string; versionNo: number }
 type DraftStatus = 'loading' | 'ready' | 'saving' | 'publishing' | 'archiving' | 'failed' | 'conflict' | 'unavailable';
@@ -61,6 +71,8 @@ const labels = {
     invalid: 'Check the question limits before saving.', empty: 'Add a question to start the draft.',
     publish: 'Review first publication', confirmPublish: 'Publish saved questions',
     publishNotice: 'This creates a fixed first version of these questions.',
+    publishNext: 'Review new question version', publishNextNotice: 'Previous versions and their responses stay in history.',
+    publishChangeReason: 'Reason for publishing a new question version',
     cancelPublish: 'Cancel', publishConflict: 'This publication changed. Return to the survey list and reopen the form.',
   },
   ja: {
@@ -90,6 +102,8 @@ const labels = {
     invalid: '保存する前に設問の制約を確認してください。', empty: '設問を追加して下書きを作成してください。',
     publish: '初回公開を確認', confirmPublish: '保存した設問を公開',
     publishNotice: '保存した設問から変更できない初回公開版を作成します。',
+    publishNext: '新しい設問の版を確認', publishNextNotice: '以前の版とその回答は履歴に保存されます。',
+    publishChangeReason: '新しい版を公開する理由',
     cancelPublish: 'キャンセル', publishConflict: '公開状態が変更されました。一覧に戻ってアンケートを開き直してください。',
   },
 } as const;
@@ -345,7 +359,13 @@ const labels = {
         }
         @if (canPublish()) {
           @if (confirmingPublish()) {
-            <p>{{ copy().publishNotice }}</p>
+            <p>{{ formVersionNo() === 1 ? copy().publishNotice : copy().publishNextNotice }}</p>
+            @if ((formVersionNo() ?? 0) > 1) {
+              <label>{{ copy().publishChangeReason }}
+                <textarea required maxlength="500" [value]="publicationReason()"
+                  (input)="publicationReason.set($any($event.target).value)"></textarea>
+              </label>
+            }
             @for (page of publicationPages(); track page.start) {
               @if (page.section; as section) {
                 <h3>{{ section.labelTranslations?.[i18n.locale()] ?? section.label }}</h3>
@@ -357,11 +377,14 @@ const labels = {
               </ol>
             }
             <div class="aq-actions">
-              <button type="button" [disabled]="busy()" (click)="publish()">{{ copy().confirmPublish }}</button>
+              <button type="button" [disabled]="busy() || ((formVersionNo() ?? 0) > 1 && !publicationReason().trim())"
+                (click)="publish()">{{ copy().confirmPublish }}</button>
               <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(false)">{{ copy().cancelPublish }}</button>
             </div>
           } @else {
-            <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">{{ copy().publish }}</button>
+            <button type="button" [disabled]="busy()" (click)="confirmingPublish.set(true)">
+              {{ formVersionNo() === 1 ? copy().publish : copy().publishNext }}
+            </button>
           }
         }
       }
@@ -377,6 +400,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
   readonly title = input.required<string>();
   readonly formVersionNo = input<number>();
   readonly canPublishFirstVersion = input(false);
+  readonly canPublishNextVersion = input(false);
+  readonly recovery = input<AqDraftRecovery>();
+  readonly recoveryConsumed = output();
   readonly closed = output();
   readonly published = output<number>();
   protected readonly i18n = inject(I18nService);
@@ -454,11 +480,49 @@ export class AqWorkspaceDraftEditor implements OnInit {
     return { field, expectedVersionNo: latest.versionNo };
   });
   protected readonly branchReviewForms = computed(() => this.status() === 'unavailable' ? [] : [{ id: this.formId() }]);
-  protected readonly canPublish = computed(() => this.canPublishFirstVersion() && this.formVersionNo() === 1 &&
+  protected readonly publicationReason = signal('');
+  protected readonly canPublish = computed(() => ((this.formVersionNo() ?? 0) > 1
+    ? this.canPublishNextVersion() : this.canPublishFirstVersion() && this.formVersionNo() === 1) &&
     (this.revision() ?? 0) > 0 && !this.changed() && this.archiveRevision() === null &&
     !this.branchRules().length && !this.incompleteSections() && this.status() !== 'conflict' && !this.invalid() &&
     this.fields().length > 0 && this.fields().every(field => field.label.trim() &&
       !field.options?.some(option => !option.label.trim())));
+
+  captureRecovery(): AqDraftRecovery | undefined {
+    const revision = this.revision();
+    if (revision === null || !this.changed()) return undefined;
+    return {
+      formId: this.formId(), formVersionNo: this.formVersionNo(), revision,
+      content: this.draftContent(), savedContent: this.savedContent, savedQuestions: this.savedQuestions,
+      undo: this.undoStack(), redo: this.redoStack(),
+    };
+  }
+
+  private recoverDraft(draft: QuestionDraft): void {
+    const recovery = this.recovery();
+    if (!recovery) return;
+    this.recoveryConsumed.emit();
+    if (recovery.formId !== this.formId()) return;
+    if (JSON.stringify(recovery.content) === JSON.stringify(this.savedContent)) {
+      this.saved.set(true);
+      return;
+    }
+
+    this.draftContent.set(recovery.content);
+    this.changed.set(true);
+    this.undoStack.set(recovery.undo);
+    this.redoStack.set(recovery.redo);
+    if (recovery.formVersionNo !== this.formVersionNo() || recovery.revision !== draft.revision ||
+        JSON.stringify(recovery.savedContent) !== JSON.stringify(this.savedContent) || !this.readyToEdit()) {
+      this.savedContent = recovery.savedContent;
+      this.savedQuestions = recovery.savedQuestions;
+      this.hasSavedSections = recovery.savedContent.sections.length > 0;
+      this.conflictDraft.set(draft);
+      this.status.set('conflict');
+      return;
+    }
+    this.scheduleAutosave();
+  }
 
   ngOnInit(): void {
     this.destroy.onDestroy(() => this.cancelAutosave());
@@ -484,7 +548,8 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.api.read<QuestionDraft>(this.path() + '/question-draft').pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: draft => {
         this.receive(draft);
-        if (draft.revision === 0) this.loadVersions();
+        if (draft.revision === 0) this.loadVersions(undefined, draft);
+        else this.recoverDraft(draft);
       },
       error: error => this.fail(error),
     });
@@ -524,7 +589,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.write(proposal, field.fieldKey);
   }
 
-  protected loadVersions(cursor?: string): void {
+  protected loadVersions(cursor?: string, authorizedDraft?: QuestionDraft): void {
     this.status.set('loading');
     this.api.read<Page<SurveyVersion>>(this.path() + '/versions', cursor ? { cursor } : {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
@@ -532,6 +597,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
           this.versions.set(cursor ? { ...page, items: [...this.versions().items, ...page.items] } : page);
           this.historyLoaded.set(true);
           this.status.set('ready');
+          if (authorizedDraft) this.recoverDraft(authorizedDraft);
         },
         error: error => this.fail(error),
       });
@@ -704,11 +770,14 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected publish(): void {
     const expectedDraftRevision = this.revision();
     if (!this.canPublish() || !this.confirmingPublish() || this.busy() || expectedDraftRevision === null) return;
+    const changeReason = (this.formVersionNo() ?? 0) > 1 ? this.publicationReason().trim() : '';
+    if ((this.formVersionNo() ?? 0) > 1 && !changeReason) return;
     this.status.set('publishing');
     this.confirmingPublish.set(false);
     this.saved.set(false);
     this.api.command<SurveyVersion>('POST', this.path() + '/versions', {
       action: 'publish', expectedVersionNo: this.formVersionNo(), expectedDraftRevision,
+      ...(changeReason ? { changeReason } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: version => {
         this.resetEditHistory();
@@ -920,6 +989,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   protected fail(error: unknown): void {
     if (error instanceof HttpErrorResponse) {
       if ([401, 403, 404].includes(error.status)) {
+        if (this.recovery()) this.recoveryConsumed.emit();
         this.resetEditHistory();
         this.conflictDraft.set(null);
         this.revision.set(null);

@@ -12,6 +12,7 @@ using Coglatas.Web.Extensions;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
 using Coglatas.Web.Realtime;
+using Coglatas.Web.SurveyFeedback;
 using Coglatas.Web.Notifications;
 using Coglatas.Application.Notifications;
 using Coglatas.Web.Testing;
@@ -43,6 +44,10 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
     .AddWebServices(builder.Configuration);
+if (builder.Configuration.GetValue<bool>("AQ:EnableWorkspaceSurveyExports"))
+{
+    WorkspaceSurveyExportRuntime.AddConfigured(builder.Services, builder.Configuration);
+}
 if (browserSmokeResponseGateEnabled)
 {
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();
@@ -299,9 +304,14 @@ if (browserSmokeResponseGateEnabled)
 
 app.MapControllers();
 GoogleOidcHost.Map(app, googleOidc);
+var securityCiAuthorizationProbeEnabled =
+    (app.Configuration.GetValue<bool>("SecurityCiFixture:Enabled") ||
+     app.Configuration.GetValue<bool>("COGLATAS_SECURITY_CI_FIXTURE_ENABLED")) &&
+    app.Configuration.GetValue<bool>("COGLATAS_AQ_CROSS_TENANT_AUTHORIZATION_PROBE_ENABLED");
+BrowserSmokeAuthorizationOutboxProbe.MapEndpoint(app, app.Environment.EnvironmentName,
+    browserSmokeResponseGateEnabled || securityCiAuthorizationProbeEnabled);
 if (browserSmokeResponseGateEnabled)
 {
-    BrowserSmokeAuthorizationOutboxProbe.MapEndpoint(app, app.Environment.EnvironmentName, browserSmokeResponseGateEnabled);
     var responseGates = app.MapGroup("/internal/browser-smoke/response-gates")
         .RequireAuthorization();
     responseGates.MapPost("/{gateId}/arm", ArmBrowserSmokeResponseGate);

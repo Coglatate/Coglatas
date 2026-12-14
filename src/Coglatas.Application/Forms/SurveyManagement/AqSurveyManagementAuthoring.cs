@@ -9,6 +9,15 @@ namespace Coglatas.Application.Forms.SurveyManagement;
 
 public sealed partial class AqSurveyManagementService
 {
+    public async Task<Result<AqProjectEventCreationAccess>> GetProjectEventCreationAccessAsync(
+        Guid workspaceId, Guid projectId, CancellationToken token)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return Failure<AqProjectEventCreationAccess>(new("AuthenticationRequired", "Sign in to continue."));
+        return Success(new AqProjectEventCreationAccess(
+            await eventAuthorization.CanCreateProjectEventAsync(actor, workspaceId, projectId, token)));
+    }
+
     public async Task<Result<AqWorkspaceSurveyAccess>> GetWorkspaceSurveyAccessAsync(
         Guid workspaceId, CancellationToken token)
     {
@@ -25,23 +34,32 @@ public sealed partial class AqSurveyManagementService
         && await HasAsync(actor, workspaceId, EditQuestions, token);
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListWorkspaceFormsAsync(
-        Guid workspaceId, string? cursor, int pageSize, CancellationToken token)
+        Guid workspaceId, string? cursor, int pageSize, CancellationToken token, string? search = null, string? state = null)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
             return Failure<AqManagementPage<AqFormSummary>>(new("AuthenticationRequired", "Sign in to continue."));
         if (!await CanOpenWorkspaceCatalogueAsync(actor, workspaceId, token))
             return NotFound<AqManagementPage<AqFormSummary>>();
 
+        var query = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (query.Length > 100 || state is not (null or "draft" or "published"))
+            return Invalid<AqManagementPage<AqFormSummary>>("Use at most 100 search characters and a valid survey state.");
+
         var canManage = await HasAsync(actor, workspaceId, Manage, token);
+        var cursorContext = query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
         return await PageAsync<FormDefinition, AqFormSummary>(
-            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null,
+            form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
+                && (state == null || (state == "published" ? form.VersionNo > 1 : form.VersionNo == 1))
+                && (query.Length == 0 || form.Title.ToLower().Contains(query)
+                    || (form.Description != null && form.Description.ToLower().Contains(query))),
             workspaceId, cursor, pageSize,
             form => ToFormSummary(form) with
             {
                 CanPublishFirstVersion = canManage && form.VersionNo == 1,
-                CanReadHistory = canManage
+                CanReadHistory = canManage,
+                CanEditPublishedMetadata = canManage && form.VersionNo > 1
             },
-            token, "workspace-surveys");
+            token, cursorContext);
     }
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
@@ -57,6 +75,39 @@ public sealed partial class AqSurveyManagementService
                     project.GroupId != null && form.GroupId == project.GroupId),
             eventId, cursor, pageSize, ToFormSummary, cancellationToken);
     }
+
+    public Task<Result<AqFormSummary>> UpdateWorkspaceSurveyMetadataAsync(
+        Guid formId, AqUpdateWorkspaceSurveyMetadataRequest request, CancellationToken cancellationToken) =>
+        store.WriteAsync(async token =>
+        {
+            var scoped = await RequireFormAsync(formId, token);
+            if (!scoped.IsSuccess)
+                return Failure<AqFormSummary>(scoped.ErrorDetail!);
+            var form = scoped.Value!;
+            if (form.WorkspaceId is not { } workspaceId)
+                return NotFound<AqFormSummary>();
+
+            if (form.VersionNo > 1 && !await HasAsync(currentUser.UserId!.Value, workspaceId, Manage, token))
+                return NotFound<AqFormSummary>();
+
+            if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200 ||
+                request.Description is { Length: > 4000 })
+                return Invalid<AqFormSummary>("Supply a title of at most 200 characters and a description of at most 4000 characters.");
+
+            var expectedVersion = request.ExpectedVersionNo ?? 1;
+            if (form.VersionNo != expectedVersion || form.Status != FormStatus.Draft ||
+                form.Title != request.ExpectedTitle || form.Description != request.ExpectedDescription)
+                return Conflict<AqFormSummary>("Reload the current survey before editing its details.");
+
+            var title = request.Title.Trim();
+            var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+            if (title != form.Title || description != form.Description)
+            {
+                form.UpdateMetadata(expectedVersion, title, description);
+                await AuditAsync(currentUser.UserId!.Value, "aq.form.metadata.update", form.Id, token);
+            }
+            return Success(ToFormSummary(form));
+        }, cancellationToken);
 
     public Task<Result<AqFormCreated>> CreateFormAsync(AqCreateFormRequest request, CancellationToken cancellationToken) =>
         store.WriteAsync(async token =>
@@ -75,6 +126,8 @@ public sealed partial class AqSurveyManagementService
             if (parent is null || !await forms.CanCreateForm(actor, workspaceId, groupId, projectId, token)
                 || !await HasAsync(actor, parent.Value, EditQuestions, token))
                 return NotFound<AqFormCreated>();
+            if (request.Description is { Length: > 4000 })
+                return Invalid<AqFormCreated>("The survey description must be at most 4000 characters.");
             var description = request.Description;
             IReadOnlyList<SurveyField>? draftFields = null;
             SurveyTemplateVersion? templateVersion = null;
@@ -216,7 +269,7 @@ public sealed partial class AqSurveyManagementService
                     return Conflict<AqVersionSummary>("An explicit correction must preserve the preceding field set and answer contracts.");
             }
             else if (changeReason is null && await store.AnyAsync<FormSubmission>(
-                         x => x.FormDefinitionId == formId && x.SurveyTargetId != null, token))
+                         x => x.FormDefinitionId == formId && (x.SurveyTargetId != null || x.WorkspaceSurveyPublicationId != null), token))
             {
                 return Conflict<AqVersionSummary>("Review the saved draft and supply a reason to publish without analytical compatibility.");
             }
@@ -680,7 +733,7 @@ public sealed partial class AqSurveyManagementService
     }
 
     private static AqFormSummary ToFormSummary(FormDefinition item) =>
-        new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo);
+        new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
 
     private static AqVersionDetail ToVersionDetail(
         Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason)

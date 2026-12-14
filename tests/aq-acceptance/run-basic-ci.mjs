@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { request } from '@playwright/test';
-import { suites, selectSyntheticProject, suitesForProfile, scopeForProfile, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
+import { browserFailureSummary, suites, selectSyntheticProject, suitesForProfile, scopeForProfile, verifyPlaywrightReport, verifyBrowserReceipt } from './basic-ci-evidence.mjs';
 
 const origin = 'http://127.0.0.1:8080';
 const control = '/control';
@@ -258,6 +259,17 @@ async function seedCrossTenant() {
   assert.equal(saved.fields[0].fieldKey, 'positive');
   phase = 'FIXTURE_EVENTS';
   const event = await createEvent(alpha.client, alpha.projectId, 'Synthetic AQ cross-Tenant authoring');
+  phase = 'FIXTURE_AUTHORIZATION_SETTLE';
+  const deadline = Date.now() + 25_000;
+  for (const actor of [alpha, beta]) {
+    let settled = false;
+    while (!settled && Date.now() < deadline) {
+      const snapshot = await api(actor.client, 'GET', '/internal/browser-smoke/authorization-outbox', 200);
+      settled = snapshot.isSettled === true;
+      if (!settled) await delay(200);
+    }
+    assert.ok(settled, 'Synthetic authorization changes did not settle');
+  }
   return {
     COGLATAS_AQ_SYNTHETIC_ORIGIN: origin,
     COGLATAS_AQ_SYNTHETIC_EMAIL: alphaEmail,
@@ -286,14 +298,24 @@ function runSuite(suite, fixture) {
         PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile },
       stdio: ['ignore', fd, fd], timeout: 15 * 60_000,
     });
-    assert.equal(result.signal, null);
-    assert.equal(result.status, 0, 'Browser suite failed');
-    receipt.cases.push(...verifyPlaywrightReport(suite, JSON.parse(readFileSync(reportFile, 'utf8'))));
+    let report;
+    try {
+      report = JSON.parse(readFileSync(reportFile, 'utf8'));
+      assert.equal(result.signal, null);
+      assert.equal(result.status, 0, 'Browser suite failed');
+      receipt.cases.push(...verifyPlaywrightReport(suite, report));
+    } catch (error) {
+      try { receipt.browserFailure = browserFailureSummary(suite, report); }
+      catch { receipt.browserFailure = browserFailureSummary(suite, null); }
+      throw error;
+    }
   } finally { closeSync(fd); }
 }
 try {
   assert.equal(process.env.COGLATAS_AQ_SYNTHETIC_ORIGIN, origin);
-  const fixture = profile === 'cross-tenant' ? await seedCrossTenant() : await seed();
+  let fixture = {};
+  if (profile === 'cross-tenant') fixture = await seedCrossTenant();
+  if (profile === 'basic') fixture = await seed();
   for (const suite of suitesForProfile(profile)) runSuite(suite, fixture);
   receipt.qualification = 'BOUNDED_PASS';
   verifyBrowserReceipt(receipt, profile);

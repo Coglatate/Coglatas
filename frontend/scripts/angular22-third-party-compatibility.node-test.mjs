@@ -7,15 +7,15 @@ const angularJson = JSON.parse(await readFile(new URL('../angular.json', import.
   coglatasPackageJson = JSON.parse(await readFile(new URL('../../coglatas-frontend/package.json', import.meta.url), 'utf8')),
   coglatasPackageLock = JSON.parse(await readFile(new URL('../../coglatas-frontend/package-lock.json', import.meta.url), 'utf8')),
   expectedDependencies = {
-    '@lucide/angular': '1.87.0',
+    '@lucide/angular': '1.91.0',
     // This major update is explicitly part of the coordinated .NET 11 migration PR.
     '@microsoft/signalr': '11.0.0',
     '@syncfusion/ej2-angular-gantt': '34.2.8',
     '@syncfusion/ej2-angular-grids': '35.2.17',
     '@syncfusion/ej2-angular-inputs': '35.2.17',
     '@syncfusion/ej2-angular-popups': '35.2.17',
-    'ag-grid-angular': '36.3.0',
-    'ag-grid-community': '36.3.0',
+    'ag-grid-angular': '37.0.0',
+    'ag-grid-community': '37.0.0',
     rxjs: '7.8.2',
     tslib: '2.9.1',
     'zone.js': '0.16.4',

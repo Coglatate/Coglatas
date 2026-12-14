@@ -39,13 +39,35 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(78, operations.Length);
+        Assert.Equal(88, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
             Assert.NotEqual(responses.TryGetProperty("200", out _), responses.TryGetProperty("201", out _));
             Assert.True(JsonSchema(root, responses.GetProperty("400")).TryGetProperty("error", out _));
         }
+        var publishEvent = paths.GetProperty("/api/v1/core/events/{eventId}/publish")
+            .GetProperty("post").GetProperty("responses");
+        var publication = EnvelopeData(root, publishEvent, "200");
+        Assert.True(publication.TryGetProperty("id", out _));
+        Assert.True(publication.TryGetProperty("projectId", out _));
+        Assert.True(publication.TryGetProperty("status", out _));
+        Assert.True(JsonSchema(root, publishEvent.GetProperty("409")).TryGetProperty("error", out _));
+
+        var workspacePublication = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication");
+        var workspacePublicationData = EnvelopeData(root, workspacePublication.GetProperty("get").GetProperty("responses"), "200");
+        Assert.True(workspacePublicationData.TryGetProperty("formVersionId", out _));
+        Assert.True(workspacePublicationData.TryGetProperty("versionNo", out _));
+        Assert.True(workspacePublicationData.TryGetProperty("receptionOpen", out _));
+        var publishWorkspace = workspacePublication.GetProperty("put");
+        Assert.True(publishWorkspace.GetProperty("responses").TryGetProperty("409", out _));
+        var publishWorkspaceRequest = JsonSchema(root, publishWorkspace.GetProperty("requestBody"));
+        Assert.True(publishWorkspaceRequest.TryGetProperty("formVersionId", out _));
+        Assert.True(publishWorkspaceRequest.TryGetProperty("expectedVersionNo", out _));
+        var reception = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication/reception").GetProperty("patch");
+        Assert.True(reception.GetProperty("responses").TryGetProperty("409", out _));
+        Assert.True(JsonSchema(root, reception.GetProperty("requestBody")).TryGetProperty("receptionOpen", out _));
+
         var receptionNotice = paths.GetProperty("/api/v1/core/events/{eventId}/reception-notice-subscription");
         var noticePreference = EnvelopeData(root, receptionNotice.GetProperty("get").GetProperty("responses"), "200");
         Assert.True(noticePreference.TryGetProperty("enabled", out _));
@@ -88,11 +110,25 @@ public sealed class AqManagementOpenApiTests
         var accessProperty = Assert.Single(EnvelopeData(root, workspaceAccess, "200").EnumerateObject());
         Assert.Equal("canOpenCatalogue", accessProperty.Name);
         Assert.Equal("boolean", accessProperty.Value.GetProperty("type").GetString());
+        var eventCreationAccess = paths.GetProperty("/api/v1/core/projects/aq-event-creation-access")
+            .GetProperty("get").GetProperty("responses");
+        var eventAccessProperty = Assert.Single(EnvelopeData(root, eventCreationAccess, "200").EnumerateObject());
+        Assert.Equal("canCreateEvent", eventAccessProperty.Name);
+        Assert.Equal("boolean", eventAccessProperty.Value.GetProperty("type").GetString());
         var workspaceForms = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms")
             .GetProperty("get").GetProperty("responses");
         var workspaceForm = Resolve(root, EnvelopeData(root, workspaceForms, "200").GetProperty("items").GetProperty("items"));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canPublishFirstVersion", out _));
         Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canReadHistory", out _));
+        Assert.True(workspaceForm.GetProperty("properties").TryGetProperty("canEditPublishedMetadata", out _));
+        var metadata = paths.GetProperty("/api/v1/core/forms/{formId}/metadata").GetProperty("patch");
+        var metadataBody = JsonSchema(root, metadata.GetProperty("requestBody"));
+        Assert.True(metadataBody.TryGetProperty("expectedTitle", out _));
+        Assert.True(metadataBody.TryGetProperty("expectedDescription", out _));
+        Assert.True(metadataBody.TryGetProperty("expectedVersionNo", out _));
+        var metadataResponses = metadata.GetProperty("responses");
+        Assert.True(EnvelopeData(root, metadataResponses, "200").TryGetProperty("title", out _));
+        Assert.True(metadataResponses.TryGetProperty("409", out _));
         const string formHistory = "/api/v1/core/forms/{formId}/history";
         var formHistoryPage = EnvelopeData(root, paths.GetProperty(formHistory).GetProperty("get").GetProperty("responses"), "200");
         var historyEntry = Resolve(root, formHistoryPage.GetProperty("items").GetProperty("items")).GetProperty("properties");
