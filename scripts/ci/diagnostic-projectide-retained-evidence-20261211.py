@@ -24,6 +24,8 @@ CASES.update(json.loads(r'''{"2827-current-entry":{"base":"959d6775fe847aa574d2b
 CASES.update(json.loads(r'''{"2228-r09-entry":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591087,"mode":"entry","archives":[[16673458571,"projectide-pure-entry-ubuntu-24.04-1",1150955,"fa8d07c13726fd5b206dc5ee93a11f854062095aa895efaabf833e966a3dbc7a"],[16674090595,"projectide-pure-entry-windows-latest-1",1150856,"80d2b808cded87ff78659bc35a7067ebb2c10f0ae31862f134ad7ab6677b5068"]]},"2228-r09-parity":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591104,"mode":"parity","archives":[[16673294273,"projectide-prototype-ubuntu-24.04-1",1984425,"d923187a705f8020e5aac2e1701be438a43cf0b0531f2660ddd868d095a272ea"],[16674065474,"projectide-prototype-windows-latest-1",1983436,"d49389d4f1c8a12fb74093f3564c0671a0b5aae44ae70ae4c75706b10b1e5514"]]},"2228-r09-messaging":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"3421b6c8eb18b3e3298ac71abd6cccf4af70c631","merge":"d69eccf17452544a448a58b7c9d503e98e0bcffa","tree":"20002296e7d2334bbb0bb70646d658906092d84b","run":49107591216,"mode":"messaging-current","archives":[[16674045723,"functional-lane-functional-fast-collaboration-1",454,"a000172fdf2bf88d3d32d5fc056928a741be7d6c574ecfe828247cd756c2a8f0"],[16673452988,"functional-execution-diagnostics-functional-fast-collaboration-1",2560,"a10df4195201760ac849c9bb1f88fc49fdb4dccb4c63112d39b86900108b030c"]]},"2550-r06-container":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"700f314f4e1da797f427ccd81201703611cbba2c","merge":"3271122ec645d40d4694ed02ff9a3382f3ebc614","tree":"f257278ab1ff7c0241c84966ec2f108f2666bfe6","run":49107709707,"mode":"container-receipts","producer_head":"1088e98858688d148a10b980848a4317352bb834","archives":[[16673737395,"qualification-2550-compose-default",289,"278fc8a41be83d6b65a96edfe44c11a742e17967aad0bb48784b1777a644338e"],[16673418696,"qualification-2550-compose-host",288,"9754cd8608aa30fc1cf6c33f394b88eb6fc4a22f76244fc1e0609f6c0b4f9a99"],[16673428265,"qualification-2550-prebuilt",295,"3457ca97d8a24afcf62e346174aba1b6a005eeaf86186430fa66d84d5556f9b3"]]}}'''))
 # Independent replay of the exact R06 browser producer and all four shard ZIPs.
 CASES.update(json.loads(r'''{"2550-r06-browser":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"700f314f4e1da797f427ccd81201703611cbba2c","merge":"3271122ec645d40d4694ed02ff9a3382f3ebc614","tree":"f257278ab1ff7c0241c84966ec2f108f2666bfe6","run":49107624068,"mode":"browser-pilot","archives":[[16673308328,"pilot-shard-chromium-desktop-1",142983,"eba255ff07999f526f204ba2850c2cebe8fb5cf6253753f5324b8cf59a28c884"],[16674350895,"pilot-shard-chromium-desktop-2",282424,"5752138cf12608f0f7705ac9074926c302fd2f023ac4718559f07bf8e7bee4a8"],[16673513092,"pilot-shard-chromium-mobile-1",143074,"57641238b1db0686d06a29b377b5391ea4708cec8cf9844b4b1f8ee07cc79947"],[16673602999,"pilot-shard-chromium-mobile-2",377519,"d370e78ca3039ecc0cf9c8c49c11f48b8a2f3174c7c3d3c70cf27e28c176f726"],[16674037245,"projectide-browser-pilot-receipt",2520,"525bf9c1e52f519f6fab760486f1805237c92e259dc0b8285095e07d9136dc5f"]]}}'''))
+# R09 candidate after the isolated commit inventory correction; old cases remain historical.
+CASES.update(json.loads(r'''{"2228-r09-sha-entry":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"6926f1309368e9162f523cc27f7c74ae2204fc4a","merge":"4d43cc14f93d53934b2b71ed1e764c7b6b913663","tree":"8f3befc54294a4f80542d995ca2b766b973370d3","run":49236285635,"mode":"entry","required_control_names":["test_commit_inventory_refuses_malformed_ids_before_per_commit_queries","test_commit_inventory_rejects_unbound_range_endpoints_without_git","test_commit_inventory_retains_valid_exact_git_ids_and_ownership_checks"],"archives":[[16726952774,"projectide-pure-entry-ubuntu-24.04-1",1152173,"27d60c4819518d6283a04bc5e55a7c47eb7c7e5e2eb610bfcb28184347bb6cf9"],[16727466587,"projectide-pure-entry-windows-latest-1",1148987,"5cd959888ac848336c8a381117735c3a850c97aeb4f23f81ff06212de2cddbc5"]]},"2228-r09-sha-parity":{"base":"2a796d176e57b07fe7a55dfd8cb41d498be38a75","head":"6926f1309368e9162f523cc27f7c74ae2204fc4a","merge":"4d43cc14f93d53934b2b71ed1e764c7b6b913663","tree":"8f3befc54294a4f80542d995ca2b766b973370d3","run":49236285624,"mode":"parity","archives":[[16727087357,"projectide-prototype-ubuntu-24.04-1",1982085,"7fda90e0486f9854b49dc6f77ee91cdf2ec8f224b964509be0c85519379632d9"],[16727234448,"projectide-prototype-windows-latest-1",1982316,"c2d1a3393b2dc26f69efe8855b6f03c8b54040a86faca7384cca571e409cf18f"]]}}'''))
 LIMIT = 64_000_000
 
 def require(condition, message):
@@ -125,6 +127,33 @@ def roster(raw):
     require(len(cases) == len(names), "Raw TRX roster incomplete")
     return cases, names
 
+def verify_named_entry_controls(raw, expected):
+    """Require one actual successful unittest result per pinned regression method."""
+    require(bool(expected) and len(expected) == len(set(expected)),
+            "Invalid required control inventory")
+    lines = raw.decode("utf-8-sig").splitlines()
+    for name in expected:
+        require(re.fullmatch(r"test_[a-z0-9_]+", name) is not None,
+                "Invalid control identity")
+        matched = [line for line in lines if re.fullmatch(
+            re.escape(name) + r" \(test_projectide_slice2_isolated\.IsolatedEvidenceTests\." +
+            re.escape(name) + r"\) \.\.\. ok", line)]
+        # Python unittest verbose output differs by version in whether the method
+        # name appears twice; also accept the standard class.module prefix form.
+        if not matched:
+            matched = [line for line in lines if re.fullmatch(
+                re.escape(name) + r" \(test_projectide_slice2_isolated\.IsolatedEvidenceTests\) \.\.\. ok", line)]
+        require(len(matched) == 1, "Missing, duplicated or non-passing named Entry control")
+        mentions = [line for line in lines if line.startswith(name + " (")]
+        require(len(mentions) == 1, "Duplicate or conflicting named Entry control")
+    totals = [int(match.group(1)) for line in lines
+              if (match := re.fullmatch(r"Ran (\d+) tests? in [0-9.]+s", line))]
+    require(len(totals) == 1 and totals[0] >= len(expected)
+            and lines.count("OK") == 1
+            and not any(line.startswith(("FAILED", "FAIL:", "ERROR:", "UNEXPECTED SUCCESS:"))
+                        for line in lines), "Entry control suite is not an unambiguous PASS")
+    return {"named_passed": len(expected), "suite_total": totals[0], "names": expected}
+
 def verify_entry(files, candidate, canonical):
     receipt = read_json(files["receipt.json"])
     require_source(receipt["integratedHead"], candidate)
@@ -155,7 +184,11 @@ def verify_entry(files, candidate, canonical):
         if suite == "entry":
             require_retained_entry_identities(names, entry_baseline)
         rosters[suite] = rows
-    return rosters, {"payload_hashes": len(declared), "counts": {k: len(v) for k, v in rosters.items()}}
+    details = {"payload_hashes": len(declared), "counts": {k: len(v) for k, v in rosters.items()}}
+    if "required_control_names" in candidate:
+        details["named_controls"] = verify_named_entry_controls(
+            files["inventory-negative-controls.log"], candidate["required_control_names"])
+    return rosters, details
 
 def verify_parity(files, candidate, host):
     require_source(files["candidate-sha.txt"].decode("utf-8-sig").strip(), candidate)

@@ -9,7 +9,7 @@ SPEC.loader.exec_module(audit)
 
 class ProducerSourceTests(unittest.TestCase):
     def test_supplemental_producers_require_exact_head_not_merge(self):
-        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry", "2228-r09-entry", "2228-r09-parity", "2550-r06-container"):
+        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry", "2228-r09-entry", "2228-r09-parity", "2550-r06-container", "2228-r09-sha-entry", "2228-r09-sha-parity"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["head"], candidate)
@@ -109,6 +109,24 @@ class ProducerSourceTests(unittest.TestCase):
                        {"locale_labels": {"chromium-desktop": {"en": 448}}}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 audit.require_browser_summary({**result, **change})
+
+    def test_named_entry_control_evidence_requires_unique_successful_method_results(self):
+        case = audit.CASES["2228-r09-sha-entry"]
+        names = case["required_control_names"]
+        lines = [f"{n} (test_projectide_slice2_isolated.IsolatedEvidenceTests.{n}) ... ok"
+                 for n in names]
+        tail = ["", "Ran 17 tests in 0.001s", "", "OK"]
+        def raw(parts):
+            return ("\n".join(parts) + "\n").encode()
+        self.assertEqual(3, audit.verify_named_entry_controls(raw(lines + tail), names)["named_passed"])
+        self.assertEqual(17, audit.verify_named_entry_controls(raw(lines + tail), names)["suite_total"])
+        for changed in (lines[1:] + tail, lines + [lines[0]] + tail,
+                        [lines[0].replace(" ... ok", " ... FAIL")] + lines[1:] + tail,
+                        lines + tail[:-1],
+                        lines + tail + ["FAILED (failures=1)"],
+                        lines + ["Ran 17 tests in 0.001s"] + tail):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                audit.verify_named_entry_controls(raw(changed), names)
 
     def test_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):
