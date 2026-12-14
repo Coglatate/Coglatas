@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { of } from 'rxjs';
+import { EMPTY, of } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../core/auth/auth-session.interceptor';
 import { CsrfTokenService } from '../../core/auth/csrf-token.service';
@@ -22,7 +22,12 @@ describe('AqManagement reception initialization', () => {
         provideRouter([{ path: 'manage/:eventId', component: AqManagement }]),
         provideHttpClient(withInterceptors([authSessionInterceptor])),
         provideHttpClientTesting(),
-        { provide: RealtimeFacade, useValue: { registerCatchUp: () => () => {}, registerProtectedStateClearer: () => () => {} } },
+        { provide: RealtimeFacade, useValue: {
+          durableEvents$: EMPTY,
+          registerCatchUp: () => () => {},
+          registerProtectedStateClearer: () => () => {},
+          registerSubscription: () => () => {},
+        } },
         { provide: AuthSessionFacade, useValue: {
           csrfCacheKey: () => 'synthetic-organizer',
           currentUser: () => ({ userId: 'synthetic-organizer' }),
@@ -36,6 +41,14 @@ describe('AqManagement reception initialization', () => {
   });
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  async function openManagement(writable = true): Promise<RouterTestingHarness> {
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const lifecycle = TestBed.inject(HttpTestingController).expectOne({ method: 'GET', url: eventPath + '/lifecycle' });
+    if (writable) lifecycle.flush({ data: { state: 'published', title: 'Event', revision: 'reviewed' } });
+    else lifecycle.flush({ error: 'NotFound' }, notFound);
+    return harness;
+  }
 
   function flushManagementLists(writable: boolean): void {
     const http = TestBed.inject(HttpTestingController);
@@ -58,7 +71,7 @@ describe('AqManagement reception initialization', () => {
   }
 
   it('initializes the reception window for an authorized organizer and reloads its controls', async () => {
-    const harness = await RouterTestingHarness.create('/manage/event');
+    const harness = await openManagement();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne({ method: 'GET', url: settingsPath }).flush({ error: 'NotFound' }, notFound);
     flushManagementLists(true);
@@ -160,7 +173,7 @@ describe('AqManagement reception initialization', () => {
   });
 
   it('keeps reception setup unavailable when management scope is denied', async () => {
-    const harness = await RouterTestingHarness.create('/manage/event');
+    const harness = await openManagement(false);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne({ method: 'GET', url: settingsPath }).flush({ error: 'NotFound' }, notFound);
     flushManagementLists(false);
@@ -174,7 +187,7 @@ describe('AqManagement reception initialization', () => {
   });
 
   it('reviews the event pause and requires a fresh review after a conflicting update', async () => {
-    const harness = await RouterTestingHarness.create('/manage/event');
+    const harness = await openManagement();
     const http = TestBed.inject(HttpTestingController);
     const settings = (versionNo: number, receptionStopped: boolean) => ({
       versionNo, programCodeState: 'unissued',
