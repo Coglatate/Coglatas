@@ -11,6 +11,13 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
 {
     [PostgreSqlFact]
     public Task IndependentProductProcessesPreserveQueueCapacityAndReceiptAfterRestart() =>
+        AssertIndependentProductProcessesAsync(secondQueueEnabled: true);
+
+    [PostgreSqlFact]
+    public Task MixedProductProcessesPreserveQueueCapacityAndReceiptAfterRestart() =>
+        AssertIndependentProductProcessesAsync(secondQueueEnabled: false);
+
+    private static Task AssertIndependentProductProcessesAsync(bool secondQueueEnabled) =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {
             var survey = await SeedAsync(database, host, project, activity);
@@ -28,8 +35,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             {
                 var web = ProductWebAssembly();
                 var password = "SyntheticQueue!" + Guid.NewGuid().ToString("N");
-                await using var first = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password);
-                await using var second = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password);
+                await using var first = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password, queueEnabled: true);
+                await using var second = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password, queueEnabled: secondQueueEnabled);
                 Assert.NotEqual(Environment.ProcessId, first.ProcessId);
                 Assert.NotEqual(Environment.ProcessId, second.ProcessId);
                 Assert.NotEqual(first.ProcessId, second.ProcessId);
@@ -49,7 +56,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                     Assert.Equal(winner.Receipt, await ReadMinimalReceiptAsync(replay));
                 Assert.Equal(committed, await CaptureReplayStateAsync(database, 1, survey.TargetId));
 
-                await using var replacement = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password);
+                await using var replacement = await SyntheticQueueProcessHost.StartAsync(database, root.FullName, web, password, queueEnabled: true);
                 Assert.NotEqual(second.ProcessId, replacement.ProcessId);
                 using var replacementGuest = replacement.CreateGuest();
                 using (var replay = await SubmitAsync(replacementGuest, survey.TargetCode, winner.Key, Payload(survey)))
@@ -92,7 +99,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             UseProxy = false,
         }) { BaseAddress = Address, Timeout = TimeSpan.FromSeconds(30) };
 
-        public static async Task<SyntheticQueueProcessHost> StartAsync(string database, string root, string web, string password)
+        public static async Task<SyntheticQueueProcessHost> StartAsync(string database, string root, string web,
+            string password, bool queueEnabled)
         {
             // Only the migration harness's generated database may be passed to
             // the real Program with its synthetic startup seed enabled.
@@ -145,7 +153,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
                 ["BrowserSmokeSeed__Email"] = "aq-queue-process@example.test",
                 ["BrowserSmokeSeed__Password"] = password,
                 ["AQ__EnablePublicSurveys"] = "true",
-                ["AQ__SyntheticSubmissionQueue"] = "true",
+                ["AQ__SyntheticSubmissionQueue"] = queueEnabled ? "true" : "false",
                 ["AQ__SyntheticSubmissionRouteObservation"] = "true",
                 ["Realtime__DispatcherPollSeconds"] = "600",
                 ["TaskDeadlineDigest__PollSeconds"] = "600",
