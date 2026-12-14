@@ -63,10 +63,7 @@ public static class WorkspaceAdmissionPersistenceModel
         var credential = modelBuilder.Entity<WorkspaceAdmissionStoredCredential>();
         credential.ToTable("workspace_admission_credentials", table =>
             table.HasCheckConstraint("ck_admission_credential_hash", """
-                "TokenHash" ~ '^[0-9A-F]{64}
-    }
-}
-
+                "TokenHash" ~ '^[0-9A-F]{64}$'
                 """));
         credential.HasKey(item => new { item.TenantId, item.WorkspaceId, item.LinkId });
         credential.Property(item => item.TokenHash).HasMaxLength(64).IsRequired();
