@@ -93,3 +93,20 @@ not the production AppDbContext. They must observe real PostgreSQL execution
 before any claim about concurrency/rollback; passing does not qualify a
 production migration, current-actor authority, identity verification, or
 admission activation.
+
+## First provider execution and repair
+
+Candidate `47b36adba8d188238b5e57066ba41cb5266702ec` ran all 14 domain cases
+successfully and passed six of seven named real PostgreSQL cases in
+[build-test](https://github.com/Coglatate/Coglatas/actions/runs/49213823970/job/151401018999).
+The waiting-review test failed in its own cleanup: Npgsql rejected a second
+rollback after the lock owner's transaction had already committed. The
+review outcome and persisted-state assertions were not reached; this case is
+not accepted as a pass. The repair tracks successful commit explicitly and
+retains the lock observation, review outcome, and persisted-state assertions.
+[InspectCode](https://github.com/Coglatate/Coglatas/actions/runs/49213823970/job/151401019098)
+reported three changed-file warnings. Shared scalar constructors now serve
+both domain creation and EF materialization, and the test clock follows the
+private field naming rule. No warning suppressions, timeout increases,
+assertion removals or quality-gate changes. Fresh exact-head execution is
+required for all domain/provider tests and the static analysis gate.

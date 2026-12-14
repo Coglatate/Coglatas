@@ -158,14 +158,16 @@ public sealed class WorkspaceAdmissionPostgreSqlTests
                 Assert.Equal(1, await command.ExecuteNonQueryAsync(deadline.Token));
             }
             var review = store.TryReviewAsync(scope, link.Id, requestId, Guid.NewGuid(), true, 1, 2, deadline.Token);
+            var committed = false;
             try
             {
                 await WaitForBlockedWritersAsync(factory.ConnectionString, 1, deadline.Token);
                 await held.CommitAsync(deadline.Token);
+                committed = true;
             }
             finally
             {
-                if (held.Connection is not null)
+                if (!committed)
                     await held.RollbackAsync(CancellationToken.None);
                 await review;
             }
@@ -350,12 +352,12 @@ public sealed class WorkspaceAdmissionPostgreSqlTests
     private sealed class MutableClock : IClock
     {
         // The clock is changed only while the tested operation is blocked.
-        private long ticks = NowUtc.UtcTicks;
+        private long _ticks = NowUtc.UtcTicks;
 
         public DateTimeOffset UtcNow
         {
-            get => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
-            set => Interlocked.Exchange(ref ticks, value.UtcTicks);
+            get => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+            set => Interlocked.Exchange(ref _ticks, value.UtcTicks);
         }
     }
 }

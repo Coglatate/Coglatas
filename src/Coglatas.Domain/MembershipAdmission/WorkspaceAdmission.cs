@@ -36,14 +36,13 @@ public sealed class WorkspaceAdmissionLink
     public const int MaximumRequestCount = 500;
     public static TimeSpan MaximumLifetime => TimeSpan.FromDays(30);
 
-    private WorkspaceAdmissionLink() { }
-
-    private WorkspaceAdmissionLink(Guid id, WorkspaceAdmissionScope scope, Guid issuerUserId,
+    // Scalar parameters bind to mapped properties during EF materialization.
+    private WorkspaceAdmissionLink(Guid id, Guid tenantId, Guid workspaceId, Guid issuerUserId,
         int requestLimit, DateTimeOffset issuedAtUtc, DateTimeOffset expiresAtUtc)
     {
         Id = id;
-        TenantId = scope.TenantId;
-        WorkspaceId = scope.WorkspaceId;
+        TenantId = tenantId;
+        WorkspaceId = workspaceId;
         IssuerUserId = issuerUserId;
         RequestLimit = requestLimit;
         IssuedAtUtc = issuedAtUtc.ToUniversalTime();
@@ -80,7 +79,8 @@ public sealed class WorkspaceAdmissionLink
             throw new ArgumentException("Admission link identity, limit or lifetime is invalid.");
         }
 
-        return new WorkspaceAdmissionLink(id, scope, issuerUserId, requestLimit, utcNow, expiresAtUtc);
+        return new WorkspaceAdmissionLink(id, scope.TenantId, scope.WorkspaceId, issuerUserId,
+            requestLimit, utcNow, expiresAtUtc);
     }
 
     /// <summary>
@@ -95,7 +95,7 @@ public sealed class WorkspaceAdmissionLink
         if (requestId == Guid.Empty || applicantUserId == Guid.Empty || SubmittedRequestCount >= RequestLimit)
             throw new InvalidOperationException("Admission request cannot be submitted.");
 
-        var request = new WorkspaceAdmissionRequest(requestId, this, applicantUserId, utcNow);
+        var request = new WorkspaceAdmissionRequest(requestId, TenantId, WorkspaceId, Id, applicantUserId, utcNow);
         SubmittedRequestCount++;
         Advance(utcNow);
         return request;
@@ -138,15 +138,14 @@ public sealed class WorkspaceAdmissionLink
 /// <summary>A review record, never a membership or an authorization grant.</summary>
 public sealed class WorkspaceAdmissionRequest
 {
-    private WorkspaceAdmissionRequest() { }
-
-    internal WorkspaceAdmissionRequest(Guid id, WorkspaceAdmissionLink link,
+    // Both domain creation and EF materialization use the same scalar constructor.
+    internal WorkspaceAdmissionRequest(Guid id, Guid tenantId, Guid workspaceId, Guid linkId,
         Guid applicantUserId, DateTimeOffset requestedAtUtc)
     {
         Id = id;
-        TenantId = link.TenantId;
-        WorkspaceId = link.WorkspaceId;
-        LinkId = link.Id;
+        TenantId = tenantId;
+        WorkspaceId = workspaceId;
+        LinkId = linkId;
         ApplicantUserId = applicantUserId;
         RequestedAtUtc = requestedAtUtc.ToUniversalTime();
     }
