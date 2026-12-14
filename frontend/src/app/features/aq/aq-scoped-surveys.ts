@@ -232,7 +232,7 @@ export class AqScopedSurveys {
     };
   }, { equal: (previous, next) => previous?.key === next?.key });
   protected readonly hasContext = computed(() => this.params()?.has('ownerType') ?? false);
-  protected readonly contextOwner = computed(() => {
+  protected readonly contextOwner = computed<{ type: OwnerType; id: string } | null>(() => {
     const type = this.params()?.get('ownerType');
     const id = this.params()?.get('ownerId');
     return (type === 'group' || type === 'project') && id && scopeIdPattern.test(id) ? { type, id } : null;
