@@ -278,7 +278,7 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AssertEventReportCountAsync("1");
             await using (var controls = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
-                var settings = await controls.Set<EventFeedbackSettings>().SingleAsync(row => row.EventId == activity.Id);
+                var settings = await controls.Set<EventFeedbackSettings>().SingleAsync(setting => setting.EventId == activity.Id);
                 settings.SetResultsStop(settings.VersionNo, true);
                 await controls.SaveChangesAsync();
                 await AssertEventReportCountAsync("0");
