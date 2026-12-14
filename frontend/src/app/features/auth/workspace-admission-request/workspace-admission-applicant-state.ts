@@ -45,15 +45,18 @@ export class WorkspaceAdmissionApplicantState {
     this.projectionState.set(null);
     this.workingState.set(true);
     const guard = () => this.isCurrent(generation);
-    this.request = this.api.submit(token, workspace, guard).subscribe({
+    this.request?.unsubscribe();
+    const operation = new Subscription();
+    this.request = operation;
+    operation.add(this.api.submit(token, workspace, guard).subscribe({
       next: () => {
         if (!guard()) { this.dispose(); return; }
         // A missing receipt is not proof of rollback. Re-read authoritative
         // state once, never repeat the mutation or optimistically grant access.
         this.read();
       },
-      error: () => { if (guard()) this.unavailable(); }
-    });
+      error: () => { if (guard()) this.read(); }
+    }));
   }
 
   dispose(): void {
@@ -85,7 +88,10 @@ export class WorkspaceAdmissionApplicantState {
     this.workingState.set(true);
     this.projectionState.set(null);
     const guard = () => this.isCurrent(generation);
-    const subscription = this.api.readOwn(token, guard).subscribe({
+    this.request?.unsubscribe();
+    const operation = new Subscription();
+    this.request = operation;
+    operation.add(this.api.readOwn(token, guard).subscribe({
       next: receipt => {
         if (!guard()) { this.dispose(); return; }
         if (!receipt || (this.workspaceId !== null && this.workspaceId !== receipt.workspaceId)) {
@@ -102,8 +108,7 @@ export class WorkspaceAdmissionApplicantState {
         this.workingState.set(false);
       },
       error: () => { if (guard()) this.unavailable(); }
-    });
-    this.request = subscription;
+    }));
   }
 
   private isCurrent(generation: number): boolean {
@@ -111,7 +116,6 @@ export class WorkspaceAdmissionApplicantState {
   }
 
   private unavailable(): void {
-    this.workspaceId = null;
     this.projectionState.set({
       contextId: this.contextId, projectionId: createLocalOpaqueId('admission-unavailable'), status: 'unavailable'
     });
