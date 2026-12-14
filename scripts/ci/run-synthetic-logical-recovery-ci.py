@@ -333,6 +333,117 @@ def named_index_diagnostic(before: bytes, after: bytes) -> dict:
         return unavailable
 
 
+def portable_catalog_diagnostic(before: bytes, after: bytes) -> dict:
+    """Fixed counters over the already validated private projection, never acceptance."""
+    unavailable = {"availability": "UNAVAILABLE", "counts": {}}
+    categories = ("relations", "constraints", "indexes", "functions", "policies",
+                  "schemas", "defaults", "roles", "memberships", "migrations")
+    row_fields = ("identity", "type", "enabled", "internal", "deferrable",
+                  "initiallyDeferred", "argumentCount", "argumentsHex", "columns",
+                  "qualificationPresent", "oldTable", "newTable", "function",
+                  "referencedRelation", "supportingIndex", "constraint", "partition",
+                  "parent", "exactDefinition")
+    try:
+        def require(value):
+            support.require(value)
+
+        def pairs(items):
+            result = {}
+            for key, value in items:
+                require(key not in result)
+                result[key] = value
+            return result
+
+        def constant(_):
+            raise support.Rejected("PORTABLE_DIAGNOSTIC_REJECTED")
+
+        def serialized(value):
+            return json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+
+        def identity(value):
+            require(type(value) is list and len(value) == 3
+                    and all(type(item) is str for item in value[:2])
+                    and type(value[2]) is list and len(value[2]) >= 2
+                    and all(type(item) is str for item in value[2]))
+            name = value[2]
+            require((name[0] == "exact-name" and len(name) == 2)
+                    or (name[0] == "generated-ri" and len(name) == 8 and name[1] in ("a", "c")))
+            return serialized(value)
+
+        def parse(data):
+            require(type(data) is bytes and 0 < len(data) <= 16 * 1024 * 1024)
+            document = json.loads(data, object_pairs_hook=pairs, parse_constant=constant)
+            require(type(document) is dict and set(document) == {"version", "catalog"}
+                    and type(document["version"]) is int and document["version"] == 1)
+            catalog = document["catalog"]
+            require(type(catalog) is dict and set(catalog) == {*categories, "triggers"}
+                    and all(type(catalog[key]) is list and len(catalog[key]) <= 10000
+                            for key in categories))
+            triggers = catalog["triggers"]
+            require(type(triggers) is dict
+                    and set(triggers) == {"version", "rowCount", "rows", "firingOrders"}
+                    and type(triggers["version"]) is int and triggers["version"] == 1
+                    and type(triggers["rows"]) is list and type(triggers["firingOrders"]) is list
+                    and type(triggers["rowCount"]) is int
+                    and triggers["rowCount"] == len(triggers["rows"]) <= 10000
+                    and len(triggers["firingOrders"]) <= 20000)
+            rows, orders = {}, {}
+            for row in triggers["rows"]:
+                require(type(row) is dict and set(row) == set(row_fields))
+                key = identity(row["identity"])
+                require(key not in rows)
+                rows[key] = row
+            for item in triggers["firingOrders"]:
+                require(type(item) is list and len(item) == 2
+                        and type(item[0]) is list and len(item[0]) == 6
+                        and all(type(value) is str for value in item[0])
+                        and type(item[1]) is list and 0 < len(item[1]) <= len(rows))
+                key = serialized(item[0])
+                order = [identity(value) for value in item[1]]
+                require(key not in orders and len(set(order)) == len(order)
+                        and all(value in rows for value in order))
+                orders[key] = order
+            return catalog, rows, orders
+
+        source, left_rows, left_orders = parse(before)
+        restored, right_rows, right_orders = parse(after)
+        counts = {f"CHANGED_CATEGORY_{key.upper()}": int(serialized(source[key]) != serialized(restored[key]))
+                  for key in categories}
+        counts["CHANGED_CATEGORY_TRIGGERS"] = int(
+            serialized(source["triggers"]) != serialized(restored["triggers"]))
+        counts.update(SOURCE_TRIGGER_ROWS=len(left_rows), RESTORED_TRIGGER_ROWS=len(right_rows),
+                      SOURCE_ONLY_TRIGGER_ROWS=len(left_rows.keys() - right_rows.keys()),
+                      RESTORED_ONLY_TRIGGER_ROWS=len(right_rows.keys() - left_rows.keys()),
+                      CHANGED_TRIGGER_ROWS=0, SOURCE_ONLY_FIRING_GROUPS=len(left_orders.keys() - right_orders.keys()),
+                      RESTORED_ONLY_FIRING_GROUPS=len(right_orders.keys() - left_orders.keys()),
+                      CHANGED_FIRING_GROUPS=0, CHANGED_FIRING_MEMBERSHIP=0,
+                      REORDERED_GENERATED_RI_ONLY_GROUPS=0, REORDERED_MIXED_OR_EXACT_GROUPS=0)
+        for field in row_fields:
+            if field != "identity":
+                counts[f"CHANGED_TRIGGER_FIELD_{field.upper()}"] = 0
+        for key in left_rows.keys() & right_rows.keys():
+            changed = [field for field in row_fields if field != "identity"
+                       and serialized(left_rows[key][field]) != serialized(right_rows[key][field])]
+            if changed:
+                counts["CHANGED_TRIGGER_ROWS"] += 1
+                for field in changed:
+                    counts[f"CHANGED_TRIGGER_FIELD_{field.upper()}"] += 1
+        for key in left_orders.keys() & right_orders.keys():
+            left, right = left_orders[key], right_orders[key]
+            if left == right:
+                continue
+            counts["CHANGED_FIRING_GROUPS"] += 1
+            if set(left) != set(right):
+                counts["CHANGED_FIRING_MEMBERSHIP"] += 1
+            elif all(left_rows[item]["identity"][2][0] == "generated-ri" for item in left):
+                counts["REORDERED_GENERATED_RI_ONLY_GROUPS"] += 1
+            else:
+                counts["REORDERED_MIXED_OR_EXACT_GROUPS"] += 1
+        return {"availability": "AVAILABLE", "counts": counts}
+    except (support.Rejected, UnicodeError, ValueError, TypeError, KeyError, RecursionError):
+        return unavailable
+
+
 def portable_catalog_shadow(container: str, environment: dict) -> bytes:
     """Evaluate Main's original portable catalog for exact logical acceptance."""
     script = ROOT / "scripts/ci/synthetic-portable-recovery-catalog.mjs"
@@ -648,6 +759,8 @@ def execute(private: Path, ddl: Path, image: str, expected: dict, result: dict, 
                     "sourceSha256": support.sha(portable_before),
                     "restoredSha256": support.sha(portable_after),
                     "exactBytesEqual": portable_before == portable_after}
+                result["catalogDiagnostic"]["portableProjection"] = portable_catalog_diagnostic(
+                    portable_before, portable_after)
             except (probe.ProbeFailure, support.Rejected, OSError, ValueError, TypeError,
                     KeyError, subprocess.SubprocessError):
                 result["portableCatalog"] = {"availability": "UNAVAILABLE"}
