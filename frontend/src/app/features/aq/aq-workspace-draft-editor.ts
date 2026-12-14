@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal, viewChild, viewChildren } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, TemplateRef, WritableSignal, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal, untracked, viewChild, viewChildren } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { filter, firstValueFrom } from 'rxjs';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
@@ -310,8 +310,9 @@ export class AqWorkspaceDraftEditor implements OnInit {
     effect(onCleanup => {
       const workspaceId = this.workspaceId();
       if (workspaceId) {
-        onCleanup(this.realtime.registerSubscription(owner, { subscriptionType: 'workspace', resourceId: workspaceId },
-          () => this.invalidateDraft()));
+        onCleanup(untracked(() => this.realtime.registerSubscription(
+          owner, { subscriptionType: 'workspace', resourceId: workspaceId }, () => this.invalidateDraft(),
+        )));
       }
     }, { injector: this.injector });
     this.realtime.durableEvents$.pipe(
