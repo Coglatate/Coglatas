@@ -33,6 +33,11 @@ interface EventCapacity {
   feedback?: { responses: string; respondingPresentations: string; partial: boolean };
 }
 
+function isTransientReadFailure(error: unknown): boolean {
+  const status = normalizeApiError(error).httpStatus ?? 0;
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
 const copy = {
   en: {
     title: 'Event analytics', navigation: 'Event navigation', back: 'Event management', exports: 'Event exports', eventFeedback: 'Event feedback',
@@ -194,8 +199,7 @@ export class AqEventAnalytics {
         if (!cursor) this.loadCapacity(id);
       },
       error: error => {
-        const status = normalizeApiError(error).httpStatus ?? 0;
-        if (cursor && (status === 0 || status === 408 || status === 429 || status >= 500)) {
+        if (cursor && isTransientReadFailure(error)) {
           this.catalogState.set('page-unavailable');
           return;
         }
@@ -275,8 +279,8 @@ export class AqEventAnalytics {
           this.summary.set(summary);
           this.summaryState.set('ready');
         },
-        error: () => {
-          this.publicationVersions.set(null);
+        error: error => {
+          if (!isTransientReadFailure(error)) this.publicationVersions.set(null);
           this.summaryState.set('unavailable');
         },
       });
