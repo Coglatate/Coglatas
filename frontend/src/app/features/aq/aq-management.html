@@ -520,9 +520,11 @@
         <app-aq-draft-editor-navigation [views]="eventEditorViews()" [activeView]="eventEditorActiveView()"
           (viewSelected)="eventEditorView.set($event)" />
         @if (catalogueWorkspace(); as presenceWorkspace) {
-          @if (editingKind() === 'common' && formId() && questionDraftStatus() !== 'loading') {
+          @let presenceOwner = editingKind() === 'common' ? formId() : targetId();
+          @if (presenceOwner && questionDraftStatus() !== 'loading') {
             @let activity = questionDraftStatus();
-            <app-aq-workspace-draft-presence [workspaceId]="presenceWorkspace" [formId]="formId()" [questions]="fields()"
+            <app-aq-workspace-draft-presence [workspaceId]="presenceWorkspace" [formId]="presenceOwner"
+              [forTarget]="editingKind() === 'target'" [questions]="fields()"
               [questionKey]="eventEditorActiveView() === 'questions' && (activity === 'saving' || activity === 'unsaved') ? eventActiveQuestion()?.field?.fieldKey : undefined"
               [saveState]="activity === 'saving' ? 'saving' : activity === 'unsaved' || activity === 'conflict' ? 'editing' : 'idle'" />
           }

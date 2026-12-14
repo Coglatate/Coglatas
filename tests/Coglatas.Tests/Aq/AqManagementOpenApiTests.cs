@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(108, operations.Length);
+        Assert.Equal(109, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -65,6 +65,10 @@ public sealed class AqManagementOpenApiTests
             collaborator.EnumerateObject().Select(item => item.Name).Order());
         Assert.True(JsonSchema(root, presenceResponses.GetProperty("404")).TryGetProperty("error", out _));
         Assert.True(JsonSchema(root, presenceResponses.GetProperty("503")).TryGetProperty("error", out _));
+
+        var targetPresence = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-targets/{targetId}/editor-presence")
+            .GetProperty("put").GetProperty("responses");
+        Assert.True(JsonSchema(root, targetPresence.GetProperty("404")).TryGetProperty("error", out _));
 
         var workspacePublication = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-publication");
         var workspacePublicationData = EnvelopeData(root, workspacePublication.GetProperty("get").GetProperty("responses"), "200");

@@ -3,7 +3,7 @@ namespace Coglatas.Web.Realtime;
 public sealed record WorkspaceEditorHeartbeat(string ConnectionId, long Sequence, string SaveState, string? QuestionKey = null);
 
 public sealed record WorkspaceEditorLease(HubSubscription Subscription, Guid FormId, long Sequence,
-    string SaveState, string? QuestionKey, DateTimeOffset ExpiresAt);
+    string SaveState, string? QuestionKey, DateTimeOffset ExpiresAt, bool ForTarget);
 
 public sealed class WorkspaceEditorPresenceRegistry
 {
@@ -11,11 +11,11 @@ public sealed class WorkspaceEditorPresenceRegistry
     private const int MaximumLeases = 4096;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<(string ConnectionId, Guid FormId), WorkspaceEditorLease> _leases = [];
+    private readonly Dictionary<(string ConnectionId, Guid FormId, bool ForTarget), WorkspaceEditorLease> _leases = [];
     private DateTimeOffset _nextSweep;
 
     public bool TryRecord(HubSubscription subscription, Guid formId, WorkspaceEditorHeartbeat heartbeat,
-        DateTimeOffset receivedAt, DateTimeOffset now)
+        DateTimeOffset receivedAt, DateTimeOffset now, bool forTarget = false)
     {
         var expiresAt = receivedAt + LeaseLifetime;
         if (expiresAt <= now)
@@ -34,7 +34,7 @@ public sealed class WorkspaceEditorPresenceRegistry
                 _nextSweep = now + LeaseLifetime;
             }
 
-            var keyForEditor = (subscription.ConnectionId, formId);
+            var keyForEditor = (subscription.ConnectionId, formId, forTarget);
             if (_leases.TryGetValue(keyForEditor, out var previous) && previous.ExpiresAt > now)
             {
                 // Duplicates and delayed requests must never prolong the lease or undo departure.
@@ -48,17 +48,17 @@ public sealed class WorkspaceEditorPresenceRegistry
                 return false;
             }
 
-            _leases[keyForEditor] = new(subscription, formId, heartbeat.Sequence, heartbeat.SaveState, heartbeat.QuestionKey, expiresAt);
+            _leases[keyForEditor] = new(subscription, formId, heartbeat.Sequence, heartbeat.SaveState, heartbeat.QuestionKey, expiresAt, forTarget);
             return true;
         }
     }
 
-    public IReadOnlyList<WorkspaceEditorLease> Read(Guid tenantId, Guid workspaceId, Guid formId, DateTimeOffset now)
+    public IReadOnlyList<WorkspaceEditorLease> Read(Guid tenantId, Guid workspaceId, Guid formId, DateTimeOffset now, bool forTarget = false)
     {
         lock (_gate)
         {
             return _leases.Values.Where(lease => lease.Subscription.TenantId == tenantId &&
-                    lease.Subscription.ResourceId == workspaceId && lease.FormId == formId && lease.ExpiresAt > now &&
+                    lease.Subscription.ResourceId == workspaceId && lease.FormId == formId && lease.ForTarget == forTarget && lease.ExpiresAt > now &&
                     lease.SaveState != "left")
                 .OrderByDescending(lease => lease.ExpiresAt)
                 .ThenBy(lease => lease.Subscription.ConnectionId, StringComparer.Ordinal)
@@ -70,7 +70,7 @@ public sealed class WorkspaceEditorPresenceRegistry
     {
         lock (_gate)
         {
-            return lease.ExpiresAt > now && _leases.TryGetValue((lease.Subscription.ConnectionId, lease.FormId), out var current)
+            return lease.ExpiresAt > now && _leases.TryGetValue((lease.Subscription.ConnectionId, lease.FormId, lease.ForTarget), out var current)
                 && current == lease;
         }
     }

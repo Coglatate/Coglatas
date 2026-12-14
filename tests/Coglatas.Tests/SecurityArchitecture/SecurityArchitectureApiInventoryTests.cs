@@ -17,7 +17,7 @@ public sealed class SecurityArchitectureApiInventoryTests
         (typeof(AqRosterImportController), 2),
         (typeof(AqSurveyEntryCodesController), 14),
         (typeof(AqSurveyManagementController), 91),
-        (typeof(AqWorkspaceEditorPresenceController), 1),
+        (typeof(AqWorkspaceEditorPresenceController), 2),
         (typeof(FeedbackCsvController), 12),
         (typeof(FeedbackInvitationsController), 8),
         (typeof(FeedbackModerationController), 9),
@@ -271,6 +271,15 @@ public sealed class SecurityArchitectureApiInventoryTests
             Assert.Equal(typeof(AqWorkspaceEditorPresenceController).FullName, editorPresence.GetProperty("controller").GetString());
             Assert.Equal("ENDPOINT", editorPresence.GetProperty("policySource").GetString());
             Assert.Equal("UNVERIFIED", editorPresence.GetProperty("runtimeAuthorizationOutcome").GetString());
+
+            var targetEditorPresence = Assert.Single(protectedHttp, row =>
+                row.GetProperty("normalizedPath").GetString() ==
+                    "/api/v1/core/workspaces/{workspaceId}/survey-targets/{targetId}/editor-presence" &&
+                row.GetProperty("method").GetString() == "PUT");
+            Assert.Equal(typeof(AqWorkspaceEditorPresenceController).FullName, targetEditorPresence.GetProperty("controller").GetString());
+            Assert.False(targetEditorPresence.GetProperty("allowAnonymous").GetBoolean());
+            Assert.True(targetEditorPresence.GetProperty("authenticatedUserRequired").GetBoolean());
+            Assert.Equal("ENDPOINT", targetEditorPresence.GetProperty("policySource").GetString());
 
             var surveyMetadata = Assert.Single(protectedHttp, row =>
                 row.GetProperty("normalizedPath").GetString() == "/api/v1/core/forms/{formId}/metadata" &&
