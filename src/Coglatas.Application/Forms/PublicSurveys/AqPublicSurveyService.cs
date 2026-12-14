@@ -263,15 +263,19 @@ public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, IC
         survey.AccountEligible && survey.Settings.NameMode != SurveyNameMode.Anonymous &&
         survey.Settings.AccountBinding == SurveyAccountBinding.ExplicitOptIn;
 
-    private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now)
+    private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now) =>
+        ReceptionClosedReason(survey.Settings, survey.ParentCanReceive && survey.Campaign.IsEnabled, now, survey.Target);
+
+    internal static string? ReceptionClosedReason(EventFeedbackSettings settings, bool enabled, DateTimeOffset now,
+        SurveyTarget? target = null)
     {
-        if (!survey.ParentCanReceive || !survey.Campaign.IsEnabled || !survey.Target.IsEnabled)
+        if (!enabled || target is { IsEnabled: false })
             return "deactivated";
-        if (survey.Settings.ReceptionStopped || survey.Target.ReceptionStopped)
+        if (settings.ReceptionStopped || target is { ReceptionStopped: true })
             return "manualStop";
-        if (now >= survey.Settings.EndsAtUtc || now >= survey.Target.EndsAtUtc)
+        if (now >= settings.EndsAtUtc || now >= target?.EndsAtUtc)
             return "windowExpired";
-        if (now < survey.Settings.StartsAtUtc || now < survey.Target.StartsAtUtc)
+        if (now < settings.StartsAtUtc || now < target?.StartsAtUtc)
             return "notStarted";
         return null;
     }
