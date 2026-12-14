@@ -252,6 +252,32 @@
       "access": "public"
     },
     {
+      "path": "/workspaces/:workspaceId/scoped-surveys",
+      "kind": "screen",
+      "component": "AqScopedSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-scoped-surveys.ts",
+      "stateOwners": [
+        "AqScopedSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "workspace"
+    },
+    {
+      "path": "/workspaces/:workspaceId/scoped-surveys/:ownerType/:ownerId",
+      "kind": "screen",
+      "component": "AqScopedSurveys",
+      "ownerPath": "frontend/src/app/features/aq/aq-scoped-surveys.ts",
+      "stateOwners": [
+        "AqScopedSurveys",
+        "AqApi",
+        "AuthSessionFacade",
+        "RealtimeFacade"
+      ],
+      "access": "workspace"
+    },
+    {
       "path": "/workspaces/:workspaceId/survey-forms",
       "kind": "screen",
       "component": "AqWorkspaceSurveys",
@@ -418,6 +444,11 @@
     {
       "name": "AqPersonalTemplates",
       "sourcePath": "frontend/src/app/features/aq/aq-personal-templates.ts",
+      "kind": "component-local"
+    },
+    {
+      "name": "AqScopedSurveys",
+      "sourcePath": "frontend/src/app/features/aq/aq-scoped-surveys.ts",
       "kind": "component-local"
     }
   ]
