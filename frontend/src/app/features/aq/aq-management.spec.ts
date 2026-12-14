@@ -171,6 +171,36 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
+  it('returns focus to the archive summary when a catalogue update invalidates a Survey review', async () => {
+    const row = { id: 'archived', title: 'Research form', lifecycleRevision: 'old-revision' };
+    let archived = [row];
+    read.mockImplementation((path, params) => path === 'forms' && params?.['state'] === 'archived'
+      ? of({ items: archived }) : readDefault(path));
+    TestBed.inject(I18nService).setLocale('en');
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const control = harness.routeNativeElement!.querySelector('app-aq-project-form-lifecycle')!;
+    const details = control.querySelector('details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+    const dialog = control.querySelector('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    details.querySelector<HTMLButtonElement>('[aria-haspopup=dialog]')!.click();
+    harness.detectChanges();
+    expect(dialog.open).toBe(true);
+
+    archived = [];
+    durableEvents$.next({ aggregateType: 'Workspace', aggregateId: 'workspace', eventType: 'Forms.SurveyCatalogueInvalidated.v1' });
+    harness.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(details.querySelector('summary'));
+    expect(control.querySelector('[role=status]')?.textContent).toContain('The Survey catalogue changed.');
+    expect(details.textContent).not.toContain('Research form');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it.each([503, 404])('handles an archived Survey catalogue pagination error %s', async status => {
     const request = new Subject<{ items: Array<{ id: string; title: string }>; nextCursor?: string }>();
     const next = vi.fn().mockReturnValueOnce(request)

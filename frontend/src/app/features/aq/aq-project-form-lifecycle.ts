@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -15,6 +15,7 @@ const copy = {
     archive: 'Archive Survey', restore: 'Restore Survey', cancel: 'Cancel', archived: 'Archived Project and Group Surveys',
     archiveNotice: 'Archive this Survey and close its campaigns across its owning Project or Group?',
     restoreNotice: 'Restore this Survey? Its campaigns will stay closed.',
+    reviewChanged: 'The Survey catalogue changed. Review the current Survey before confirming again.',
     done: 'Survey lifecycle updated.', error: 'Could not update the Survey. Review its current state before trying again.',
     empty: 'No archived Surveys.', loading: 'Loading archived Surveys…', more: 'Load more',
     failed: 'Could not load archived Surveys.', retry: 'Retry',
@@ -23,6 +24,7 @@ const copy = {
     archive: 'アンケートをアーカイブ', restore: 'アンケートを復元', cancel: 'キャンセル', archived: 'アーカイブ済みプロジェクト・グループアンケート',
     archiveNotice: 'このアンケートをアーカイブし、所属するプロジェクトまたはグループ内のキャンペーンを停止しますか？',
     restoreNotice: 'このアンケートを復元しますか？キャンペーンは停止したままです。',
+    reviewChanged: 'アンケート一覧が更新されました。再度確定する前に、現在のアンケートを確認してください。',
     done: 'アンケートの状態を更新しました。', error: 'アンケートを更新できませんでした。現在の状態を確認してから再試行してください。',
     empty: 'アーカイブ済みアンケートはありません。', loading: 'アーカイブ済みアンケートを読み込み中…', more: 'さらに読み込む',
     failed: 'アーカイブ済みアンケートを読み込めませんでした。', retry: '再試行',
@@ -86,6 +88,7 @@ export class AqProjectFormLifecycle {
   readonly changed = output<void>();
   private readonly api = inject(AqApi);
   private readonly view = inject(ChangeDetectorRef);
+  private readonly archiveSummary = viewChild<ElementRef<HTMLElement>>('archiveSummary');
   private readonly destroy = inject(DestroyRef);
   private readonly i18n = inject(I18nService);
   private generation = 0;
@@ -101,7 +104,7 @@ export class AqProjectFormLifecycle {
   protected readonly readState = signal<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   protected readonly busy = signal(false);
   protected readonly review = signal<{ row: FormRow; archive: boolean } | null>(null);
-  protected readonly outcome = signal<'done' | 'error' | null>(null);
+  protected readonly outcome = signal<'done' | 'error' | 'reviewChanged' | null>(null);
 
   constructor() {
     const realtime = inject(RealtimeFacade);
@@ -110,9 +113,12 @@ export class AqProjectFormLifecycle {
     effect(() => {
       const eventId = this.eventId();
       this.catalogueRevision();
-      if (eventId === this.loadedEventId && untracked(this.busy)) return;
+      const sameEvent = eventId === this.loadedEventId;
+      if (sameEvent && untracked(this.busy)) return;
+      const reviewChanged = sameEvent && untracked(() => this.review() !== null);
       this.loadedEventId = eventId;
-      this.clear();
+      this.clear(reviewChanged ? untracked(this.archiveSummary)?.nativeElement : undefined);
+      if (reviewChanged) this.outcome.set('reviewChanged');
       if (this.archivesOpen) untracked(() => this.readArchives());
     });
   }
@@ -174,7 +180,8 @@ export class AqProjectFormLifecycle {
     const { row, archive } = checked;
     const current = archive ? this.active() : this.rows().find(item => item.id === row.id);
     if (!row.lifecycleRevision || current?.id !== row.id || current.lifecycleRevision !== row.lifecycleRevision) {
-      this.dismissReview();
+      this.dismissReview(focusAfter);
+      this.outcome.set('reviewChanged');
       return;
     }
     const generation = this.generation;
@@ -189,24 +196,24 @@ export class AqProjectFormLifecycle {
 
   private finish(id: string, generation: number, focusAfter: HTMLElement, outcome: 'done' | 'error'): void {
     if (generation !== this.generation || id !== this.eventId()) return;
-    this.clear();
+    this.clear(focusAfter);
     this.outcome.set(outcome);
-    focusAfter.focus();
     this.changed.emit();
     if (this.archivesOpen) this.readArchives();
   }
 
-  private clear(): void {
+  private clear(focusAfter?: HTMLElement): void {
     ++this.generation;
     this.resetArchivePage();
     this.busy.set(false);
-    this.dismissReview();
+    this.dismissReview(focusAfter);
     this.outcome.set(null);
   }
 
-  private dismissReview(): void {
+  private dismissReview(focusAfter?: HTMLElement): void {
     this.reviewDialog?.close();
-    if (this.reviewTrigger?.isConnected) this.reviewTrigger.focus();
+    const target = focusAfter ?? this.reviewTrigger;
+    if (target?.isConnected) target.focus();
     this.reviewDialog = null;
     this.reviewTrigger = null;
     this.review.set(null);
