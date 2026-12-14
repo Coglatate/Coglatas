@@ -2,10 +2,12 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
 
 import { COGLATAS_AUTH_SESSION_MOCK, DEFAULT_AUTH_SESSION } from '../../../core/auth/auth-session.facade';
 import { authSessionInterceptor } from '../../../core/auth/auth-session.interceptor';
 import { InviteAdminPageComponent } from './invite-admin-page.component';
+import { InviteRosterImportComponent } from './invite-roster-import.component';
 
 describe('InviteAdminPageComponent', () => {
   let fixture: ComponentFixture<InviteAdminPageComponent>;
@@ -113,6 +115,29 @@ describe('InviteAdminPageComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
       'Role: The JSON value could not be converted to WorkspaceRole.'
     );
+  });
+
+  it('applies reviewed CSV recipients to the bulk input without issuing invitations', async () => {
+    component.bulkEmails.set('previous@example.invalid');
+    component.createDialogOpen.set(true);
+    fixture.detectChanges();
+    const picker = fixture.debugElement.query(By.directive(InviteRosterImportComponent))
+      .componentInstance as InviteRosterImportComponent;
+    const bytes = new TextEncoder().encode('name,email\nIgnored,first@example.invalid\nIgnored,second@example.invalid');
+    await picker.selectFile({ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer });
+    fixture.detectChanges();
+    expect(component.bulkEmails()).toBe('previous@example.invalid');
+
+    picker.apply();
+    fixture.detectChanges();
+    expect(component.bulkEmails()).toBe('first@example.invalid\nsecond@example.invalid');
+    httpMock.expectNone('/api/admin/invites/bulk');
+    httpMock.expectNone('/api/admin/invites');
+    httpMock.expectNone('/api/security/csrf-token');
+
+    component.createDialogOpen.set(false);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.directive(InviteRosterImportComponent))).toBeNull();
   });
 
   it('shows manual copy fallback when clipboard support is unavailable', () => {
