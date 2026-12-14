@@ -46,7 +46,7 @@ push main
       +-- Main runtime artifact assembler <-----+
           +-- verify exact-SHA producer outputs
           +-- assemble production runtime image once
-          +-- publish combined compatibility artifact
+          +-- publish runtime image and producer SHA stamps only
       |
       +--> Main Test
       |     +-- restore .NET bin/obj
@@ -95,9 +95,31 @@ push main
             +-- scan without rebuilding the production image
 ```
 
+### Artifact distribution (P0)
+
+The Main producer publishes independent ZIP-compressed `main-dotnet-build`
+(Release bin/obj and SHA), `main-backend-publish` (temporary publish input and
+SHA), `main-openapi` (OpenAPI and SHA) and `main-frontend-build` (dist and
+Storybook with SHA). The assembler only downloads publish and frontend inputs.
+`main-build-artifacts` retains its stable runtime name for deployment and
+cross-run admission, but contains only the gzip-compressed runtime image,
+image identity and producer stamps. Already-compressed runtime images use
+compression level 0; raw TARs use ZIP compression level 1. The reusable
+Release, frontend, OpenAPI and runtime outputs are retained for seven days;
+the intermediate backend publish input is retained for one day.
+
+Backend tests and Qodana consume only Release outputs; frontend tests only
+frontend outputs; security consumes Release and OpenAPI. Runtime lanes that
+run EF migrations with `--no-build` also download Release outputs from the
+same run. SBOM and Azure CD consume the runtime image only. Historical
+combined artifacts and PR runtime artifacts retain the existing restore path.
+
 All redistributed artifacts contain or inherit an exact source-SHA stamp.
-`scripts/ci/restore-main-build-artifacts.sh` rejects mismatched source or .NET
-artifact SHAs before loading or executing redistributed outputs.
+`scripts/ci/restore-main-build-artifacts.sh` rejects mismatched runtime,
+independent .NET source or inner .NET artifact SHAs before loading an image.
+The SBOM-only mode validates the producer stamp and never claims the Release
+binaries have been restored. No build scope, RID, package graph, quality gate
+or protected environment is changed.
 
 ## Manual and release fallbacks
 

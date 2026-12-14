@@ -148,7 +148,9 @@ async function run() {
       artifactSource: stamp(join(root, 'source-sha')),
       artifactHead: preMerge ? stamp(join(root, 'pr-head-sha')) : undefined,
       dotnetSource: stamp('artifacts/ci/dotnet-build-sha'),
-      frontendSource: command('/usr/bin/tar', ['-xOf', join(root, 'frontend-build-artifacts.tar'), 'artifacts/ci/frontend-build-sha']),
+      frontendSource: preMerge
+        ? command('/usr/bin/tar', ['-xOf', join(root, 'frontend-build-artifacts.tar'), 'artifacts/ci/frontend-build-sha'])
+        : stamp(join(root, 'frontend-build-sha')),
       imageName: boundedFile(join(root, 'runtime-image-name'), 256).trim(),
       producerImage: process.env.COGLATAS_REUSE_PREBUILT_APP_IMAGE_ID,
       engineImage: process.env.COGLATAS_REUSE_PREBUILT_APP_ENGINE_ID,

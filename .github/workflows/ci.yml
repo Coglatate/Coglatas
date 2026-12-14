@@ -235,7 +235,7 @@ jobs:
             ${{ runner.temp }}/source-sha
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 1
 
       - name: Generate PR security OpenAPI from shared build
         if: needs.changes.outputs.avmig_contract == 'true'
@@ -263,7 +263,7 @@ jobs:
           path: ${{ runner.temp }}/security-openapi-build.tar
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 1
 
   functional-runtime:
     name: PR Functional runtime from shared artifacts
@@ -300,7 +300,7 @@ jobs:
           name: pr-functional-runtime
           path: ${{ runner.temp }}/pr-functional-runtime
           if-no-files-found: error
-          compression-level: 0
+          compression-level: 1
           retention-days: 1
 
   functional-run:
@@ -890,7 +890,7 @@ jobs:
           path: ${{ runner.temp }}/frontend-build-artifacts.tar
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 1
 
   frontend-test:
     name: frontend-test

@@ -186,7 +186,8 @@ esac
 
 class RuntimeArtifactTests(unittest.TestCase):
     def restore(self, *, source=SHA, dotnet=SHA, image=None, identity=IMAGE_ID,
-                actual=IMAGE_ID, event="push", missing=None):
+                actual=IMAGE_ID, event="push", missing=None,
+                split=False, runtime_only=False, split_source=SHA, split_stamp=SHA):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, workspace, commands = (root / name for name in ("artifact", "workspace", "bin"))
@@ -201,6 +202,14 @@ class RuntimeArtifactTests(unittest.TestCase):
                 entry = tarfile.TarInfo("artifacts/ci/dotnet-build-sha")
                 entry.size = len(content)
                 archive.addfile(entry, io.BytesIO(content))
+            dotnet_root = root / "dotnet"
+            if split:
+                dotnet_root.mkdir()
+                (dotnet_root / "source-sha").write_text(split_source + "\n")
+                (artifact / "dotnet-build-sha").write_text(split_stamp + "\n")
+                (artifact / "dotnet-release-build.tar").rename(dotnet_root / "dotnet-release-build.tar")
+            if runtime_only and split:
+                (dotnet_root / "dotnet-release-build.tar").unlink()
             with gzip.open(artifact / "runtime-image.tar.gz", "wb") as archive:
                 archive.write(b"unit fixture for docker load")
             docker = commands / "docker"
@@ -209,10 +218,11 @@ class RuntimeArtifactTests(unittest.TestCase):
                               '  printf "%s\\n" "$TEST_IMAGE_ID"; exit 0\nfi\nexit 1\n')
             docker.chmod(0o755)
             if missing:
-                (artifact / missing).unlink()
+                (root / missing if missing.startswith("dotnet/") else artifact / missing).unlink()
             exported = root / "exported-env"
             result = subprocess.run(["bash", (ROOT / "scripts/ci/restore-main-build-artifacts.sh").as_posix(),
-                                     "artifact", SHA, "workspace"], cwd=root,
+                                     "artifact", SHA, "workspace",
+                                     *(["--runtime-only"] if runtime_only else ["dotnet"] if split else [])], cwd=root,
                                     env=os.environ | {"PATH": str(commands) + os.pathsep + os.environ["PATH"],
                                                       "GITHUB_EVENT_NAME": event,
                                                       "GITHUB_ENV": str(exported), "TEST_IMAGE_ID": actual},
@@ -248,6 +258,24 @@ class RuntimeArtifactTests(unittest.TestCase):
                        "runtime-image.tar.gz", "dotnet-release-build.tar"):
             result, exported = self.restore(missing=member)
             with self.subTest(member=member):
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("", exported)
+
+    def test_split_full_and_runtime_only_restore(self):
+        result, exported = self.restore(split=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=true", exported)
+        result, exported = self.restore(split=True, runtime_only=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("COGLATAS_REUSE_PREBUILT_DOTNET_BUILD=false", exported)
+
+    def test_split_inputs_fail_closed(self):
+        for change in ({"split_source": "c" * 40}, {"split_stamp": "c" * 40},
+                       {"dotnet": "c" * 40}, {"missing": "dotnet/source-sha"},
+                       {"missing": "dotnet/dotnet-release-build.tar"},
+                       {"runtime_only": True, "split_stamp": "c" * 40}):
+            with self.subTest(change=change):
+                result, exported = self.restore(split=True, **change)
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", exported)
 
