@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
 import { AqEventLifecycleControls } from './aq-event-lifecycle';
+import { AqProjectFormLifecycle } from './aq-project-form-lifecycle';
 import { AqEventOverview } from './aq-event-overview';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
@@ -252,7 +253,7 @@ interface CommonRolloutReview {
   targets: { targetId: string; presentationTitle: string; targetVersionNo: number;
     currentCommonVersionId: string; currentCommonVersionNo: number }[];
 }
-interface FormSummary { id: string; title: string; versionNo: number; description?: string }
+interface FormSummary { id: string; title: string; versionNo: number; description?: string; lifecycleRevision?: string }
 interface QuestionVersion { id: string; versionNo: number; state: string }
 interface DraftQuestion { field: SurveyField; versionNo: number }
 
@@ -388,7 +389,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqProjectFormLifecycle, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css'],
   templateUrl: './aq-management.html',
 })
@@ -554,6 +555,7 @@ export class AqManagement {
   protected readonly copyFormTitle = signal<string | null>(null);
   protected readonly loadedCommonVersionId = signal('');
   protected readonly forms = new ManagementList<FormSummary>(item => item.id, () => this.clearEventAccess());
+  protected readonly lifecycleForm = computed(() => this.forms.items().find(form => form.id === this.formId()) ?? null);
   protected readonly formId = signal('');
   protected readonly selectedFormDescription = computed(() => this.forms.items().find(form => form.id === this.formId())?.description);
   protected readonly selectedFormTitle = computed(() => this.forms.items().find(form => form.id === this.formId())?.title ?? '');

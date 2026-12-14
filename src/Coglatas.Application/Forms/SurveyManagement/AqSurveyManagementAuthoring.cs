@@ -176,17 +176,29 @@ public sealed partial class AqSurveyManagementService
     }
 
     public async Task<Result<AqManagementPage<AqFormSummary>>> ListFormsAsync(
-        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken)
+        Guid eventId, string? cursor, int pageSize, CancellationToken cancellationToken, string? state = null)
     {
-        var result = await RequireEventAsync(eventId, Manage, cancellationToken);
+        var archived = state == "archived";
+        var result = await RequireEventAsync(eventId, Manage, cancellationToken, includeArchived: archived);
         if (!result.IsSuccess)
             return Failure<AqManagementPage<AqFormSummary>>(result.ErrorDetail!);
-        var project = result.Value!.Project;
+        if (state is not (null or "active" or "archived"))
+            return Invalid<AqManagementPage<AqFormSummary>>("The form catalogue state is invalid.");
+
+        var (actor, _, project) = result.Value!;
+        var canManageProjectForms = await forms.CanCreateForm(actor, null, null, project.Id, cancellationToken) &&
+            await HasAsync(actor, project.WorkspaceId, EditQuestions, cancellationToken);
+        if (archived && !canManageProjectForms)
+            return NotFound<AqManagementPage<AqFormSummary>>();
         return await PageAsync<FormDefinition, AqFormSummary>(
-            form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null && form.Status != FormStatus.Archived &&
-                (form.ProjectId == project.Id || form.WorkspaceId == project.WorkspaceId ||
-                    project.GroupId != null && form.GroupId == project.GroupId),
-            eventId, cursor, pageSize, ToFormSummary, cancellationToken);
+            form => form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
+                (archived ? form.Status == FormStatus.Archived && form.ProjectId == project.Id :
+                    form.Status != FormStatus.Archived && (form.ProjectId == project.Id ||
+                        form.WorkspaceId == project.WorkspaceId || project.GroupId != null && form.GroupId == project.GroupId)),
+            eventId, cursor, pageSize, form => ToFormSummary(form) with
+            {
+                LifecycleRevision = canManageProjectForms && form.ProjectId == project.Id ? FormLifecycleRevision(form) : null,
+            }, cancellationToken, archived ? "event-archived-forms" : "");
     }
 
     public Task<Result<AqFormSummary>> UpdateWorkspaceSurveyMetadataAsync(
@@ -945,7 +957,7 @@ public sealed partial class AqSurveyManagementService
             ? new(form.Id, form.Title, "survey", "archived", form.VersionNo, Description: form.Description,
                 CanReadHistory: canManage, CreatedByCurrentActor: form.CreatedByUserId == actor,
                 CreatedAtUtc: form.CreatedAt.ToUniversalTime(),
-                LifecycleRevision: canManage ? WorkspaceFormLifecycleRevision(form) : null)
+                LifecycleRevision: canManage ? FormLifecycleRevision(form) : null)
             : ToFormSummary(form) with
             {
                 CanPublishFirstVersion = canManage && form.VersionNo == 1,
@@ -955,11 +967,12 @@ public sealed partial class AqSurveyManagementService
                 CanEditPublishedMetadata = canManage && form.VersionNo > 1,
                 CreatedByCurrentActor = form.CreatedByUserId == actor,
                 CreatedAtUtc = form.CreatedAt.ToUniversalTime(),
-                LifecycleRevision = canManage ? WorkspaceFormLifecycleRevision(form) : null
+                LifecycleRevision = canManage ? FormLifecycleRevision(form) : null
             };
 
     private static AqFormSummary ToFormSummary(FormDefinition item) =>
-        new(item.Id, item.Title, "survey", item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
+        new(item.Id, item.Title, "survey", item.Status == FormStatus.Archived ? "archived" :
+            item.VersionNo > 1 ? "published" : "draft", item.VersionNo, Description: item.Description);
 
     private static AqVersionDetail ToVersionDetail(
         Guid id, long versionNo, IReadOnlyList<FormFieldDefinition> fields, string? changeReason,

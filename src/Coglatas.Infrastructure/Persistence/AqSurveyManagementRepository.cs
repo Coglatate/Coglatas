@@ -433,6 +433,25 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                 .SetProperty(code => code.ProtectedReprintValue, (string?)null), cancellationToken);
     }
 
+    public async Task CloseProjectFormDistributionAsync(Guid formId, DateTimeOffset closedAt, CancellationToken cancellationToken)
+    {
+        if (!_writing)
+            throw new InvalidOperationException("Form distribution closure requires an owned management transaction.");
+        var utc = closedAt.ToUniversalTime();
+        await Rows<SurveyCampaign>().Where(row => row.FormDefinitionId == formId && (row.IsEnabled || row.IsPublished))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.IsEnabled, false)
+                .SetProperty(row => row.IsPublished, false)
+                .SetProperty(row => row.VersionNo, row => row.VersionNo + 1)
+                .SetProperty(row => row.UpdatedAt, utc), cancellationToken);
+        var targets = Rows<SurveyTarget>().Where(row => row.FormDefinitionId == formId);
+        await Rows<SurveyPublicCode>().Where(row => row.RevokedAtUtc == null &&
+                targets.Any(target => target.Id == row.SurveyTargetId))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.RevokedAtUtc, utc)
+                .SetProperty(row => row.ProtectedReprintValue, (string?)null), cancellationToken);
+    }
+
     private IQueryable<T> Rows<T>() where T : Entity, ITenantEntity
     {
         var tenantId = currentTenant.TenantId;

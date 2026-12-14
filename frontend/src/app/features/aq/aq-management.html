@@ -43,6 +43,9 @@
   @if (busy()) { <p role="status">{{ controls.busy }}</p> }
   @if (workspace === 'overview' && id) {
     <app-aq-event-lifecycle [eventId]="id" (archived)="archivedLifecycle.set($event)" (changed)="load()" />
+    @if (archivedLifecycle()) {
+      <app-aq-project-form-lifecycle [eventId]="id" />
+    }
   }
   @if (failed() && (!data() || !presentationError()) && (workspace !== 'overview' || !archivedLifecycle())) {
     <p role="alert">{{ controls.failed }}</p>
@@ -478,6 +481,10 @@
       @if (forms.nextCursor()) {
         <button type="button" data-testid="aq-more-forms" [disabled]="busy() || forms.loading()"
           (click)="loadMoreForms()">{{ copy.moreForms }}</button>
+      }
+      @if (!archivedLifecycle()) {
+        <app-aq-project-form-lifecycle [eventId]="id" [active]="lifecycleForm()"
+          (changed)="selectForm(''); load()" />
       }
       @if (editingKind() === 'common' && selectedFormTitle()) {
         <app-aq-form-history [formId]="formId()" [title]="selectedFormTitle()" />
