@@ -16,14 +16,15 @@ interface Collaborator {
 
 const labels = {
   en: { heading: 'Collaborators', idle: 'Viewing the editor', editing: 'Editing', saving: 'Saving',
-    question: 'Question', more: 'More collaborators are editing' },
+    question: 'Question', more: 'More collaborators are editing', unavailable: 'Collaborator activity is unavailable.' },
   ja: { heading: '共同編集者', idle: 'エディターを表示中', editing: '編集中', saving: '保存中',
-    question: '設問', more: 'ほかの共同編集者も編集中です' },
+    question: '設問', more: 'ほかの共同編集者も編集中です', unavailable: '共同編集者の状況を表示できません。' },
 };
 
 @Component({
   selector: 'app-aq-workspace-draft-presence',
   template: `
+    <p class="roster-status" role="status">{{ roster() === null ? copy().unavailable : '' }}</p>
     @if (collaborators().length) {
       <section [attr.aria-label]="copy().heading">
         <h3>{{ copy().heading }}</h3>
@@ -45,6 +46,7 @@ const labels = {
   styles: `
     section { margin-block: .5rem; }
     h3, p { margin-block: .25rem; font-size: .875rem; }
+    .roster-status:empty { margin: 0; }
     ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-inline-start: 1.25rem; margin-block: .25rem; }
     li { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; font-size: .875rem; }
     li span { margin-inline-start: .375rem; }
@@ -67,7 +69,8 @@ export class AqWorkspaceDraftPresence {
   }))).pipe(distinctUntilChanged((previous, next) =>
     previous.questionKey === next.questionKey && previous.saveState === next.saveState));
   protected readonly copy = computed(() => labels[this.i18n.locale()]);
-  protected readonly collaborators = signal<Collaborator[]>([]);
+  protected readonly roster = signal<Collaborator[] | null>([]);
+  protected readonly collaborators = computed(() => this.roster() ?? []);
   protected readonly visible = computed(() => this.collaborators().slice(0, 6).map(collaborator => ({
     ...collaborator,
     position: this.questions().findIndex(question => question.fieldKey === collaborator.questionKey) + 1,
@@ -95,16 +98,17 @@ export class AqWorkspaceDraftPresence {
       const path = this.presencePath(workspaceId, this.formId());
       this.routeAuthorized();
       this.realtime.authorizationRevision();
-      this.collaborators.set([]);
-      if (!this.realtime.isSynchronized()) return;
+      const connected = this.realtime.isSynchronized();
+      this.roster.set(connected ? [] : null);
+      if (!connected) return;
 
       const refresh = untracked(() => merge(this.activity, timer(15_000, 15_000)).pipe(switchMap(() => {
         const binding = this.realtime.workspaceEditorPresenceBinding(workspaceId);
-        if (!binding) return of([]);
+        if (!binding) return of(null);
         return this.api.command<Collaborator[]>('PUT', path, {
           ...binding, saveState: this.saveState(), questionKey: this.questionKey(),
-        }).pipe(catchError(() => of([])));
-      })).subscribe(collaborators => this.collaborators.set(collaborators)));
+        }).pipe(catchError(() => of(null)));
+      })).subscribe(roster => this.roster.set(roster)));
       onCleanup(() => refresh.unsubscribe());
     });
   }

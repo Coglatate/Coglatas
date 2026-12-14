@@ -104,15 +104,24 @@ describe('Workspace editor presence', () => {
     vi.advanceTimersByTime(15_000);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('li')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role=status]')?.textContent).toContain('Collaborator activity is unavailable.');
 
     vi.advanceTimersByTime(15_000);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('li')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[role=status]')?.textContent).toBe('');
     connected.set(false);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('li')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role=status]')?.textContent).toContain('Collaborator activity is unavailable.');
 
     vi.advanceTimersByTime(15_000);
     expect(command).toHaveBeenCalledTimes(3);
+    command.mockReturnValue(of([]));
+    connected.set(true);
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledTimes(4);
+    expect(fixture.nativeElement.querySelector('[role=status]')?.textContent).toBe('');
+    expect(fixture.nativeElement.querySelector('li')).toBeNull();
   });
 });
