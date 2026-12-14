@@ -344,13 +344,17 @@ public sealed class SecurityArchitectureApiInventoryTests
                 Assert.NotEqual("UNKNOWN_REQUIRES_REVIEW", row.GetProperty("observedBoundary").GetString());
                 Assert.Empty(row.GetProperty("specIds").EnumerateArray());
             });
-            Assert.Equal("AQ_ADDITIVE_V3", realtime.GetProperty("eventCatalogueGeneration").GetString());
+            Assert.Equal("AQ_ADDITIVE_V4", realtime.GetProperty("eventCatalogueGeneration").GetString());
             var realtimeEvents = realtime.GetProperty("events").EnumerateArray().ToArray();
             var aqInvalidation = Assert.Single(realtimeEvents,
                 row => row.GetProperty("eventType").GetString() == SurveyFeedbackInvalidation.EventName);
             var draftInvalidation = Assert.Single(realtimeEvents,
                 row => row.GetProperty("eventType").GetString() == RealtimeEventCatalog.WorkspaceDraftInvalidated);
-            Assert.Equal(15, realtimeEvents.Length - 2);
+            var catalogueInvalidation = Assert.Single(realtimeEvents,
+                row => row.GetProperty("eventType").GetString() == RealtimeEventCatalog.SurveyCatalogueInvalidated);
+            Assert.Equal("CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_MANAGEMENT_AUTHORITY_METADATA_ONLY",
+                catalogueInvalidation.GetProperty("observedDeliveryBoundary").GetString());
+            Assert.Equal(15, realtimeEvents.Length - 3);
             Assert.Equal(1, draftInvalidation.GetProperty("payloadSchemaVersion").GetInt32());
             Assert.Equal("CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_DRAFT_EDIT_AUTHORITY_METADATA_ONLY",
                 draftInvalidation.GetProperty("observedDeliveryBoundary").GetString());

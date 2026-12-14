@@ -119,6 +119,7 @@ export interface AqFeedbackWorkspaceRef {
 }
 interface Envelope<T> { data: T }
 export interface AqEventScope {
+  relatedScope?: { workspaceId?: string };
   id?: string;
   projectId?: string;
   status?: string | number;

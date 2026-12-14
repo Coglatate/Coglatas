@@ -161,6 +161,10 @@ def account(root: Path, inventory: dict, recordings: list[dict], trx: bytes, now
             "Forms.WorkspaceDraftInvalidated.v1": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_DRAFT_EDIT_AUTHORITY_METADATA_ONLY",
         },
     }
+    catalogue_boundaries["AQ_ADDITIVE_V4"] = {
+        **catalogue_boundaries["AQ_ADDITIVE_V3"],
+        "Forms.SurveyCatalogueInvalidated.v1": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_MANAGEMENT_AUTHORITY_METADATA_ONLY",
+    }
     if event_catalogue not in catalogue_boundaries:
         raise ValueError("Unknown event catalogue generation requires review.")
     events = realtime["events"]

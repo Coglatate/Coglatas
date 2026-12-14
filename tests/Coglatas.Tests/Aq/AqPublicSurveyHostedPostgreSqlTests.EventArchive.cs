@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
+using Coglatas.Application.Realtime;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Coglatas.Tests.PostgreSql;
@@ -214,6 +215,19 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             var code = await db.Set<SurveyPublicCode>().SingleAsync(item => item.SurveyTargetId == survey.TargetId);
             Assert.NotNull(code.RevokedAtUtc);
             Assert.Null(code.ProtectedReprintValue);
+
+            var hints = await db.OutboxEvents.Where(entry => entry.EventType == RealtimeEventCatalog.SurveyCatalogueInvalidated &&
+                entry.AggregateId == project.WorkspaceId).ToArrayAsync();
+            Assert.Equal(2, hints.Length);
+            Assert.All(hints, entry =>
+            {
+                var envelope = Assert.IsType<DurableEventEnvelope>(
+                    JsonSerializer.Deserialize<DurableEventEnvelope>(entry.PayloadJson, JsonSerializerOptions.Web));
+                Assert.True(RealtimeEventCatalog.IsSurveyCatalogueInvalidation(envelope));
+                var routes = Assert.IsType<RealtimeRoutingTarget[]>(
+                    JsonSerializer.Deserialize<RealtimeRoutingTarget[]>(entry.RoutingJson, JsonSerializerOptions.Web));
+                Assert.Equal(new RealtimeRoutingTarget(RealtimeSubscriptionType.Workspace, project.WorkspaceId), Assert.Single(routes));
+            });
         });
 
     [PostgreSqlFact]

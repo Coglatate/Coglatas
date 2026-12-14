@@ -63,6 +63,15 @@ public sealed class RealtimeDispatchAuthorizer(
                     targetResourceId, envelope.AggregateId, cancellationToken);
         }
 
+        if (envelope.EventType == RealtimeEventCatalog.SurveyCatalogueInvalidated)
+        {
+            return surveys is not null && targetType == RealtimeSubscriptionType.Workspace &&
+                targetResourceId == envelope.AggregateId && RealtimeEventCatalog.IsSurveyCatalogueInvalidation(envelope) &&
+                await workspaces.CanViewWorkspace(subscription.UserId, targetResourceId, cancellationToken) &&
+                await surveys.CanReceiveSurveyCatalogueInvalidationAsync(subscription.TenantId, subscription.UserId,
+                    targetResourceId, cancellationToken);
+        }
+
         if (envelope.EventType == SurveyFeedbackInvalidation.EventName)
         {
             return feedback is not null && targetType == RealtimeSubscriptionType.User &&

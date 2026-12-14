@@ -147,6 +147,16 @@ class SignalRAccountingTests(unittest.TestCase):
         self.assertEqual(result["controlCounts"], draft_inventory["controlCounts"])
         self.assertEqual([signalr.AQ_EVENT, "Forms.WorkspaceDraftInvalidated.v1"],
                          draft_inventory["unverifiedAdditionalEventTypes"])
+        realtime["eventCatalogueGeneration"] = "AQ_ADDITIVE_V4"
+        realtime["events"].append({
+            "eventType": "Forms.SurveyCatalogueInvalidated.v1",
+            "payloadSchemaVersion": 1,
+            "observedDeliveryBoundary": "CURRENT_SESSION_WORKSPACE_ROUTE_AND_CURRENT_SURVEY_MANAGEMENT_AUTHORITY_METADATA_ONLY",
+        })
+        catalogue_inventory = signalr.account(self.root, self.inventory, records, ET.tostring(trx), NOW)
+        self.assertEqual(18, catalogue_inventory["eventTypeCount"])
+        self.assertIn("Forms.SurveyCatalogueInvalidated.v1", catalogue_inventory["unverifiedAdditionalEventTypes"])
+        self.assertEqual(result["controlCounts"], catalogue_inventory["controlCounts"])
         realtime["events"][-1]["observedDeliveryBoundary"] = signalr.AQ_BOUNDARY
         with self.assertRaises(ValueError):
             signalr.account(self.root, self.inventory, records, ET.tostring(trx), NOW)

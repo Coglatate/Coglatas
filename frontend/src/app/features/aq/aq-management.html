@@ -42,9 +42,10 @@
   }
   @if (busy()) { <p role="status">{{ controls.busy }}</p> }
   @if (workspace === 'overview' && id) {
-    <app-aq-event-lifecycle [eventId]="id" (archived)="archivedLifecycle.set($event)" (changed)="load()" />
+    <app-aq-event-lifecycle [eventId]="id" (archived)="archivedLifecycle.set($event)"
+      (workspace)="lifecycleWorkspace.set($event)" (changed)="load()" />
     @if (archivedLifecycle()) {
-      <app-aq-project-form-lifecycle [eventId]="id" />
+      <app-aq-project-form-lifecycle [eventId]="id" [catalogueRevision]="surveyCatalogueRevision()" />
     }
   }
   @if (failed() && (!data() || !presentationError()) && (workspace !== 'overview' || !archivedLifecycle())) {
@@ -483,7 +484,7 @@
           (click)="loadMoreForms()">{{ copy.moreForms }}</button>
       }
       @if (!archivedLifecycle()) {
-        <app-aq-project-form-lifecycle [eventId]="id" [active]="lifecycleForm()"
+        <app-aq-project-form-lifecycle [eventId]="id" [active]="lifecycleForm()" [catalogueRevision]="surveyCatalogueRevision()"
           (changed)="selectForm(''); load()" />
       }
       @if (editingKind() === 'common' && selectedFormTitle()) {

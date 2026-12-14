@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -72,6 +72,7 @@ const copy = {
 export class AqProjectFormLifecycle {
   readonly eventId = input.required<string>();
   readonly active = input<FormRow | null>(null);
+  readonly catalogueRevision = input(0);
   readonly changed = output<void>();
   private readonly api = inject(AqApi);
   private readonly destroy = inject(DestroyRef);
@@ -92,7 +93,9 @@ export class AqProjectFormLifecycle {
     this.destroy.onDestroy(realtime.registerProtectedStateClearer(owner, () => this.clear()));
     effect(() => {
       this.eventId();
+      this.catalogueRevision();
       this.clear();
+      if (this.archivesOpen) untracked(() => this.readArchives());
     });
   }
 

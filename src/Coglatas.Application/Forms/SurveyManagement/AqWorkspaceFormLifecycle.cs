@@ -36,6 +36,7 @@ public sealed partial class AqSurveyManagementService
             form.SetWorkspaceSurveyArchived(archive);
             await AuditAsync(currentUser.UserId!.Value, archive ? "aq.form.archive" : "aq.form.restore", formId, token);
             await StageWorkspaceDraftInvalidationAsync(formId, workspaceId, token);
+            await StageSurveyCatalogueInvalidationAsync(workspaceId, token);
             return Success(true);
         }, cancellationToken);
 

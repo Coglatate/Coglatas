@@ -43,6 +43,7 @@ public sealed partial class AqSurveyManagementService
             await store.CloseFormCampaignDistributionAsync(formId, clock.UtcNow, token);
             form.SetEventSurveyArchived(archive);
             await AuditAsync(scope.Actor, archive ? "aq.form.archive" : "aq.form.restore", formId, token);
+            await StageSurveyCatalogueInvalidationAsync(scope.Project.WorkspaceId, token);
             return Success(true);
         }, cancellationToken);
 }
