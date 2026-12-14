@@ -89,6 +89,8 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
                 Assert.False(await stager.StageAsync(fixture.TenantId, Guid.NewGuid(), fixture.Intents));
                 Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId, []));
                 Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId,
+                    [fixture.Intents[0], null]));
+                Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId,
                     [fixture.Intents[0], fixture.Intents[0]]));
                 Assert.False(await stager.StageAsync(fixture.TenantId, fixture.WorkspaceId,
                     [fixture.Intents[0], new(Guid.NewGuid(), fixture.Intents[0].ApplicantUserId)]));
