@@ -1,6 +1,6 @@
 # Workspace admission: manual review domain candidate
 
-Status: **DOMAIN_ONLY / NOT_WIRED / RELEASE_NO_GO**.
+Status: **DOMAIN_AND_ISOLATED_STORE_CANDIDATE / NOT_WIRED / RELEASE_NO_GO**.
 
 The member-onboarding program preserves the existing recipient-bound, one-time
 Invite workflow. A separate reusable link is proposed for collecting requests
@@ -85,6 +85,8 @@ propagate and transaction disposal rolls back. The clock is read only after
 the lock and required reads. Review records no membership grant.
 This candidate is not an authorization boundary and must not be registered
 in runtime DI or exposed to user-controlled requests.
+
+Seven provider test methods cover persisted scope and versions, observed concurrent last-slot contention, failed-insert rollback, waiting review versus committed revocation, expiry while waiting, terminal revocation, and independent database uniqueness/foreign-key rejection.
 
 Provider tests create their own empty temporary database and explicit EF model,
 not the production AppDbContext. They must observe real PostgreSQL execution
