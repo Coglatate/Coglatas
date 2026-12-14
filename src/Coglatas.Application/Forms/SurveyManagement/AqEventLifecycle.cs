@@ -9,7 +9,7 @@ public sealed record AqEventLifecycle(string Title, string State, string Revisio
 public sealed record AqEventManagementHistoryItem(Guid Id, DateTimeOffset RecordedAtUtc, string Kind, Guid? ActorRef, Guid? TargetRef);
 public sealed record AqEventHistoryAudit(Guid Id, DateTimeOffset RecordedAtUtc, string Action, Guid? ActorRef, Guid? TargetRef);
 public sealed record AqEventHistoryActions(string[] Event, string[] LegacyEvent, string[] Presentation, string[] Campaign, string[] Target,
-    string QrGeneration, string LinkCopy, string[] Invitation);
+    string QrGeneration, string LinkCopy, string[] Invitation, string[] Report, bool Visibility, bool VoidSubmission);
 public sealed record AqChangeEventLifecycleRequest(string State, string ExpectedRevision);
 
 public sealed partial class AqSurveyManagementService
@@ -29,6 +29,11 @@ public sealed partial class AqSurveyManagementService
 
         var current = scope.Value!;
         var canReadInvitations = await HasAsync(current.Actor, current.Project.WorkspaceId, "feedback.invite.approve", token);
+        var canReadFeedback = await HasAsync(current.Actor, current.Project.WorkspaceId, "feedback.read.managed", token);
+        var canReadModeration = canReadFeedback &&
+            await HasAsync(current.Actor, current.Project.WorkspaceId, "feedback.moderate", token);
+        var canReadVoids = canReadFeedback &&
+            await HasAsync(current.Actor, current.Project.WorkspaceId, "feedback.submission.void", token);
         var actions = new AqEventHistoryActions(
             Event: ["aq.event.archive", "aq.event.restore", "aq.event.publish", "aq.event.settings.update",
                 "aq.event.appearance.update", "aq.program.code.rotate", "aq.program.code.revoke"],
@@ -41,8 +46,12 @@ public sealed partial class AqSurveyManagementService
                 ? ["FeedbackInvitation.Issued", "FeedbackInvitation.approve", "FeedbackInvitation.accept",
                    "FeedbackInvitation.decline", "FeedbackInvitation.revoke", "FeedbackInvitation.Expired",
                    "FeedbackInvitation.EligibilityEnded"]
-                : []);
-        var query = canReadInvitations ? "event-management-history:invitations" : "event-management-history";
+                : [],
+            Report: canReadModeration ? ["Feedback.ReportOpened", "Feedback.ReportDisposed", "Feedback.ReportFollowUpTaskCreated"] : [],
+            Visibility: canReadModeration,
+            VoidSubmission: canReadVoids);
+        var query = "event-management-history" + (canReadInvitations ? ":invitations" : "") +
+            (canReadModeration ? ":moderation" : "") + (canReadVoids ? ":voids" : "");
         if (pageSize is < 1 or > 100 || !TryReadCursor<AuditLog>(cursor, eventId, out var after, query))
             return Invalid<AqManagementPage<AqEventManagementHistoryItem>>("The cursor or page size is invalid.");
 
@@ -83,6 +92,11 @@ public sealed partial class AqSurveyManagementService
             "FeedbackInvitation.revoke" => "feedback-access-revoked",
             "FeedbackInvitation.Expired" => "feedback-access-expired",
             "FeedbackInvitation.EligibilityEnded" => "feedback-access-eligibility-ended",
+            "Feedback.ReportOpened" => "feedback-report-opened",
+            "Feedback.ReportDisposed" => "feedback-report-disposed",
+            "Feedback.ReportFollowUpTaskCreated" => "feedback-report-follow-up-created",
+            "Feedback.VisibilityChanged" => "feedback-visibility-changed",
+            "Feedback.SubmissionVoided" => "feedback-submission-voided",
             _ => throw new InvalidOperationException("Unexpected Event management audit action."),
         }, entry.ActorRef, entry.TargetRef);
 

@@ -178,6 +178,14 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         var campaigns = Rows<SurveyCampaign>().Where(row => row.EventId == eventId);
         var targets = Rows<SurveyTarget>().Where(row => row.EventId == eventId);
         var invitations = Rows<FeedbackViewerGrant>().Where(row => presentations.Any(presentation => presentation.Id == row.PresentationId));
+        var reports = Rows<FeedbackReportCase>().Where(row => presentations.Any(presentation => presentation.Id == row.PresentationId));
+        var submissions = from submission in Rows<FormSubmission>()
+                          join target in targets on submission.SurveyTargetId equals target.Id
+                          select new { submission.Id, target.PresentationId };
+        var visibility = from decision in Rows<AnswerVisibilityDecision>()
+                         join answer in Rows<FormSubmissionValue>() on decision.FormSubmissionValueId equals answer.Id
+                         join submission in submissions on answer.FormSubmissionId equals submission.Id
+                         select new { decision.Id, submission.PresentationId };
         var rows = Rows<AuditLog>().Where(entry =>
             (entry.EntityId == eventId && entry.EntityType == nameof(ActivityEvent) &&
                 (Enumerable.Contains(actions.LegacyEvent, entry.Action) || entry.Action == actions.QrGeneration)) ||
@@ -190,13 +198,26 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             (entry.EntityType == nameof(SurveyTarget) && (entry.Action == actions.QrGeneration || entry.Action == actions.LinkCopy) &&
                 targets.Any(row => row.Id == entry.EntityId)) ||
             (entry.EntityType == nameof(FeedbackViewerGrant) && Enumerable.Contains(actions.Invitation, entry.Action) &&
-                invitations.Any(row => row.Id == entry.EntityId)));
+                invitations.Any(row => row.Id == entry.EntityId)) ||
+            (entry.EntityType == nameof(FeedbackReportCase) && Enumerable.Contains(actions.Report, entry.Action) &&
+                reports.Any(row => row.Id == entry.EntityId)) ||
+            (actions.Visibility && entry.EntityType == nameof(AnswerVisibilityDecision) && entry.Action == "Feedback.VisibilityChanged" &&
+                visibility.Any(row => row.Id == entry.EntityId)) ||
+            (actions.VoidSubmission && entry.EntityType == nameof(FormSubmission) && entry.Action == "Feedback.SubmissionVoided" &&
+                submissions.Any(row => row.Id == entry.EntityId)));
         return await PageAuditRows(rows, after, take)
             .Select(row => new AqEventHistoryAudit(row.Id, row.CreatedAt, row.Action,
-                row.EntityType == nameof(FeedbackViewerGrant) ? null : row.ActorUserId,
+                row.EntityType == nameof(FeedbackViewerGrant) || row.EntityType == nameof(FeedbackReportCase) ||
+                row.EntityType == nameof(AnswerVisibilityDecision) || row.EntityType == nameof(FormSubmission) ? null : row.ActorUserId,
                 row.EntityType == nameof(FeedbackViewerGrant)
-                    ? invitations.Where(invitation => invitation.Id == row.EntityId).Select(invitation => (Guid?)invitation.PresentationId).FirstOrDefault()
-                    : row.EntityId))
+                    ? invitations.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
+                    : row.EntityType == nameof(FeedbackReportCase)
+                        ? reports.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
+                        : row.EntityType == nameof(AnswerVisibilityDecision)
+                            ? visibility.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
+                            : row.EntityType == nameof(FormSubmission)
+                                ? submissions.Where(item => item.Id == row.EntityId).Select(item => (Guid?)item.PresentationId).FirstOrDefault()
+                                : row.EntityId))
             .ToListAsync(cancellationToken);
     }
 

@@ -14,7 +14,8 @@ type HistoryKind = 'created' | 'edited' | 'archived' | 'restored' | 'published' 
   'survey-link-issued' | 'survey-link-revoked' | 'qr-generated' | 'survey-link-copied' |
   'feedback-access-invited' | 'feedback-access-approved' | 'feedback-access-accepted' |
   'feedback-access-declined' | 'feedback-access-revoked' | 'feedback-access-expired' |
-  'feedback-access-eligibility-ended';
+  'feedback-access-eligibility-ended' | 'feedback-report-opened' | 'feedback-report-disposed' |
+  'feedback-report-follow-up-created' | 'feedback-visibility-changed' | 'feedback-submission-voided';
 interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string; targetRef?: string }
 interface HistoryPage { items: HistoryEntry[]; nextCursor?: string }
 
@@ -42,6 +43,9 @@ const copy = {
       'feedback-access-accepted': 'Feedback invitation accepted', 'feedback-access-declined': 'Feedback invitation declined',
       'feedback-access-revoked': 'Feedback access revoked', 'feedback-access-expired': 'Feedback access expired',
       'feedback-access-eligibility-ended': 'Feedback access eligibility ended',
+      'feedback-report-opened': 'Feedback report opened', 'feedback-report-disposed': 'Feedback report closed',
+      'feedback-report-follow-up-created': 'Feedback report follow-up created',
+      'feedback-visibility-changed': 'Feedback answer visibility changed', 'feedback-submission-voided': 'Feedback submission voided',
     },
     archived: 'Event archived.', restored: 'Event restored as a draft.',
     failed: 'The Event lifecycle could not be changed. Review the refreshed state and try again.',
@@ -68,6 +72,9 @@ const copy = {
       'feedback-access-accepted': 'フィードバックの招待を承諾', 'feedback-access-declined': 'フィードバックの招待を辞退',
       'feedback-access-revoked': 'フィードバックへのアクセスを取り消し', 'feedback-access-expired': 'フィードバックへのアクセスが期限切れ',
       'feedback-access-eligibility-ended': 'フィードバックへのアクセス資格が終了',
+      'feedback-report-opened': 'フィードバックの報告を受理', 'feedback-report-disposed': 'フィードバックの報告を終了',
+      'feedback-report-follow-up-created': 'フィードバック報告の対応タスクを作成',
+      'feedback-visibility-changed': 'フィードバック回答の表示状態を変更', 'feedback-submission-voided': 'フィードバックの回答を無効化',
     },
     archived: 'イベントをアーカイブしました。', restored: 'イベントを下書きとして復元しました。',
     failed: 'イベントの状態を変更できませんでした。更新後の状態を確認して再試行してください。',
