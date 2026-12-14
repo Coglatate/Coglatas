@@ -159,9 +159,12 @@ describe('Workspace survey draft editor', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Properties for question 2"]')!.click();
     fixture.detectChanges();
     expect(document.activeElement).toBe(inspector.querySelector('h3'));
+    expect(root.querySelector('.aq-properties-open')).not.toBeNull();
     const back = inspector.querySelector<HTMLButtonElement>('header button')!;
     expect(back.textContent?.trim()).toBe('Back to card');
     back.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.aq-properties-open')).toBeNull();
     expect(document.activeElement).toBe(root.querySelectorAll('.aq-question-card h3')[1]);
     expect(root.querySelector('nav[aria-label="Form outline"] button[aria-current=true]')?.textContent)
       .toContain(rating.label);
@@ -189,6 +192,24 @@ describe('Workspace survey draft editor', () => {
       expectedVersionNo: 4, fields: [field, updated], sections: [section],
     });
     expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('returns from the contextual properties panel to the selected section on Escape', () => {
+    const section = { sectionKey: 'experience', label: 'Experience' };
+    const fixture = render(vi.fn().mockReturnValue(of({ ...draft(4, field), sections: [section] })), vi.fn());
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('[aria-label="Properties for section 1"]')!.click();
+    fixture.detectChanges();
+
+    const heading = root.querySelector<HTMLHeadingElement>('app-aq-draft-inspector h3')!;
+    expect(document.activeElement).toBe(heading);
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    heading.dispatchEvent(escape);
+    fixture.detectChanges();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(root.querySelector('.aq-properties-open')).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector('.aq-section-card h3'));
   });
 
   it('saves appearance with the question draft and previews the restored selection after reload', () => {

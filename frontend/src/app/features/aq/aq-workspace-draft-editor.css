@@ -9,10 +9,12 @@
   flex-wrap: wrap;
   gap: .75rem 1rem;
   padding-block-end: 1rem;
-  border-bottom: 1px solid var(--coglatas-color-border-default);
+  border-block-end: 1px solid var(--coglatas-color-border-default);
 }
 
 .aq-editor-heading h2 {
+  font-size: clamp(1.2rem, 4cqi, 1.65rem);
+  line-height: 1.3;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -20,10 +22,13 @@
 .aq-editor-views {
   display: flex;
   flex-wrap: wrap;
-  gap: .5rem;
-  margin-block: 1rem;
+  gap: .35rem;
+  margin-block: .75rem 1rem;
+  padding-block-end: .5rem;
+  border-block-end: 1px solid var(--coglatas-color-border-default);
 }
 
+.aq-editor-heading button,
 .aq-editor-views button {
   border: 1px solid var(--coglatas-color-border-default);
   background: var(--coglatas-color-bg-control);
@@ -44,6 +49,27 @@
 
 .aq-form-canvas fieldset {
   background: var(--coglatas-color-bg-surface-subtle);
+}
+
+@container aq-draft (width < 42rem) {
+  .aq-editor-views {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+
+  .aq-editor-views button {
+    min-inline-size: 0;
+    padding-inline: .5rem;
+  }
+
+  .aq-form-canvas fieldset {
+    padding-inline: .65rem;
+  }
+
+  .aq-authoring-layout:not(.aq-properties-open) app-aq-draft-inspector,
+  .aq-properties-open :is(app-aq-workspace-draft-outline, .aq-form-canvas) {
+    display: none;
+  }
 }
 
 @container aq-draft (min-width: 42rem) {

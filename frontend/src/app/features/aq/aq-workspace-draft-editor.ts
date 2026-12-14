@@ -135,6 +135,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
     this.canMoveQuestion(this.fields().findIndex(field => field.fieldKey === item.data), index);
   protected readonly toolbar = viewChild(AqDraftToolbar);
   private readonly inspector = viewChild(AqDraftInspector);
+  protected readonly propertiesOpen = signal(false);
   private readonly branchPreview = viewChild(AqWorkspaceBranchPreview);
   private readonly questionCards = viewChildren(AqDraftQuestionCard);
   private readonly sectionCards = viewChildren(AqDraftSectionCard);
@@ -438,7 +439,24 @@ export class AqWorkspaceDraftEditor implements OnInit {
 
   protected openProperties(kind: 'question' | 'section', key: string): void {
     this.selection.set({ kind, key });
+    this.propertiesOpen.set(true);
     afterNextRender(() => this.inspector()?.focus(), { injector: this.injector });
+  }
+
+  protected returnFromProperties(kind: 'question' | 'section', key: string): void {
+    this.propertiesOpen.set(false);
+    afterNextRender(() => {
+      if (kind === 'question') this.focusQuestion(key);
+      else this.focusSection(key);
+    }, { injector: this.injector });
+  }
+
+  protected dismissProperties(event: KeyboardEvent): void {
+    if (!this.propertiesOpen() || event.defaultPrevented || event.isComposing) return;
+    const selected = this.selection();
+    if (!selected) return;
+    event.preventDefault();
+    this.returnFromProperties(selected.kind, selected.key);
   }
 
   protected focusQuestion(fieldKey: string): void {
@@ -617,6 +635,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
   }
 
   protected selectView(view: DraftView): void {
+    this.propertiesOpen.set(false);
     this.view.set(view);
     this.viewChanged.emit(view);
   }
