@@ -734,7 +734,7 @@ describe('AqManagement workspace navigation', () => {
     const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(true);
     expect(read).toHaveBeenCalledWith('survey-templates', { scopeType: 'all', scopeId: 'workspace' });
-    expect([...picker.querySelectorAll('select option')].slice(1).map(option => option.textContent)).toEqual([
+    expect([...picker.querySelectorAll('select')[1].options].slice(1).map(option => option.textContent)).toEqual([
       'My survey · 個人', 'Team survey · ワークスペース', 'Organization survey · テナント',
     ]);
     const pick = (index: number, value: string) => {
@@ -743,9 +743,9 @@ describe('AqManagement workspace navigation', () => {
       field.dispatchEvent(new Event('change'));
       harness.detectChanges();
     };
-    pick(0, 'tenant');
+    pick(1, 'tenant');
     expect(submit.disabled).toBe(true);
-    pick(1, 'version2');
+    pick(2, 'version2');
     expect(picker.querySelector('details li')?.textContent).toBe('First');
     expect(submit.disabled).toBe(false);
     form.dispatchEvent(new Event('submit', { cancelable: true }));

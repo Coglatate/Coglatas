@@ -1361,6 +1361,36 @@ test('selects a published Workspace template and opens an independent draft', as
   expect(copiedData.questions[0].field.label).toBe('Template question');
   expect(copiedData.questions[0].field.fieldKey).not.toBe('original');
 
+  const eventId = fixture('EVENT_ID');
+  const projectId = fixture('EVENT_PROJECT_ID');
+  const eventTitle = `Event template copy ${suffix}`;
+  const eventFormTitle = await openEventReception(page, eventId);
+  await eventFormTitle.fill(eventTitle);
+  await page.getByTestId('aq-standard-template').selectOption('library');
+  const picker = page.locator('app-aq-event-template-picker');
+  await picker.getByRole('combobox', { name: 'ライブラリの範囲', exact: true }).selectOption('workspace');
+  await picker.getByRole('searchbox', { name: 'テンプレート名を検索', exact: true }).fill(name);
+  await picker.getByRole('button', { name: 'テンプレートを検索', exact: true }).click();
+  await picker.getByRole('combobox', { name: 'ライブラリのテンプレート', exact: true }).selectOption(templateVersion.id);
+  const addEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
+  await expect(addEventForm).toBeDisabled();
+  await picker.getByRole('combobox', { name: 'テンプレートの公開版', exact: true }).selectOption(templateVersion.versionId);
+  await expect(picker.getByText('Template question', { exact: true })).toBeVisible();
+  const creatingEventForm = observe(page, 'POST', formPath);
+  await addEventForm.click();
+  const eventResponse = await creatingEventForm;
+  expect(eventResponse.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'project', scopeId: projectId },
+    template: { templateId: templateVersion.id, templateVersionId: templateVersion.versionId },
+  });
+  const eventForm = await readData<{ id: string; state: string }>(eventResponse, 201);
+  expect(eventForm.state).toBe('draft');
+  expect(eventForm.id).not.toBe(id);
+  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
+  const eventDraft = await readSavedWorkspaceDraft(page, eventForm.id, false);
+  expect(eventDraft.questions[0].field).toMatchObject({ label: 'Template question' });
+  expect(eventDraft.questions[0].field.fieldKey).not.toBe('original');
+
   const personalTemplates = core + '/survey-templates';
   const personalTitle = `Personal template ${suffix}`;
   const revisionTitle = `Revised personal template ${suffix}`;
