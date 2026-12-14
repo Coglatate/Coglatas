@@ -452,8 +452,12 @@ test('authors and publishes a generic survey and Event common survey through the
   const groupId = fixture('SURVEY_GROUP_ID');
   await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('aq-scoped-surveys').click();
-  await page.getByRole('combobox', { name: 'アンケートの所有範囲' }).selectOption('group');
   const owner = page.getByTestId('aq-scoped-survey-owner');
+  const projectOption = owner.locator(`option[value="${projectId}"]`);
+  await expect(projectOption).toHaveText(/\S+/);
+  await owner.selectOption(projectId);
+  await expect(page.getByRole('heading', { name: eventTitle, exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'アンケートの所有範囲' }).selectOption('group');
   await expect(owner.locator(`option[value="${groupId}"]`)).toHaveCount(1);
   await owner.selectOption(groupId);
   const createGroupForm = page.getByTestId('aq-scoped-survey-create');

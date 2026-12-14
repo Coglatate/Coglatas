@@ -82,6 +82,7 @@ type ChoiceOptions = NonNullable<SurveyField['options']>;
 export class AqWorkspaceDraftEditor implements OnInit {
   readonly formId = input.required<string>();
   readonly workspaceId = input<string>();
+  readonly presenceWorkspaceId = input<string>();
   readonly title = input.required<string>();
   readonly description = input<string | null>(null);
   readonly formVersionNo = input<number>();
