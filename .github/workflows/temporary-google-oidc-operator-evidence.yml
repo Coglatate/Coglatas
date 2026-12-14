@@ -1,0 +1,135 @@
+name: Google OIDC exact-head operator evidence reconciliation (temporary)
+
+on:
+  push:
+    branches: ['verification/google-oidc-operator-evidence-20261214']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  operator-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Independently verify the successful latest exact-image recovery receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          directory="$(mktemp -d)"
+          trap 'rm -rf "$directory"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49253028692" > "$directory/run.json"
+          jq -e '.status == "completed" and .conclusion == "success" and .event == "push" and .head_sha == "0951ed8e109096b896d1062bcbe05a38babbb036"' "$directory/run.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49253028692/artifacts" > "$directory/artifacts.json"
+          jq -e '[.artifacts[] | select(.id == 16735131749 and .name == "google-oidc-encrypted-recovery" and .expired == false and .digest == "sha256:78da51848220c780dee462a0f532b93bf7c50cdac9e8cb7118aeb731d28a00e1")] | length == 1' "$directory/artifacts.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16735131749/zip" > "$directory/receipt.zip"
+          printf '%s  %s\n' '78da51848220c780dee462a0f532b93bf7c50cdac9e8cb7118aeb731d28a00e1' "$directory/receipt.zip" | sha256sum --check
+          python3 - "$directory/receipt.zip" <<'PY'
+          import json
+          import sys
+          import zipfile
+          from pathlib import PurePosixPath
+
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              entries = archive.infolist()
+              assert len(entries) == 1 and PurePosixPath(entries[0].filename).name == 'receipt.json'
+              assert 0 < entries[0].file_size <= 65536
+              receipt = json.loads(archive.read(entries[0]))
+          expected_cases = {
+              'source_active_and_revoked_sessions_with_encrypted_ring',
+              'encrypted_backup_wrong_credential_and_integrity_controls',
+              'independent_database_and_private_key_volume_restore',
+              'missing_reader_denied_and_restored_encrypted_ring_unchanged',
+              'restored_active_session_csrf_and_prior_revocation_preserved',
+              'wrong_ring_denied_and_restore_revocation_does_not_mutate_source',
+          }
+          assert receipt['schemaVersion'] == 1
+          assert receipt['scope'] == 'ACTUAL_PR_IMAGE_SYNTHETIC_ENCRYPTED_DATABASE_AND_KEY_RING_RECOVERY_ONLY'
+          assert receipt['candidateSha'] == '1003969fb4cc48641114a5d7def968b0c3932f39'
+          assert receipt['producerRunId'] == 49246980742
+          assert receipt['producerArtifactId'] == 16730679717
+          assert receipt['producerSourceSha'] == '997548c5a8b4d03e58e850867412f2ae038596b2'
+          assert receipt['producerArchiveSha256'] == '776174a973b86846ae46fa0ececf6f30b61d50a8ab73efd32debbdd58279c7d8'
+          assert receipt['runtimeImageId'] == 'sha256:1ba1d5acd8729a9ca58010fd091c2d41a610a2fcfc15b3473ecec53319049444'
+          assert type(receipt['runtimeUid']) is int and receipt['runtimeUid'] > 0
+          assert set(receipt['cases']) == expected_cases and all(v is True for v in receipt['cases'].values())
+          assert receipt['backupCipher'] == 'GPG-AES256'
+          for key in ('distinctPostgreSqlContainers', 'distinctKeyVolumes'):
+              assert receipt[key] is True
+          for key in ('certificateFilesInBackup', 'backupPayloadUploaded', 'providerNetwork',
+                      'externalTlsTerminationQualified', 'productionKeyEncryptionQualified'):
+              assert receipt[key] is False
+          assert (receipt['sourceSessions'], receipt['sourceRevoked'],
+                  receipt['restoredSessions'], receipt['restoredRevokedAfterLogout']) == (2, 1, 2, 2)
+          assert receipt['release'] == 'RELEASE_NO_GO'
+          print('Independently rehashed latest exact-image recovery ZIP and verified all six controls; no production approval implied.')
+          PY
+      - name: Bind the current candidate and completed PR CI; emit an explicitly blocked handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate='1003969fb4cc48641114a5d7def968b0c3932f39'
+          base='5bb1e3de7508701e2bba0d4baf9e919f59e010a6'
+          tree='ebf8f2a0cb97d51c034511f8b4b94e0d0eb7bbae'
+          source='997548c5a8b4d03e58e850867412f2ae038596b2'
+          test "$(git rev-parse "$candidate^{tree}")" = "$tree"
+          git merge-base --is-ancestor "$base" "$candidate"
+          test "$(git diff --name-only "$candidate" HEAD)" = '.github/workflows/temporary-google-oidc-operator-evidence.yml'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$source" --jq '.tree.sha')" = "$tree"
+          directory="$(mktemp -d)"
+          trap 'rm -rf "$directory"' EXIT
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49246980742" > "$directory/ci.json"
+          jq -e --arg candidate "$candidate" --arg source "$source" '.status == "completed" and .conclusion == "success" and .event == "pull_request" and (.head_sha == $candidate or .head_sha == $source)' "$directory/ci.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49246980742/jobs?per_page=100" > "$directory/jobs.json"
+          jq -e '.total_count == 20 and (.jobs | length == 20 and all(.[]; .status == "completed" and .conclusion == "success"))' "$directory/jobs.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/pulls/2727" > "$directory/pr.json"
+          jq -e --arg candidate "$candidate" --arg base "$base" '.state == "open" and .draft == true and .merged == false and .head.sha == $candidate and .base.ref == "main" and .base.sha == $base' "$directory/pr.json" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$base"
+          mkdir -p artifacts/oidc-operator-evidence
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          result = {
+              'schemaVersion': 1,
+              'scope': 'EXACT_CANDIDATE_SYNTHETIC_EVIDENCE_AND_UNAPPROVED_OPERATOR_HANDOFF',
+              'candidateSha': '1003969fb4cc48641114a5d7def968b0c3932f39',
+              'baseSha': '5bb1e3de7508701e2bba0d4baf9e919f59e010a6',
+              'candidateTree': 'ebf8f2a0cb97d51c034511f8b4b94e0d0eb7bbae',
+              'ordinaryCi': {'runId': 49246980742, 'passedJobs': 20},
+              'syntheticRecovery': {
+                  'runId': 49253028692, 'artifactId': 16735131749,
+                  'receiptSha256': '78da51848220c780dee462a0f532b93bf7c50cdac9e8cb7118aeb731d28a00e1',
+                  'verifiedControls': 6, 'receiptRehashed': True,
+              },
+              'operatorGates': {
+                  'schoolOwnedOAuthClientAndConsent': 'PENDING_AUTHORIZED_MAINTAINER',
+                  'invitationAndExistingAccountCollisionPolicy': 'PENDING_AUTHORIZED_MAINTAINER',
+                  'sessionLifetimeAndLocalOffboardingPolicy': 'PENDING_AUTHORIZED_MAINTAINER',
+                  'realSchoolProviderBrowserAndSuspensionTests': 'NOT_EXECUTED',
+                  'actualProxyTlsAndLoggingPrivacy': 'NOT_QUALIFIED_FOR_SCHOOL_DEPLOYMENT',
+                  'actualDeploymentKeyCustodyBackupRestoreAndRollback': 'NOT_QUALIFIED_FOR_SCHOOL_DEPLOYMENT',
+                  'monitorOptInCapacityAndFailurePolicy': 'DISABLED_UNLESS_SEPARATELY_APPROVED',
+                  'signedReleaseAuthorization': 'NOT_GRANTED',
+              },
+              'release': 'RELEASE_NO_GO',
+              'productionActivationAuthorized': False,
+              'scopeNote': 'Synthetic evidence only. This is not a signature, approval, production credential record, or a claim of actual provider or topology qualification.',
+          }
+          path = Path('artifacts/oidc-operator-evidence/receipt.json')
+          path.write_text(json.dumps(result, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+          print('Exact candidate/CI/recovery identities reconciled; all operator gates remain explicitly blocked.')
+          PY
+      - name: Upload sanitized operator evidence receipt
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: google-oidc-operator-evidence
+          path: artifacts/oidc-operator-evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 7
