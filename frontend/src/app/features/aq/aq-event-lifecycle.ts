@@ -6,7 +6,7 @@ import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
 import { AqApi, aqSegment } from './aq-api';
 
-interface EventLifecycle { title: string; state: string; revision: string }
+interface EventLifecycle { title: string; state: string; revision: string; workspaceId: string }
 type HistoryKind = 'created' | 'edited' | 'archived' | 'restored' | 'published' | 'settings-updated' |
   'appearance-updated' | 'program-link-issued' | 'program-link-revoked';
 interface HistoryEntry { id: string; kind: HistoryKind; recordedAtUtc: string; actorRef?: string }
@@ -100,6 +100,7 @@ const copy = {
 export class AqEventLifecycleControls {
   readonly eventId = input.required<string>();
   readonly archived = output<boolean>();
+  readonly workspace = output<string>();
   readonly changed = output<void>();
 
   private readonly api = inject(AqApi);
@@ -128,6 +129,7 @@ export class AqEventLifecycleControls {
       this.busy.set(false);
       this.message.set(null);
       this.clearHistory();
+      this.workspace.emit('');
       this.archived.emit(false);
     }));
     this.destroy.onDestroy(realtime.registerCatchUp(owner, () => { this.refresh.update(value => value + 1); }));
@@ -138,6 +140,7 @@ export class AqEventLifecycleControls {
       if (id !== this.loadedEventId) {
         this.loadedEventId = id;
         this.message.set(null);
+        this.workspace.emit('');
         this.archived.emit(false);
       }
       const generation = ++this.generation;
@@ -150,9 +153,14 @@ export class AqEventLifecycleControls {
         next: item => {
           if (generation !== this.generation) return;
           this.lifecycle.set(item);
+          this.workspace.emit(item.workspaceId ?? '');
           this.archived.emit(item.state === 'archived');
         },
-        error: () => { if (generation === this.generation) this.archived.emit(false); },
+        error: () => {
+          if (generation !== this.generation) return;
+          this.workspace.emit('');
+          this.archived.emit(false);
+        },
       });
       onCleanup(() => request.unsubscribe());
     });

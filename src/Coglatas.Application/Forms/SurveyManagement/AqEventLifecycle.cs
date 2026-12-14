@@ -5,7 +5,7 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
-public sealed record AqEventLifecycle(string Title, string State, string Revision);
+public sealed record AqEventLifecycle(string Title, string State, string Revision, Guid WorkspaceId);
 public sealed record AqEventManagementHistoryItem(Guid Id, DateTimeOffset RecordedAtUtc, string Kind, Guid? ActorRef);
 public sealed record AqChangeEventLifecycleRequest(string State, string ExpectedRevision);
 
@@ -14,7 +14,7 @@ public sealed partial class AqSurveyManagementService
     public async Task<Result<AqEventLifecycle>> ReadEventLifecycleAsync(Guid eventId, CancellationToken token)
     {
         var scope = await RequireLifecycleAuthorityAsync(eventId, token);
-        return scope.IsSuccess ? Success(ToEventLifecycle(scope.Value!.Event)) : Failure<AqEventLifecycle>(scope.ErrorDetail!);
+        return scope.IsSuccess ? Success(ToEventLifecycle(scope.Value!.Event, scope.Value.Project.WorkspaceId)) : Failure<AqEventLifecycle>(scope.ErrorDetail!);
     }
 
     public async Task<Result<AqManagementPage<AqEventManagementHistoryItem>>> ReadEventManagementHistoryAsync(
@@ -89,8 +89,8 @@ public sealed partial class AqSurveyManagementService
             ? scope : NotFound<EventScope>();
     }
 
-    private static AqEventLifecycle ToEventLifecycle(ActivityEvent activity) => new(activity.Title,
-        activity.Status.ToString().ToLowerInvariant(), Revision(activity));
+    private static AqEventLifecycle ToEventLifecycle(ActivityEvent activity, Guid workspaceId) => new(activity.Title,
+        activity.Status.ToString().ToLowerInvariant(), Revision(activity), workspaceId);
 
     private static string Revision(ActivityEvent activity) =>
         string.Create(CultureInfo.InvariantCulture, $"{(int)activity.Status}:{(activity.UpdatedAt ?? activity.CreatedAt).UtcTicks}");

@@ -20,6 +20,7 @@ describe('AQ Forms home', () => {
     const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
+    const durableEvents$ = new Subject<{ eventType: string; aggregateType: string; aggregateId: string }>();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -29,7 +30,9 @@ describe('AQ Forms home', () => {
           currentTenant: () => DEFAULT_AUTH_SESSION.currentTenant,
         } },
         { provide: I18nService, useValue: { locale: () => 'en', localeTag: () => 'en' } },
-        { provide: RealtimeFacade, useValue: { authorizationRevision } },
+        { provide: RealtimeFacade, useValue: {
+          authorizationRevision, durableEvents$, registerSubscription: () => () => {}, registerCatchUp: () => () => {},
+        } },
         { provide: WorkspaceSelectionFacade, useValue: { selection, transitionRevision: signal(0) } },
         { provide: WorkspacesFacade, useValue: { dashboard: signal({ status: 'ready', workspaces: [
           { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
@@ -41,8 +44,20 @@ describe('AQ Forms home', () => {
     });
     const fixture = TestBed.createComponent(AqFormsHome);
     fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, storage };
+    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, storage, durableEvents$ };
   }
+
+  it('refetches only the current Workspace catalogue when the lifecycle hint arrives', () => {
+    const read = vi.fn().mockReturnValueOnce(of({ items: [form] })).mockReturnValue(of({ items: [] }));
+    const { fixture, root, durableEvents$ } = render(read);
+    const hint = { eventType: 'Forms.SurveyCatalogueInvalidated.v1', aggregateType: 'Workspace' };
+    durableEvents$.next({ ...hint, aggregateId: 'workspace-b' });
+    expect(read).toHaveBeenCalledTimes(1);
+    durableEvents$.next({ ...hint, aggregateId: 'workspace-a' });
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain(form.title);
+  });
 
   it('reads the selected Workspace and exposes separate catalogue and event destinations', () => {
     const { root, read } = render();

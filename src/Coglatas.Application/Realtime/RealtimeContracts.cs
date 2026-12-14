@@ -8,6 +8,7 @@ public static class RealtimeEventCatalog
 {
     public const int PayloadSchemaVersion1 = 1;
     public const string WorkspaceDraftInvalidated = "Forms.WorkspaceDraftInvalidated.v1";
+    public const string SurveyCatalogueInvalidated = "Forms.SurveyCatalogueInvalidated.v1";
 
     public static readonly IReadOnlySet<string> EventTypes = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -27,12 +28,19 @@ public static class RealtimeEventCatalog
         "Files.FileChanged.v1",
         "Security.AuthorizationStateChanged.v1",
         WorkspaceDraftInvalidated,
+        SurveyCatalogueInvalidated,
         SurveyFeedback.SurveyFeedbackInvalidation.EventName
     };
 
     public static bool IsWorkspaceDraftInvalidation(DurableEventEnvelope envelope) =>
         envelope.EventType == WorkspaceDraftInvalidated && envelope.AggregateType == "Form" &&
         envelope.AggregateVersion is null && envelope.Actor == RealtimeActor.System() &&
+        envelope.CorrelationId is null && envelope.CausationId is null &&
+        envelope.Payload.ValueKind == JsonValueKind.Object && !envelope.Payload.EnumerateObject().Any();
+
+    public static bool IsSurveyCatalogueInvalidation(DurableEventEnvelope envelope) =>
+        envelope.EventType == SurveyCatalogueInvalidated && envelope.AggregateType == "Workspace" &&
+        envelope.AggregateId != Guid.Empty && envelope.AggregateVersion is null && envelope.Actor == RealtimeActor.System() &&
         envelope.CorrelationId is null && envelope.CausationId is null &&
         envelope.Payload.ValueKind == JsonValueKind.Object && !envelope.Payload.EnumerateObject().Any();
 

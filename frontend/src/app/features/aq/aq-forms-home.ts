@@ -8,6 +8,7 @@ import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
+import { createLocalOpaqueId } from '../../core/security/client-id';
 import { COGLATAS_WORKSPACE_PREFERENCE_STORAGE } from '../../core/workspace/workspace-preference.service';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { WorkspacesFacade } from '../workspaces/workspaces.facade';
@@ -180,6 +181,19 @@ export class AqFormsHome {
   protected readonly lifecycleStatus = signal<'archiveDone' | 'restoreDone' | 'lifecycleFailed' | null>(null);
 
   constructor() {
+    const owner = createLocalOpaqueId('aq-survey-catalogue');
+    effect(onCleanup => {
+      const workspaceId = this.scope() ? this.workspace()?.id : null;
+      if (workspaceId) {
+        onCleanup(untracked(() => this.realtime.registerSubscription(owner,
+          { subscriptionType: 'workspace', resourceId: workspaceId }, () => this.refreshCatalogue())));
+      }
+    });
+    this.destroyRef.onDestroy(this.realtime.registerCatchUp(owner, () => this.refreshCatalogue()));
+    this.realtime.durableEvents$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(event => {
+      if (event.eventType === 'Forms.SurveyCatalogueInvalidated.v1' && event.aggregateType === 'Workspace' &&
+          event.aggregateId === this.workspace()?.id) this.refreshCatalogue();
+    });
     effect(onCleanup => {
       const scope = this.scope();
       this.lifecycleDialog?.close();
@@ -204,6 +218,17 @@ export class AqFormsHome {
         this.lifecycleRequest?.unsubscribe();
       });
     });
+  }
+
+  private refreshCatalogue(): void {
+    const scope = this.scope();
+    if (!scope) return;
+    if (!this.changingLifecycle()) {
+      this.lifecycleDialog?.close();
+      this.lifecycleForm.set(null);
+    }
+    this.loadRecent(scope);
+    this.load();
   }
 
   protected reviewLifecycle(form: FormSummary, dialog: HTMLDialogElement): void {

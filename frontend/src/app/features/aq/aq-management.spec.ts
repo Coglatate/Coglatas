@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { EMPTY, Observable, of, Subject, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade, type ProtectedStateClearReason, type RealtimeCatchUpCallback } from '../../core/realtime/realtime.facade';
@@ -28,6 +28,7 @@ describe('AqManagement workspace navigation', () => {
   let catchUpEventScope: RealtimeCatchUpCallback;
   let programPublished = false;
   let shareCode = 'a';
+  let durableEvents$: Subject<{ eventType: string; aggregateType: string; aggregateId: string }>;
   const surveyUrl = () => 'https://example.test/app/aq/surveys/' + shareCode.repeat(64);
   const share = () => of({ title: '発表 A', surveyUrl: surveyUrl(),
     pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW5kAAAAASUVORK5CYII=' });
@@ -77,6 +78,7 @@ describe('AqManagement workspace navigation', () => {
     download.mockReset();
     programPublished = false;
     shareCode = 'a';
+    durableEvents$ = new Subject();
     read.mockReset();
     TestBed.configureTestingModule({
       providers: [
@@ -98,11 +100,25 @@ describe('AqManagement workspace navigation', () => {
               !owner.startsWith('aq-project-form-lifecycle')) clearReportCount = callback;
             return () => {};
           },
+          registerSubscription: () => () => {},
           initialSynchronizationSettled: signal(false),
-          durableEvents$: EMPTY,
+          durableEvents$,
         } },
       ],
     });
+  });
+
+  it('refreshes Event forms for the owning Workspace lifecycle hint', async () => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', relatedScope: { workspaceId: 'workspace' } }));
+    const harness = await RouterTestingHarness.create('/manage/event/evaluation-forms');
+    const hint = { eventType: 'Forms.SurveyCatalogueInvalidated.v1', aggregateType: 'Workspace' };
+    read.mockClear();
+    durableEvents$.next({ ...hint, aggregateId: 'unrelated' });
+    expect(read).not.toHaveBeenCalled();
+    durableEvents$.next({ ...hint, aggregateId: 'workspace' });
+    harness.detectChanges();
+    expect(read).toHaveBeenCalledWith('forms', { eventId: 'event' });
   });
 
   it('discovers a Project Survey archive and confirms restoration with its catalogue revision', async () => {

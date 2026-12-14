@@ -1,6 +1,6 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
@@ -536,6 +536,10 @@ export class AqManagement {
   protected readonly projectId = signal('');
   protected readonly eventScope = signal<AqEventScope | null>(null);
   protected readonly archivedLifecycle = signal(false);
+  protected readonly lifecycleWorkspace = signal('');
+  protected readonly surveyCatalogueRevision = signal(0);
+  private readonly catalogueWorkspace = computed(() =>
+    this.eventScope()?.relatedScope?.workspaceId ?? this.lifecycleWorkspace());
   protected readonly reviewingEventPublication = signal(false);
   protected readonly eventPublicationUncertain = signal(false);
   protected readonly eventPublicationCopy = computed(() => EVENT_PUBLICATION_COPY[this.i18n.locale()]);
@@ -810,6 +814,17 @@ export class AqManagement {
     const realtime = inject(RealtimeFacade);
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-draft'), () => this.refreshOpenedQuestionDraft()));
     this.destroyRef.onDestroy(realtime.registerCatchUp(createLocalOpaqueId('aq-event-scope'), () => this.refreshEventScope()));
+    const catalogueOwner = createLocalOpaqueId('aq-event-catalogue');
+    effect(onCleanup => {
+      const workspaceId = this.catalogueWorkspace();
+      if (workspaceId) onCleanup(untracked(() => realtime.registerSubscription(catalogueOwner,
+        { subscriptionType: 'workspace', resourceId: workspaceId })));
+    });
+    this.destroyRef.onDestroy(realtime.registerCatchUp(catalogueOwner, () => this.refreshSurveyCatalogue()));
+    realtime.durableEvents$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(event => {
+      if (event.eventType === 'Forms.SurveyCatalogueInvalidated.v1' && event.aggregateType === 'Workspace' &&
+          event.aggregateId === this.catalogueWorkspace()) this.refreshSurveyCatalogue();
+    });
     this.destroyRef.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('aq-selected-qr'),
       reason => {
         if (this.workspace !== 'overview' && reason !== 'authorization') this.clearEventAccess();
@@ -827,6 +842,7 @@ export class AqManagement {
       takeUntilDestroyed(),
     ).subscribe(id => {
       this.id = id;
+      this.lifecycleWorkspace.set('');
       this.focusEvaluationOnLoad = route.snapshot.fragment === 'aq-management-questions';
       this.receptionStart.set('');
       this.receptionEnd.set('');
@@ -956,6 +972,14 @@ export class AqManagement {
       this.failed.set(true);
       onFailure?.();
     });
+  }
+
+  private refreshSurveyCatalogue(): void {
+    if (!this.id || !this.catalogueWorkspace()) return;
+    this.surveyCatalogueRevision.update(revision => revision + 1);
+    if (this.workspace === 'publication' || this.archivedLifecycle()) return;
+    this.forms.loadFirst(this.api.read<Page<FormSummary>>('forms', { eventId: this.id }), this.destroyRef, () => {});
+    void this.refreshOpenedQuestionDraft();
   }
 
   protected loadMoreForms(): void {
