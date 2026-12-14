@@ -23,14 +23,33 @@ public sealed partial class AqSurveyManagementService
             await HasAsync(actor, workspaceId, EditQuestions, token);
     }
 
-    public async Task<IReadOnlySet<string>> ReadWorkspaceEditorPresenceQuestionsAsync(
-        Guid workspaceId, Guid formId, CancellationToken token)
+    public async Task<bool> CanShareTargetEditorPresenceAsync(
+        Guid tenantId, Guid actor, Guid workspaceId, Guid targetId, CancellationToken token)
     {
-        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor ||
-            !await CanShareWorkspaceEditorPresenceAsync(currentTenant.TenantId, actor, workspaceId, formId, token))
+        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false } ||
+            tenantId != currentTenant.TenantId || workspaceId == Guid.Empty || targetId == Guid.Empty)
+            return false;
+
+        var target = await store.FindAsync<SurveyTarget>(row => row.Id == targetId && row.TenantId == tenantId, token);
+        if (target is null)
+            return false;
+
+        var scope = await eventAuthorization.ReadAsync(target.EventId, actor, EditQuestions, token);
+        return scope is { } context && context.Project.WorkspaceId == workspaceId;
+    }
+
+    public async Task<IReadOnlySet<string>> ReadWorkspaceEditorPresenceQuestionsAsync(
+        Guid workspaceId, Guid ownerId, CancellationToken token, bool forTarget = false)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } actor)
+            return new HashSet<string>(StringComparer.Ordinal);
+        var authorized = forTarget
+            ? await CanShareTargetEditorPresenceAsync(currentTenant.TenantId, actor, workspaceId, ownerId, token)
+            : await CanShareWorkspaceEditorPresenceAsync(currentTenant.TenantId, actor, workspaceId, ownerId, token);
+        if (!authorized)
             return new HashSet<string>(StringComparer.Ordinal);
 
-        var draft = await FindDraftAsync(formId, forTarget: false, token);
+        var draft = await FindDraftAsync(ownerId, forTarget, token);
         return draft?.ReadQuestions().Select(question => question.Field.FieldKey).ToHashSet(StringComparer.Ordinal)
             ?? new HashSet<string>(StringComparer.Ordinal);
     }

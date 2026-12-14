@@ -16,14 +16,26 @@ namespace Coglatas.Web.Controllers;
 [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status503ServiceUnavailable, "application/json")]
 public sealed class AqWorkspaceEditorPresenceController(WorkspaceEditorPresence presence) : ControllerBase
 {
+    [HttpPut("/api/v1/core/workspaces/{workspaceId:guid}/survey-targets/{targetId:guid}/editor-presence")]
+    [RequestSizeLimit(2048)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    [ProducesResponseType<ApiSuccessEnvelope<WorkspaceEditorCollaborator[]>>(StatusCodes.Status200OK, "application/json")]
+    public Task<IActionResult> UpdateTarget(Guid workspaceId, Guid targetId, WorkspaceEditorHeartbeat request, CancellationToken token) =>
+        UpdateAsync(workspaceId, targetId, request, token, forTarget: true);
+
     [HttpPut]
     [RequestSizeLimit(2048)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
     [ProducesResponseType<ApiSuccessEnvelope<WorkspaceEditorCollaborator[]>>(StatusCodes.Status200OK, "application/json")]
-    public async Task<IActionResult> Update(Guid workspaceId, Guid formId, WorkspaceEditorHeartbeat request, CancellationToken token)
+    public Task<IActionResult> Update(Guid workspaceId, Guid formId, WorkspaceEditorHeartbeat request, CancellationToken token) =>
+        UpdateAsync(workspaceId, formId, request, token, forTarget: false);
+
+    private async Task<IActionResult> UpdateAsync(Guid workspaceId, Guid ownerId, WorkspaceEditorHeartbeat request,
+        CancellationToken token, bool forTarget)
     {
-        var result = await presence.UpdateAsync(workspaceId, formId, request, token);
+        var result = await presence.UpdateAsync(workspaceId, ownerId, request, token, forTarget);
         if (result.IsSuccess)
             return Ok(ApiEnvelope.Success(HttpContext, result.Value));
 

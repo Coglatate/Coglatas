@@ -55,6 +55,7 @@ const labels = {
 export class AqWorkspaceDraftPresence {
   readonly workspaceId = input.required<string>();
   readonly formId = input.required<string>();
+  readonly forTarget = input(false);
   readonly questions = input.required<readonly SurveyField[]>();
   readonly questionKey = input<string>();
   readonly saveState = input.required<SaveState>();
@@ -114,6 +115,7 @@ export class AqWorkspaceDraftPresence {
   }
 
   private presencePath(workspaceId: string, formId: string): string {
-    return 'workspaces/' + aqSegment(workspaceId) + '/survey-forms/' + aqSegment(formId) + '/editor-presence';
+    const collection = this.forTarget() ? 'survey-targets' : 'survey-forms';
+    return 'workspaces/' + aqSegment(workspaceId) + '/' + collection + '/' + aqSegment(formId) + '/editor-presence';
   }
 }

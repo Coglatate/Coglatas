@@ -277,19 +277,26 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
             await host.LoginAsync();
 
-            async Task<bool> CanSharePresence(Guid tenantId, Guid actorId, Guid workspaceId)
+            async Task<bool> CanSharePresence(Guid tenantId, Guid actorId, Guid workspaceId, Guid? targetId = null)
             {
                 await using var scope = host.Services.CreateAsyncScope();
                 var services = scope.ServiceProvider;
                 services.GetRequiredService<CurrentTenantService>().SetTenant(host.Tenant.Id, host.Tenant.Slug);
-                return await services.GetRequiredService<AqSurveyManagementService>()
-                    .CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, form.Id, CancellationToken.None);
+                var authoring = services.GetRequiredService<AqSurveyManagementService>();
+                return targetId is { } target
+                    ? await authoring.CanShareTargetEditorPresenceAsync(tenantId, actorId, workspaceId, target, CancellationToken.None)
+                    : await authoring.CanShareWorkspaceEditorPresenceAsync(tenantId, actorId, workspaceId, form.Id, CancellationToken.None);
             }
 
             Assert.True(await CanSharePresence(host.Tenant.Id, host.Actor.Id, host.Workspace.Id));
             Assert.False(await CanSharePresence(host.Tenant.Id, host.OtherWorkspaceRecipient.Id, host.Workspace.Id));
             Assert.False(await CanSharePresence(Guid.NewGuid(), host.Actor.Id, host.Workspace.Id));
             Assert.False(await CanSharePresence(host.Tenant.Id, host.Actor.Id, Guid.NewGuid()));
+            Assert.True(await CanSharePresence(host.Tenant.Id, host.Actor.Id, host.Workspace.Id, first.TargetId));
+            Assert.False(await CanSharePresence(host.Tenant.Id, host.OtherWorkspaceRecipient.Id, host.Workspace.Id, first.TargetId));
+            Assert.False(await CanSharePresence(Guid.NewGuid(), host.Actor.Id, host.Workspace.Id, first.TargetId));
+            Assert.False(await CanSharePresence(host.Tenant.Id, host.Actor.Id, Guid.NewGuid(), first.TargetId));
+            Assert.False(await CanSharePresence(host.Tenant.Id, host.Actor.Id, host.Workspace.Id, form.Id));
 
             var list = groupOwned ? $"/api/v1/core/forms?eventId={activity.Id:D}" :
                 $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";

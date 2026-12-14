@@ -30,6 +30,24 @@ public sealed class WorkspaceEditorPresenceRegistryTests
     }
 
     [Fact]
+    public void SupplementalAndCommonDraftsWithTheSameIdHaveIndependentLeases()
+    {
+        var registry = new WorkspaceEditorPresenceRegistry();
+        var editor = Subscription();
+        var ownerId = Guid.NewGuid();
+        Record(registry, editor, ownerId, 1, "editing", StartedAt);
+        Assert.True(registry.TryRecord(editor, ownerId, new(editor.ConnectionId, 1, "saving"),
+            StartedAt, StartedAt, forTarget: true));
+
+        var common = Assert.Single(registry.Read(editor.TenantId, editor.ResourceId, ownerId, StartedAt));
+        var supplemental = Assert.Single(registry.Read(editor.TenantId, editor.ResourceId, ownerId, StartedAt, forTarget: true));
+        Assert.Equal("editing", common.SaveState);
+        Assert.Equal("saving", supplemental.SaveState);
+        Assert.True(registry.IsCurrent(common, StartedAt));
+        Assert.True(registry.IsCurrent(supplemental, StartedAt));
+    }
+
+    [Fact]
     public void DuplicatesAndLateRequestsCannotExtendAHeartbeatOrUndoDeparture()
     {
         var registry = new WorkspaceEditorPresenceRegistry();
