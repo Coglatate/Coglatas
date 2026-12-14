@@ -53,7 +53,7 @@ public sealed class WorkspaceAdmissionAuthorizationTests
     public async Task MissingOrInconsistentCurrentFactsFailClosed()
     {
         var fixture = new Fixture();
-        foreach (var facts in new WorkspaceAdmissionAuthoritySnapshot?[]
+        foreach (var facts in new[]
         {
             null,
             fixture.Facts with { ActiveSession = false },
@@ -180,7 +180,7 @@ public sealed class WorkspaceAdmissionCredentialTests
     {
         var credentials = new WorkspaceAdmissionCredentials(new Sha256TokenHasher());
         var issued = credentials.Issue();
-        foreach (var malformed in new string?[] { null, "", new string('A', 64), new string('g', 64),
+        foreach (var malformed in new[] { null, "", new string('A', 64), new string('g', 64),
                      new string('a', 63), new string('a', 65), issued.Token + " ", " " + issued.Token })
         {
             Assert.Null(credentials.HashForLookup(malformed));
