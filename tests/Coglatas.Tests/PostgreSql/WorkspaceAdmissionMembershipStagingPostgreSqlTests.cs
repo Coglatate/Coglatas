@@ -1,10 +1,14 @@
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
+using Coglatas.Application.MembershipAdmission;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
+using Coglatas.Domain.MembershipAdmission;
 using Coglatas.Infrastructure.MembershipAdmission;
 using Coglatas.Infrastructure.Persistence;
+using Coglatas.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Npgsql;
 
 namespace Coglatas.Tests.PostgreSql;
@@ -186,6 +190,228 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
                 }
                 await AssertNoEffectsAsync(connectionString, fixture);
             });
+
+    [PostgreSqlFact]
+    public Task ConnectedApprovalCommitsReviewAndCanonicalMembershipEffectsTogether() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var pair = await fixture.SubmitPairAsync();
+            await AssertNoEffectsAsync(fixture.ConnectionString, fixture.Graph);
+            Assert.True(await fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, true, pair));
+            Assert.False(await fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, true, pair));
+
+            await using var db = fixture.Factory.CreateDbContext();
+            var requests = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync();
+            Assert.Equal(2, requests.Count);
+            Assert.All(requests, request =>
+            {
+                Assert.Equal(WorkspaceAdmissionRequestStatus.Approved, request.Status);
+                Assert.Equal(2L, request.VersionNo);
+                Assert.Equal(fixture.Graph.ManagerId, request.ReviewedByUserId);
+            });
+            var members = await db.WorkspaceMembers.AsNoTracking().Where(member =>
+                member.WorkspaceId == fixture.Graph.WorkspaceId && member.UserId != fixture.Graph.ManagerId).ToListAsync();
+            Assert.Equal(fixture.Graph.Intents.Select(item => item.ApplicantUserId).Order().ToArray(),
+                members.Select(member => member.UserId).Order().ToArray());
+            Assert.All(members, member =>
+            {
+                Assert.Equal(WorkspaceRole.Member, member.Role);
+                Assert.Equal(MembershipStatus.Active, member.Status);
+            });
+            var participants = await db.ConversationMembers.AsNoTracking()
+                .Where(member => member.ConversationId == fixture.Graph.GeneralId).ToListAsync();
+            Assert.Equal(members.Select(member => member.UserId).Order().ToArray(),
+                participants.Select(member => member.UserId).Order().ToArray());
+            Assert.All(participants, member =>
+            {
+                Assert.Equal(ConversationMemberRole.Member, member.Role);
+                Assert.False(member.CanManageMembers);
+                Assert.True(member.CanRead);
+            });
+            Assert.Equal(2, await db.AuditLogs.CountAsync(row =>
+                row.Action == WorkspaceAdmissionMembershipStager.RequiredAuditAction));
+            Assert.Equal(2, await db.AuditLogs.CountAsync(row =>
+                row.Action == AppDbContextWorkspaceAdmissionReviewEffects.RequiredReviewAuditAction));
+            Assert.Equal(4, await db.OutboxEvents.CountAsync(row =>
+                row.EventType == "Security.AuthorizationStateChanged.v1"));
+            Assert.Equal(3, await db.TenantUsers.CountAsync());
+            Assert.Equal(3, await db.Sessions.CountAsync());
+        });
+
+    [PostgreSqlFact]
+    public Task ConnectedApprovalFailureRollsBackReviewMembershipAuditAndOutbox() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var pair = await fixture.SubmitPairAsync();
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(fixture.ConnectionString, """
+                ALTER TABLE audit_logs ADD CONSTRAINT ck_admission_integrated_audit_failure CHECK (false) NOT VALID
+                """);
+
+            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, true, pair));
+            var provider = Assert.IsType<PostgresException>(failure.InnerException);
+            Assert.Equal(PostgresErrorCodes.CheckViolation, provider.SqlState);
+            Assert.Equal("ck_admission_integrated_audit_failure", provider.ConstraintName);
+            await AssertNoEffectsAsync(fixture.ConnectionString, fixture.Graph);
+            await using (var db = fixture.Factory.CreateDbContext())
+            {
+                var requests = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync();
+                Assert.Equal(2, requests.Count);
+                Assert.All(requests, request =>
+                {
+                    Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, request.Status);
+                    Assert.Equal(1L, request.VersionNo);
+                    Assert.Null(request.ReviewedByUserId);
+                    Assert.Null(request.ReviewedAtUtc);
+                });
+            }
+
+            await PostgreSqlMigrationTestDatabase.ExecuteAsync(fixture.ConnectionString,
+                "ALTER TABLE audit_logs DROP CONSTRAINT ck_admission_integrated_audit_failure");
+            Assert.True(await fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, true, pair));
+        });
+
+    [PostgreSqlFact]
+    public Task CurrentIdentityRefusalAndRejectionDoNotProvisionMembership() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var pair = await fixture.SubmitPairAsync();
+            fixture.Verified.Remove(fixture.Graph.Intents[1].ApplicantUserId);
+            Assert.False(await fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, true, pair));
+            await AssertNoEffectsAsync(fixture.ConnectionString, fixture.Graph);
+
+            // An ineligible applicant may still receive a negative decision.
+            Assert.True(await fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, false, pair));
+            await using (var db = fixture.Factory.CreateDbContext())
+            {
+                var requests = await db.Set<WorkspaceAdmissionRequest>().AsNoTracking().ToListAsync();
+                Assert.Equal(2, requests.Count);
+                Assert.All(requests, request => Assert.Equal(WorkspaceAdmissionRequestStatus.Rejected, request.Status));
+                Assert.Equal(2, await db.AuditLogs.CountAsync(row =>
+                    row.Action == AppDbContextWorkspaceAdmissionReviewEffects.RequiredReviewAuditAction));
+                Assert.Empty(await db.OutboxEvents.ToListAsync());
+                Assert.Equal(1, await db.WorkspaceMembers.CountAsync());
+                Assert.Empty(await db.ConversationMembers.ToListAsync());
+            }
+
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(fixture.ConnectionString))
+            {
+                var session = await db.Sessions.SingleAsync(row => row.Id == fixture.Graph.SessionId);
+                session.RevokedAt = Now;
+                await db.SaveChangesAsync();
+            }
+            Assert.Null(await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 1, 7));
+        });
+
+    private static Task WithIntegratedAsync(Func<IntegratedFixture, Task> scenario) =>
+        PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
+            PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
+            {
+                var graph = await SeedAsync(connectionString);
+                var applicantActors = new List<FixedActor>();
+                await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(connectionString))
+                {
+                    foreach (var intent in graph.Intents)
+                    {
+                        var user = await db.Users.SingleAsync(row => row.Id == intent.ApplicantUserId);
+                        var session = new Session
+                        {
+                            UserId = user.Id, AccountGeneration = user.SessionGeneration,
+                            SessionKeyHash = new string('B', 64), ExpiresAt = Now.AddDays(1)
+                        };
+                        db.Sessions.Add(session);
+                        applicantActors.Add(new FixedActor(user.Id, session.Id));
+                    }
+                    await db.SaveChangesAsync();
+                }
+
+                // Create only the isolated admission tables, not another copy
+                // of the migrated production model. No production migration is changed.
+                await using (var schema = new AdmissionSchemaContext(
+                    new DbContextOptionsBuilder<AdmissionSchemaContext>().UseNpgsql(connectionString).Options))
+                    await PostgreSqlMigrationTestDatabase.ExecuteAsync(connectionString, schema.Database.GenerateCreateScript());
+
+                var tenant = TenantContext(graph.TenantId);
+                var factory = new IntegratedFactory(connectionString, tenant);
+                await scenario(new IntegratedFixture(connectionString, graph, factory, tenant, applicantActors));
+            });
+
+    // Test-only EF composition. The production AppDbContext and migration
+    // snapshots remain untouched; all writes use one actual AppDbContext.
+    public sealed class AdmissionModelCustomizer(ModelCustomizerDependencies dependencies) : ModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            WorkspaceAdmissionPersistenceModel.Configure(modelBuilder);
+        }
+    }
+
+    private sealed class AdmissionSchemaContext(DbContextOptions<AdmissionSchemaContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            WorkspaceAdmissionPersistenceModel.Configure(modelBuilder);
+    }
+
+    private sealed class IntegratedFactory(string connectionString, ICurrentTenant tenant) : IDbContextFactory<AppDbContext>
+    {
+        public AppDbContext CreateDbContext() => new(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString)
+                .ReplaceService<IModelCustomizer, AdmissionModelCustomizer>().Options, tenant);
+    }
+
+    private sealed class IntegratedFixture(string connectionString, Fixture graph, IntegratedFactory factory,
+        ICurrentTenant tenant, IReadOnlyList<FixedActor> applicantActors)
+    {
+        public string ConnectionString { get; } = connectionString;
+        public Fixture Graph { get; } = graph;
+        public IntegratedFactory Factory { get; } = factory;
+        public VerifiedIdentity Verified { get; } = new(graph.TenantId,
+            graph.Intents.Select(item => item.ApplicantUserId));
+        public WorkspaceAdmissionCommands ManagerCommands =>
+            Commands(new FixedActor(Graph.ManagerId, Graph.SessionId));
+
+        private WorkspaceAdmissionCommands Commands(FixedActor actor)
+        {
+            var clock = new FixedClock(Now);
+            return new WorkspaceAdmissionCommands(actor, tenant,
+                new WorkspaceAdmissionCredentials(new Sha256TokenHasher()),
+                new PostgreSqlWorkspaceAdmissionCommands<AppDbContext>(Factory, clock,
+                    new AppDbContextWorkspaceAdmissionAuthority(clock, Verified),
+                    new AppDbContextWorkspaceAdmissionReviewEffects(actor, tenant, clock)));
+        }
+
+        public async Task<WorkspaceAdmissionReviewItem[]> SubmitPairAsync()
+        {
+            var issued = await ManagerCommands.IssueAsync(Graph.WorkspaceId, 2, 7);
+            Assert.NotNull(issued);
+            var first = await Commands(applicantActors[0]).SubmitAsync(issued.Token);
+            var second = await Commands(applicantActors[1]).SubmitAsync(issued.Token);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            return
+            [
+                new WorkspaceAdmissionReviewItem(issued.LinkId, first.RequestId, 1, 3),
+                new WorkspaceAdmissionReviewItem(issued.LinkId, second.RequestId, 1, 3)
+            ];
+        }
+    }
+
+    // Only verified-identity evidence is synthetic in these combined tests;
+    // all account, session, membership, lock and side-effect reads/writes use PostgreSQL.
+    private sealed class VerifiedIdentity(Guid tenantId, IEnumerable<Guid> userIds) : IWorkspaceAdmissionVerifiedIdentitySource
+    {
+        private readonly HashSet<Guid> _verified = new(userIds);
+
+        public void Remove(Guid userId) => _verified.Remove(userId);
+
+        public Task<bool> IsVerifiedLockedAsync(AppDbContext db, Guid requestedTenantId, Guid userId,
+            CancellationToken cancellationToken)
+        {
+            Assert.NotNull(db.Database.CurrentTransaction);
+            return Task.FromResult(tenantId == requestedTenantId && _verified.Contains(userId));
+        }
+    }
 
     private static async Task<Fixture> SeedAsync(string connectionString)
     {

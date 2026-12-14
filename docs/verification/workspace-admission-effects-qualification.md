@@ -23,11 +23,21 @@ production migrations nor the production AppDbContext model are changed.
 This proves transaction composition with actual membership entities
 without proposing an unreviewed production migration.
 
-Current-facts/verified identity adapters in the earlier tests remain
-synthetic. The production command still requires a real authority adapter
-and evidence source, complete lock-order qualification, production FK/RLS
-and migration/snapshot coverage, credential transport, endpoints and
-runtime acceptance. Do not register either provider or effects adapter.
+The connected AppDbContext authority adapter locks current account,
+session, Tenant, TenantUser, Workspace and WorkspaceMember rows and
+checks actual account generation, session validity and scoped memberships.
+The required verified-identity source remains a separate interface; the
+combined tests use synthetic verification evidence, not synthetic current
+account or membership facts. There is no approved production verified
+identity source. Complete lock-order qualification against other writers,
+production FK/RLS and migration/snapshot coverage, credential transport,
+endpoints and runtime acceptance remain required. Do not register either provider or effects adapter.
 The old isolated provider tests supply an explicit synthetic effects
 adapter only for testing decisions. Do not land this combined candidate
 and its predecessor changes independently.
+
+Three new combined PostgreSQL scenarios exercise issued-token submission
+and two-member approval, rollback of the request decisions and all
+membership effects on a required audit save failure, and current identity
+denial followed by rejection and session revocation. No tests have yet
+executed on this candidate.

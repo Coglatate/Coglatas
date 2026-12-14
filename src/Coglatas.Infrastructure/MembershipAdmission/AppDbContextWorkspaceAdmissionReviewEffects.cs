@@ -25,6 +25,7 @@ public sealed class AppDbContextWorkspaceAdmissionReviewEffects(ICurrentUser cur
             !ContextMatches(actor) || reviewedRequests.Count is < 1 or > WorkspaceAdmissionReviewBatch.MaximumItems)
             return false;
 
+        db.ChangeTracker.DetectChanges();
         var status = approve ? WorkspaceAdmissionRequestStatus.Approved : WorkspaceAdmissionRequestStatus.Rejected;
         foreach (var request in reviewedRequests)
         {
