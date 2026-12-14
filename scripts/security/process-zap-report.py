@@ -81,14 +81,19 @@ def safe_location(raw: Any, target_origin: str) -> dict[str, Any] | None:
 
 
 def normalize_risk(alert: dict[str, Any]) -> str | None:
+    """Reject conflicting native risk fields rather than laundering High to Low."""
     riskdesc = safe_text(alert.get("riskdesc"), 64)
+    described = None
     if riskdesc:
         head = riskdesc.split(" ", 1)[0].strip().lower()
         if head == "informational":
-            return "Informational"
-        if head in {"high", "medium", "low"}:
-            return head.title()
-    return RISK_FROM_CODE.get(str(alert.get("riskcode", "")))
+            described = "Informational"
+        elif head in {"high", "medium", "low"}:
+            described = head.title()
+    coded = RISK_FROM_CODE.get(str(alert.get("riskcode", "")))
+    if described is not None and coded is not None and described != coded:
+        fail("ZAP risk description and numeric risk code disagree")
+    return described or coded
 
 
 def load_forbidden_values() -> tuple[list[str], bool]:
@@ -484,6 +489,10 @@ def write_evidence(
     risk_counts: Counter[str],
     forbidden_values: list[str],
 ) -> None:
+    if ".." in str(args.output):
+        fail("Invalid file path")
+    if ".." in str(args.metadata):
+        fail("Invalid file path")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.metadata.parent.mkdir(parents=True, exist_ok=True)
     rendered = json.dumps(evidence, indent=2, sort_keys=True) + "\n"
@@ -507,8 +516,6 @@ def write_evidence(
         "lowAlerts": risk_counts.get("Low", 0),
         "informationalAlerts": risk_counts.get("Informational", 0),
     }
-    if ".." in str(args.metadata):
-        fail("Invalid file path")
     args.metadata.write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
