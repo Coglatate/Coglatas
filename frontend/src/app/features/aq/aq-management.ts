@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideGripVertical } from '@lucide/angular';
 import { catchError, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, Observable, of, switchMap } from 'rxjs';
+import { AqEventLifecycleControls } from './aq-event-lifecycle';
 import { AqEventOverview } from './aq-event-overview';
 import { AqEventDetailsEditor } from './aq-event-details-editor';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi, AqEventScope, Page, SurveyField, SurveyLabelTranslations, aqSegment, surveyFormCreateBody } from './aq-api';
@@ -387,7 +388,7 @@ class ManagementList<T> {
 }
 
 @Component({
-  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventOverview, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
+  imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventLifecycleControls, AqEventOverview, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
   styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css'],
   templateUrl: './aq-management.html',
 })
@@ -533,6 +534,7 @@ export class AqManagement {
   protected readonly presentationConflict = signal(false);
   protected readonly projectId = signal('');
   protected readonly eventScope = signal<AqEventScope | null>(null);
+  protected readonly archivedLifecycle = signal(false);
   protected readonly reviewingEventPublication = signal(false);
   protected readonly eventPublicationUncertain = signal(false);
   protected readonly eventPublicationCopy = computed(() => EVENT_PUBLICATION_COPY[this.i18n.locale()]);

@@ -198,8 +198,10 @@ export class AqApi {
     );
   }
 
-  events(page: number): Observable<EventListPage> {
-    return this.http.get<EventListPage>('/api/events', { params: { page, pageSize: 25 } });
+  events(page: number, archived = false): Observable<EventListPage> {
+    return this.http.get<EventListPage>('/api/events', {
+      params: { page, pageSize: 25, ...(archived ? { status: 'Archived' } : {}) },
+    });
   }
 
   eventScope(id: string): Observable<AqEventScope> {

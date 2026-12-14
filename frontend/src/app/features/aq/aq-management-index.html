@@ -16,6 +16,8 @@
       </div>
       <section aria-labelledby="aq-event-directory-title" [attr.aria-busy]="pending()">
         <h2 id="aq-event-directory-title">{{ labels().events }}</h2>
+        <button type="button" [attr.aria-pressed]="!archived()" (click)="archived.set(false)">{{ labels().active }}</button>
+        <button type="button" [attr.aria-pressed]="archived()" (click)="archived.set(true)">{{ labels().archived }}</button>
         @if (pending()) {
           <p role="status">{{ labels().loading }}</p>
         }

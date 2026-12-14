@@ -67,6 +67,64 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task AqEventRestorationPreservesResponsesAndKeepsOldPublicLinksClosed() =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            var survey = await SeedAsync(database, host, project, activity);
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            var route = $"/api/v1/core/events/{activity.Id:D}/lifecycle";
+            var programRoute = $"/api/v1/public/events/{survey.ProgramCode}/presentations";
+            var formRoute = SurveyRoute + survey.TargetCode;
+            using (var denied = await guest.GetAsync(route))
+                Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (var accepted = await SubmitAsync(guest, survey.TargetCode, "aq-archive-intent", Payload(survey)))
+                await ReadMinimalReceiptAsync(accepted);
+            var before = await CaptureReplayStateAsync(database, 1, survey.TargetId);
+
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+            using var original = await GetDataAsync(host.Client, route);
+            var revision = original.RootElement.GetProperty("data").GetProperty("revision").GetString();
+            using (var archived = await PatchAsync(host.Client, route, new { state = "archived", expectedRevision = revision }))
+                Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+            using (var closed = await guest.GetAsync(formRoute))
+                await AssertErrorAsync(closed, HttpStatusCode.NotFound, "NotFound");
+            using (var stale = await PatchAsync(host.Client, route, new { state = "draft", expectedRevision = revision }))
+                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+            using (var catalogue = await host.Client.GetAsync("/api/events?status=Archived"))
+            {
+                Assert.Equal(HttpStatusCode.OK, catalogue.StatusCode);
+                using var page = JsonDocument.Parse(await catalogue.Content.ReadAsStringAsync());
+                Assert.Contains(page.RootElement.GetProperty("items").EnumerateArray(),
+                    item => item.GetProperty("id").GetGuid() == activity.Id);
+            }
+            using (var health = await GetDataAsync(host.Client, $"/api/v1/core/events/{activity.Id:D}/survey-capacity-health"))
+                Assert.True(health.RootElement.GetProperty("data").GetProperty("archived").GetBoolean());
+            using var archivedState = await GetDataAsync(host.Client, route);
+            var data = archivedState.RootElement.GetProperty("data");
+            Assert.Equal("archived", data.GetProperty("state").GetString());
+            using (var restored = await PatchAsync(host.Client, route,
+                new { state = "draft", expectedRevision = data.GetProperty("revision").GetString() }))
+                Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+
+            using (var closed = await guest.GetAsync(formRoute))
+                await AssertErrorAsync(closed, HttpStatusCode.NotFound, "NotFound");
+            using (var unpublished = await guest.GetAsync(programRoute))
+                await AssertErrorAsync(unpublished, HttpStatusCode.NotFound, "NotFound");
+            Assert.Equal(before, await CaptureReplayStateAsync(database, 1, survey.TargetId));
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var restoredEvent = await db.ActivityEvents.SingleAsync(row => row.Id == activity.Id);
+            Assert.Equal(EventStatus.Draft, restoredEvent.Status);
+            Assert.Null(restoredEvent.DeletedAt);
+            var settings = await db.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == survey.SettingsId);
+            Assert.True(settings.ReceptionStopped);
+            Assert.False(settings.IsProgramPublished);
+            Assert.Equal(2, await db.AuditLogs.CountAsync(row => row.TenantId == host.Tenant.Id &&
+                row.EntityId == activity.Id && (row.Action == "aq.event.archive" || row.Action == "aq.event.restore")));
+        });
+
+    [PostgreSqlFact]
     public Task ArchivedEventQrHistoryRequiresCurrentManagementAuthority() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

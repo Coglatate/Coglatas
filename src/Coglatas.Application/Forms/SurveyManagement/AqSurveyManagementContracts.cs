@@ -56,6 +56,7 @@ public interface IAqSurveyManagementStore
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);
+    Task RevokeEventPublicCodesAsync(Guid eventId, DateTimeOffset revokedAt, CancellationToken cancellationToken);
     Task<Result<T>> WriteAsync<T>(Func<CancellationToken, Task<Result<T>>> command, CancellationToken cancellationToken);
 }
 

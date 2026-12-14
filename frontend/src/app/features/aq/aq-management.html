@@ -41,7 +41,12 @@
     }
   }
   @if (busy()) { <p role="status">{{ controls.busy }}</p> }
-  @if (failed() && (!data() || !presentationError())) { <p role="alert">{{ controls.failed }}</p> }
+  @if (workspace === 'overview' && id) {
+    <app-aq-event-lifecycle [eventId]="id" (archived)="archivedLifecycle.set($event)" (changed)="load()" />
+  }
+  @if (failed() && (!data() || !presentationError()) && (workspace !== 'overview' || !archivedLifecycle())) {
+    <p role="alert">{{ controls.failed }}</p>
+  }
   @if (outcome(); as message) {
     @if (typeof message === 'string') { <p role="status">{{ message }}</p> }
     @else { <p role="status" [attr.lang]="i18n.localeTag()">{{ qrExportCopy()[message.qrExport] }}</p> }
