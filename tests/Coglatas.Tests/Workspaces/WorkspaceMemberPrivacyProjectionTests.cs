@@ -34,6 +34,7 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
         var member = Assert.Single(result.Value!);
         Assert.Equal(active.UserId, member.UserId);
         Assert.Equal(active.User!.DisplayName, member.DisplayName);
+        Assert.Equal(active.Role, member.Role);
         Assert.Equal(MembershipStatus.Active, member.Status);
         Assert.DoesNotContain(
             typeof(WorkspaceMemberResponse).GetProperties(),
@@ -114,7 +115,11 @@ public sealed class WorkspaceMemberPrivacyProjectionTests
 
         Assert.True(result.IsSuccess);
         var member = Assert.Single(result.Value!);
-        Assert.Equal(active.User!.Email, member.Email);
+        Assert.Equal(active.UserId, member.UserId);
+        Assert.Equal(active.User!.DisplayName, member.DisplayName);
+        Assert.Equal(active.User.Email, member.Email);
+        Assert.Equal(active.Role, member.Role);
+        Assert.Equal(active.JoinedAt, member.JoinedAt);
         Assert.Equal(active.User.Status, member.AccountStatus);
         Assert.Equal(active.Status, member.Status);
     }
