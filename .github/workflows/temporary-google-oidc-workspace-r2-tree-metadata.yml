@@ -170,7 +170,9 @@ jobs:
               git('switch','--detach',latest_commit)
           assert ref('rev-parse','HEAD^{tree}')==latest_tree
           changed=paths(upstream,latest_tree)
-          assert len(changed)==70
+          assert changed==paths(prior,prior_tree),sorted(changed^paths(prior,prior_tree))
+          assert latest_tree=='c343676400534eba85e7f7f95132bd8968062b9c',latest_tree
+          assert changed and changed<=paths('a84edc9174300b1880b90af8765a36bac9dd89fb',product),sorted(changed)
           assert not any(p.startswith('.github/workflows/') for p in changed)
           entries=[]
           novel={}
