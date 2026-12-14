@@ -372,7 +372,8 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
             {
                 var entries = history.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
                     .Where(item => item.GetProperty("kind").GetString()!.StartsWith("feedback-", StringComparison.Ordinal)).ToArray();
-                Assert.Equal(new[] { "feedback-report-disposed", "feedback-report-opened", "feedback-submission-voided", "feedback-visibility-changed" },
+                string[] expectedModerationHistoryKinds = ["feedback-report-disposed", "feedback-report-opened", "feedback-submission-voided", "feedback-visibility-changed"];
+                Assert.Equal(expectedModerationHistoryKinds,
                     entries.Select(item => item.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
                 Assert.All(entries, item =>
                 {
