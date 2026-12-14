@@ -1,39 +1,41 @@
 <main [attr.lang]="i18n.localeTag()" class="aq-page aq-audience" [aqSurveyTheme]="survey()?.theme ?? null">
-  <header class="aq-header">
+  <div class="aq-display-controls">
+    <app-aq-public-language />
+    <app-coglatas-theme-toggle [inline]="true" />
+  </div>
+  <header class="aq-header aq-survey-intro">
     <h1 id="aq-survey-title">{{ survey()?.title ?? copy.survey }}</h1>
-    <div class="aq-display-controls">
-      <app-aq-public-language />
-      <app-coglatas-theme-toggle [inline]="true" />
-    </div>
     @if (survey(); as form) {
       <p class="aq-meta">{{ form.nameMode === 'anonymous' ? copy.anonymousMode :
         form.nameMode === 'optionalName' ? copy.optionalNameMode : copy.requiredNameMode }}</p>
-    }
-  </header>
-  @if (loading()) { <p role="status">{{ copy.loading }}</p> }
-  @if (loadFailed()) {
-    <p role="alert">{{ copy.surveyError }}</p>
-    <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
-  }
-  @if (survey(); as form) {
-    @if (form.headerImage; as image) {
-      @if (headerImageUrl(); as source) {
-        @if (unavailableHeader() !== source) {
-          <img class="aq-respondent-header-image" [attr.data-placement]="image.placement"
-            [src]="source" [alt]="image.isDecorative ? '' : (image.alternativeText ?? '')"
-            (error)="unavailableHeader.set(source)" />
-        } @else if (!image.isDecorative) {
-          <p role="status">{{ image.alternativeText || headerUnavailableCopy() }}</p>
+      @if (form.headerImage; as image) {
+        @if (headerImageUrl(); as source) {
+          @if (unavailableHeader() !== source) {
+            <img class="aq-respondent-header-image" [attr.data-placement]="image.placement"
+              [src]="source" [alt]="image.isDecorative ? '' : (image.alternativeText ?? '')"
+              (error)="unavailableHeader.set(source)" />
+          } @else if (!image.isDecorative) {
+            <p role="status">{{ image.alternativeText || headerUnavailableCopy() }}</p>
+          }
         }
       }
+      @if (surveyInstructions(); as description) {
+        <app-aq-description [source]="description.text" [attr.lang]="description.language" />
+      }
+      <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
     }
-    @if (surveyInstructions(); as description) {
-      <app-aq-description [source]="description.text" [attr.lang]="description.language" />
-    }
-    <p class="aq-notice">{{ displayNotice(form.notice) }}</p>
+  </header>
+  @if (loading()) { <p class="aq-panel aq-survey-state" role="status">{{ copy.loading }}</p> }
+  @if (loadFailed()) {
+    <div class="aq-panel aq-survey-state aq-grid">
+      <p role="alert">{{ copy.surveyError }}</p>
+      <button type="button" (click)="load()">{{ copy.retryLoad }}</button>
+    </div>
+  }
+  @if (survey(); as form) {
     @switch (state()) {
       @case ('accepted') {
-        <div #outcome tabindex="-1" role="status">
+        <div #outcome tabindex="-1" class="aq-panel aq-survey-state" role="status">
           <p>{{ copy.accepted }}</p>
           @if (confirmationMessage(); as message) {
             <p class="aq-confirmation-message">{{ message }}</p>
@@ -60,7 +62,7 @@
       @case ('closed') { <p #outcome tabindex="-1" role="alert">{{ receptionMessage(submissionClosedReason()) }}</p> }
     }
     @if (state() === 'review' || state() === 'checking') {
-      <section class="aq-panel aq-grid" aria-labelledby="aq-review-title">
+      <section class="aq-panel aq-grid aq-survey-review" aria-labelledby="aq-review-title">
         <h2 id="aq-review-title" #outcome tabindex="-1">{{ copy.review }}</h2>
         <dl class="aq-review-answers">
           @if (reviewBody()?.name; as name) {
@@ -86,7 +88,7 @@
       @if (state() === 'rejected') { <p #outcome tabindex="-1" role="alert">{{ copy.rejected }}</p> }
       @if (formChanged()) { <p #outcome tabindex="-1" role="alert">{{ copy.formChanged }}</p> }
       @if (form.receptionState === 'closed') {
-        <p role="status">{{ receptionMessage(form.receptionReason) }}</p>
+        <p class="aq-panel aq-survey-state" role="status">{{ receptionMessage(form.receptionReason) }}</p>
       } @else if (branching() && !branchPath()) {
         <p role="alert">{{ copy.surveyError }}</p>
         <button type="button" (click)="load()">{{ copy.retryLoad }}</button>

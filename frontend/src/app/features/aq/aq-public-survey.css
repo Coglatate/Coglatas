@@ -85,3 +85,80 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.aq-display-controls {
+  justify-content: flex-end;
+  margin-block-end: 1rem;
+}
+
+.aq-page .aq-survey-intro {
+  display: grid;
+  gap: .75rem;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid var(--coglatas-color-border-default);
+  border-block-start: .25rem solid var(--coglatas-color-action-primary);
+  border-radius: var(--aq-theme-radius, .75rem);
+  background: var(--coglatas-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.aq-survey-intro > :is(h1, p) {
+  margin: 0;
+}
+
+.aq-survey-intro .aq-notice {
+  font-size: .9375rem;
+}
+
+.aq-page .aq-survey-state,
+.aq-page .aq-survey-review {
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.aq-survey-review > h2,
+.aq-survey-state > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aq-survey-review .aq-review-answers {
+  gap: .4rem;
+}
+
+.aq-survey-review .aq-review-answers dd {
+  margin: 0 0 .5rem;
+  padding-block-end: .75rem;
+  border-block-end: 1px solid var(--coglatas-color-border-default);
+}
+
+.aq-survey-state button {
+  justify-self: start;
+  color: var(--coglatas-color-text-primary);
+  background: var(--coglatas-color-bg-control);
+  border: 1px solid var(--coglatas-color-border-strong);
+}
+
+.aq-page .aq-response-section {
+  font-size: clamp(1.125rem, 3vw, 1.4rem);
+}
+
+.aq-page .aq-progress {
+  font-size: .9375rem;
+  color: var(--coglatas-color-text-secondary);
+}
+
+.aq-respondent-header-image {
+  border-radius: var(--aq-theme-radius, .5rem);
+}
+
+@media (min-width: 36rem) {
+  .aq-response-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .aq-response-actions button {
+    max-inline-size: 100%;
+  }
+}
