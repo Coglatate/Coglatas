@@ -264,7 +264,7 @@ public sealed partial class AqPublicSurveyService(IAqPublicSurveyStore store, IC
         survey.Settings.AccountBinding == SurveyAccountBinding.ExplicitOptIn;
 
     private static string? ClosedReason(AqPublicSurveyTarget survey, DateTimeOffset now) =>
-        ReceptionClosedReason(survey.Settings, survey.ParentCanReceive && survey.Campaign.IsEnabled, now, survey.Target);
+        ReceptionClosedReason(survey.Settings, survey is { ParentCanReceive: true, Campaign: { IsEnabled: true } }, now, survey.Target);
 
     internal static string? ReceptionClosedReason(EventFeedbackSettings settings, bool enabled, DateTimeOffset now,
         SurveyTarget? target = null)
