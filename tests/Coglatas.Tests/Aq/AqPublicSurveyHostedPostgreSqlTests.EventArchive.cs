@@ -217,6 +217,96 @@ public sealed partial class AqPublicSurveyHostedPostgreSqlTests
         });
 
     [PostgreSqlFact]
+    public Task WorkspaceSurveyLifecycleClosesSharedEventCampaigns() =>
+        VerifySharedSurveyLifecycleAsync(groupOwned: false);
+
+    [PostgreSqlFact]
+    public Task GroupSurveyLifecycleClosesSharedEventCampaigns() =>
+        VerifySharedSurveyLifecycleAsync(groupOwned: true);
+
+    private static Task VerifySharedSurveyLifecycleAsync(bool groupOwned) =>
+        AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
+        {
+            await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
+            var membership = await db.WorkspaceMembers.SingleAsync(row =>
+                row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
+            membership.Role = WorkspaceRole.Admin;
+            Guid? groupId = null;
+            if (groupOwned)
+            {
+                var group = new Group { WorkspaceId = host.Workspace.Id, TenantId = project.TenantId,
+                    CreatedByUserId = host.Actor.Id, Name = "Synthetic Survey Group", Slug = "synthetic-survey-group" };
+                db.Add(group);
+                db.Add(new GroupMember { GroupId = group.Id, TenantId = project.TenantId, UserId = host.Actor.Id,
+                    Role = GroupRole.Owner, JoinedAt = DateTimeOffset.UtcNow });
+                groupId = group.Id;
+                var savedProject = await db.Projects.SingleAsync(row => row.Id == project.Id);
+                savedProject.GroupId = groupId;
+                project.GroupId = groupId;
+            }
+            var secondProject = new Project { TenantId = project.TenantId, WorkspaceId = project.WorkspaceId, GroupId = groupId,
+                OwnerUserId = host.Actor.Id, CreatedByUserId = host.Actor.Id, Name = "Second survey project",
+                Slug = "second-survey-project", Status = ProjectStatus.Active };
+            var secondEvent = new ActivityEvent { TenantId = activity.TenantId, ProjectId = secondProject.Id,
+                CreatedByUserId = host.Actor.Id, Title = "Second survey Event", StartsAt = activity.StartsAt,
+                EndsAt = activity.EndsAt, Status = EventStatus.Published };
+            db.AddRange(secondProject, secondEvent);
+            var form = FormDefinition.Create(project.TenantId, host.Actor.Id, groupOwned ? null : host.Workspace.Id,
+                groupId, null, FormPurpose.Survey, "Cross-project questionnaire");
+            var version = FormVersion.Publish(form, 1, [new(FieldKey, "Comment", SurveyFieldType.Text, true, [])],
+                DateTimeOffset.UtcNow.AddMinutes(-10));
+            db.AddRange(form, version);
+            await db.SaveChangesAsync();
+            var first = await SeedAsync(database, host, project, activity, sharedFormId: form.Id);
+            var second = await SeedAsync(database, host, secondProject, secondEvent, sharedFormId: form.Id);
+            await AqOperatorHostedPostgreSqlTests.GrantOperatorAsync(database, host, project);
+            await host.LoginAsync();
+
+            var list = groupOwned ? $"/api/v1/core/forms?eventId={activity.Id:D}" :
+                $"/api/v1/core/workspaces/{host.Workspace.Id:D}/survey-forms";
+            var lifecycle = groupOwned ? $"/api/v1/core/events/{activity.Id:D}/forms/{form.Id:D}/lifecycle" :
+                $"{list}/{form.Id:D}/lifecycle";
+            using var guest = AqPostgreSqlScenario.CreateGuestClient(host);
+            foreach (var survey in new[] { first, second })
+            {
+                using var open = await guest.GetAsync(SurveyRoute + survey.TargetCode);
+                Assert.Equal(HttpStatusCode.OK, open.StatusCode);
+            }
+
+            using var active = await GetDataAsync(host.Client, list);
+            var review = Assert.Single(active.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            using (var archive = await PatchAsync(host.Client, lifecycle,
+                new { state = "archived", expectedRevision = review.GetProperty("lifecycleRevision").GetString() }))
+                Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+
+            foreach (var survey in new[] { first, second })
+            {
+                using var denied = await guest.GetAsync(SurveyRoute + survey.TargetCode);
+                await AssertErrorAsync(denied, HttpStatusCode.NotFound, "NotFound");
+            }
+
+            using var archives = await GetDataAsync(host.Client, list + (groupOwned ? "&" : "?") + "state=archived");
+            var archived = Assert.Single(archives.RootElement.GetProperty("data").GetProperty("items").EnumerateArray());
+            Assert.Equal(form.Id, archived.GetProperty("id").GetGuid());
+            using (var restore = await PatchAsync(host.Client, lifecycle,
+                new { state = "active", expectedRevision = archived.GetProperty("lifecycleRevision").GetString() }))
+                Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+
+            var campaigns = await db.Set<SurveyCampaign>().Where(row => row.FormDefinitionId == form.Id).ToListAsync();
+            Assert.Equal(2, campaigns.Count);
+            Assert.All(campaigns, campaign => Assert.False(campaign.IsPublished || campaign.IsEnabled));
+            var targetIds = new[] { first.TargetId, second.TargetId };
+            var codes = await db.Set<SurveyPublicCode>().Where(row => row.SurveyTargetId.HasValue &&
+                targetIds.Contains(row.SurveyTargetId.Value)).ToListAsync();
+            Assert.Equal(2, codes.Count);
+            Assert.All(codes, code =>
+            {
+                Assert.NotNull(code.RevokedAtUtc);
+                Assert.Null(code.ProtectedReprintValue);
+            });
+        });
+
+    [PostgreSqlFact]
     public Task ArchivedFormBlocksExistingEventDistributionWhilePreservingResponses() =>
         AqPostgreSqlScenario.WithHostedEventAsync(async (database, host, project, activity) =>
         {

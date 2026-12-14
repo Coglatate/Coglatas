@@ -1,4 +1,5 @@
 using Coglatas.Application.Common;
+using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
@@ -22,7 +23,7 @@ public sealed partial class AqSurveyManagementService
             if (!authority.IsSuccess)
                 return Failure<bool>(authority.ErrorDetail!);
             var form = authority.Value!;
-            if (form.ProjectId != scope.Project.Id)
+            if (form.ProjectId != scope.Project.Id && (form.GroupId is null || form.GroupId != scope.Project.GroupId))
                 return NotFound<bool>();
             if (request.State is not ("archived" or "active") || request.ExpectedRevision is not { Length: > 0 and <= 80 })
                 return Invalid<bool>("Select a form lifecycle action and supply the reviewed revision.");
@@ -35,8 +36,12 @@ public sealed partial class AqSurveyManagementService
                 or ProjectStatus.Archived or ProjectStatus.Deleted)
                 return Conflict<bool>("The Project is unavailable for Survey restoration.");
 
-            await store.CloseProjectFormDistributionAsync(formId, clock.UtcNow, token);
-            form.SetProjectSurveyArchived(archive);
+            if (!archive && form.GroupId is { } groupId && !await store.AnyAsync<Group>(
+                    group => group.Id == groupId && group.DeletedAt == null && group.Status == GroupStatus.Active, token))
+                return Conflict<bool>("The Group is unavailable for Survey restoration.");
+
+            await store.CloseFormCampaignDistributionAsync(formId, clock.UtcNow, token);
+            form.SetEventSurveyArchived(archive);
             await AuditAsync(scope.Actor, archive ? "aq.form.archive" : "aq.form.restore", formId, token);
             return Success(true);
         }, cancellationToken);

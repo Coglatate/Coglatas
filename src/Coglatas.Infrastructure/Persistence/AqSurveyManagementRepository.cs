@@ -433,7 +433,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                 .SetProperty(code => code.ProtectedReprintValue, (string?)null), cancellationToken);
     }
 
-    public async Task CloseProjectFormDistributionAsync(Guid formId, DateTimeOffset closedAt, CancellationToken cancellationToken)
+    public async Task CloseFormCampaignDistributionAsync(Guid formId, DateTimeOffset closedAt, CancellationToken cancellationToken)
     {
         if (!_writing)
             throw new InvalidOperationException("Form distribution closure requires an owned management transaction.");
