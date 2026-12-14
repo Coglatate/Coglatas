@@ -30,9 +30,11 @@ type ReadResult<T> = { key: string; state: 'loading' | 'error' | 'unavailable' }
   | { key: string; state: 'ready'; data: T };
 
 const pageSize = 25;
+const scopeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const copy = {
   en: {
     home: 'Forms Home', heading: 'Project and Group surveys', project: 'Project', group: 'Group',
+    projectHeading: 'Project surveys', groupHeading: 'Group surveys',
     ownerType: 'Survey owner type', owner: 'Survey owner', choose: 'Select an owner',
     noOwners: 'No owners are available on this page.', loading: 'Loading…', error: 'Could not load surveys.',
     ownersError: 'Could not load survey owners.', unavailable: 'Survey management is unavailable for this owner.',
@@ -48,6 +50,7 @@ const copy = {
   },
   ja: {
     home: 'フォームホーム', heading: 'プロジェクト・グループのアンケート', project: 'プロジェクト', group: 'グループ',
+    projectHeading: 'プロジェクトのアンケート', groupHeading: 'グループのアンケート',
     ownerType: 'アンケートの所有範囲', owner: 'アンケートの所有者', choose: '所有者を選択',
     noOwners: 'このページに利用できる所有者がありません。', loading: '読み込み中…', error: 'アンケートを読み込めませんでした。',
     ownersError: 'アンケートの所有者を読み込めませんでした。', unavailable: 'この所有者のアンケートを管理できません。',
@@ -73,7 +76,9 @@ const copy = {
     <main class="aq-page" [attr.lang]="i18n.localeTag()">
       @let text = labels();
       <a routerLink="/aq/forms">{{ text.home }}</a>
-      <h1 #heading tabindex="-1">{{ text.heading }}</h1>
+      <h1 #heading tabindex="-1">
+        {{ contextOwner()?.type === 'project' ? text.projectHeading : contextOwner()?.type === 'group' ? text.groupHeading : text.heading }}
+      </h1>
       <dialog #lifecycleDialog class="aq-panel" aria-labelledby="aq-scoped-lifecycle-title" aria-describedby="aq-scoped-lifecycle-prompt"
         (cancel)="pending() && $event.preventDefault()">
         @if (reviewedForm(); as selected) {
@@ -92,40 +97,44 @@ const copy = {
           [presenceWorkspaceId]="scope()?.workspaceId" [formVersionNo]="form.versionNo"
           [description]="form.description ?? null" (closed)="closeEditor()" />
       } @else {
-        <label>{{ text.ownerType }}
-          <select [value]="ownerType()" [disabled]="pending()" (change)="changeOwnerType($event)">
-            <option value="project">{{ text.project }}</option>
-            <option value="group">{{ text.group }}</option>
-          </select>
-        </label>
-        @let owners = ownerList();
-        @if (owners?.state === 'ready') {
-          @if (owners.data.items.length) {
-            <label>{{ text.owner }}
-              <select [value]="ownerId()" [disabled]="pending()" (change)="changeOwner($event)" data-testid="aq-scoped-survey-owner">
-                <option value="">{{ text.choose }}</option>
-                @for (owner of owners.data.items; track owner.id) {
-                  <option [value]="owner.id">{{ owner.name }}</option>
-                }
-              </select>
-            </label>
-          } @else {
-            <p>{{ text.noOwners }}</p>
+        @if (!hasContext()) {
+          <label>{{ text.ownerType }}
+            <select [value]="ownerType()" [disabled]="pending()" (change)="changeOwnerType($event)">
+              <option value="project">{{ text.project }}</option>
+              <option value="group">{{ text.group }}</option>
+            </select>
+          </label>
+          @let owners = ownerList();
+          @if (owners?.state === 'ready') {
+            @if (owners.data.items.length) {
+              <label>{{ text.owner }}
+                <select [value]="ownerId()" [disabled]="pending()" (change)="changeOwner($event)" data-testid="aq-scoped-survey-owner">
+                  <option value="">{{ text.choose }}</option>
+                  @for (owner of owners.data.items; track owner.id) {
+                    <option [value]="owner.id">{{ owner.name }}</option>
+                  }
+                </select>
+              </label>
+            } @else {
+              <p>{{ text.noOwners }}</p>
+            }
+            @if (ownerType() === 'project') {
+              <div class="aq-actions">
+                <button type="button" [disabled]="ownerPage() <= 1 || pending()" (click)="ownerPage.set(ownerPage() - 1)">
+                  {{ text.previous }}
+                </button>
+                <button type="button" [disabled]="ownerPage() * pageSize >= owners.data.totalCount || pending()"
+                  (click)="ownerPage.set(ownerPage() + 1)">{{ text.next }}</button>
+              </div>
+            }
+          } @else if (owners?.state === 'error' || owners?.state === 'unavailable') {
+            <p role="alert">{{ text.ownersError }}</p>
+            <button type="button" (click)="ownersRevision.update(increment)">{{ text.retry }}</button>
+          } @else if (scope()) {
+            <p role="status">{{ text.loading }}</p>
           }
-          @if (ownerType() === 'project') {
-            <div class="aq-actions">
-              <button type="button" [disabled]="ownerPage() <= 1 || pending()" (click)="ownerPage.set(ownerPage() - 1)">
-                {{ text.previous }}
-              </button>
-              <button type="button" [disabled]="ownerPage() * pageSize >= owners.data.totalCount || pending()"
-                (click)="ownerPage.set(ownerPage() + 1)">{{ text.next }}</button>
-            </div>
-          }
-        } @else if (owners?.state === 'error' || owners?.state === 'unavailable') {
-          <p role="alert">{{ text.ownersError }}</p>
-          <button type="button" (click)="ownersRevision.update(increment)">{{ text.retry }}</button>
-        } @else if (scope()) {
-          <p role="status">{{ text.loading }}</p>
+        } @else if (!contextOwner()) {
+          <p role="alert">{{ text.unavailable }}</p>
         }
         @if (ownerId()) {
           @if (lifecycleStatus(); as message) {
@@ -222,18 +231,26 @@ export class AqScopedSurveys {
       key: JSON.stringify([tenant.tenantId, session.currentUser.userId, workspaceId, this.realtime.authorizationRevision()]),
     };
   }, { equal: (previous, next) => previous?.key === next?.key });
-  protected readonly ownerType = linkedSignal<OwnerType>(() => { this.scope(); return 'project'; });
+  protected readonly hasContext = computed(() => this.params()?.has('ownerType') ?? false);
+  protected readonly contextOwner = computed(() => {
+    const type = this.params()?.get('ownerType');
+    const id = this.params()?.get('ownerId');
+    return (type === 'group' || type === 'project') && id && scopeIdPattern.test(id) ? { type, id } : null;
+  });
+  protected readonly ownerType = linkedSignal<OwnerType>(() => { this.scope(); return this.contextOwner()?.type ?? 'project'; });
   protected readonly ownerPage = linkedSignal(() => { this.scope(); this.ownerType(); return 1; });
   private readonly ownersQuery = computed(() => {
     const scope = this.scope();
-    if (!scope) return null;
+    if (!scope || this.hasContext()) return null;
     const type = this.ownerType();
     const page = this.ownerPage();
     return { ...scope, type, page, key: JSON.stringify([scope.key, type, page, this.ownersRevision()]) };
   });
-  protected readonly ownerId = linkedSignal(() => { this.ownersQuery(); return ''; });
+  protected readonly ownerId = linkedSignal(() => { this.ownersQuery(); return this.contextOwner()?.id ?? ''; });
   protected readonly archive = linkedSignal(() => { this.ownerId(); return false; });
-  private readonly ownerKey = computed(() => JSON.stringify([this.ownersQuery()?.key, this.ownerId(), this.archive()]));
+  private readonly ownerKey = computed(() => JSON.stringify([
+    this.scope()?.key, this.ownersQuery()?.key, this.ownerType(), this.ownerId(), this.archive(),
+  ]));
   private readonly visitedCursors = linkedSignal<string[]>(() => { this.ownerKey(); return []; });
   protected readonly cursor = computed(() => this.visitedCursors().at(-1));
   protected readonly title = linkedSignal(() => { this.ownerKey(); return ''; });

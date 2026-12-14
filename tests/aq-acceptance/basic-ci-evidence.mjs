@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobile-viewport']);
 const eventAgendaCase = 'reschedules an Event and reorders its presentation agenda';
 const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
+const scopedSurveyCase = 'authors standalone Project and Group surveys and manages Group history and archives';
 
 export const suites = Object.freeze({
   authoring: Object.freeze([
@@ -13,6 +14,7 @@ export const suites = Object.freeze({
     'authors and publishes all seven Workspace survey question types',
     'selects a published Workspace template and opens an independent draft',
     'creates independent Workspace drafts from the standard template version',
+    scopedSurveyCase,
     eventFirstUseCase,
   ]),
   public: Object.freeze([
@@ -111,7 +113,7 @@ const crossTenantCheckpoints = Object.freeze([
   'authenticate', 'workspace-draft', 'workspace-first-save', 'workspace-second-save', 'workspace-reorder-save',
   'workspace-editor-reset', 'workspace-reopen', 'workspace-sections', 'workspace-publish',
   'event-draft', 'foreign-denials', 'event-publish', 'campaign-target', 'campaign-create-command', 'presentation-draft',
-  'managed-survey-archive', 'managed-survey-restore', 'group-survey-fixture', 'group-survey-archive', 'group-survey-restore',
+  'managed-survey-archive', 'managed-survey-restore', 'group-survey-create-from-event', 'group-survey-archive', 'group-survey-restore',
 ]);
 
 const eventFirstUseCheckpoints = Object.freeze([
@@ -145,6 +147,8 @@ function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite !== 'authoring') return known;
   if (title === workspaceGrantCase) return workspaceGrantCheckpoints.includes(checkpoint);
   if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
+  if (title === scopedSurveyCase)
+    return ['standalone-project-survey-create', 'group-survey-create-from-forms-home', 'standalone-group-survey-lifecycle'].includes(checkpoint);
   return title === eventFirstUseCase && (known || eventFirstUseCheckpoints.includes(checkpoint));
 }
 

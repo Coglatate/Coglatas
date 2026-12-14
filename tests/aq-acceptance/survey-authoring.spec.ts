@@ -448,17 +448,99 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(restoreReview).toBeHidden();
   await expect(catalogueOption).toHaveCount(1);
 
-  checkpoint('group-survey-create-from-forms-home');
   const groupEventId = fixture('GROUP_EVENT_ID');
-  const groupTitle = 'Synthetic Group survey ' + suffix;
   const groupId = fixture('SURVEY_GROUP_ID');
-  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
+  await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  checkpoint('group-survey-create-from-event');
+  await page.getByTestId('aq-form-create-owner').selectOption('group');
+  const groupTitle = 'Synthetic linked Group survey ' + suffix;
+  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(groupTitle);
+  const [eventGroupCreated] = await Promise.all([
+    observe(page, 'POST', formPath),
+    page.getByRole('button', { name: '共通フォームを追加', exact: true }).click(),
+  ]);
+  expect(eventGroupCreated.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'group', scopeId: groupId }, purpose: 'survey', title: groupTitle,
+  });
+  const groupSurvey = await readData<{ id: string }>(eventGroupCreated, 201);
+  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
+  const groupOption = selectedForm.locator(`option[value="${groupSurvey.id}"]`);
+  await expect(groupOption).toHaveCount(1);
+  await selectedForm.selectOption(groupSurvey.id);
+  await expect(selectedForm).toHaveValue(groupSurvey.id);
+
+  checkpoint('group-survey-archive');
+  await expect(archive).toBeEnabled();
+  await archive.focus();
+  await expect(archive).toBeFocused();
+  await page.keyboard.press('Enter');
+  const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
+  await expect(groupArchiveReview).toBeVisible();
+  await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  const [groupArchived] = await Promise.all([
+    observe(page, 'PATCH', groupLifecyclePath),
+    page.keyboard.press('Enter'),
+  ]);
+  expect(await readData<boolean>(groupArchived, 200)).toBe(true);
+  await expect(groupOption).toHaveCount(0);
+
+  checkpoint('group-survey-restore');
+  await summary.press('Enter');
+  const groupRestore = lifecycle.getByRole('listitem').filter({ hasText: groupTitle })
+    .getByRole('button', { name: restoreName, exact: true });
+  await groupRestore.press('Enter');
+  const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
+  await expect(groupRestoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(groupRestoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
+  const [groupRestored] = await Promise.all([
+    observe(page, 'PATCH', groupLifecyclePath),
+    page.keyboard.press('Enter'),
+  ]);
+  expect(await readData<boolean>(groupRestored, 200)).toBe(true);
+  await expect(groupOption).toHaveCount(1);
+});
+
+test('authors standalone Project and Group surveys and manages Group history and archives', async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  const workspaceId = fixture('WORKSPACE_ID');
+  const projectId = fixture('EVENT_PROJECT_ID');
+  const groupId = fixture('SURVEY_GROUP_ID');
+  const suffix = randomUUID();
+  const projectTitle = 'Synthetic standalone Project survey ' + suffix;
+  const groupTitle = 'Synthetic standalone Group survey ' + suffix;
+  await loginViaApi(page.request, credentials('SYNTHETIC'));
+
+  checkpoint('standalone-project-survey-create');
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
+  await page.goto(`/app/projects/${projectId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('project-surveys').click();
+  await expect(page).toHaveURL(new RegExp(`/workspaces/${workspaceId}/scoped-surveys/project/${projectId}$`));
+  const createProjectForm = page.getByTestId('aq-scoped-survey-create');
+  await createProjectForm.getByRole('textbox', { name: 'タイトル' }).fill(projectTitle);
+  const [projectCreated] = await Promise.all([
+    observe(page, 'POST', formPath),
+    createProjectForm.getByRole('button', { name: 'アンケートの下書きを作成' }).click(),
+  ]);
+  expect(projectCreated.request().postDataJSON()).toMatchObject({
+    owner: { scopeType: 'project', scopeId: projectId }, purpose: 'survey', title: projectTitle,
+  });
+  await readData<{ id: string }>(projectCreated, 201);
+  const projectEditor = page.locator('app-aq-workspace-draft-editor');
+  await expect(projectEditor.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
+  await projectEditor.locator('.aq-editor-heading').getByRole('button').click();
+  await expect(page.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
+
+  checkpoint('group-survey-create-from-forms-home');
+  await page.getByRole('link', { name: 'フォームホーム', exact: true }).click();
   await page.getByTestId('aq-scoped-surveys').click();
   const owner = page.getByTestId('aq-scoped-survey-owner');
-  const projectOption = owner.locator(`option[value="${projectId}"]`);
-  await expect(projectOption).toHaveText(/\S+/);
-  await owner.selectOption(projectId);
-  await expect(page.getByRole('heading', { name: eventTitle, exact: true })).toBeVisible();
+  await expect(owner.locator(`option[value="${projectId}"]`)).toHaveText(/\S+/);
   await page.getByRole('combobox', { name: 'アンケートの所有範囲' }).selectOption('group');
   await expect(owner.locator(`option[value="${groupId}"]`)).toHaveCount(1);
   await owner.selectOption(groupId);
@@ -510,58 +592,6 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(restoredStandalone.request().postDataJSON().expectedRevision)
     .not.toBe(archivedStandalone.request().postDataJSON().expectedRevision);
   await expect(groupRow).toHaveCount(0);
-  const groupLifecyclePath = `${core}/events/${groupEventId}/forms/${groupSurvey.id}/lifecycle`;
-  await page.goto(`/app/aq/manage/${groupEventId}/evaluation-forms`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
-  checkpoint('group-survey-create-from-event');
-  await page.getByTestId('aq-form-create-owner').selectOption('group');
-  const eventGroupTitle = 'Synthetic linked Group survey ' + suffix;
-  await page.getByRole('textbox', { name: '新しいフォーム名', exact: true }).fill(eventGroupTitle);
-  const [eventGroupCreated] = await Promise.all([
-    observe(page, 'POST', formPath),
-    page.getByRole('button', { name: '共通フォームを追加', exact: true }).click(),
-  ]);
-  expect(eventGroupCreated.request().postDataJSON()).toMatchObject({
-    owner: { scopeType: 'group', scopeId: groupId }, purpose: 'survey', title: eventGroupTitle,
-  });
-  expect((await readData<{ id: string }>(eventGroupCreated, 201)).id).not.toBe(groupSurvey.id);
-  const groupOption = selectedForm.locator(`option[value="${groupSurvey.id}"]`);
-  await expect(groupOption).toHaveCount(1);
-  await selectedForm.selectOption(groupSurvey.id);
-  await expect(selectedForm).toHaveValue(groupSurvey.id);
-
-  checkpoint('group-survey-archive');
-  await expect(archive).toBeEnabled();
-  await archive.focus();
-  await expect(archive).toBeFocused();
-  await page.keyboard.press('Enter');
-  const groupArchiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + groupTitle, exact: true });
-  await expect(groupArchiveReview).toBeVisible();
-  await expect(groupArchiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(groupArchiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
-  const [groupArchived] = await Promise.all([
-    observe(page, 'PATCH', groupLifecyclePath),
-    page.keyboard.press('Enter'),
-  ]);
-  expect(await readData<boolean>(groupArchived, 200)).toBe(true);
-  await expect(groupOption).toHaveCount(0);
-
-  checkpoint('group-survey-restore');
-  await summary.press('Enter');
-  const groupRestore = lifecycle.getByRole('listitem').filter({ hasText: groupTitle })
-    .getByRole('button', { name: restoreName, exact: true });
-  await groupRestore.press('Enter');
-  const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
-  await expect(groupRestoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(groupRestoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
-  const [groupRestored] = await Promise.all([
-    observe(page, 'PATCH', groupLifecyclePath),
-    page.keyboard.press('Enter'),
-  ]);
-  expect(await readData<boolean>(groupRestored, 200)).toBe(true);
-  await expect(groupOption).toHaveCount(1);
 });
 
 test('reschedules an Event and reorders its presentation agenda', async ({ page }, testInfo) => {
