@@ -60,18 +60,30 @@ async function readSavedWorkspaceDraft(page: Page, formId: string, waitForSaveMe
   return data;
 }
 
-async function editWithKeyboard(row: Locator, label: string, settings = row) {
+async function editWithKeyboard(row: Locator, label: string, openSettings?: () => Promise<Locator>) {
   const input = row.getByRole('textbox', { name: '設問 1', exact: true });
   await input.fill(label.slice(0, -1));
   await input.press('End');
   await input.press(label.at(-1)!);
   await expect(input).toHaveValue(label);
+  const settings = openSettings ? await openSettings() : row;
   const summary = settings.locator('summary');
   await summary.press('Enter');
   await expect(settings.locator('details')).toHaveAttribute('open', '');
   const minimum = settings.locator('[data-setting="minLength"]');
   await minimum.press('3');
   await expect(minimum).toHaveValue('3');
+}
+
+async function openWorkspaceProperties(editor: Locator, position: number): Promise<Locator> {
+  await editor.getByRole('button', { name: '設問のプロパティ ' + position, exact: true }).press('Enter');
+  const properties = editor.locator('app-aq-draft-inspector');
+  await expect(properties).toBeVisible();
+  return properties;
+}
+
+async function returnToWorkspaceCard(properties: Locator) {
+  await properties.getByRole('button', { name: 'カードに戻る', exact: true }).press('Enter');
 }
 
 async function readPublication(page: Page, formId: string, fields: unknown[], draftRevision: number, click: () => Promise<void>) {
@@ -160,7 +172,8 @@ test('authors and publishes a generic survey and Event common survey through the
   };
   const firstEditor = await workspaceEditor.elementHandle();
   await page.getByRole('button', { name: '自由記述の設問を追加', exact: true }).click();
-  await editWithKeyboard(workspaceRow, 'Workspace common review', page.locator('app-aq-draft-inspector'));
+  await editWithKeyboard(workspaceRow, 'Workspace common review', () => openWorkspaceProperties(workspaceEditor, 1));
+  await returnToWorkspaceCard(workspaceEditor.locator('app-aq-draft-inspector'));
   const firstSave = await readWorkspaceSave('workspace-first-save', firstEditor);
   expect(firstSave.questions[0].field).toMatchObject({ label: 'Workspace common review', constraints: { minLength: 3 } });
   const secondEditor = await workspaceEditor.elementHandle();
@@ -199,10 +212,12 @@ test('authors and publishes a generic survey and Event common survey through the
   await page.getByRole('textbox', { name: 'セクション 1', exact: true }).fill('Introduction');
   await addSection.click();
   await page.getByRole('textbox', { name: 'セクション 2', exact: true }).fill('Details');
-  await page.getByRole('button', { name: '設問のプロパティ 2', exact: true }).click();
-  await page.getByRole('combobox', { name: '設問 2 · セクション', exact: true }).selectOption({ label: 'Details' });
-  await page.getByRole('button', { name: '設問のプロパティ 1', exact: true }).click();
-  await page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }).selectOption({ label: 'Introduction' });
+  const secondProperties = await openWorkspaceProperties(workspaceEditor, 2);
+  await secondProperties.getByRole('combobox', { name: '設問 2 · セクション', exact: true }).selectOption({ label: 'Details' });
+  await returnToWorkspaceCard(secondProperties);
+  const firstProperties = await openWorkspaceProperties(workspaceEditor, 1);
+  await firstProperties.getByRole('combobox', { name: '設問 1 · セクション', exact: true }).selectOption({ label: 'Introduction' });
+  await returnToWorkspaceCard(firstProperties);
   const sectionSave = observe(page, 'PUT', draftPath);
   await page.getByRole('button', { name: 'セクション 2 上へ移動', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: 'セクション 1 下へ移動', exact: true })).toBeFocused();
@@ -219,8 +234,10 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(redone.sections).toEqual(sectioned.sections);
   await page.reload();
   await expect(page).toHaveURL(editorUrl);
-  await expect(page.getByRole('combobox', { name: '設問 1 · セクション', exact: true }))
+  const savedProperties = await openWorkspaceProperties(workspaceEditor, 1);
+  await expect(savedProperties.getByRole('combobox', { name: '設問 1 · セクション', exact: true }))
     .toHaveValue(sectioned.sections![0].sectionKey);
+  await returnToWorkspaceCard(savedProperties);
   await expect(page.getByRole('button', { name: 'セクションを削除 1', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'プレビュー', exact: true }).click();
   await page.getByRole('button', { name: 'フォームの表示をプレビュー', exact: true }).click();
