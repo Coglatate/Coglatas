@@ -502,11 +502,17 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(groupOption).toHaveCount(0);
 
   checkpoint('group-survey-restore');
-  await summary.press('Enter');
+  if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) {
+    await summary.press('Enter');
+  }
   const groupRestore = lifecycle.getByRole('listitem').filter({ hasText: groupTitle })
     .getByRole('button', { name: restoreName, exact: true });
-  await groupRestore.press('Enter');
+  await expect(groupRestore).toBeEnabled();
+  await groupRestore.focus();
+  await expect(groupRestore).toBeFocused();
+  await page.keyboard.press('Enter');
   const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
+  await expect(groupRestoreReview).toBeVisible();
   await expect(groupRestoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(groupRestoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
@@ -1406,7 +1412,9 @@ test('authors and publishes all seven Workspace survey question types', async ({
   })));
 });
 
-test('selects a published Workspace template and opens an independent draft', async ({ page }) => {
+test('selects a published Workspace template and opens an independent draft', async ({ page }, testInfo) => {
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  checkpoint('template-seed');
   const workspaceId = fixture('WORKSPACE_ID');
   const owner = { scopeType: 'workspace', scopeId: workspaceId };
   const suffix = randomUUID();
@@ -1432,7 +1440,8 @@ test('selects a published Workspace template and opens an independent draft', as
   expect(template.status()).toBe(201);
   const { data: templateVersion } = await template.json();
 
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms/new`);
+  checkpoint('template-workspace-apply');
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms/new`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'テンプレートライブラリを開く', exact: true }).click();
   await page.getByRole('button', { name: `テンプレートを選択 · ${name}`, exact: true }).click();
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
@@ -1449,7 +1458,8 @@ test('selects a published Workspace template and opens an independent draft', as
   const { data } = await saved.json();
   expect(data.questions[0].field.fieldKey).not.toBe('original');
 
-  await page.goto('/app/aq/forms');
+  checkpoint('template-workspace-duplicate');
+  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
   await page.getByRole('searchbox', { name: '名前または説明で検索', exact: true }).fill(sourceTitle);
   await page.getByRole('button', { name: '絞り込む', exact: true }).click();
   await page.locator('summary').and(page.getByLabel('フォームの操作 · ' + sourceTitle, { exact: true })).click();
@@ -1479,6 +1489,7 @@ test('selects a published Workspace template and opens an independent draft', as
   const eventId = fixture('EVENT_ID');
   const projectId = fixture('EVENT_PROJECT_ID');
   const eventTitle = `Event template copy ${suffix}`;
+  checkpoint('template-event-apply');
   const eventFormTitle = await openEventReception(page, eventId);
   await eventFormTitle.fill(eventTitle);
   await page.getByTestId('aq-standard-template').selectOption('library');
@@ -1509,7 +1520,8 @@ test('selects a published Workspace template and opens an independent draft', as
   const personalTemplates = core + '/survey-templates';
   const personalTitle = `Personal template ${suffix}`;
   const revisionTitle = `Revised personal template ${suffix}`;
-  await page.goto('/app/aq/forms');
+  checkpoint('template-personal-management');
+  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'テンプレートを管理', exact: true }).click();
   const choosePersonalSource = async () => {
     await page.getByRole('searchbox', { name: '元のアンケートを探す', exact: true }).fill(sourceTitle);

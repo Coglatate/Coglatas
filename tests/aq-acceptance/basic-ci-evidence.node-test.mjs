@@ -235,3 +235,20 @@ test('reports bounded grant diagnostics only for the Workspace grant case', () =
   summary.failures[0].title = r.suites[0].specs.find(spec => spec.title !== item.title).title;
   assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
 });
+
+test('reports fixed template checkpoints only for the Workspace template case', () => {
+  const r = report('authoring');
+  const item = r.suites[0].specs.find(spec => spec.title.startsWith('selects a published Workspace template'));
+  item.tests[0].status = 'unexpected';
+  item.tests[0].results[0] = {
+    status: 'timedOut', retry: 0,
+    annotations: [{ type: 'aq-journey-checkpoint', description: 'template-event-apply', extra: 'PRIVATE_PATH' }],
+  };
+  const summary = browserFailureSummary('authoring', r);
+  assert.deepEqual(summary.failures, [{
+    title: item.title, project: projects[0], status: 'timedOut', checkpoint: 'template-event-apply',
+  }]);
+  assert.deepEqual(validatedBrowserFailureSummary(summary, 'basic'), summary);
+  summary.failures[0].title = r.suites[0].specs[0].title;
+  assert.equal(validatedBrowserFailureSummary(summary, 'basic'), null);
+});

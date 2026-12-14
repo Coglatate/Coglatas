@@ -4,6 +4,7 @@ export const projects = Object.freeze(['chromium-mobile-viewport', 'webkit-mobil
 const eventAgendaCase = 'reschedules an Event and reorders its presentation agenda';
 const eventFirstUseCase = 'publishes an Event Survey, exports its results and closes reception through the first-use UI';
 const scopedSurveyCase = 'authors standalone Project and Group surveys and manages Group history and archives';
+const workspaceTemplateCase = 'selects a published Workspace template and opens an independent draft';
 
 export const suites = Object.freeze({
   authoring: Object.freeze([
@@ -12,7 +13,7 @@ export const suites = Object.freeze({
     'publishes reviewed Event branching and submits both pinned respondent paths with a revocable header',
     eventAgendaCase,
     'authors and publishes all seven Workspace survey question types',
-    'selects a published Workspace template and opens an independent draft',
+    workspaceTemplateCase,
     'creates independent Workspace drafts from the standard template version',
     scopedSurveyCase,
     eventFirstUseCase,
@@ -140,12 +141,17 @@ const workspaceGrantCheckpoints = Object.freeze([
   'workspace-grant-issue', 'workspace-grant-issue-reconnect', 'workspace-grant-catalogue-access',
   'workspace-grant-revoke', 'workspace-grant-revoke-reconnect', 'workspace-grant-revoked-denial',
 ]);
+const workspaceTemplateCheckpoints = Object.freeze([
+  'template-seed', 'template-workspace-apply', 'template-workspace-duplicate',
+  'template-event-apply', 'template-personal-management',
+]);
 
 function isKnownCheckpoint(suite, title, checkpoint) {
   if (suite === 'cross-tenant') return crossTenantCheckpoints.includes(checkpoint);
   const known = suiteCheckpoints[suite]?.includes(checkpoint) ?? false;
   if (suite !== 'authoring') return known;
   if (title === workspaceGrantCase) return workspaceGrantCheckpoints.includes(checkpoint);
+  if (title === workspaceTemplateCase) return workspaceTemplateCheckpoints.includes(checkpoint);
   if (title === eventAgendaCase) return eventAgendaCheckpoints.includes(checkpoint);
   if (title === scopedSurveyCase)
     return ['standalone-project-survey-create', 'group-survey-create-from-forms-home', 'standalone-group-survey-lifecycle'].includes(checkpoint);
