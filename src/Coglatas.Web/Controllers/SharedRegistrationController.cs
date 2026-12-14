@@ -1,0 +1,145 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+using Coglatas.Application.Auth;
+using Coglatas.Web.Configuration;
+using Coglatas.Web.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Coglatas.Web.Controllers;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class SharedRegistrationInput
+{
+    [Required, RegularExpression("^[a-f0-9]{64}$")]
+    public string Token { get; init; } = string.Empty;
+
+    [Required, StringLength(120)]
+    public string DisplayName { get; init; } = string.Empty;
+
+    [Required, EmailAddress, StringLength(320)]
+    public string Email { get; init; } = string.Empty;
+
+    [Required, StringLength(1024, MinimumLength = 8)]
+    public string Password { get; init; } = string.Empty;
+
+    public override string ToString() => nameof(SharedRegistrationInput);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SharedRegistrationIssueInput(
+    [property: Range(1, 500)] int RegistrationLimit,
+    [property: Range(1, 30)] int ValidForDays);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SharedRegistrationSettingsInput(
+    long ExpectedVersionNo,
+    [property: Range(1, 500)] int RegistrationLimit,
+    [property: Range(1, 30)] int ValidForDays);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SharedRegistrationRevokeInput(long ExpectedVersionNo);
+
+[ApiController]
+[Route("api/auth")]
+[WorkspaceAdmissionAntiforgery]
+[WorkspaceAdmissionInputBoundary]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class SharedRegistrationController(ISharedRegistrationService registration) : ControllerBase
+{
+    [HttpPost("register-by-shared-link")]
+    [AllowAnonymous]
+    [EnableRateLimiting(HttpSecurityPolicy.InviteRateLimitPolicy)]
+    [Consumes("application/json")]
+    [RequestSizeLimit(16 * 1024)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Register(SharedRegistrationInput input, CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || User.Identity?.IsAuthenticated == true)
+            return Unavailable();
+
+        var result = await registration.RegisterBySharedLinkAsync(
+            new SharedRegistrationRequest(input.Token, input.DisplayName, input.Email, input.Password),
+            cancellationToken);
+        if (!result.IsSuccess || result.Value is null)
+            return Unavailable();
+
+        // The service returns success only after its transaction commits.
+        await AuthenticationCookieSignIn.SignInAsync(HttpContext, result.Value);
+        return Ok(result.Value);
+    }
+
+    private IActionResult Unavailable() => NotFound(ApiEnvelope.Error(HttpContext, StatusCodes.Status404NotFound,
+        "SharedRegistrationUnavailable", "Registration link or account is unavailable."));
+}
+
+[ApiController]
+[Authorize]
+[Route("api/workspaces/{workspaceId:guid}/registration-links")]
+[WorkspaceAdmissionAntiforgery]
+[WorkspaceAdmissionInputBoundary]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[EnableRateLimiting(HttpSecurityPolicy.AdminRateLimitPolicy)]
+public sealed class SharedRegistrationLinksController(SharedRegistrationLinkManager manager) : ControllerBase
+{
+    [HttpGet]
+    [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkPage>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> List(Guid workspaceId, [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+    {
+        var result = await manager.ListAsync(workspaceId, page, pageSize, cancellationToken);
+        return result.IsSuccess && result.Value is not null
+            ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+    }
+
+    [HttpPost]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkIssued>), StatusCodes.Status201Created)]
+    public async Task<IActionResult> Issue(Guid workspaceId, SharedRegistrationIssueInput input,
+        CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue)
+            return Unavailable();
+
+        var result = await manager.IssueAsync(workspaceId, input.RegistrationLimit, input.ValidForDays, cancellationToken);
+        return result.IsSuccess && result.Value is not null
+            ? StatusCode(StatusCodes.Status201Created, ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+    }
+
+    [HttpPatch("{linkId:guid}")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkMetadata>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ChangeSettings(Guid workspaceId, Guid linkId, SharedRegistrationSettingsInput input,
+        CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || input.ExpectedVersionNo <= 0)
+            return Unavailable();
+
+        var result = await manager.ChangeSettingsAsync(workspaceId, linkId, input.ExpectedVersionNo,
+            input.RegistrationLimit, input.ValidForDays, cancellationToken);
+        return result.IsSuccess && result.Value is not null
+            ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+    }
+
+    [HttpPost("{linkId:guid}/revoke")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(1024)]
+    [ProducesResponseType(typeof(ApiSuccessEnvelope<SharedRegistrationLinkMetadata>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Revoke(Guid workspaceId, Guid linkId, SharedRegistrationRevokeInput input,
+        CancellationToken cancellationToken)
+    {
+        if (Request.QueryString.HasValue || input.ExpectedVersionNo <= 0)
+            return Unavailable();
+
+        var result = await manager.RevokeAsync(workspaceId, linkId, input.ExpectedVersionNo, cancellationToken);
+        return result.IsSuccess && result.Value is not null
+            ? Ok(ApiEnvelope.Success(HttpContext, result.Value)) : Unavailable();
+    }
+
+    private IActionResult Unavailable() => NotFound(ApiEnvelope.Error(HttpContext, StatusCodes.Status404NotFound,
+        "SharedRegistrationLinkUnavailable", "Registration link is unavailable."));
+}
