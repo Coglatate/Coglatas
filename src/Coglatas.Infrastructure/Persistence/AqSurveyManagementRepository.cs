@@ -408,6 +408,18 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
         }
     }
 
+    public async Task RevokeEventPublicCodesAsync(Guid eventId, DateTimeOffset revokedAt, CancellationToken cancellationToken)
+    {
+        if (!_writing)
+            throw new InvalidOperationException("Event code revocation requires an owned management transaction.");
+        var targets = Rows<SurveyTarget>().Where(target => target.EventId == eventId);
+        await Rows<SurveyPublicCode>().Where(code => code.RevokedAtUtc == null &&
+                (code.EventId == eventId || targets.Any(target => target.Id == code.SurveyTargetId)))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(code => code.RevokedAtUtc, revokedAt.ToUniversalTime())
+                .SetProperty(code => code.ProtectedReprintValue, (string?)null), cancellationToken);
+    }
+
     private IQueryable<T> Rows<T>() where T : Entity, ITenantEntity
     {
         var tenantId = currentTenant.TenantId;

@@ -12,6 +12,7 @@ import { AqWorkspaceAccessPanel } from './aq-workspace-access-panel';
 const copy = {
   en: {
     forms: 'Forms home', feedback: 'Presentation feedback', title: 'Presentation events',
+    active: 'Current events', archived: 'Archived events',
     events: 'Project presentation events', loading: 'Loading events…', error: 'Could not load this page of events.',
     unavailable: 'Select a tenant to see its presentation events.', retry: 'Retry this page',
     empty: 'No presentation events found on this page.', previous: 'Previous page', next: 'Next page',
@@ -19,6 +20,7 @@ const copy = {
   },
   ja: {
     forms: 'フォームのホーム', feedback: '発表一覧へ', title: '発表イベント',
+    active: '現在のイベント', archived: 'アーカイブ済みイベント',
     events: 'プロジェクトの発表イベント', loading: '読み込み中…', error: 'イベント一覧を読み込めませんでした。',
     unavailable: '発表イベントを表示するにはテナントを選択してください。', retry: '再読み込み',
     empty: 'このページに対象のイベントはありません。', previous: '前のページ', next: '次のページ',
@@ -53,12 +55,14 @@ export class AqManagementIndex {
     return result?.scope === this.scope() ? result : null;
   });
   private requestId = 0;
+  protected readonly archived = signal(false);
   protected readonly pending = signal(false);
   protected readonly failedPage = signal<number | null>(null);
 
   constructor() {
     effect(() => {
       const scope = this.scope();
+      this.archived();
       this.requestId++;
       this.result.set(null);
       this.pending.set(false);
@@ -73,7 +77,8 @@ export class AqManagementIndex {
     const requestId = ++this.requestId;
     this.pending.set(true);
     this.failedPage.set(null);
-    this.api.events(page).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const request = this.archived() ? this.api.events(page, true) : this.api.events(page);
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: response => {
         if (this.requestId !== requestId || scope !== this.scope()) return;
         this.result.set({

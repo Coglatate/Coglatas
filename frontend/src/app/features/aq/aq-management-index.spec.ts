@@ -55,6 +55,19 @@ describe('AQ presentation event directory', () => {
     expect(button('Previous page').disabled).toBe(false);
   });
 
+  it('opens archived project Events from the directory', () => {
+    const archived = { ...event, id: 'archived', title: 'Archived research fair' };
+    const events = vi.fn().mockReturnValueOnce(of({ items: [event], totalCount: 1 }))
+      .mockReturnValueOnce(of({ items: [archived], totalCount: 1 }));
+    const { root, fixture, button } = render(events);
+    button('Archived events').click();
+    fixture.detectChanges();
+    expect(events.mock.calls).toEqual([[1], [1, true]]);
+    expect(button('Archived events').getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('a[href="/aq/manage/archived"]')?.textContent).toBe(archived.title);
+    expect(root.querySelector('a[href="/aq/manage/event"]')).toBeNull();
+  });
+
   it('retries the page that failed', () => {
     const events = vi.fn().mockReturnValueOnce(of({ items: [event], totalCount: 26 }))
       .mockReturnValueOnce(throwError(() => new Error('Network failure')))

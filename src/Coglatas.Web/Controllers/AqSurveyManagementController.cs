@@ -121,6 +121,19 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
     public async Task<IActionResult> ProgramReadiness(Guid eventId, CancellationToken ct) =>
         Respond(await service.GetProgramReadinessAsync(eventId, ct));
 
+    [HttpGet("events/{eventId:guid}/lifecycle")]
+    [ProducesResponseType<ApiSuccessEnvelope<AqEventLifecycle>>(StatusCodes.Status200OK, "application/json")]
+    public async Task<IActionResult> EventLifecycle(Guid eventId, CancellationToken ct) =>
+        Respond(await service.ReadEventLifecycleAsync(eventId, ct));
+
+    [HttpPatch("events/{eventId:guid}/lifecycle")]
+    [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ChangeEventLifecycle(Guid eventId, AqChangeEventLifecycleRequest request, CancellationToken ct) =>
+        Respond(await service.ChangeEventLifecycleAsync(eventId, request, ct));
+
     [HttpGet("events/{eventId:guid}/survey-capacity-health")]
     [ProducesResponseType<ApiSuccessEnvelope<AqEventCapacityHealth>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> SurveyCapacityHealth(Guid eventId, CancellationToken ct)

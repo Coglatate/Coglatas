@@ -94,7 +94,7 @@ describe('AqManagement workspace navigation', () => {
           },
           registerProtectedStateClearer: (owner: string, callback: (reason?: ProtectedStateClearReason) => void) => {
             if (owner.startsWith('aq-selected-qr')) clearSelectedQr = callback;
-            else if (!owner.startsWith('aq-reception-notice')) clearReportCount = callback;
+            else if (!owner.startsWith('aq-reception-notice') && !owner.startsWith('event-lifecycle')) clearReportCount = callback;
             return () => {};
           },
           initialSynchronizationSettled: signal(false),
@@ -102,6 +102,29 @@ describe('AqManagement workspace navigation', () => {
         } },
       ],
     });
+  });
+
+  it('reviews the exact Event revision and restores an archived Event as draft', async () => {
+    let state = { title: 'Historical event', state: 'archived', revision: 'reviewed-archive' };
+    read.mockImplementation(path => path === 'events/event/lifecycle' ? of(state) : readDefault(path));
+    command.mockImplementation(() => {
+      state = { ...state, state: 'draft', revision: 'new-draft' };
+      return of(true);
+    });
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const controls = harness.routeNativeElement!.querySelector('app-aq-event-lifecycle')!;
+    controls.querySelector('button')!.click();
+    harness.detectChanges();
+    expect(command).not.toHaveBeenCalled();
+    expect(controls.textContent).toContain('Reception will stay closed.');
+    controls.querySelector('button')!.click();
+    harness.detectChanges();
+    expect(command).toHaveBeenCalledWith('PATCH', 'events/event/lifecycle', {
+      state: 'draft', expectedRevision: 'reviewed-archive',
+    });
+    expect(controls.textContent).toContain('Event restored as a draft.');
+    expect(controls.textContent).toContain('Archive Event');
   });
 
   it.each([
