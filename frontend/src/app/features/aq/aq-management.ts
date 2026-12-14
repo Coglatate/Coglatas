@@ -57,12 +57,12 @@ type ManagementOutcome = string | { qrExport: 'downloaded' | 'saved' };
 const SELECTED_QR_LIMIT = 100;
 const EVENT_MANAGEMENT_COPY = {
   en: {
-    eventNavigation: 'Event navigation', events: 'Presentation events', feedback: 'Presentation feedback', eventFeedback: 'Event feedback', exports: 'Exports', analytics: 'Analytics',
+    eventNavigation: 'Event navigation', eventReturnNavigation: 'Event directory and presentation feedback', overview: 'Overview', events: 'Presentation events', feedback: 'Presentation feedback', eventFeedback: 'Event feedback', exports: 'Exports', analytics: 'Analytics',
     management: 'Event management', general: 'General information', schedule: 'Schedule', participants: 'Participants', presentationDetails: 'Presentation details', publication: 'Program publication and QR', programSharing: 'Program distribution', evaluation: 'Evaluation forms', publicationWorkspace: 'Publication and QR', workspaceUnavailable: 'This workspace is unavailable. Check Event access and initial reception settings in Event management.',
     programLive: 'The presentation program is published.', programDraft: 'The presentation program is unpublished.',
   },
   ja: {
-    eventNavigation: '発表イベントのナビゲーション', events: '発表イベント一覧', feedback: '発表へのフィードバック', eventFeedback: 'イベントのフィードバック', exports: 'エクスポート', analytics: '分析',
+    eventNavigation: '発表イベントのナビゲーション', eventReturnNavigation: '発表イベント一覧とフィードバック', overview: '概要', events: '発表イベント一覧', feedback: '発表へのフィードバック', eventFeedback: 'イベントのフィードバック', exports: 'エクスポート', analytics: '分析',
     management: '発表イベントの運営', general: '一般情報', schedule: 'スケジュール', participants: '参加者', presentationDetails: '発表の詳細', publication: '発表一覧の公開とQRコード', programSharing: '発表一覧の配布', evaluation: '評価フォーム', publicationWorkspace: '公開とQRコード', workspaceUnavailable: 'このワークスペースを利用できません。イベント管理でアクセス権と受付の初期設定を確認してください。',
     programLive: '発表一覧を公開しています。', programDraft: '発表一覧は未公開です。',
   },
@@ -388,7 +388,7 @@ class ManagementList<T> {
 
 @Component({
   imports: [AppDataGridComponent, AqEventDetailsEditor, AqEventOverview, AqBranchReviewHistory, AqCommonQuestionRow, AqDescriptionView, AqFormHistory, AqDesignImagePicker, AqDraftHeaderPreview, AqEventHeaderPublication, AqDesignPreview, AqAppearanceSettings, AqTargetAppearanceDesigner, AqWorkspaceBranchPreview, AqSurveyThemeStyle, AqParticipantEditor, AqQrHistory, AqQrShare, AqQuestionSettings, AqReceptionCountdown, AqReceptionNoticeToggle, AqTargetReportCount, CdkDrag, CdkDragHandle, CdkDropList, LucideGripVertical, NgTemplateOutlet, RouterLink],
-  styleUrls: ['./aq-page.css', './aq-management-presentation.css'],
+  styleUrls: ['./aq-page.css', './aq-management-presentation.css', './aq-event-workspace-header.css'],
   templateUrl: './aq-management.html',
 })
 export class AqManagement {
@@ -400,6 +400,7 @@ export class AqManagement {
     return this.workspaceLocale === 'ja' ? '第 ' + version + ' 版' : 'Version ' + version;
   }
   protected readonly managementCopy = computed(() => EVENT_MANAGEMENT_COPY[this.i18n.locale()]);
+  protected readonly refreshLabel = computed(() => AQ_EVENT_CONTROLS[this.i18n.locale()].refresh);
   protected readonly i18n = inject(I18nService);
   protected readonly presentationFeedback = signal<PresentationFeedback | null>(null);
   protected readonly presentationError = computed(() => {

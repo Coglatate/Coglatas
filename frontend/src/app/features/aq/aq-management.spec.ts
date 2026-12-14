@@ -104,6 +104,21 @@ describe('AqManagement workspace navigation', () => {
     });
   });
 
+  it.each([
+    ['', '/aq/manage/event'],
+    ['/evaluation-forms', '/aq/manage/event/evaluation-forms'],
+    ['/publication', '/aq/manage/event/publication'],
+  ])('marks the current Event workspace at route suffix %s', async (route, path) => {
+    read.mockImplementation(readDefault);
+    eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Sample' }));
+    const harness = await RouterTestingHarness.create('/manage/event' + route);
+    const navigation = harness.routeNativeElement!.querySelector('.aq-event-workspace-nav')!;
+    const current = navigation.querySelectorAll('a[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0].getAttribute('href')).toBe(path);
+    expect(navigation.querySelector('a[href="/aq/manage/event/schedule"]')).not.toBeNull();
+  });
+
   it('opens Evaluation forms with authoring and assignment while keeping publication actions separate', async () => {
     read.mockImplementation(readDefault);
     eventScope.mockReturnValue(of({ id: 'event', projectId: 'project', title: 'Sample' }));

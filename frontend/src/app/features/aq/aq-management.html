@@ -2,40 +2,43 @@
 @let dateError = receptionWindowError();
 @let eventDateError = dateError?.scope === 'event' ? dateError : null;
 <section [attr.lang]="workspaceLocale" class="aq-page aq-management">
-  <nav class="aq-actions" [attr.lang]="i18n.localeTag()" [attr.aria-label]="managementCopy().eventNavigation">
-    @if (workspace !== 'overview') {
-      <a [routerLink]="['/aq/manage', id]">{{ managementCopy().management }}</a>
+  <header class="aq-event-workspace-header" [attr.lang]="i18n.localeTag()">
+    <nav class="aq-event-context-nav" [attr.aria-label]="managementCopy().eventReturnNavigation">
+      <a routerLink="/aq/manage">{{ managementCopy().events }}</a>
+      <a routerLink="/aq/feedback">{{ managementCopy().feedback }}</a>
+    </nav>
+    @if (workspace === 'overview') {
+      <h1>{{ eventScope()?.title || managementCopy().management }}</h1>
+    } @else {
+      <h1>{{ workspace === 'evaluation' ? managementCopy().evaluation : managementCopy().publicationWorkspace }}</h1>
+      @if (eventScope()?.title; as title) { <p class="aq-meta">{{ title }}</p> }
     }
-    <a routerLink="/aq/manage">{{ managementCopy().events }}</a>
-    <a routerLink="/aq/feedback">{{ managementCopy().feedback }}</a>
-    @if (eventScope(); as scope) {
-      @if (scope.id === id) {
-        <a [routerLink]="['/aq/manage', id, 'general']">{{ managementCopy().general }}</a>
-        <a [routerLink]="['/aq/manage', id, 'schedule']">{{ managementCopy().schedule }}</a>
-        <a [routerLink]="['/aq/manage', id, 'presentations']">{{ presentationCopy.presentations }}</a>
-        @if (data()) {
-          <a [routerLink]="['/aq/manage', id, 'reception']">{{ receptionCopy.eventReception }}</a>
-        }
-        @if (scope.projectId) {
-          <a [routerLink]="['/aq/manage', id, 'participants']">{{ managementCopy().participants }}</a>
-        }
-        @if (workspace !== 'evaluation') {
-          <a [routerLink]="['/aq/manage', id, 'evaluation-forms']">{{ managementCopy().evaluation }}</a>
-        }
-        @if (workspace !== 'publication') {
-          <a [routerLink]="['/aq/manage', id, 'publication']">{{ managementCopy().publicationWorkspace }}</a>
-        }
-        <a [routerLink]="['/aq/manage', id, 'analytics']">{{ managementCopy().analytics }}</a>
-        <a [routerLink]="['/aq/manage', id, 'feedback']">{{ managementCopy().eventFeedback }}</a>
-        <a [routerLink]="['/aq/manage', id, 'exports']">{{ managementCopy().exports }}</a>
-      }
+  </header>
+  @if (eventScope(); as scope) {
+    @if (scope.id === id) {
+      <nav class="aq-event-workspace-nav" [attr.lang]="i18n.localeTag()" [attr.aria-label]="managementCopy().eventNavigation">
+        <ul role="list">
+          <li><a [routerLink]="['/aq/manage', id]"
+            [attr.aria-current]="workspace === 'overview' ? 'page' : null">{{ managementCopy().overview }}</a></li>
+          <li><a [routerLink]="['/aq/manage', id, 'general']">{{ managementCopy().general }}</a></li>
+          <li><a [routerLink]="['/aq/manage', id, 'schedule']">{{ managementCopy().schedule }}</a></li>
+          <li><a [routerLink]="['/aq/manage', id, 'presentations']">{{ presentationCopy.presentations }}</a></li>
+          @if (scope.projectId) {
+            <li><a [routerLink]="['/aq/manage', id, 'participants']">{{ managementCopy().participants }}</a></li>
+          }
+          <li><a [routerLink]="['/aq/manage', id, 'evaluation-forms']"
+            [attr.aria-current]="workspace === 'evaluation' ? 'page' : null">{{ managementCopy().evaluation }}</a></li>
+          @if (data()) {
+            <li><a [routerLink]="['/aq/manage', id, 'reception']">{{ receptionCopy.eventReception }}</a></li>
+          }
+          <li><a [routerLink]="['/aq/manage', id, 'publication']"
+            [attr.aria-current]="workspace === 'publication' ? 'page' : null">{{ managementCopy().publicationWorkspace }}</a></li>
+          <li><a [routerLink]="['/aq/manage', id, 'feedback']">{{ managementCopy().eventFeedback }}</a></li>
+          <li><a [routerLink]="['/aq/manage', id, 'analytics']">{{ managementCopy().analytics }}</a></li>
+          <li><a [routerLink]="['/aq/manage', id, 'exports']">{{ managementCopy().exports }}</a></li>
+        </ul>
+      </nav>
     }
-  </nav>
-  @if (workspace === 'overview') {
-    <h1>{{ eventScope()?.title || managementCopy().management }}</h1>
-  } @else {
-    <h1 [attr.lang]="i18n.localeTag()">{{ workspace === 'evaluation' ? managementCopy().evaluation : managementCopy().publicationWorkspace }}</h1>
-    @if (eventScope()?.title; as title) { <p>{{ title }}</p> }
   }
   @if (busy()) { <p role="status">{{ controls.busy }}</p> }
   @if (failed() && (!data() || !presentationError())) { <p role="alert">{{ controls.failed }}</p> }
@@ -43,7 +46,8 @@
     @if (typeof message === 'string') { <p role="status">{{ message }}</p> }
     @else { <p role="status" [attr.lang]="i18n.localeTag()">{{ qrExportCopy()[message.qrExport] }}</p> }
   }
-  <button type="button" data-testid="aq-refresh-management" [disabled]="busy()" (click)="load()">{{ controls.refresh }}</button>
+  <button type="button" class="coglatas-button coglatas-button--secondary" data-testid="aq-refresh-management"
+    [attr.lang]="i18n.localeTag()" [disabled]="busy()" (click)="load()">{{ refreshLabel() }}</button>
   @if (workspace === 'overview' && eventScope(); as scope) {
     @if (!busy() && !failed()) {
       <app-aq-event-overview [event]="scope" [receptionStopped]="data()?.settings?.receptionStopped ?? null"
