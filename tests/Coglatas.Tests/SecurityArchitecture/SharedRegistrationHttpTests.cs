@@ -139,10 +139,10 @@ public sealed class SharedRegistrationHttpTests
             Assert.Contains(grants, grant => grant.SubjectUserId == firstId);
             Assert.Contains(grants, grant => grant.SubjectUserId == secondId);
             var memberships = await db.WorkspaceMembers.AsNoTracking()
-                .Where(member => member.WorkspaceId == workspaceId &&
-                    (member.UserId == firstId || member.UserId == secondId)).ToListAsync();
+                .Where(membership => membership.WorkspaceId == workspaceId &&
+                    (membership.UserId == firstId || membership.UserId == secondId)).ToListAsync();
             Assert.Equal(2, memberships.Count);
-            Assert.All(memberships, member => Assert.Equal(WorkspaceRole.Member, member.Role));
+            Assert.All(memberships, membership => Assert.Equal(WorkspaceRole.Member, membership.Role));
         });
     }
 
