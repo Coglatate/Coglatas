@@ -39,7 +39,7 @@ public sealed class AqManagementOpenApiTests
         var root = document.RootElement;
         var paths = root.GetProperty("paths");
         var operations = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()).ToArray();
-        Assert.Equal(101, operations.Length);
+        Assert.Equal(102, operations.Length);
         foreach (var operation in operations)
         {
             var responses = operation.Value.GetProperty("responses");
@@ -177,6 +177,11 @@ public sealed class AqManagementOpenApiTests
         var detailProperties = EnvelopeData(root, workspaceFormDetail, "200");
         Assert.True(detailProperties.TryGetProperty("id", out _));
         Assert.True(detailProperties.TryGetProperty("canPublishFirstVersion", out _));
+        Assert.True(detailProperties.TryGetProperty("lifecycleRevision", out _));
+        var lifecycle = paths.GetProperty("/api/v1/core/workspaces/{workspaceId}/survey-forms/{formId}/lifecycle").GetProperty("patch");
+        var lifecycleBody = JsonSchema(root, lifecycle.GetProperty("requestBody"));
+        Assert.Equal(["expectedRevision", "state"], lifecycleBody.EnumerateObject().Select(property => property.Name).Order());
+        Assert.True(JsonSchema(root, lifecycle.GetProperty("responses").GetProperty("409")).TryGetProperty("requestId", out _));
         var metadata = paths.GetProperty("/api/v1/core/forms/{formId}/metadata").GetProperty("patch");
         var metadataBody = JsonSchema(root, metadata.GetProperty("requestBody"));
         Assert.True(metadataBody.TryGetProperty("expectedTitle", out _));
@@ -313,7 +318,7 @@ public sealed class AqManagementOpenApiTests
 
         var health = paths.GetProperty("/api/v1/core/events/{eventId}/survey-capacity-health")
             .GetProperty("get").GetProperty("responses");
-        Assert.Equal(["archived", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "targets"],
+        Assert.Equal(["archived", "assignments", "campaigns", "capacityTotalsAgree", "cumulativeAcceptedCount", "feedback", "targets"],
             EnvelopeData(root, health, "200").EnumerateObject().Select(property => property.Name).Order());
         Assert.True(JsonSchema(root, health.GetProperty("404")).TryGetProperty("requestId", out _));
 

@@ -212,6 +212,31 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             .ToArrayAsync(cancellationToken);
     }
 
+    public async Task<AqEventAssignmentCounts> ReadEventAssignmentCountsAsync(Guid eventId, Guid projectId, Guid workspaceId,
+        CancellationToken cancellationToken)
+    {
+        var participants = Rows<PresentationParticipant>();
+        var activeMembers = Rows<WorkspaceMember>().Where(member =>
+            member.WorkspaceId == workspaceId && member.Status == MembershipStatus.Active &&
+            member.User!.Status == UserStatus.Active && member.User.DeletedAt == null &&
+            Rows<TenantUser>().Any(membership => membership.UserId == member.UserId && membership.Status == TenantUserStatus.Active));
+        var assigned = participants.Where(participant => activeMembers.Any(member => member.UserId == participant.UserId));
+
+        var presentations = Rows<Presentation>().Where(row => row.EventId == eventId && row.ProjectId == projectId)
+            .Select(row => new
+            {
+                HasPresenter = assigned.Any(participant => participant.PresentationId == row.Id &&
+                    participant.Role == PresentationParticipantRole.Presenter),
+                HasReviewer = assigned.Any(participant => participant.PresentationId == row.Id &&
+                    participant.Role == PresentationParticipantRole.Reviewer),
+                HasPendingRoster = participants.Any(participant => participant.PresentationId == row.Id &&
+                    participant.UserId == null && participant.PendingRosterRef != null)
+            });
+        return await presentations.GroupBy(_ => 1).Select(group => new AqEventAssignmentCounts(group.LongCount(),
+            group.LongCount(row => !row.HasPresenter), group.LongCount(row => !row.HasReviewer),
+            group.LongCount(row => row.HasPendingRoster))).SingleOrDefaultAsync(cancellationToken) ?? new(0, 0, 0, 0);
+    }
+
     public async Task<AqEventFeedbackCountSnapshot> ReadEventFeedbackCountsAsync(Guid eventId, Guid projectId,
         CancellationToken cancellationToken)
     {
