@@ -501,7 +501,11 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
     .toHaveAttribute('href', '/app/aq/feedback/' + first);
 
   await page.getByRole('searchbox', { name: '発表名または会場' }).fill('Updated Hall');
-  const searching = observe(page, 'GET', presentations);
+  const searching = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname === presentations &&
+      url.searchParams.get('search') === 'Updated Hall';
+  }, { timeout: 25_000 });
   await page.getByRole('button', { name: '検索', exact: true }).click();
   const searched = await searching;
   expect(searched.status()).toBe(200);
