@@ -128,5 +128,5 @@ public interface ISurveyFeedbackRepository
     Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId, string? fieldKey,
         string visibility, FeedbackPagePosition? after, int take, string? versionRef, CancellationToken cancellationToken);
     Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        string? versionRef, CancellationToken cancellationToken, bool includeVersions = false);
+        string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null);
 }

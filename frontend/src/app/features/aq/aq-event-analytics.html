@@ -121,7 +121,12 @@
             <option [value]="publication.versionRef">{{ publicationLabel(publication) }}</option>
           }
         </select>
-        @if (versions.hasMore) { <p>{{ labels().recentVersions }}</p> }
+        @if (versions.hasMore) {
+          <button type="button" class="coglatas-button coglatas-button--secondary"
+                  [disabled]="olderVersionsState() === 'loading' || summaryState() === 'loading'"
+                  (click)="loadOlderVersions()">{{ labels().olderVersions }}</button>
+        }
+        @if (olderVersionsState() === 'error') { <p role="alert">{{ labels().olderVersionsError }}</p> }
       </div>
     }
   }

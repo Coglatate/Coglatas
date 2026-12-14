@@ -85,6 +85,28 @@ it('requests an exact publication summary and clears the version filter when the
   expect(root.querySelector('#aq-analytics-version')).toBeNull();
 });
 
+it('appends older publications without replacing the summary or dropping the older selection', async () => {
+  const current = { versionRef: 'recent', publishedAtUtc: '2026-12-14T01:00:00Z' };
+  const older = { versionRef: 'historical', publishedAtUtc: '2026-12-13T01:00:00Z' };
+  const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Design')] }))
+    .mockReturnValueOnce(of({ responses: 21, questions: [], publicationVersions: { items: [current], hasMore: true } }))
+    .mockReturnValueOnce(of({ responses: 99, questions: [], publicationVersions: { items: [older], hasMore: false } }))
+    .mockReturnValueOnce(of({ responses: 3, questions: [], publicationVersions: { items: [current], hasMore: true } }));
+  const { root, harness, select } = await open(read);
+  select('first');
+  [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Load older publications')!.click();
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary', { includeVersions: 'true', versionsAfter: 'recent' });
+  expect(root.querySelector('.aq-analytics-count')?.textContent).toContain('Responses 21');
+  const version = root.querySelector<HTMLSelectElement>('#aq-analytics-version')!;
+  version.value = 'historical';
+  version.dispatchEvent(new Event('change'));
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary', { includeVersions: 'true', versionRef: 'historical' });
+  expect(version.value).toBe('historical');
+  expect(root.querySelector('.aq-analytics-count')?.textContent).toContain('Responses 3');
+});
+
 it('preserves catalogue cursors and clears a late summary when protected state is reset', async () => {
   const delayed = new Subject();
   const read = vi.fn().mockReturnValueOnce(of({ items: [], nextCursor: 'next' }))

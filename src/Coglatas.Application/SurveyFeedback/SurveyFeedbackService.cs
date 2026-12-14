@@ -53,7 +53,7 @@ public sealed class SurveyFeedbackService(
     }
 
     public async Task<Result<FeedbackSummary>> SummaryAsync(
-        Guid presentationId, string? fieldKey, string? versionRef, CancellationToken cancellationToken, bool includeVersions = false)
+        Guid presentationId, string? fieldKey, string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null)
     {
         var actor = await authorization.ReadActorAsync(cancellationToken);
         if (actor is null)
@@ -67,12 +67,12 @@ public sealed class SurveyFeedbackService(
             return NotFound<FeedbackSummary>();
         }
 
-        if (!ValidVersionRef(versionRef))
+        if (!ValidVersionRef(versionRef) || !ValidVersionRef(versionsAfter) || (versionsAfter is not null && !includeVersions))
         {
             return Invalid<FeedbackSummary>();
         }
 
-        var input = await repository.ReadSummaryAsync(actor.TenantId, presentationId, fieldKey, versionRef, cancellationToken, includeVersions);
+        var input = await repository.ReadSummaryAsync(actor.TenantId, presentationId, fieldKey, versionRef, cancellationToken, includeVersions, versionsAfter);
         if (includeVersions && (await authorization.ReadActorAsync(cancellationToken) != actor ||
             await authorization.ReadAccessAsync(actor, presentationId, cancellationToken) is not { CanRead: true }))
             return NotFound<FeedbackSummary>();

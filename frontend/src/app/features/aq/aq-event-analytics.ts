@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { distinctUntilChanged, forkJoin, map, Subscription } from 'rxjs';
+import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { createLocalOpaqueId } from '../../core/security/client-id';
@@ -55,7 +56,7 @@ const copy = {
     pendingRoster: 'With a pending roster assignment',
     partialFeedback: 'Results access is stopped for part or all of this Event. These totals cover available results.',
     publicationVersion: 'Publication version', allVersions: 'All publication versions',
-    recentVersions: 'Showing the latest 100 versions with responses.',
+    olderVersions: 'Load older publications', olderVersionsError: 'Older publications could not be loaded.',
     responses: 'Responses', noQuestions: 'No question summaries are available.', feedback: 'Open presentation feedback',
   },
   ja: {
@@ -80,7 +81,7 @@ const copy = {
     pendingRoster: '名簿からの割り当てが保留中',
     partialFeedback: '一部またはすべての結果の閲覧が停止されています。表示中の件数は閲覧可能な結果を集計しています。',
     publicationVersion: '公開版', allVersions: 'すべての公開版',
-    recentVersions: '回答がある最新100件の公開版を表示しています。',
+    olderVersions: '以前の公開版を読み込む', olderVersionsError: '以前の公開版を読み込めませんでした。',
     responses: '回答数', noQuestions: '設問ごとの集計はありません。', feedback: '発表のフィードバックを開く',
   },
 } as const;
@@ -97,6 +98,7 @@ export class AqEventAnalytics {
   private readonly i18n = inject(I18nService);
   private catalogueRequest?: Subscription;
   private summaryRequest?: Subscription;
+  private olderVersionsRequest?: Subscription;
   private capacityRequest?: Subscription;
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly localeTag = this.i18n.localeTag;
@@ -107,6 +109,7 @@ export class AqEventAnalytics {
   protected readonly selected = signal<Presentation | null>(null);
   protected readonly summary = signal<Summary | null>(null);
   protected readonly publicationVersions = signal<PublicationVersions | null>(null);
+  protected readonly olderVersionsState = signal<'idle' | 'loading' | 'error'>('idle');
   protected readonly versionRef = signal('');
   protected readonly selectedVersionIsListed = computed(() =>
     this.publicationVersions()?.items.some(version => version.versionRef === this.versionRef()) === true);
@@ -212,7 +215,42 @@ export class AqEventAnalytics {
     return published + ' · ' + version.versionRef;
   }
 
+  protected loadOlderVersions(): void {
+    const presentation = this.selected();
+    const current = this.publicationVersions();
+    const after = current?.items.at(-1)?.versionRef;
+    if (!presentation || !current?.hasMore || !after || this.olderVersionsState() === 'loading') return;
+
+    this.olderVersionsState.set('loading');
+    this.olderVersionsRequest = this.api.read<Summary>('presentations/' + aqSegment(presentation.id) + '/feedback-summary', {
+      includeVersions: 'true', versionsAfter: after, ...(this.versionRef() ? { versionRef: this.versionRef() } : {}),
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: summary => {
+        const page = summary.publicationVersions;
+        const seen = new Set(current.items.map(version => version.versionRef));
+        const added = page?.items.filter(version => !seen.has(version.versionRef)) ?? [];
+        this.publicationVersions.set({
+          items: [...current.items, ...added],
+          hasMore: added.length > 0 && page?.hasMore === true,
+        });
+        this.olderVersionsState.set('idle');
+      },
+      error: error => {
+        if ([401, 403, 404].includes(normalizeApiError(error).httpStatus ?? 0)) {
+          this.publicationVersions.set(null);
+          this.summary.set(null);
+          this.summaryState.set('unavailable');
+          this.olderVersionsState.set('idle');
+        } else {
+          this.olderVersionsState.set('error');
+        }
+      },
+    });
+  }
+
   protected loadSummary(): void {
+    this.olderVersionsRequest?.unsubscribe();
+    this.olderVersionsState.set('idle');
     this.summaryRequest?.unsubscribe();
     this.summary.set(null);
     const presentation = this.selected();
@@ -224,7 +262,7 @@ export class AqEventAnalytics {
     })
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: summary => {
-          this.publicationVersions.set(summary.publicationVersions ?? null);
+          if (!this.publicationVersions()) this.publicationVersions.set(summary.publicationVersions ?? null);
           this.summary.set(summary);
           this.summaryState.set('ready');
         },

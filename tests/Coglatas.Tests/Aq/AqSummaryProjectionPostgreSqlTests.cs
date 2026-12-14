@@ -148,6 +148,16 @@ public sealed class AqSummaryProjectionPostgreSqlTests
                     JsonSerializer.Serialize(SurveyFeedbackAggregation.Summarize(versioned)));
             }
 
+            var versionsPage = (await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true)).PublicationVersions!;
+            var olderPage = (await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true, versionsAfter: versionsPage.Items[0].VersionRef)).PublicationVersions!;
+            Assert.Equal(versionsPage.Items[1], Assert.Single(olderPage.Items));
+            Assert.False(olderPage.HasMore);
+            var missingAnchor = (await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, null,
+                CancellationToken.None, includeVersions: true, versionsAfter: "unknown-version")).PublicationVersions!;
+            Assert.Empty(missingAnchor.Items);
+
             var filtered = await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, "text", oldSchema.VersionRef, CancellationToken.None);
             Assert.Equal(1L, filtered.Count);
             Assert.Equal("true", Assert.Single(filtered.Values).ValueJson);

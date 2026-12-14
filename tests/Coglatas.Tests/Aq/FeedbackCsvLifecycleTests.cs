@@ -486,7 +486,7 @@ public sealed class FeedbackCsvLifecycleTests
             string visibility, FeedbackPagePosition? after, int take, string? versionRef,
             CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-            string? versionRef, CancellationToken cancellationToken, bool includeVersions = false) => throw new NotSupportedException();
+            string? versionRef, CancellationToken cancellationToken, bool includeVersions = false, string? versionsAfter = null) => throw new NotSupportedException();
         public Task AddAsync(Session session, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RevokeAsync(Guid sessionId, DateTimeOffset revokedAt, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<int> RevokeUserSessionsAsync(Guid userId, DateTimeOffset revokedAt, Guid? exceptSessionId,
