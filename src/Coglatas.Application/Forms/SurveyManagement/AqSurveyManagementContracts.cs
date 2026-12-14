@@ -52,6 +52,7 @@ public interface IAqSurveyManagementStore
     Task<IReadOnlyList<AqEventCapacityCounters>> ReadEventCapacityAsync(Guid eventId, CancellationToken cancellationToken);
     Task<AqEventFeedbackCountSnapshot> ReadEventFeedbackCountsAsync(Guid eventId, Guid projectId, CancellationToken cancellationToken);
     Task<AqEventAssignmentCounts> ReadEventAssignmentCountsAsync(Guid eventId, Guid projectId, Guid workspaceId, CancellationToken cancellationToken);
+    Task<long> CountEventOpenModerationReportsAsync(Guid eventId, Guid projectId, CancellationToken cancellationToken);
     void Add<T>(T entity) where T : Entity, ITenantEntity;
     void Remove<T>(T entity) where T : Entity, ITenantEntity;
     Task FlushAsync(CancellationToken cancellationToken);

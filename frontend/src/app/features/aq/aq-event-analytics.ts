@@ -16,6 +16,7 @@ interface EventCapacity {
   capacityTotalsAgree: boolean | null;
   campaigns: CapacityScope;
   targets: CapacityScope;
+  openModerationReports?: string;
   assignments?: { presentations: number; withoutPresenter: number; withoutReviewer: number; pendingRoster: number };
   feedback?: { responses: string; respondingPresentations: string; partial: boolean };
 }
@@ -33,6 +34,7 @@ const copy = {
     reload: 'Reload analytics', empty: 'No feedback presentations were found for this event.',
     loadingSummary: 'Loading the presentation summary…', summaryUnavailable: 'The presentation summary is unavailable.', retrySummary: 'Retry presentation summary',
     eventResponses: 'Current Event responses', respondingPresentations: 'Presentations with responses',
+    openReports: 'Open reports in accessible results',
     assignments: 'Presentation assignments', presentationTotal: 'Event presentations',
     withoutPresenter: 'Without an active presenter', withoutReviewer: 'Without an active reviewer',
     pendingRoster: 'With a pending roster assignment',
@@ -51,6 +53,7 @@ const copy = {
     reload: '分析を再読み込み', empty: 'このイベントに閲覧できるフィードバックはありません。',
     loadingSummary: '発表の集計を読み込んでいます…', summaryUnavailable: '発表の集計を取得できません。', retrySummary: '発表の集計を再読み込み',
     eventResponses: '現在のイベント回答数', respondingPresentations: '回答がある発表数',
+    openReports: '閲覧可能な結果の未解決の通報',
     assignments: '発表の担当者割り当て', presentationTotal: 'イベントの発表数',
     withoutPresenter: '有効な発表者が未割り当て', withoutReviewer: '有効なレビュアーが未割り当て',
     pendingRoster: '名簿からの割り当てが保留中',

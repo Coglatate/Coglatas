@@ -12,7 +12,8 @@ public sealed record AqCapacityHealth(long ScopeCount, long UnreconciledCount, l
 
 public sealed record AqEventCapacityHealth(bool Archived, string? CumulativeAcceptedCount, bool? CapacityTotalsAgree,
     AqCapacityHealth Campaigns, AqCapacityHealth Targets, AqEventAssignmentCounts Assignments,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqEventFeedbackCounts? Feedback = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AqEventFeedbackCounts? Feedback = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OpenModerationReports = null);
 
 public sealed record AqEventAssignmentCounts(long Presentations, long WithoutPresenter, long WithoutReviewer, long PendingRoster);
 
@@ -34,6 +35,10 @@ public sealed partial class AqSurveyManagementService
             ? await store.ReadEventFeedbackCountsAsync(eventId, scope.Value.Project.Id, token)
             : null;
         var assignments = await store.ReadEventAssignmentCountsAsync(eventId, scope.Value.Project.Id, workspaceId, token);
+        const string moderateFeedback = "feedback.moderate";
+        var reports = feedback is not null && await HasAsync(scope.Value.Actor, workspaceId, moderateFeedback, token)
+            ? (long?)await store.CountEventOpenModerationReportsAsync(eventId, scope.Value.Project.Id, token)
+            : null;
         var current = await RequireEventAsync(eventId, Manage, token, includeArchived: true);
         if (!current.IsSuccess)
             return Failure<AqEventCapacityHealth>(current.ErrorDetail!);
@@ -49,12 +54,17 @@ public sealed partial class AqSurveyManagementService
             ? null : campaignAccepted.ToString(CultureInfo.InvariantCulture);
         bool? totalsAgree = accepted is null || targets is { UnreconciledCount: > 0 }
             ? null : campaignAccepted == (targets?.AcceptedCount ?? 0);
+        var canReadFeedback = feedback is not null && await HasAsync(current.Value.Actor, workspaceId, readManagedFeedback, token);
+        var reportCount = canReadFeedback && reports is { } total &&
+            await HasAsync(current.Value.Actor, workspaceId, moderateFeedback, token)
+            ? total.ToString(CultureInfo.InvariantCulture)
+            : null;
         return Success(new AqEventCapacityHealth(current.Value.Event.Status == EventStatus.Archived,
             accepted, totalsAgree, ToHealth(campaigns), ToHealth(targets), assignments,
-            feedback is not null && await HasAsync(current.Value.Actor, workspaceId, readManagedFeedback, token)
+            canReadFeedback && feedback is not null
                 ? new AqEventFeedbackCounts(feedback.Responses.ToString(CultureInfo.InvariantCulture),
                     feedback.RespondingPresentations.ToString(CultureInfo.InvariantCulture), feedback.Partial)
-                : null));
+                : null, reportCount));
     }
 
     private static AqCapacityHealth ToHealth(AqEventCapacityCounters? counters) => counters is null

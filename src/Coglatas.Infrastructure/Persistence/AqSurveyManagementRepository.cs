@@ -212,6 +212,14 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
             .ToArrayAsync(cancellationToken);
     }
 
+    public Task<long> CountEventOpenModerationReportsAsync(Guid eventId, Guid projectId, CancellationToken cancellationToken) =>
+        (from report in EfFeedbackLifecycleRepository.ScopedReports(db, currentTenant.TenantId)
+         join presentation in Rows<Presentation>() on report.PresentationId equals presentation.Id
+         where report.Status == FeedbackReportStatus.Open && presentation.EventId == eventId && presentation.ProjectId == projectId &&
+             !Rows<EventFeedbackSettings>().Any(settings => settings.EventId == eventId && settings.ResultsStopped) &&
+             !Rows<PresentationFeedbackSettings>().Any(settings => settings.PresentationId == presentation.Id && settings.ResultsStopped)
+         select report.Id).LongCountAsync(cancellationToken);
+
     public async Task<AqEventAssignmentCounts> ReadEventAssignmentCountsAsync(Guid eventId, Guid projectId, Guid workspaceId,
         CancellationToken cancellationToken)
     {

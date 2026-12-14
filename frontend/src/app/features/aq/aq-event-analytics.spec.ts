@@ -110,6 +110,7 @@ it('shows the exact authoritative lifetime count independently of the presentati
     cumulativeAcceptedCount: '9007199254740993', capacityTotalsAgree: true,
     campaigns: scope, targets: { ...scope, exhaustedCount: 1 },
     feedback: { responses: '0', respondingPresentations: '0', partial: true },
+    openModerationReports: '2',
     assignments: { presentations: 6, withoutPresenter: 2, withoutReviewer: 3, pendingRoster: 1 },
   }));
   const { root } = await open(read, capacity);
@@ -120,6 +121,7 @@ it('shows the exact authoritative lifetime count independently of the presentati
   expect(metrics.get('Lifetime acceptances')).toBe('9,007,199,254,740,993');
   expect(metrics.get('Current Event responses')).toBe('0');
   expect(metrics.get('Presentations with responses')).toBe('0');
+  expect(metrics.get('Open reports in accessible results')).toBe('2');
   expect(operations.querySelector('[role=status]')?.textContent).toContain('These totals cover available results.');
   const assignments = root.querySelector('[aria-labelledby="aq-event-assignments-title"]')!;
   expect([...assignments.querySelectorAll('dd')].map(value => value.textContent)).toEqual(['6', '2', '3', '1']);
