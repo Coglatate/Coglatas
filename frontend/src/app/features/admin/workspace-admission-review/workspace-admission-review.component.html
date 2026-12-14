@@ -1,0 +1,61 @@
+<section class="admission-review" aria-labelledby="admission-review-title">
+  <h2 id="admission-review-title">Membership requests</h2>
+  @if (!available()) {
+    <p role="status">Request review is not available.</p>
+  } @else {
+    <p>Review the current page. Approval is a decision, not confirmation that membership has been provisioned.</p>
+    <button type="button" [disabled]="busy()" (click)="requestRefresh()">Refresh requests</button>
+    @if (busy()) {
+      <p role="status">Processing review…</p>
+    }
+    @if (currentPage()) {
+      @if (rows().length === 0) {
+        <p>No requests on this page.</p>
+      } @else {
+        <div class="admission-actions">
+          <button type="button" [disabled]="blocked() || !!confirmation()" (click)="selectPage()">Select reviewable requests on this page</button>
+          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="clearSelection()">Clear selection</button>
+          <span role="status" data-testid="admission-review-count">{{ selected().size }} selected</span>
+        </div>
+        <ul class="admission-rows" aria-label="Membership requests">
+          @for (row of rows(); track row.requestId) {
+            <li class="admission-row">
+              <label>
+                <input type="checkbox" [checked]="selected().has(row.requestId)" [disabled]="!rowSelectable(row)"
+                  (change)="toggle(row, $any($event.target).checked)" />
+                <strong>{{ row.applicantName }}</strong>
+              </label>
+              <span class="admission-status">{{ row.status }}</span>
+              <span>Requested: {{ row.requestedAtUtc }}</span>
+              <span>Review until: {{ row.reviewUntilUtc }}</span>
+            </li>
+          }
+        </ul>
+        <div class="admission-actions">
+          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="prepare('approve')" data-testid="admission-prepare-approve">Approve selected</button>
+          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="prepare('reject')" data-testid="admission-prepare-reject">Reject selected</button>
+        </div>
+      }
+    } @else if (!busy()) {
+      <p role="status">No current authorized request page is available.</p>
+    }
+    @if (confirmation(); as review) {
+      <section class="admission-confirm" aria-labelledby="admission-confirm-title">
+        <h3 id="admission-confirm-title">{{ review.decision === 'approve' ? 'Confirm approval' : 'Confirm rejection' }}</h3>
+        <p>Review the {{ review.rows.length }} selected requests before submitting this decision.</p>
+        <ul class="admission-confirm-list">
+          @for (row of review.rows; track row.requestId) {
+            <li>{{ row.applicantName }}</li>
+          }
+        </ul>
+        <div class="admission-actions">
+          <button type="button" (click)="cancel()">Cancel</button>
+          <button type="button" [disabled]="blocked()" (click)="confirm()" data-testid="admission-confirm-review">Submit decision</button>
+        </div>
+      </section>
+    }
+    @if (notice()) {
+      <p role="status">{{ notice() }}</p>
+    }
+  }
+</section>
