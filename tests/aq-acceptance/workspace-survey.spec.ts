@@ -335,8 +335,9 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
 
   const url = new URL(`/app/aq/surveys/${entryRef}`, page.url());
   const submissionPath = `/api/v1/public/surveys/${entryRef}/submissions`;
-  const long = await browser.newPage({ locale: 'ja-JP' });
-  const duplicate = await long.context().newPage();
+  const shared = await browser.newContext({ locale: 'ja-JP' });
+  const long = await shared.newPage();
+  const duplicate = await shared.newPage();
   const changed = await browser.newPage({ locale: 'ja-JP' });
   const next = (guest: Page) => guest.getByRole('button', { name: '次のページ', exact: true }).click();
   const previous = (guest: Page) => guest.getByRole('button', { name: '前のページ', exact: true }).click();
@@ -398,7 +399,7 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
     await final.fill('Completed short route');
     await submit(changed, ['path', 'final']);
   } finally {
-    await Promise.all([long.close(), changed.close()]);
+    await Promise.all([shared.close(), changed.close()]);
   }
 });
 
