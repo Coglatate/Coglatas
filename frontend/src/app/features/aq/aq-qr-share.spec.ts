@@ -480,7 +480,7 @@ describe('AqQrShare', () => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:aq-poster');
     const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     const downloads: { url: string | null; name: string }[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function captureDownload(this: HTMLAnchorElement) {
       downloads.push({ url: this.getAttribute('href'), name: this.download });
     });
     vi.useFakeTimers();

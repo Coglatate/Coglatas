@@ -32,10 +32,10 @@ def angular_counts(text: str) -> dict:
         if match is None or int(match[1]) != int(match[2]) or int(match[1]) < 1:
             raise ValueError("Missing or incomplete Angular test execution: " + label)
         counts[key] = int(match[1])
-    # Candidate 529d3c5a independently passed 201 files / 2698 tests in
-    # ordinary (49190970661 / 151325777438) and instrumented Angular
-    # (49190970660 / 151328615309). Keep the frozen cohort exact; the
-    # subsequent Lucide dependency-only Main update must be requalified.
+    # Candidate 4a21f9e5 independently passed 201 files / 2698 tests in
+    # ordinary (49196940641 / 151345064995) and instrumented Angular
+    # (49196940333 / 151348081871). Keep the frozen cohort exact; the
+    # subsequent dependency update and lint-only test edits require replay.
     if counts != {"passedFiles": 201, "passedTests": 2698}:
         raise ValueError("Angular cohort differs from audited unchanged suite")
     return counts

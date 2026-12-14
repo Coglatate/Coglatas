@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "status": "PREVIOUS_CANDIDATE_NATIVE_ARTIFACTS_INDEPENDENTLY_VERIFIED_NEW_HEAD_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "4a21f9e5f0ee2a86adae483d4b78a7f51dd26dfe",
+  "treeSha": "608ff7fd8c7ba3ba0f76c75352c33846f9a3c8dc",
+  "previousMainSha": "19f88396f168740aac30e427736eb784edf90c60",
+  "reconciledMainSha": "d7a6f4fe83de9d4585b1456d17a5ea93c365dd11",
+  "mainReconciliation": {
+    "paths": [
+      "coglatas-frontend/package-lock.json",
+      "coglatas-frontend/package.json",
+      "frontend/package-lock.json",
+      "frontend/package.json",
+      "tools/frontend-inspections/package-lock.json",
+      "tools/frontend-inspections/package.json"
+    ],
+    "exactBlobModeTransfers": 6,
+    "angularUnitTestSourcesChangedByMain": 0
+  },
+  "coverage": {
+    "runId": 49196940333,
+    "attempt": 1,
+    "ordinaryAngularJob": 151345064995,
+    "instrumentedAngularJob": 151348081871,
+    "angular": {
+      "passedFiles": 201,
+      "passedTests": 2698,
+      "measuredProductFiles": 353,
+      "nativeLineRecords": 32619,
+      "visited": 28449
+    },
+    "linux": {
+      "passedTests": 5122,
+      "measuredProductFiles": 858,
+      "sequencePoints": 640093,
+      "visited": 632058,
+      "descriptivePartition": {
+        "migrationDirectory": {
+          "points": 571606,
+          "visited": 571341
+        },
+        "other": {
+          "points": 68487,
+          "visited": 60717
+        }
+      }
+    },
+    "windows": {
+      "passedTests": 161,
+      "measuredProductFiles": 858,
+      "distinctNativeProductFileLines": 640093,
+      "visited": 628,
+      "filter": "Portability=CrossPlatform"
+    },
+    "verification": "ZIP SHA-256 recomputed; combined receipt identity and report hashes matched; LCOV source classification, LF/LH counts, OpenCover module/file identities and sequence point counts, Cobertura distinct product file/line counts, TRX counters and passed rows, collector copy hashes, executed binary hashes, pre-test production binary equality independently checked. Full-checkout source mapping and changed-line inventory not independently repeated. No combined denominator or release decision."
+  },
+  "lint": {
+    "candidate": {
+      "runId": 49196940656,
+      "jobId": 151345064832,
+      "eslint": 97637,
+      "stylelint": 3026,
+      "overCeilingRules": 133
+    },
+    "previousMain": {
+      "runId": 49196940641,
+      "jobId": 151345064786,
+      "eslint": 97744,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "independentNativeRuleComparison": {
+      "union": 201,
+      "increasedRuleCounts": 0,
+      "baselineMismatches": 0
+    },
+    "absoluteGate": "FAIL",
+    "targetedRepairs": [
+      {
+        "path": "frontend/src/app/features/aq/aq-feedback.spec.ts",
+        "rule": "func-names",
+        "change": "Name existing mock function, preserving dynamic this, callback body and assertions"
+      },
+      {
+        "path": "frontend/src/app/features/aq/aq-qr-share.spec.ts",
+        "rule": "func-names",
+        "change": "Name existing mock function, preserving dynamic this, callback body and assertions"
+      }
+    ],
+    "repairValidation": "HOSTED_PENDING"
+  },
+  "sdk": {
+    "runId": 49196940641,
+    "jobId": 151345065099,
+    "projects": 5,
+    "trackedCompiledCsFiles": 949,
+    "trackedSourceCsFiles": 949,
+    "diagnostics": 701,
+    "securityDescriptors": 475,
+    "securityFindings": 8,
+    "securityReportedSuppressed": 0,
+    "warningDisposition": "NOT_EVALUATED"
+  },
+  "archives": [
+    {
+      "id": 16710568548,
+      "name": "frontend-static-analysis",
+      "sha256": "4a4789846198b2d1858a7e6859139c8023afd105e8fb3bc6c941899e4b9f81dd"
+    },
+    {
+      "id": 16710947270,
+      "name": "frontend-main-control",
+      "sha256": "9db4e03eb00180df2c3339b33607119ac23466526bc3ca4bd6cb5bf3a41deb57"
+    },
+    {
+      "id": 16712029357,
+      "name": "qsec-product-coverage-evidence",
+      "sha256": "3414af2c7c5eae8243b0ecc69adc9ce85df231fbb29015232a6ddc6fe69a4af0"
+    },
+    {
+      "id": 16711989615,
+      "name": "sonar-dotnet-coverage",
+      "sha256": "15e2eb6f18f3f9b20be95e2e4b9e8a92a340d7c07806325ec260a6f07e5dd5a4"
+    },
+    {
+      "id": 16711411701,
+      "name": "sonar-windows-dotnet-coverage",
+      "sha256": "a2e62c8abf61687e10297e0b132d5ffc81d5bd9cfe14854424de45f9312f3b0b"
+    },
+    {
+      "id": 16711360700,
+      "name": "sdk-product-inventory",
+      "sha256": "177e0c52b682e57e003333a05b19b68c113d03ee68969fb08de3f71989db3de1"
+    }
+  ],
+  "constraints": {
+    "release": "RELEASE_NO_GO",
+    "thresholdsChanged": false,
+    "pythonProductCoverageTarget": false,
+    "retiredAnalyzerExecution": false,
+    "requiredChecksChanged": false,
+    "mainWrite": false
+  }
+}
