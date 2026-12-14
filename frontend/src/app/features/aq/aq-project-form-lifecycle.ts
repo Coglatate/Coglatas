@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { RealtimeFacade } from '../../core/realtime/realtime.facade';
@@ -83,6 +83,7 @@ export class AqProjectFormLifecycle {
   readonly catalogueRevision = input(0);
   readonly changed = output<void>();
   private readonly api = inject(AqApi);
+  private readonly view = inject(ChangeDetectorRef);
   private readonly destroy = inject(DestroyRef);
   private readonly i18n = inject(I18nService);
   private generation = 0;
@@ -147,6 +148,8 @@ export class AqProjectFormLifecycle {
     this.review.set({ row, archive });
     this.reviewTrigger = trigger;
     this.reviewDialog = dialog;
+    // Render the accessible name and description before the browser moves focus.
+    this.view.detectChanges();
     dialog.showModal();
     cancel.focus();
   }
