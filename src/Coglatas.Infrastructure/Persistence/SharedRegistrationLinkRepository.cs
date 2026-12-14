@@ -6,7 +6,6 @@ using Coglatas.Application.MembershipAdmission;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Coglatas.Infrastructure.Persistence;
