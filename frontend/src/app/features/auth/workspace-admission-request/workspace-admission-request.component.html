@@ -1,28 +1,28 @@
 <section class="admission-request" aria-labelledby="admission-request-title">
-  <h2 id="admission-request-title">Request workspace membership</h2>
+  <h2 id="admission-request-title">{{ i18n.translate('admission.request.title') }}</h2>
   @if (current(); as state) {
     @if (state.workspaceName) { <p class="admission-workspace">{{ state.workspaceName }}</p> }
     @switch (state.status) {
-      @case ('signInRequired') { <p>Sign in through the organization’s approved account flow before requesting membership.</p> }
-      @case ('identityRequired') { <p>Your organization must verify your identity before you can request membership.</p> }
+      @case ('signInRequired') { <p>{{ i18n.translate('admission.request.signIn') }}</p> }
+      @case ('identityRequired') { <p>{{ i18n.translate('admission.request.identity') }}</p> }
       @case ('eligible') {
-        <p>A workspace administrator will review your request. Sending a request does not grant access.</p>
+        <p>{{ i18n.translate('admission.request.eligible') }}</p>
         <label>
           <input type="checkbox" [checked]="confirmed()" [disabled]="busy() || awaitingResult()"
             (change)="confirmed.set($any($event.target).checked)" />
-          I want to request membership in this workspace.
+          {{ i18n.translate('admission.request.confirm') }}
         </label>
-        <button type="button" [disabled]="!canSubmit()" (click)="request()" data-testid="admission-submit-request">Submit request</button>
+        <button type="button" [disabled]="!canSubmit()" (click)="request()" data-testid="admission-submit-request">{{ i18n.translate('admission.request.submit') }}</button>
       }
-      @case ('pending') { <p role="status">Your membership request is awaiting review.</p> }
-      @case ('approved') { <p role="status">Your request was approved. Workspace access is checked separately.</p> }
-      @case ('rejected') { <p role="status">Your request was not approved.</p> }
-      @default { <p role="status">This admission request is unavailable.</p> }
+      @case ('pending') { <p role="status">{{ i18n.translate('admission.request.pending') }}</p> }
+      @case ('approved') { <p role="status">{{ i18n.translate('admission.request.approved') }}</p> }
+      @case ('rejected') { <p role="status">{{ i18n.translate('admission.request.rejected') }}</p> }
+      @default { <p role="status">{{ i18n.translate('admission.request.unavailable') }}</p> }
     }
     @if (busy() || awaitingResult()) {
-      <p role="status">Waiting for the current request result.</p>
+      <p role="status">{{ i18n.translate('admission.request.waiting') }}</p>
     }
   } @else {
-    <p role="status">This admission request is unavailable.</p>
+    <p role="status">{{ i18n.translate('admission.request.unavailable') }}</p>
   }
 </section>

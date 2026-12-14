@@ -1,23 +1,23 @@
 <section class="admission-review" aria-labelledby="admission-review-title">
-  <h2 id="admission-review-title">Membership requests</h2>
+  <h2 id="admission-review-title">{{ i18n.translate('admission.review.title') }}</h2>
   @if (!available()) {
-    <p role="status">Request review is not available.</p>
+    <p role="status">{{ i18n.translate('admission.review.unavailable') }}</p>
   } @else {
-    <p>Review the current page. Approval is a decision, not confirmation that membership has been provisioned.</p>
-    <button type="button" [disabled]="busy()" (click)="requestRefresh()">Refresh requests</button>
+    <p>{{ i18n.translate('admission.review.description') }}</p>
+    <button type="button" [disabled]="busy()" (click)="requestRefresh()">{{ i18n.translate('admission.review.refresh') }}</button>
     @if (busy()) {
-      <p role="status">Processing review…</p>
+      <p role="status">{{ i18n.translate('admission.review.processing') }}</p>
     }
     @if (currentPage()) {
       @if (rows().length === 0) {
-        <p>No requests on this page.</p>
+        <p>{{ i18n.translate('admission.review.empty') }}</p>
       } @else {
         <div class="admission-actions">
-          <button type="button" [disabled]="blocked() || !!confirmation()" (click)="selectPage()">Select reviewable requests on this page</button>
-          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="clearSelection()">Clear selection</button>
-          <span role="status" data-testid="admission-review-count">{{ selected().size }} selected</span>
+          <button type="button" [disabled]="blocked() || !!confirmation()" (click)="selectPage()">{{ i18n.translate('admission.review.selectPage') }}</button>
+          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="clearSelection()">{{ i18n.translate('admission.review.clear') }}</button>
+          <span role="status" data-testid="admission-review-count">{{ i18n.translate('admission.review.selected', { count: i18n.formatNumber(selected().size) }) }}</span>
         </div>
-        <ul class="admission-rows" aria-label="Membership requests">
+        <ul class="admission-rows" [attr.aria-label]="i18n.translate('admission.review.title')">
           @for (row of rows(); track row.requestId) {
             <li class="admission-row">
               <label>
@@ -25,37 +25,37 @@
                   (change)="toggle(row, $any($event.target).checked)" />
                 <strong>{{ row.applicantName }}</strong>
               </label>
-              <span class="admission-status">{{ row.status }}</span>
-              <span>Requested: {{ row.requestedAtUtc }}</span>
-              <span>Review until: {{ row.reviewUntilUtc }}</span>
+              <span class="admission-status">{{ statusLabel(row.status) }}</span>
+              <span>{{ i18n.translate('admission.review.requested', { date: i18n.formatDateTime(row.requestedAtUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</span>
+              <span>{{ i18n.translate('admission.review.until', { date: i18n.formatDateTime(row.reviewUntilUtc, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</span>
             </li>
           }
         </ul>
         <div class="admission-actions">
-          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="prepare('approve')" data-testid="admission-prepare-approve">Approve selected</button>
-          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="prepare('reject')" data-testid="admission-prepare-reject">Reject selected</button>
+          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="prepare('approve')" data-testid="admission-prepare-approve">{{ i18n.translate('admission.review.approve') }}</button>
+          <button type="button" [disabled]="blocked() || !!confirmation() || selected().size === 0" (click)="prepare('reject')" data-testid="admission-prepare-reject">{{ i18n.translate('admission.review.reject') }}</button>
         </div>
       }
     } @else if (!busy()) {
-      <p role="status">No current authorized request page is available.</p>
+      <p role="status">{{ i18n.translate('admission.review.noPage') }}</p>
     }
     @if (confirmation(); as review) {
       <section class="admission-confirm" aria-labelledby="admission-confirm-title">
-        <h3 id="admission-confirm-title">{{ review.decision === 'approve' ? 'Confirm approval' : 'Confirm rejection' }}</h3>
-        <p>Review the {{ review.rows.length }} selected requests before submitting this decision.</p>
+        <h3 id="admission-confirm-title">{{ i18n.translate(review.decision === 'approve' ? 'admission.review.confirmApprove' : 'admission.review.confirmReject') }}</h3>
+        <p>{{ i18n.translate('admission.review.confirmDescription', { count: i18n.formatNumber(review.rows.length) }) }}</p>
         <ul class="admission-confirm-list">
           @for (row of review.rows; track row.requestId) {
             <li>{{ row.applicantName }}</li>
           }
         </ul>
         <div class="admission-actions">
-          <button type="button" (click)="cancel()">Cancel</button>
-          <button type="button" [disabled]="blocked()" (click)="confirm()" data-testid="admission-confirm-review">Submit decision</button>
+          <button type="button" (click)="cancel()">{{ i18n.translate('common.cancel') }}</button>
+          <button type="button" [disabled]="blocked()" (click)="confirm()" data-testid="admission-confirm-review">{{ i18n.translate('admission.review.submit') }}</button>
         </div>
       </section>
     }
     @if (notice()) {
-      <p role="status">{{ notice() }}</p>
+      <p role="status">{{ i18n.translate(notice() || 'admission.review.waiting') }}</p>
     }
   }
 </section>

@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { I18nService } from '../../../core/i18n/i18n.service';
 import { AdmissionApplicantProjection, WorkspaceAdmissionRequestComponent } from './workspace-admission-request.component';
 
 describe('WorkspaceAdmissionRequestComponent', () => {
@@ -15,6 +16,7 @@ describe('WorkspaceAdmissionRequestComponent', () => {
   }
 
   beforeEach(() => {
+    TestBed.inject(I18nService).setLocale('en');
     fixture = TestBed.createComponent(WorkspaceAdmissionRequestComponent);
     component = fixture.componentInstance;
     root = fixture.nativeElement as HTMLElement;
@@ -22,6 +24,18 @@ describe('WorkspaceAdmissionRequestComponent', () => {
     component.submitRequested.subscribe(value => emitted.push(value));
     fixture.componentRef.setInput('contextId', 'actor-generation');
     setProjection(projection('eligible'));
+  });
+
+  afterEach(() => {
+    localStorage.removeItem('coglatas.locale');
+  });
+
+  it('localizes fixed applicant text while preserving the workspace name', () => {
+    TestBed.inject(I18nService).setLocale('ja');
+    fixture.detectChanges();
+    expect(root.querySelector('h2')?.textContent).toContain('ワークスペースへの参加申請');
+    expect(root.textContent).toContain('Synthetic workspace');
+    expect(root.querySelector('[data-testid="admission-submit-request"]')?.textContent).toContain('申請する');
   });
 
   it('requires explicit confirmation, emits no credential and waits for a fresh result', () => {

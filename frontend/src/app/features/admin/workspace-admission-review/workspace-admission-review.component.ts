@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, computed, inject, signal } from '@angular/core';
 
-export type AdmissionReviewStatus = 'Pending' | 'Approved' | 'Rejected';
+import { I18nService, TranslationKey } from '../../../core/i18n/i18n.service';
+
+export type AdmissionReviewStatus = 'admission.review.pending' | 'admission.review.approved' | 'admission.review.rejected';
 export type AdmissionReviewDecision = 'approve' | 'reject';
 
 export interface AdmissionReviewContext {
@@ -68,7 +70,7 @@ function validPage(page: AdmissionReviewPage | null, context: AdmissionReviewCon
         !validVersion(row.requestVersion) || !validVersion(row.linkVersion) ||
         !validUtc(row.requestedAtUtc) || !validUtc(row.reviewUntilUtc) ||
         Date.parse(row.requestedAtUtc) >= Date.parse(row.reviewUntilUtc) ||
-        !['Pending', 'Approved', 'Rejected'].includes(row.status) ||
+        !['admission.review.pending', 'admission.review.approved', 'admission.review.rejected'].includes(row.status) ||
         typeof row.reviewAllowed !== 'boolean' || ids.has(row.requestId.toLowerCase())) return false;
     ids.add(row.requestId.toLowerCase());
   }
@@ -76,7 +78,7 @@ function validPage(page: AdmissionReviewPage | null, context: AdmissionReviewCon
 }
 
 function canReviewRow(row: AdmissionReviewRow, now: number): boolean {
-  return row.status === 'Pending' && row.reviewAllowed && Date.parse(row.reviewUntilUtc) > now;
+  return row.status === 'admission.review.pending' && row.reviewAllowed && Date.parse(row.reviewUntilUtc) > now;
 }
 
 type ReviewPageIdentity = Pick<AdmissionReviewPage, 'workspaceId' | 'contextId' | 'pageId'>;
@@ -112,13 +114,14 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
   @Output() readonly reviewRequested = new EventEmitter<AdmissionReviewBatch>();
   @Output() readonly refreshRequested = new EventEmitter<void>();
 
+  readonly i18n = inject(I18nService);
   readonly currentPage = signal<AdmissionReviewPage | null>(null);
   readonly available = signal(false);
   readonly busy = signal(false);
   readonly awaitingRefresh = signal(false);
   readonly selected = signal<ReadonlySet<string>>(new Set());
   readonly confirmation = signal<ReviewConfirmation | null>(null);
-  readonly notice = signal('');
+  readonly notice = signal<TranslationKey | ''>('');
   readonly rows = computed(() => this.currentPage()?.rows ?? []);
   readonly blocked = computed(() => !this.available() || this.busy() || this.awaitingRefresh() || !this.currentPage());
   private emittedPage: ReviewPageIdentity | null = null;
@@ -134,6 +137,7 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
     }
 
     if (!validPage(page, this.context)) {
+      this.resetSelection();
       this.currentPage.set(null);
       this.notice.set('');
       return;
@@ -153,8 +157,14 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
       this.currentPage.set({ ...page, rows: page.rows.map(row => ({ ...row })) });
       const alreadyEmitted = samePage(this.emittedPage, page);
       this.awaitingRefresh.set(alreadyEmitted);
-      this.notice.set(alreadyEmitted ? 'Refresh requests before making another decision.' : '');
+      this.notice.set(alreadyEmitted ? 'admission.review.refreshRequired' : '');
     }
+  }
+
+  statusLabel(status: AdmissionReviewStatus): string {
+    const key: TranslationKey = status === 'Pending' ? 'admission.review.pending' :
+      status === 'Approved' ? 'admission.review.approved' : 'admission.review.rejected';
+    return this.i18n.translate(key);
   }
 
   rowSelectable(row: AdmissionReviewRow): boolean {
@@ -185,7 +195,7 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
     const rows = this.selectedRows(page);
     if (!rows) {
       this.resetSelection();
-      this.notice.set('Selection is no longer current. Refresh the requests and select again.');
+      this.notice.set('admission.review.staleSelection');
       return;
     }
     this.notice.set('');
@@ -207,7 +217,7 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
     if (!rows || rows.length !== confirmation.rows.length ||
         rows.some((row, index) => row !== confirmation.rows[index])) {
       this.resetSelection();
-      this.notice.set('A selected request is no longer reviewable. Refresh and select again.');
+      this.notice.set('admission.review.expiredSelection');
       return;
     }
 
@@ -227,7 +237,7 @@ export class WorkspaceAdmissionReviewComponent implements OnChanges, OnDestroy {
     this.emittedPage = { workspaceId: current.workspaceId, contextId: current.contextId, pageId: current.pageId };
     this.awaitingRefresh.set(true);
     this.resetSelection();
-    this.notice.set('Review requested. Waiting for authoritative results.');
+    this.notice.set('admission.review.waiting');
     this.reviewRequested.emit(command);
   }
 

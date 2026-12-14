@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { I18nService } from '../../../core/i18n/i18n.service';
 import {
   AdmissionReviewBatch, AdmissionReviewContext, AdmissionReviewPage, AdmissionReviewRow,
   WorkspaceAdmissionReviewComponent
@@ -29,6 +30,7 @@ describe('WorkspaceAdmissionReviewComponent', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
+    TestBed.inject(I18nService).setLocale('en');
     fixture = TestBed.createComponent(WorkspaceAdmissionReviewComponent);
     component = fixture.componentInstance;
     root = fixture.nativeElement as HTMLElement;
@@ -41,6 +43,7 @@ describe('WorkspaceAdmissionReviewComponent', () => {
 
   afterEach(() => {
     fixture.destroy();
+    localStorage.removeItem('coglatas.locale');
     vi.useRealTimers();
   });
 
@@ -102,6 +105,32 @@ describe('WorkspaceAdmissionReviewComponent', () => {
     component.prepare('approve');
     component.confirm();
     expect(commands).toEqual([]);
+  });
+
+  it('clears confirmation and selected names on an invalid replacement with the same page identity', () => {
+    component.selectPage();
+    component.prepare('approve');
+    fixture.detectChanges();
+    expect(root.querySelector('#admission-confirm-title')).not.toBeNull();
+
+    setPage(makePage([row(3, { requestVersion: 0 })]));
+    expect(component.currentPage()).toBeNull();
+    expect(component.confirmation()).toBeNull();
+    expect(component.selected().size).toBe(0);
+    expect(root.querySelector('#admission-confirm-title')).toBeNull();
+    expect(root.textContent).not.toContain('Synthetic applicant 3');
+    component.confirm();
+    expect(commands).toEqual([]);
+  });
+
+  it('localizes fixed review text and retains applicant names', () => {
+    component.selectPage();
+    component.prepare('approve');
+    TestBed.inject(I18nService).setLocale('ja');
+    fixture.detectChanges();
+    expect(root.querySelector('#admission-confirm-title')?.textContent).toContain('承認の確認');
+    expect(root.textContent).toContain('Synthetic applicant 3');
+    expect(root.textContent).toContain('2件選択中');
   });
 
   it('clears private rows on denial and rejects foreign, malformed or ambiguous pages', () => {
@@ -169,7 +198,7 @@ describe('WorkspaceAdmissionReviewComponent', () => {
     vi.setSystemTime(Date.parse('2026-12-15T00:00:00Z'));
     component.confirm();
     expect(commands).toEqual([]);
-    expect(component.notice()).toContain('no longer reviewable');
+    expect(component.notice()).toBe('admission.review.expiredSelection');
 
     vi.setSystemTime(now);
     setPage(makePage([row(3)], 'next-page'));

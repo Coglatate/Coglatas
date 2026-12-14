@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, computed, inject, signal } from '@angular/core';
+
+import { I18nService } from '../../../core/i18n/i18n.service';
 
 export type AdmissionApplicantStatus =
   'signInRequired' | 'identityRequired' | 'eligible' | 'pending' | 'approved' | 'rejected' | 'unavailable';
@@ -34,6 +36,7 @@ export class WorkspaceAdmissionRequestComponent implements OnChanges, OnDestroy 
   @Input() submitting = false;
   @Output() readonly submitRequested = new EventEmitter<{ readonly contextId: string; readonly projectionId: string }>();
 
+  readonly i18n = inject(I18nService);
   readonly current = signal<AdmissionApplicantProjection | null>(null);
   readonly busy = signal(false);
   readonly awaitingResult = signal(false);
