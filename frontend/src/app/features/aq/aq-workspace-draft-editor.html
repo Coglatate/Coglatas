@@ -143,7 +143,8 @@
       <button type="button" [disabled]="busy() || status() === 'conflict'" (click)="loadVersions(cursor)">{{ copy().more }}</button>
     }
   } @else if (readyToEdit()) {
-    <div class="aq-authoring-layout" [hidden]="activeView() !== 'questions'">
+    <div class="aq-authoring-layout" [class.aq-properties-open]="propertiesOpen() && (activeQuestion() || activeSection())"
+      [hidden]="activeView() !== 'questions'">
       @if (fields().length || sections().length) {
         <app-aq-workspace-draft-outline
           [fields]="fields()" [sections]="sections()" [activeQuestion]="activeQuestion()?.field?.fieldKey"
@@ -199,12 +200,12 @@
           }
         </fieldset>
       </form>
-      <app-aq-draft-inspector
+      <app-aq-draft-inspector (keydown.escape)="dismissProperties($event)"
         [question]="activeQuestion()" [section]="activeSection()" [sections]="sections()"
         [sectionQuestionCount]="activeSectionQuestionCount()" [editingBlocked]="editingBlocked()"
         (settingsChanged)="setQuestionSetting($event.key, $event.change)"
         (sectionAssigned)="assignSection($event.field, $event.sectionKey)"
-        (questionFocused)="focusQuestion($event)" (sectionFocused)="focusSection($event)" />
+        (questionFocused)="returnFromProperties('question', $event)" (sectionFocused)="returnFromProperties('section', $event)" />
     </div>
     @if (activeView() === 'design') {
       <section [attr.aria-label]="copy().design">
