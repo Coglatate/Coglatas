@@ -52,6 +52,9 @@
         <app-coglatas-date-time-picker [value]="expiresAt() || null" ariaLabel="Expires at" (valueChanged)="expiresAt.set($event ?? '')" />
       </div>
     </form>
+    @if (createDialogOpen()) {
+      <app-invite-roster-import [disabled]="submitting()" (recipientsConfirmed)="bulkEmails.set($event.join('\n'))" />
+    }
     <label class="admin-invites__bulk-label">Bulk email addresses (one per line)<textarea [ngModel]="bulkEmails()" (ngModelChange)="bulkEmails.set($event)" name="bulkEmails"></textarea></label>
     <button type="button" (click)="createBulkInvites()" [disabled]="!canSubmit() || !bulkEmails().trim()">Create bulk invites</button>
     </app-coglatas-dialog>
