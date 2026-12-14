@@ -120,7 +120,8 @@ public sealed record AqFormSummary(Guid Id, string Title, string Purpose, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEditedAtUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WorkspaceSubmittedResponseCount = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConfirmationMessage = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyContentSettings? ContentSettings = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkspaceSurveyContentSettings? ContentSettings = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LifecycleRevision = null);
 public sealed record AqFormField(
     string FieldKey, string Label, string Type, bool Required,
     IReadOnlyList<SurveyOption>? Options, SurveyFieldConstraints? Constraints);

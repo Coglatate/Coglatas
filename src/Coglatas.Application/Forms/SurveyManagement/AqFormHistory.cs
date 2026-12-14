@@ -22,7 +22,7 @@ public sealed partial class AqSurveyManagementService
         string[] publications = ["aq.form.version.publish", "aq.form.version.publish-unlinked"];
         var formActions = category switch
         {
-            null => [.. provenance, .. drafts],
+            null => [.. provenance, .. drafts, "aq.form.archive", "aq.form.restore"],
             "provenance" => provenance,
             "draft" => drafts,
             "draft-lifecycle" => draftLifecycle,
@@ -74,6 +74,8 @@ public sealed partial class AqSurveyManagementService
             "aq.form.draft.save" => "draft-saved",
             "aq.form.draft.archive" => "draft-archived",
             "aq.form.draft.restore" => "draft-restored",
+            "aq.form.archive" => "form-archived",
+            "aq.form.restore" => "form-restored",
             _ => "published",
         };
         var published = kind == "published";

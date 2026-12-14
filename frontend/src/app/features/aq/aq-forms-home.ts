@@ -33,6 +33,7 @@ interface FormSummary {
   readonly workspacePublicationState?: PublicState;
   readonly createdAtUtc?: string;
   readonly lastEditedAtUtc?: string;
+  readonly lifecycleRevision?: string;
 }
 
 interface Filters {
@@ -51,6 +52,11 @@ interface CatalogueState {
 const emptyFilters: Filters = { search: '', state: '', createdByMe: false, reception: '' };
 const copy = {
   en: {
+    archive: 'Archive form', restore: 'Restore form', cancel: 'Cancel',
+    archivePrompt: 'Archiving removes this form from the active catalogue and closes response reception.',
+    restorePrompt: 'Restoring returns this form to the active catalogue with response reception closed.',
+    archiveDone: 'Form archived.', restoreDone: 'Form restored.',
+    lifecycleFailed: 'The form could not be updated. Refresh the catalogue before trying again.',
     heading: 'Forms', summary: 'Create surveys and manage the forms in your workspace.',
     workspace: 'Workspace', select: 'Select a workspace', choose: 'Choose a workspace to see its forms.',
     workspaces: 'Open Workspaces', events: 'Presentation events', feedback: 'Presentation feedback',
@@ -74,6 +80,11 @@ const copy = {
     submitted: (count: string) => `${count} submitted`,
   },
   ja: {
+    archive: 'フォームをアーカイブ', restore: 'フォームを復元', cancel: 'キャンセル',
+    archivePrompt: 'フォームを通常の一覧から除外し、回答受付を停止します。',
+    restorePrompt: 'フォームを通常の一覧に戻します。回答受付は停止したままです。',
+    archiveDone: 'フォームをアーカイブしました。', restoreDone: 'フォームを復元しました。',
+    lifecycleFailed: 'フォームを更新できませんでした。一覧を読み込み直してから再試行してください。',
     heading: 'フォーム', summary: 'アンケートを作成し、ワークスペースのフォームを管理します。',
     workspace: 'ワークスペース', select: 'ワークスペースを選択', choose: 'フォームを表示するワークスペースを選択してください。',
     workspaces: 'ワークスペースを開く', events: '発表イベント', feedback: '発表へのフィードバック',
@@ -162,10 +173,19 @@ export class AqFormsHome {
     return recent?.scope === this.scope() && this.view()?.status !== 'denied' ? recent.items : [];
   });
   private failedCursor?: string;
+  private lifecycleRequest?: Subscription;
+  private lifecycleDialog?: HTMLDialogElement;
+  protected readonly lifecycleForm = signal<FormSummary | null>(null);
+  protected readonly changingLifecycle = signal(false);
+  protected readonly lifecycleStatus = signal<'archiveDone' | 'restoreDone' | 'lifecycleFailed' | null>(null);
 
   constructor() {
     effect(onCleanup => {
       const scope = this.scope();
+      this.lifecycleDialog?.close();
+      this.lifecycleForm.set(null);
+      this.changingLifecycle.set(false);
+      this.lifecycleStatus.set(null);
       this.search.set('');
       this.publication.set('');
       this.createdByMe.set(false);
@@ -181,7 +201,50 @@ export class AqFormsHome {
       onCleanup(() => {
         this.activeRequest?.unsubscribe();
         this.recentRequest?.unsubscribe();
+        this.lifecycleRequest?.unsubscribe();
       });
+    });
+  }
+
+  protected reviewLifecycle(form: FormSummary, dialog: HTMLDialogElement): void {
+    if (!form.lifecycleRevision || this.changingLifecycle()) return;
+    this.lifecycleStatus.set(null);
+    this.lifecycleForm.set(form);
+    this.lifecycleDialog = dialog;
+    dialog.showModal();
+  }
+
+  protected confirmLifecycle(dialog: HTMLDialogElement, heading: HTMLElement): void {
+    const scope = this.scope();
+    const workspace = this.workspace();
+    const form = this.lifecycleForm();
+    if (!scope || !workspace || !form?.lifecycleRevision || this.changingLifecycle()) return;
+
+    const restoring = form.state === 'archived';
+    const path = 'workspaces/' + aqSegment(workspace.id) + '/survey-forms/' + aqSegment(form.id) + '/lifecycle';
+    this.changingLifecycle.set(true);
+    this.lifecycleRequest = this.api.command<boolean>('PATCH', path, {
+      state: restoring ? 'active' : 'archived',
+      expectedRevision: form.lifecycleRevision,
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        if (this.scope() !== scope) return;
+        this.changingLifecycle.set(false);
+        this.lifecycleStatus.set(restoring ? 'restoreDone' : 'archiveDone');
+        dialog.close();
+        heading.focus();
+        this.loadRecent(scope);
+        this.load();
+      },
+      error: () => {
+        if (this.scope() !== scope) return;
+        this.changingLifecycle.set(false);
+        this.lifecycleStatus.set('lifecycleFailed');
+        dialog.close();
+        heading.focus();
+        this.loadRecent(scope);
+        this.load();
+      },
     });
   }
 

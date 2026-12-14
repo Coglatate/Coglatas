@@ -126,7 +126,8 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
     private IQueryable<AuditLog> WorkspaceFormEditAuditRows() =>
         Rows<AuditLog>().Where(edit => edit.EntityType == "AqSurveyManagement" &&
             (edit.Action == "aq.form.draft.save" || edit.Action == "aq.form.draft.restore" ||
-             edit.Action == "aq.form.draft.archive" || edit.Action == "aq.form.metadata.update"));
+             edit.Action == "aq.form.draft.archive" || edit.Action == "aq.form.metadata.update" ||
+             edit.Action == "aq.form.archive" || edit.Action == "aq.form.restore"));
 
     public async Task<IReadOnlyList<AqWorkspaceCataloguePublication>> ReadWorkspacePublicationStatesAsync(
         Guid[] formIds, DateTimeOffset now, CancellationToken cancellationToken)

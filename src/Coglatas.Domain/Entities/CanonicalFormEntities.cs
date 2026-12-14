@@ -30,7 +30,7 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
     public string? WorkspaceConfirmationMessage { get; private set; }
     public string? WorkspaceContentSettingsJson { get; private set; }
     public FormPurpose Purpose { get; private init; }
-    public FormStatus Status { get; } = FormStatus.Draft;
+    public FormStatus Status { get; private set; } = FormStatus.Draft;
     public long VersionNo { get; private set; } = 1;
 
     public static FormDefinition Create(
@@ -92,6 +92,15 @@ public sealed class FormDefinition : SoftDeletableEntity, ITenantEntity
             throw new InvalidOperationException("Only the current Workspace survey can set its content language.");
 
         WorkspaceContentSettingsJson = settings is null ? null : SurveySchemaSnapshot.WritePart(settings.Normalize());
+    }
+
+    public void SetWorkspaceSurveyArchived(bool archive)
+    {
+        if (WorkspaceId is null || Purpose != FormPurpose.Survey || IsDeleted ||
+            Status != (archive ? FormStatus.Draft : FormStatus.Archived))
+            throw new InvalidOperationException("Only a Workspace Survey can transition to or from archives.");
+
+        Status = archive ? FormStatus.Archived : FormStatus.Draft;
     }
 
     public void AdvancePublicationVersion(long expectedVersionNo)

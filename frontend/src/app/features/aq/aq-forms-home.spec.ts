@@ -16,7 +16,7 @@ import { AqFormsHome } from './aq-forms-home';
 const form = { id: 'survey-a', title: 'One study', state: 'draft', description: 'Planning interview questions.' };
 
 describe('AQ Forms home', () => {
-  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards', recentRead = vi.fn().mockReturnValue(of({ items: [] }))) {
+  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards', recentRead = vi.fn().mockReturnValue(of({ items: [] })), command = vi.fn()) {
     const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
@@ -35,7 +35,7 @@ describe('AQ Forms home', () => {
           { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
           { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
         ] }) } },
-        { provide: AqApi, useValue: { read: (path: string, query: Record<string, string>) =>
+        { provide: AqApi, useValue: { command, read: (path: string, query: Record<string, string>) =>
           query['pageSize'] === '3' ? recentRead(path, query) : read(path, query) } },
       ],
     });
@@ -61,6 +61,33 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('a[href="/workspaces/workspace-a/survey-templates"]')?.textContent?.trim())
       .toBe('Manage templates');
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
+  });
+
+  it('requires confirmation and refreshes the catalogue using the reviewed lifecycle revision', () => {
+    const row = { ...form, lifecycleRevision: 'reviewed' };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [row] })).mockReturnValue(of({ items: [] }));
+    const command = vi.fn().mockReturnValue(of(true));
+    const { root, fixture } = render(read, 'cards', undefined, command);
+
+    const dialog = root.querySelector<HTMLDialogElement>('dialog')!;
+    // jsdom does not implement the native modal methods.
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    root.querySelector<HTMLButtonElement>('button[aria-label="Archive form · One study"]')!.click();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('closes response reception');
+    expect(command).not.toHaveBeenCalled();
+
+    dialog.querySelectorAll<HTMLButtonElement>('button')[1].click();
+    fixture.detectChanges();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'workspaces/workspace-a/survey-forms/survey-a/lifecycle', {
+      state: 'archived', expectedRevision: 'reviewed',
+    });
+    expect(dialog.open).toBe(false);
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Form archived.');
+    expect(root.querySelector('.forms-item')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('links to recently edited forms using the bounded Workspace projection', () => {
