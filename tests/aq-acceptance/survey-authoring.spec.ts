@@ -390,6 +390,53 @@ test('authors and publishes a generic survey and Event common survey through the
   expect(savedSupplemental.fields).toMatchObject([
     { label: 'Presentation supplemental review', constraints: { minLength: 3 } },
   ]);
+
+  checkpoint('managed-survey-archive');
+  const selectedForm = page.getByTestId('aq-common-form');
+  await selectedForm.selectOption(eventForm.id);
+  const lifecycle = page.locator('app-aq-project-form-lifecycle');
+  const archiveName = 'アンケートをアーカイブ';
+  const archive = lifecycle.getByRole('button', { name: archiveName, exact: true }).and(lifecycle.locator('[aria-haspopup="dialog"]'));
+  const archiveReview = lifecycle.getByRole('dialog', { name: archiveName + ' · ' + eventTitle, exact: true });
+  await archive.press('Enter');
+  await expect(archiveReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(archiveReview).toBeHidden();
+  await expect(archive).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(archiveReview.getByRole('button', { name: archiveName, exact: true })).toBeFocused();
+  const lifecyclePath = `${core}/events/${eventId}/forms/${eventForm.id}/lifecycle`;
+  const [archived] = await Promise.all([
+    observe(page, 'PATCH', lifecyclePath),
+    page.keyboard.press('Enter'),
+  ]);
+  expect(await readData<boolean>(archived, 200)).toBe(true);
+  expect(archived.request().postDataJSON()).toMatchObject({ state: 'archived', expectedRevision: expect.any(String) });
+  const catalogueOption = selectedForm.locator(`option[value="${eventForm.id}"]`);
+  await expect(catalogueOption).toHaveCount(0);
+
+  checkpoint('managed-survey-restore');
+  const summary = lifecycle.locator('summary').filter({ hasText: 'アーカイブ済みプロジェクト・グループアンケート' });
+  await summary.press('Enter');
+  const restoreName = 'アンケートを復元';
+  const restore = lifecycle.getByRole('listitem').filter({ hasText: eventTitle })
+    .getByRole('button', { name: restoreName, exact: true });
+  await restore.press('Enter');
+  const restoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + eventTitle, exact: true });
+  await expect(restoreReview).toHaveAccessibleDescription('このアンケートを復元しますか？キャンペーンは停止したままです。');
+  await expect(restoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(restoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
+  const [restored] = await Promise.all([
+    observe(page, 'PATCH', lifecyclePath),
+    page.keyboard.press('Enter'),
+  ]);
+  expect(await readData<boolean>(restored, 200)).toBe(true);
+  expect(restored.request().postDataJSON()).toMatchObject({ state: 'active', expectedRevision: expect.any(String) });
+  expect(restored.request().postDataJSON().expectedRevision).not.toBe(archived.request().postDataJSON().expectedRevision);
+  await expect(restoreReview).toBeHidden();
+  await expect(catalogueOption).toHaveCount(1);
 });
 
 test('reschedules an Event and reorders its presentation agenda', async ({ page }, testInfo) => {
