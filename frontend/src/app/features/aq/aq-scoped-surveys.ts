@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap, type Observable } from 'rxjs';
@@ -23,6 +23,7 @@ interface FormRow {
   versionNo: number;
   description?: string;
   canReadHistory?: boolean;
+  lifecycleRevision?: string;
 }
 interface CataloguePage { items: FormRow[]; nextCursor?: string }
 type ReadResult<T> = { key: string; state: 'loading' | 'error' | 'unavailable' }
@@ -39,6 +40,11 @@ const copy = {
     title: 'Title', description: 'Description', createError: 'Could not create the survey. Check the catalogue before trying again.',
     empty: 'This owner has no surveys in this view.', edit: 'Open editor',
     openState: 'Catalogue status', active: 'Active', archived: 'Archived', draft: 'Draft', published: 'Published',
+    archive: 'Archive survey', restore: 'Restore survey', cancel: 'Cancel',
+    archivePrompt: 'Archive this survey? Linked campaigns will close, and saved responses and history will be retained.',
+    restorePrompt: 'Restore this survey? Linked campaigns will stay closed.',
+    archiveDone: 'Survey archived.', restoreDone: 'Survey restored.',
+    lifecycleFailed: 'Could not change the survey status. Review the refreshed catalogue and try again.',
   },
   ja: {
     home: 'フォームホーム', heading: 'プロジェクト・グループのアンケート', project: 'プロジェクト', group: 'グループ',
@@ -49,6 +55,11 @@ const copy = {
     title: 'タイトル', description: '説明', createError: 'アンケートを作成できませんでした。再試行する前に一覧を確認してください。',
     empty: 'この表示に該当するアンケートはありません。', edit: 'エディターを開く',
     openState: '表示するステータス', active: '有効', archived: 'アーカイブ済み', draft: '下書き', published: '公開済み',
+    archive: 'アンケートをアーカイブ', restore: 'アンケートを復元', cancel: 'キャンセル',
+    archivePrompt: 'このアンケートをアーカイブしますか？関連キャンペーンは停止し、保存済みの回答と履歴は保持されます。',
+    restorePrompt: 'このアンケートを復元しますか？関連キャンペーンは停止したままです。',
+    archiveDone: 'アンケートをアーカイブしました。', restoreDone: 'アンケートを復元しました。',
+    lifecycleFailed: 'アンケートの状態を変更できませんでした。一覧を確認してから再試行してください。',
   },
 } as const;
 
@@ -57,11 +68,25 @@ const copy = {
   imports: [RouterLink, AqWorkspaceDraftEditor, AqFormHistory],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './aq-page.css',
+  styles: `dialog.aq-panel { margin: auto; max-inline-size: min(32rem, calc(100% - 2rem)); color: inherit; }`,
   template: `
     <main class="aq-page" [attr.lang]="i18n.localeTag()">
       @let text = labels();
       <a routerLink="/aq/forms">{{ text.home }}</a>
       <h1 #heading tabindex="-1">{{ text.heading }}</h1>
+      <dialog #lifecycleDialog class="aq-panel" aria-labelledby="aq-scoped-lifecycle-title" aria-describedby="aq-scoped-lifecycle-prompt"
+        (cancel)="pending() && $event.preventDefault()">
+        @if (reviewedForm(); as selected) {
+          @let restoring = selected.state === 'archived';
+          @let action = restoring ? text.restore : text.archive;
+          <h2 id="aq-scoped-lifecycle-title">{{ action }} · {{ selected.title }}</h2>
+          <p id="aq-scoped-lifecycle-prompt">{{ restoring ? text.restorePrompt : text.archivePrompt }}</p>
+          <div class="aq-actions">
+            <button type="button" autofocus [disabled]="pending()" (click)="lifecycleDialog.close()">{{ text.cancel }}</button>
+            <button type="button" class="aq-primary" [disabled]="pending()" (click)="changeLifecycle()">{{ action }}</button>
+          </div>
+        }
+      </dialog>
       @if (opened(); as form) {
         <app-aq-workspace-draft-editor #editorHost tabindex="-1" [formId]="form.id" [title]="form.title"
           [presenceWorkspaceId]="scope()?.workspaceId" [formVersionNo]="form.versionNo"
@@ -88,7 +113,7 @@ const copy = {
             <p>{{ text.noOwners }}</p>
           }
           @if (ownerType() === 'project') {
-            <div>
+            <div class="aq-actions">
               <button type="button" [disabled]="ownerPage() <= 1 || pending()" (click)="ownerPage.set(ownerPage() - 1)">
                 {{ text.previous }}
               </button>
@@ -103,6 +128,13 @@ const copy = {
           <p role="status">{{ text.loading }}</p>
         }
         @if (ownerId()) {
+          @if (lifecycleStatus(); as message) {
+            @if (message === 'lifecycleFailed') {
+              <p role="alert">{{ text[message] }}</p>
+            } @else {
+              <p role="status">{{ text[message] }}</p>
+            }
+          }
           <label>{{ text.openState }}
             <select [value]="archive() ? 'archived' : 'active'" [disabled]="pending()" (change)="changeArchive($event)">
               <option value="active">{{ text.active }}</option>
@@ -112,25 +144,33 @@ const copy = {
           @let forms = catalogue();
           @if (forms?.state === 'ready') {
             @if (!archive()) {
-              <form (submit)="create($event)" data-testid="aq-scoped-survey-create">
+              <form class="aq-management-section" (submit)="create($event)" data-testid="aq-scoped-survey-create">
                 <label>{{ text.title }} <input required maxlength="200" [value]="title()" [disabled]="pending()"
                   (input)="title.set(inputValue($event))" /></label>
                 <label>{{ text.description }} <textarea maxlength="4000" [value]="description()" [disabled]="pending()"
                   (input)="description.set(inputValue($event))"></textarea></label>
-                <button type="submit" [disabled]="pending() || !title().trim()">{{ text.newForm }}</button>
+                <button type="submit" class="aq-primary" [disabled]="pending() || !title().trim()">{{ text.newForm }}</button>
               </form>
               @if (createFailed()) { <p role="alert">{{ text.createError }}</p> }
             }
             @if (forms.data.items.length) {
-              <ul>
+              <ul class="aq-list">
                 @for (form of forms.data.items; track form.id) {
                   <li>
                     <h2>{{ form.title }}</h2>
                     @if (form.description) { <p>{{ form.description }}</p> }
                     <p>{{ text[form.state] }}</p>
-                    @if (!archive()) {
-                      <button type="button" [disabled]="pending()" (click)="openEditor(form)">{{ text.edit }}</button>
-                    }
+                    <div class="aq-actions">
+                      @if (!archive()) {
+                        <button type="button" [attr.aria-label]="text.edit + ' · ' + form.title"
+                          [disabled]="pending()" (click)="openEditor(form)">{{ text.edit }}</button>
+                      }
+                      @if (form.lifecycleRevision) {
+                        @let action = archive() ? text.restore : text.archive;
+                        <button type="button" aria-haspopup="dialog" [attr.aria-label]="action + ' · ' + form.title"
+                          [disabled]="pending()" (click)="reviewLifecycle(form)">{{ action }}</button>
+                      }
+                    </div>
                     @if (form.canReadHistory) {
                       <app-aq-form-history [formId]="form.id" [title]="form.title" />
                     }
@@ -138,9 +178,11 @@ const copy = {
                 }
               </ul>
             } @else { <p>{{ text.empty }}</p> }
-            <button type="button" [disabled]="!cursor() || pending()" (click)="goBack()">{{ text.previous }}</button>
-            <button type="button" [disabled]="!forms.data.nextCursor || pending()"
-              (click)="goForward(forms.data.nextCursor)">{{ text.next }}</button>
+            <div class="aq-actions">
+              <button type="button" [disabled]="!cursor() || pending()" (click)="goBack()">{{ text.previous }}</button>
+              <button type="button" [disabled]="!forms.data.nextCursor || pending()"
+                (click)="goForward(forms.data.nextCursor)">{{ text.next }}</button>
+            </div>
           } @else if (forms?.state === 'error' || forms?.state === 'unavailable') {
             <p role="alert">{{ forms.state === 'unavailable' ? text.unavailable : text.error }}</p>
             <button type="button" (click)="catalogueRevision.update(increment)">{{ text.retry }}</button>
@@ -163,6 +205,7 @@ export class AqScopedSurveys {
   private readonly editor = viewChild(AqWorkspaceDraftEditor);
   private readonly editorHost = viewChild('editorHost', { read: ElementRef<HTMLElement> });
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
+  private readonly lifecycleDialog = viewChild<ElementRef<HTMLDialogElement>>('lifecycleDialog');
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly pageSize = pageSize;
   protected readonly increment = (value: number) => value + 1;
@@ -198,6 +241,10 @@ export class AqScopedSurveys {
   protected readonly createFailed = linkedSignal(() => { this.ownerKey(); return false; });
   protected readonly pending = linkedSignal(() => { this.ownerKey(); return false; });
   protected readonly opened = linkedSignal<FormRow | null>(() => { this.ownerKey(); return null; });
+  protected readonly reviewedForm = linkedSignal<FormRow | null>(() => { this.ownerKey(); return null; });
+  protected readonly lifecycleStatus = linkedSignal<'archiveDone' | 'restoreDone' | 'lifecycleFailed' | null>(
+    () => { this.ownerKey(); return null; },
+  );
   private readonly catalogueQuery = computed(() => {
     const scope = this.scope();
     const ownerId = this.ownerId();
@@ -226,6 +273,24 @@ export class AqScopedSurveys {
   private readonly catalogueResult = toSignal(toObservable(this.catalogueQuery).pipe(switchMap(query =>
     query ? readResult(query.key, this.api.read<CataloguePage>(query.path, query.params)) : of(null))));
   protected readonly catalogue = computed(() => matchingResult(this.catalogueQuery()?.key, this.catalogueResult()));
+
+  constructor() {
+    effect(onCleanup => {
+      const scope = this.scope();
+      if (!scope) return;
+      onCleanup(untracked(() => this.realtime.registerSubscription('aq-scoped-survey-catalogue', {
+        subscriptionType: 'workspace', resourceId: scope.workspaceId,
+      }, () => this.catalogueRevision.update(this.increment))));
+    });
+    effect(() => {
+      this.ownerKey();
+      untracked(() => this.lifecycleDialog()?.nativeElement.close());
+    });
+    this.realtime.durableEvents$.pipe(takeUntilDestroyed(this.destroy)).subscribe(event => {
+      if (event.eventType === 'Forms.SurveyCatalogueInvalidated.v1' && event.aggregateType === 'Workspace' &&
+          event.aggregateId === this.scope()?.workspaceId) this.catalogueRevision.update(this.increment);
+    });
+  }
 
   hasUnsavedChanges(): boolean {
     return this.pending() || Boolean(this.editor()?.hasUnsavedChanges());
@@ -266,6 +331,42 @@ export class AqScopedSurveys {
 
   protected goForward(cursor?: string): void {
     if (cursor) this.visitedCursors.update(cursors => [...cursors, cursor]);
+  }
+
+  protected reviewLifecycle(form: FormRow): void {
+    if (!form.lifecycleRevision || this.pending()) return;
+    const key = this.ownerKey();
+    this.lifecycleStatus.set(null);
+    this.reviewedForm.set(form);
+    afterNextRender(() => {
+      if (this.ownerKey() === key) this.lifecycleDialog()?.nativeElement.showModal();
+    }, { injector: this.injector });
+  }
+
+  protected changeLifecycle(): void {
+    const scope = this.scope();
+    const form = this.reviewedForm();
+    if (!scope || !form?.lifecycleRevision || this.pending()) return;
+    const key = this.ownerKey();
+    const restoring = form.state === 'archived';
+    const path = 'workspaces/' + aqSegment(scope.workspaceId) + '/scoped-survey-forms/' + aqSegment(form.id) + '/lifecycle';
+    this.pending.set(true);
+    this.api.command<boolean>('PATCH', path, {
+      state: restoring ? 'active' : 'archived', expectedRevision: form.lifecycleRevision,
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: () => this.finishLifecycle(key, restoring ? 'restoreDone' : 'archiveDone'),
+      error: () => this.finishLifecycle(key, 'lifecycleFailed'),
+    });
+  }
+
+  private finishLifecycle(key: string, message: 'archiveDone' | 'restoreDone' | 'lifecycleFailed'): void {
+    if (this.ownerKey() !== key) return;
+    this.pending.set(false);
+    this.lifecycleStatus.set(message);
+    this.lifecycleDialog()?.nativeElement.close();
+    this.visitedCursors.set([]);
+    this.catalogueRevision.update(this.increment);
+    this.heading().nativeElement.focus();
   }
 
   protected create(event: Event): void {

@@ -209,6 +209,15 @@ public sealed class AqSurveyManagementController(AqSurveyManagementService servi
         string? state = null) =>
         Respond(await service.ListScopedSurveyFormsAsync(workspaceId, ownerType, ownerId, cursor, pageSize, state, ct));
 
+    [HttpPatch("workspaces/{workspaceId:guid}/scoped-survey-forms/{formId:guid}/lifecycle")]
+    [ProducesResponseType<ApiSuccessEnvelope<bool>>(StatusCodes.Status200OK, "application/json")]
+    [ProducesResponseType<ApiErrorEnvelope>(StatusCodes.Status409Conflict, "application/json")]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, "application/json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    public async Task<IActionResult> ChangeScopedSurveyLifecycle(Guid workspaceId, Guid formId,
+        AqChangeProjectFormLifecycleRequest request, CancellationToken ct) =>
+        Respond(await service.ChangeScopedSurveyLifecycleAsync(workspaceId, formId, request, ct));
+
     [HttpGet("workspaces/{workspaceId:guid}/survey-forms/{formId:guid}")]
     [ProducesResponseType<ApiSuccessEnvelope<AqFormSummary>>(StatusCodes.Status200OK, "application/json")]
     public async Task<IActionResult> WorkspaceForm(Guid workspaceId, Guid formId, CancellationToken ct) =>
