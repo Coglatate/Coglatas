@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { normalizeApiError } from '../../core/api/api-error.adapter';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -101,6 +101,9 @@ export class AqWorkspaceResults {
   private cursors: (string | undefined)[] = [undefined];
   private filters: Record<string, string> = {};
   private pageGeneration = 0;
+  private readonly injector = inject(Injector);
+  private readonly detailHeading = viewChild<ElementRef<HTMLElement>>('detailHeading');
+  private detailTrigger?: HTMLButtonElement;
   private detailGeneration = 0;
   private versionsGeneration = 0;
   private questionsGeneration = 0;
@@ -271,19 +274,30 @@ export class AqWorkspaceResults {
     }
   }
 
-  protected closeDetail(): void {
+  protected closeDetail(restoreFocus = false): void {
     this.detailGeneration++;
+    const trigger = this.detailTrigger;
+    this.detailTrigger = undefined;
+    if (restoreFocus && trigger?.isConnected) trigger.focus();
     this.detail.set(null);
     this.detailId.set('');
     this.detailBusy.set(false);
     this.detailError.set(false);
   }
 
-  protected openDetail(entry: Entry): void {
+  protected openDetail(entry: Entry, trigger?: HTMLButtonElement): void {
     const formId = this.formId();
     const generation = ++this.detailGeneration;
     const current = () => generation === this.detailGeneration && formId === this.formId() && this.browsing();
     this.detailId.set(entry.id);
+    if (trigger) {
+      this.detailTrigger = trigger;
+      afterNextRender({ write: () => {
+        if (current() && trigger.ownerDocument.activeElement === trigger) {
+          this.detailHeading()?.nativeElement.focus();
+        }
+      } }, { injector: this.injector });
+    }
     this.detail.set(null);
     this.detailError.set(false);
     this.detailBusy.set(true);
