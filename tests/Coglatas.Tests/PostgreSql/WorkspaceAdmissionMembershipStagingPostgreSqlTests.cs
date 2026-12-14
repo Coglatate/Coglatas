@@ -333,6 +333,7 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
                     new DbContextOptionsBuilder<AdmissionSchemaContext>().UseNpgsql(connectionString).Options))
                     await PostgreSqlMigrationTestDatabase.ExecuteAsync(connectionString, schema.Database.GenerateCreateScript());
 
+                await WorkspaceAdmissionSchemaQualification.AddParentConstraintsAsync(connectionString);
                 var tenant = TenantContext(graph.TenantId);
                 var factory = new IntegratedFactory(connectionString, tenant);
                 await scenario(new IntegratedFixture(connectionString, graph, factory, tenant, applicantActors));
@@ -346,6 +347,7 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
         {
             base.Customize(modelBuilder, context);
             WorkspaceAdmissionPersistenceModel.Configure(modelBuilder);
+            WorkspaceAdmissionPersistenceModel.ConfigureExistingParents(modelBuilder);
         }
     }
 

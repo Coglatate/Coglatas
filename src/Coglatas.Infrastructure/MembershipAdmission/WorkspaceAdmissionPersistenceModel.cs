@@ -1,3 +1,4 @@
+using Coglatas.Domain.Entities;
 using Coglatas.Domain.MembershipAdmission;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,5 +73,30 @@ public static class WorkspaceAdmissionPersistenceModel
             .HasForeignKey<WorkspaceAdmissionStoredCredential>(item =>
                 new { item.TenantId, item.WorkspaceId, item.LinkId })
             .OnDelete(DeleteBehavior.Restrict);
+    }
+
+    /// <summary>
+    /// Candidate parent constraints for a model that already contains the
+    /// canonical identity entities. Not registered in production AppDbContext.
+    /// The existing Workspace alternate key is (Id, TenantId).
+    /// </summary>
+    public static void ConfigureExistingParents(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<WorkspaceAdmissionLink>();
+        link.HasOne<Tenant>().WithMany().HasForeignKey(item => item.TenantId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_admission_link_tenant");
+        link.HasOne<Workspace>().WithMany().HasForeignKey(item => new { item.WorkspaceId, item.TenantId })
+            .HasPrincipalKey(workspace => new { workspace.Id, workspace.TenantId })
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_admission_link_workspace_scope");
+        link.HasOne<User>().WithMany().HasForeignKey(item => item.IssuerUserId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_admission_link_issuer");
+        link.HasOne<User>().WithMany().HasForeignKey(item => item.RevokedByUserId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_admission_link_revoker");
+
+        var request = modelBuilder.Entity<WorkspaceAdmissionRequest>();
+        request.HasOne<User>().WithMany().HasForeignKey(item => item.ApplicantUserId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_admission_request_applicant");
+        request.HasOne<User>().WithMany().HasForeignKey(item => item.ReviewedByUserId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_admission_request_reviewer");
     }
 }

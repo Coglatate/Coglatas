@@ -41,3 +41,20 @@ and two-member approval, rollback of the request decisions and all
 membership effects on a required audit save failure, and current identity
 denial followed by rejection and session revocation. No tests have yet
 executed on this candidate.
+
+## Parent constraint and draft RLS qualification
+
+The opt-in model now binds links to canonical Tenant and composite
+Workspace identity, issuer/revoker to existing User rows, and requests
+to applicant/reviewer User rows. The isolated schema preparation applies
+matching named native constraints after the normal migrations; no
+historical physical catalogue or parent table is modified.
+
+Two provider tests exercise actual constraint failures and a non-owner,
+non-bypass fixture role across two distinct Tenants on all three candidate
+tables, including absent context, same-Tenant visibility/write, foreign
+row updates, denied cross-Tenant inserts, immutable credential privilege,
+and local-context reset. This is draft Tenant-column isolation evidence
+only. Per-operation applicant/manager authorization, runtime role/context
+binding, product migrations and versioned physical relation inventory
+are still unqualified. Existing product RLS is not enabled or changed.
