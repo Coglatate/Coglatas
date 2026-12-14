@@ -9,7 +9,7 @@ SPEC.loader.exec_module(audit)
 
 class ProducerSourceTests(unittest.TestCase):
     def test_supplemental_producers_require_exact_head_not_merge(self):
-        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry", "2228-r09-entry", "2228-r09-parity", "2550-r06-container", "2228-r09-sha-entry", "2228-r09-sha-parity", "3047-terminal-entry"):
+        for case in ("2546-entry", "2228-entry", "2228-parity", "2228-current-entry", "2228-current-parity", "2827-current-entry", "2228-r09-entry", "2228-r09-parity", "2550-r06-container", "2228-r09-sha-entry", "2228-r09-sha-parity", "3047-terminal-entry", "2228-r09-3047-entry", "2228-r09-3047-parity", "2550-r06-3047-container"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["head"], candidate)
@@ -17,7 +17,7 @@ class ProducerSourceTests(unittest.TestCase):
                     audit.require_source(candidate["merge"], candidate)
 
     def test_ordinary_producer_requires_merge_not_head(self):
-        for case in ("2228-messaging", "2228-current-messaging", "2228-r09-messaging", "2550-r06-browser", "2228-r09-sha-messaging"):
+        for case in ("2228-messaging", "2228-current-messaging", "2228-r09-messaging", "2550-r06-browser", "2228-r09-sha-messaging", "2228-r09-3047-messaging", "2550-r06-3047-browser"):
             candidate = audit.CASES[case]
             with self.subTest(case=case):
                 audit.require_source(candidate["merge"], candidate)
@@ -142,6 +142,19 @@ class ProducerSourceTests(unittest.TestCase):
                         {"FUNC-MSG-001": {"completed_steps": msg}}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 audit.require_current_collaboration_steps(invalid)
+
+    def test_post_3047_sources_cannot_borrow_prior_head_or_base(self):
+        pairs = (("2228-r09-3047-entry", "2228-r09-sha-entry"),
+                 ("2228-r09-3047-parity", "2228-r09-sha-parity"),
+                 ("2228-r09-3047-messaging", "2228-r09-sha-messaging"),
+                 ("2550-r06-3047-container", "2550-r06-container"),
+                 ("2550-r06-3047-browser", "2550-r06-browser"))
+        for current, previous in pairs:
+            candidate, old = audit.CASES[current], audit.CASES[previous]
+            self.assertEqual("bb77ff6b2712cd81a85e96d2179f53ededb19ad6", audit.case_base(candidate))
+            self.assertNotEqual(audit.case_base(candidate), audit.case_base(old))
+            with self.subTest(case=current), self.assertRaises(ValueError):
+                audit.require_source(audit.expected_execution_sha(old), candidate)
 
     def test_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):

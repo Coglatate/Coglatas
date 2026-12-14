@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [3047-terminal-entry]
+        case: [2228-r09-3047-entry, 2228-r09-3047-parity, 2228-r09-3047-messaging, 2550-r06-3047-container, 2550-r06-3047-browser]
     steps:
       - name: Checkout diagnostic verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,14 +24,14 @@ jobs:
       - name: Checkout landed canonical validators
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '2a796d176e57b07fe7a55dfd8cb41d498be38a75'
+          ref: 'bb77ff6b2712cd81a85e96d2179f53ededb19ad6'
           persist-credentials: false
           path: canonical
       - name: Checkout exact browser candidate for read-only source comparison
-        if: matrix.case == '2550-r06-browser'
+        if: matrix.case == '2550-r06-3047-browser'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: '700f314f4e1da797f427ccd81201703611cbba2c'
+          ref: 'be744fec91594ff5062124b01942295edc1e1048'
           persist-credentials: false
           path: browser-candidate
       - name: Verify original retained archives without modifying candidate
@@ -41,7 +41,7 @@ jobs:
           CASE: ${{ matrix.case }}
         run: |
           set -euo pipefail
-          test "$(git -C canonical rev-parse HEAD)" = '2a796d176e57b07fe7a55dfd8cb41d498be38a75'
+          test "$(git -C canonical rev-parse HEAD)" = 'bb77ff6b2712cd81a85e96d2179f53ededb19ad6'
           python3 -B verifier/scripts/ci/test-diagnostic-projectide-retained-evidence-20261211.py -v
           python3 -B verifier/scripts/ci/diagnostic-projectide-retained-evidence-20261211.py "$CASE" canonical "$RUNNER_TEMP/receipt.json"
           git -C canonical diff --exit-code HEAD --
