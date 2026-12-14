@@ -37,30 +37,37 @@
     [field]="field()" [busy]="editingBlocked()" [showSettings]="false"
     (labelChanged)="renamed.emit($event)" />
   @if (field().type === 'singleChoice' || field().type === 'multipleChoice') {
-    <div cdkDropList [cdkDropListData]="field().options ?? []" [cdkDropListDisabled]="editingBlocked()"
+    <div class="aq-choice-options" cdkDropList [cdkDropListData]="field().options ?? []" [cdkDropListDisabled]="editingBlocked()"
       (cdkDropListDropped)="optionDropped.emit($event)">
       @for (option of field().options; track option.optionKey; let optionIndex = $index) {
-        <div cdkDrag [cdkDragData]="option.optionKey">
+        <div class="aq-choice-option" cdkDrag [cdkDragData]="option.optionKey">
           <span cdkDragHandle class="aq-drag-handle" aria-hidden="true">
             <svg lucideGripVertical width="20" height="20" aria-hidden="true"></svg>
           </span>
-          <label>{{ copy().option }} {{ optionIndex + 1 }}
+          <label><span>{{ copy().option }} {{ optionIndex + 1 }}</span>
             <input type="text" maxlength="1000" [value]="option.label"
               (input)="optionRenamed.emit({ key: option.optionKey, label: $any($event.target).value })">
           </label>
-          <button type="button" [disabled]="!removableOption()"
-            [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)"
-            (click)="optionRemoved.emit(option.optionKey)">{{ copy().removeOption }}</button>
-          <button #optionUp type="button" [disabled]="$first"
-            [attr.aria-label]="copy().question + ' ' + position() + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveUp"
-            (click)="optionMoved.emit({ key: option.optionKey, offset: -1, trigger: optionUp, opposite: optionDown })">{{ copy().moveUp }}</button>
-          <button #optionDown type="button" [disabled]="$last"
-            [attr.aria-label]="copy().question + ' ' + position() + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveDown"
-            (click)="optionMoved.emit({ key: option.optionKey, offset: 1, trigger: optionDown, opposite: optionUp })">{{ copy().moveDown }}</button>
+          <div class="aq-choice-actions">
+            <button #optionUp class="aq-icon-action" type="button" [disabled]="$first" [title]="copy().moveUp"
+              [attr.aria-label]="copy().question + ' ' + position() + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveUp"
+              (click)="optionMoved.emit({ key: option.optionKey, offset: -1, trigger: optionUp, opposite: optionDown })">
+              <svg lucideArrowUp width="18" height="18" aria-hidden="true"></svg>
+            </button>
+            <button #optionDown class="aq-icon-action" type="button" [disabled]="$last" [title]="copy().moveDown"
+              [attr.aria-label]="copy().question + ' ' + position() + ' ' + copy().option + ' ' + (optionIndex + 1) + ' ' + copy().moveDown"
+              (click)="optionMoved.emit({ key: option.optionKey, offset: 1, trigger: optionDown, opposite: optionUp })">
+              <svg lucideArrowDown width="18" height="18" aria-hidden="true"></svg>
+            </button>
+            <button class="aq-icon-action" type="button" [disabled]="!removableOption()" [title]="copy().removeOption"
+              [attr.aria-label]="copy().removeOption + ' ' + (optionIndex + 1)" (click)="optionRemoved.emit(option.optionKey)">
+              <svg lucideTrash2 width="18" height="18" aria-hidden="true"></svg>
+            </button>
+          </div>
         </div>
       }
     </div>
-    <button type="button" [disabled]="(field().options?.length ?? 0) >= 100"
+    <button class="aq-add-option" type="button" [disabled]="(field().options?.length ?? 0) >= 100"
       (click)="optionAdded.emit()">{{ copy().addOption }}</button>
   }
   <details>
