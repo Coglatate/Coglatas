@@ -60,3 +60,10 @@ listing, token in query/path, browser persistence, or automatic enrollment.
 No routes or runtime registration are added here. The production migration,
 RLS/runtime role, real verified-identity provider, read/command security
 inventory, route binding and real browser acceptance remain required.
+
+Three combined PostgreSQL scenarios cover stable same-timestamp pagination,
+management denial, absence of token/hash/email fields, per-applicant
+receipt isolation, approval and historical receipt after revocation,
+unverified/malformed token refusal and current session revocation.
+The isolated model includes scoped indexes for both cursor orderings.
+No tests have yet run on this combined head.

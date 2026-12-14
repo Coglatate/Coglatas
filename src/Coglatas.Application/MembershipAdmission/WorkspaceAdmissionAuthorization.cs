@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Coglatas.Application.Common;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Domain.Enums;
@@ -51,7 +52,7 @@ public sealed record WorkspaceAdmissionActor(Guid TenantId, Guid UserId, Guid Se
 public static class WorkspaceAdmissionAuthorityPolicy
 {
     public static bool HasCurrentIdentity(WorkspaceAdmissionActor actor, Guid workspaceId,
-        WorkspaceAdmissionAuthoritySnapshot? facts) =>
+        [NotNullWhen(true)] WorkspaceAdmissionAuthoritySnapshot? facts) =>
         workspaceId != Guid.Empty && actor.TenantId != Guid.Empty && actor.UserId != Guid.Empty &&
         actor.SessionId != Guid.Empty &&
         facts is { ActiveSession: true, ActiveAccount: true, ActiveTenant: true,
@@ -62,7 +63,7 @@ public static class WorkspaceAdmissionAuthorityPolicy
     public static bool Allows(WorkspaceAdmissionActor actor, Guid workspaceId,
         WorkspaceAdmissionOperation operation, WorkspaceAdmissionAuthoritySnapshot? facts)
     {
-        if (!Enum.IsDefined(operation) || !HasCurrentIdentity(actor, workspaceId, facts) || facts is null)
+        if (!Enum.IsDefined(operation) || !HasCurrentIdentity(actor, workspaceId, facts))
             return false;
 
         return operation switch

@@ -35,6 +35,7 @@ public static class WorkspaceAdmissionPersistenceModel
         link.HasKey(item => new { item.TenantId, item.WorkspaceId, item.Id });
         link.Property(item => item.Id).ValueGeneratedNever();
         link.Property(item => item.VersionNo).IsConcurrencyToken();
+        link.HasIndex(item => new { item.TenantId, item.WorkspaceId, item.IssuedAtUtc, item.Id });
         link.Ignore(item => item.Scope);
         link.Ignore(item => item.ProposedRole);
 
@@ -54,6 +55,7 @@ public static class WorkspaceAdmissionPersistenceModel
         request.HasKey(item => new { item.TenantId, item.WorkspaceId, item.LinkId, item.Id });
         request.Property(item => item.Id).ValueGeneratedNever();
         request.Property(item => item.VersionNo).IsConcurrencyToken();
+        request.HasIndex(item => new { item.TenantId, item.WorkspaceId, item.RequestedAtUtc, item.LinkId, item.Id });
         request.Property(item => item.Status).HasConversion<int>();
         request.Ignore(item => item.Scope);
         request.HasIndex(item => new { item.TenantId, item.WorkspaceId, item.LinkId, item.ApplicantUserId }).IsUnique();

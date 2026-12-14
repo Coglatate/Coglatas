@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.MembershipAdmission;
@@ -305,6 +306,133 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             Assert.Null(await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 1, 7));
         });
 
+    [PostgreSqlFact]
+    public Task ManagerListsUseStableScopedKeysetPagesWithoutCredentialOrEmailDisclosure() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var first = await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 2, 7);
+            var second = await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 2, 7);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+
+            var firstReceipt = await fixture.ApplicantCommands(0).SubmitAsync(first.Token);
+            var secondReceipt = await fixture.ApplicantCommands(1).SubmitAsync(first.Token);
+            var thirdReceipt = await fixture.ApplicantCommands(0).SubmitAsync(second.Token);
+            Assert.NotNull(firstReceipt);
+            Assert.NotNull(secondReceipt);
+            Assert.NotNull(thirdReceipt);
+
+            var queries = fixture.ManagerQueries;
+            var workspace = fixture.Graph.WorkspaceId;
+            var links1 = await queries.ListLinksAsync(workspace, 1);
+            Assert.NotNull(links1);
+            Assert.NotNull(links1.NextCursor);
+            var links2 = await queries.ListLinksAsync(workspace, 1, links1.NextCursor);
+            Assert.NotNull(links2);
+            Assert.Null(links2.NextCursor);
+            Assert.Equal(new[] { first.LinkId, second.LinkId }.Order().ToArray(),
+                links1.Items.Concat(links2.Items).Select(row => row.LinkId).Order().ToArray());
+
+            var requests1 = await queries.ListRequestsAsync(workspace, 1);
+            Assert.NotNull(requests1);
+            Assert.NotNull(requests1.NextCursor);
+            var requests2 = await queries.ListRequestsAsync(workspace, 1, requests1.NextCursor);
+            Assert.NotNull(requests2);
+            Assert.NotNull(requests2.NextCursor);
+            var requests3 = await queries.ListRequestsAsync(workspace, 1, requests2.NextCursor);
+            Assert.NotNull(requests3);
+            Assert.Null(requests3.NextCursor);
+            var rows = requests1.Items.Concat(requests2.Items).Concat(requests3.Items).ToArray();
+            Assert.Equal(3, rows.Length);
+            Assert.Equal(new[] { firstReceipt.RequestId, secondReceipt.RequestId, thirdReceipt.RequestId }.Order().ToArray(),
+                rows.Select(row => row.RequestId).Order().ToArray());
+            Assert.All(rows, row =>
+            {
+                Assert.Equal(WorkspaceAdmissionRequestStatus.Pending, row.Status);
+                Assert.True(row.ReviewAllowed);
+                Assert.Equal(1L, row.RequestVersion);
+                Assert.Equal(row.LinkId == first.LinkId ? 3L : 2L, row.LinkVersion);
+                Assert.Contains("Synthetic", row.ApplicantName, StringComparison.Ordinal);
+            });
+
+            var serialized = JsonSerializer.Serialize(new { links1, links2, rows });
+            Assert.DoesNotContain(first.Token, serialized, StringComparison.Ordinal);
+            Assert.DoesNotContain(second.Token, serialized, StringComparison.Ordinal);
+            Assert.DoesNotContain("TokenHash", serialized, StringComparison.Ordinal);
+            Assert.DoesNotContain("@example.invalid", serialized, StringComparison.Ordinal);
+            Assert.DoesNotContain("ApplicantUserId", serialized, StringComparison.Ordinal);
+
+            Assert.Null(await queries.ListRequestsAsync(Guid.NewGuid(), 50));
+            Assert.Null(await queries.ListRequestsAsync(workspace, 51));
+            Assert.Null(await queries.ListLinksAsync(workspace, 0));
+            Assert.Null(await queries.ListLinksAsync(workspace, 1, new WorkspaceAdmissionLinkCursor(Now, Guid.Empty)));
+            Assert.Null(await fixture.ApplicantQueries(0).ListLinksAsync(workspace, 50));
+            Assert.Null(await fixture.ApplicantQueries(0).ListRequestsAsync(workspace, 50));
+        });
+
+    [PostgreSqlFact]
+    public Task OwnReceiptFollowsCurrentActorAndApprovalWithoutLeakingOtherRequests() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var issued = await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 2, 7);
+            Assert.NotNull(issued);
+
+            var firstQueries = fixture.ApplicantQueries(0);
+            var secondQueries = fixture.ApplicantQueries(1);
+            var eligible = await firstQueries.ReadOwnAsync(issued.Token);
+            Assert.NotNull(eligible);
+            Assert.Equal("eligible", eligible.Status);
+            Assert.Null(eligible.RequestId);
+
+            var receipt = await fixture.ApplicantCommands(0).SubmitAsync(issued.Token);
+            Assert.NotNull(receipt);
+            var pending = await firstQueries.ReadOwnAsync(issued.Token);
+            Assert.NotNull(pending);
+            Assert.Equal("pending", pending.Status);
+            Assert.Equal(receipt.RequestId, pending.RequestId);
+            var other = await secondQueries.ReadOwnAsync(issued.Token);
+            Assert.NotNull(other);
+            Assert.Equal("eligible", other.Status);
+            Assert.Null(other.RequestId);
+            Assert.Null(await fixture.ManagerQueries.ReadOwnAsync(issued.Token));
+
+            Assert.True(await fixture.ManagerCommands.ReviewBatchAsync(fixture.Graph.WorkspaceId, true,
+                [new WorkspaceAdmissionReviewItem(issued.LinkId, receipt.RequestId, 1, 2)]));
+            var approved = await firstQueries.ReadOwnAsync(issued.Token);
+            Assert.NotNull(approved);
+            Assert.Equal("approved", approved.Status);
+            Assert.Equal(receipt.RequestId, approved.RequestId);
+            Assert.True(await fixture.ManagerCommands.RevokeAsync(fixture.Graph.WorkspaceId, issued.LinkId, 2));
+            Assert.Null(await secondQueries.ReadOwnAsync(issued.Token));
+            var historical = await firstQueries.ReadOwnAsync(issued.Token);
+            Assert.NotNull(historical);
+            Assert.Equal("approved", historical.Status);
+        });
+
+    [PostgreSqlFact]
+    public Task OwnReadDeniesUnverifiedMalformedAndRevokedSessionWithoutWorkspaceDisclosure() =>
+        WithIntegratedAsync(async fixture =>
+        {
+            var issued = await fixture.ManagerCommands.IssueAsync(fixture.Graph.WorkspaceId, 2, 7);
+            Assert.NotNull(issued);
+            var queries = fixture.ApplicantQueries(0);
+            Assert.Null(await queries.ReadOwnAsync(null));
+            Assert.Null(await queries.ReadOwnAsync(new string('a', 63)));
+            Assert.Null(await queries.ReadOwnAsync(new string('z', 64)));
+            fixture.Verified.Remove(fixture.Graph.Intents[0].ApplicantUserId);
+            Assert.Null(await queries.ReadOwnAsync(issued.Token));
+            Assert.NotNull(await fixture.ApplicantQueries(1).ReadOwnAsync(issued.Token));
+
+            await using (var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(fixture.ConnectionString))
+            {
+                var session = await db.Sessions.SingleAsync(row => row.Id == fixture.Graph.SessionId);
+                session.RevokedAt = Now;
+                await db.SaveChangesAsync();
+            }
+            Assert.Null(await fixture.ManagerQueries.ListLinksAsync(fixture.Graph.WorkspaceId, 50));
+            Assert.Null(await fixture.ManagerQueries.ListRequestsAsync(fixture.Graph.WorkspaceId, 50));
+        });
+
     private static Task WithIntegratedAsync(Func<IntegratedFixture, Task> scenario) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async connectionString =>
@@ -374,6 +502,20 @@ public sealed class WorkspaceAdmissionMembershipStagingPostgreSqlTests
             graph.Intents.Select(item => item.ApplicantUserId));
         public WorkspaceAdmissionCommands ManagerCommands =>
             Commands(new FixedActor(Graph.ManagerId, Graph.SessionId));
+
+        public WorkspaceAdmissionQueries ManagerQueries =>
+            Queries(new FixedActor(Graph.ManagerId, Graph.SessionId));
+
+        public WorkspaceAdmissionQueries ApplicantQueries(int index) => Queries(applicantActors[index]);
+        public WorkspaceAdmissionCommands ApplicantCommands(int index) => Commands(applicantActors[index]);
+
+        private WorkspaceAdmissionQueries Queries(FixedActor actor)
+        {
+            var clock = new FixedClock(Now);
+            return new WorkspaceAdmissionQueries(actor, tenant, new WorkspaceAdmissionCredentials(new Sha256TokenHasher()),
+                new AppDbContextWorkspaceAdmissionReadStore(Factory, clock,
+                    new AppDbContextWorkspaceAdmissionAuthority(clock, Verified)));
+        }
 
         private WorkspaceAdmissionCommands Commands(FixedActor actor)
         {
