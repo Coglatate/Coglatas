@@ -170,6 +170,7 @@ public sealed class FeedbackExportWorkExecutor(
         return fresh is not null && expected.ClaimToken is { } claim && fresh.VersionNo == expected.VersionNo &&
                fresh.TenantId == expected.TenantId && fresh.RequesterId == expected.RequesterId &&
                fresh.ExportRequestId == expected.ExportRequestId && fresh.PresentationId == expected.PresentationId &&
+               fresh.WorkspaceSurveyPublicationId == expected.WorkspaceSurveyPublicationId && fresh.FormVersionId == expected.FormVersionId &&
                fresh.Mode == expected.Mode && fresh.SourceDigest == expected.SourceDigest &&
                fresh.ExpiresAtUtc == expected.ExpiresAtUtc && fresh.AttemptCount == expected.AttemptCount &&
                fresh.OwnsClaim(claim, clock.UtcNow) ? fresh : null;
@@ -206,19 +207,21 @@ public sealed class FeedbackExportWorkExecutor(
     private static bool Matches(FeedbackExportWorkInput input, FeedbackExportExecutionKey key,
         SurveyFeedbackExportExecution? execution) =>
         input.Request.TenantId == key.TenantId && input.Request.RequesterId == key.RequesterId &&
-        input.Request.Id == key.ExportRequestId && input.Scope.TenantId == key.TenantId &&
-        input.Scope.Id == input.Request.PresentationId && !input.Scope.ResultsStopped &&
+        input.Request.Id == key.ExportRequestId && input.Scope.Matches(input.Request) &&
         input.Context.TenantId == key.TenantId && input.Context.ActorId == key.RequesterId &&
         input.Context is { AuthorizationState: RedactionAuthorizationState.Allowed,
             Purpose: RedactionPurpose.ExportBuild, ModuleKey: "SurveyFeedback" } &&
         (execution is null || (execution.TenantId == key.TenantId && execution.RequesterId == key.RequesterId &&
             execution.ExportRequestId == key.ExportRequestId && execution.PresentationId == input.Request.PresentationId &&
+            execution.WorkspaceSurveyPublicationId == input.Request.WorkspaceSurveyPublicationId &&
+            execution.FormVersionId == input.Request.FormVersionId &&
             execution.Mode == input.Request.Mode && execution.SourceDigest == input.Request.SourceDigest &&
             execution.ExpiresAtUtc == input.Request.ExpiresAtUtc));
 
     private static bool SameRequest(SurveyFeedbackExportRequest left, SurveyFeedbackExportRequest right) =>
         left.Id == right.Id && left.TenantId == right.TenantId && left.RequesterId == right.RequesterId &&
-        left.PresentationId == right.PresentationId && left.Mode == right.Mode &&
+        left.PresentationId == right.PresentationId && left.WorkspaceSurveyPublicationId == right.WorkspaceSurveyPublicationId &&
+        left.FormDefinitionId == right.FormDefinitionId && left.FormVersionId == right.FormVersionId && left.Mode == right.Mode &&
         left.ColumnsJson == right.ColumnsJson && left.SourceDigest == right.SourceDigest && left.ExpiresAtUtc == right.ExpiresAtUtc;
 
     private static bool SameManifest(IReadOnlyList<SurveyFeedbackExportArtifactManifest> left,

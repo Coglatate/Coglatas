@@ -5,18 +5,27 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { of, Subject, throwError } from 'rxjs';
 import { AuthSessionFacade } from '../../core/auth/auth-session.facade';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RealtimeFacade } from '../../core/realtime/realtime.facade';
 import { WorkspaceSelectionFacade } from '../../core/workspace/workspace-selection.facade';
 import { AQ_PRESENTATION_FEEDBACK_TEMPLATE, AqApi } from './aq-api';
 import { AqWorkspaceSurveys } from './aq-workspace-surveys';
 
 describe('AQ workspace survey forms', () => {
-  const auth = { currentUser: () => ({ userId: 'person' }), currentTenant: () => ({ tenantId: 'tenant' }) };
+  const currentUser = signal({ userId: 'person', displayName: 'Operator' });
+  const authorizationRevision = signal(0);
+  const auth = { currentUser, currentTenant: () => ({ tenantId: 'tenant', isAvailable: true, isPlatformScope: false }) };
+
+  beforeEach(() => {
+    currentUser.set({ userId: 'person', displayName: 'Operator' });
+    authorizationRevision.set(0);
+  });
   function render(read: ReturnType<typeof vi.fn>, command?: ReturnType<typeof vi.fn>,
     selection = signal<{ workspaceId: string | null }>({ workspaceId: 'workspace' })) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthSessionFacade, useValue: auth },
+        { provide: RealtimeFacade, useValue: { authorizationRevision } },
         { provide: WorkspaceSelectionFacade, useValue: { selection } },
         { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ workspaceId: 'workspace' })) } },
         { provide: AqApi, useValue: { read, command } },
@@ -93,6 +102,153 @@ describe('AQ workspace survey forms', () => {
     expect(select.value).toBe('');
     expect(fixture.nativeElement.querySelector('li').textContent).toContain('A workspace survey');
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('updates unpublished survey details using the displayed baseline and reloads the catalogue', () => {
+    const draft = { id: 'draft', title: 'Original draft', description: 'Original description', versionNo: 1 };
+    const published = { id: 'published', title: 'Published survey', versionNo: 2 };
+    const updated = { ...draft, title: 'Renamed draft', description: null };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [draft, published] }))
+      .mockReturnValueOnce(of({ items: [updated, published] }));
+    const command = vi.fn().mockReturnValue(of(updated));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    const edit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Edit draft details · Original draft"]');
+    expect(root.querySelector('button[aria-label="Edit published details · Published survey"]')).toBeNull();
+    edit()!.click();
+    fixture.detectChanges();
+    const form = root.querySelector<HTMLFormElement>('li form')!;
+    form.querySelector('input')!.value = ' Renamed draft ';
+    form.querySelector('textarea')!.value = '';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/draft/metadata', {
+      expectedTitle: draft.title, expectedDescription: draft.description, title: updated.title, description: null,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain(updated.title);
+    expect(root.querySelector('li form')).toBeNull();
+  });
+
+  it('sends the reviewed publication version when an authorized operator updates published metadata', () => {
+    const published = { id: 'published', title: 'Published survey', versionNo: 3, canEditPublishedMetadata: true };
+    const updated = { ...published, title: 'Renamed published survey' };
+    const read = vi.fn().mockReturnValueOnce(of({ items: [published] }))
+      .mockReturnValueOnce(of({ items: [updated] }));
+    const command = vi.fn().mockReturnValue(of(updated));
+    const fixture = render(read, command);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button[aria-label="Edit published details · Published survey"]')!.click();
+    fixture.detectChanges();
+    const form = root.querySelector<HTMLFormElement>('li form')!;
+    form.querySelector('input')!.value = updated.title;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'forms/published/metadata', {
+      expectedTitle: published.title, expectedDescription: null, title: updated.title, description: null,
+      expectedVersionNo: published.versionNo,
+    });
+    expect(root.textContent).toContain(updated.title);
+  });
+
+  it('keeps the applied filters on the next page and clears them together', () => {
+    const read = vi.fn()
+      .mockReturnValueOnce(of({ items: [{ id: 'initial', title: 'Unfiltered survey' }] }))
+      .mockReturnValueOnce(of({ items: [{ id: 'match', title: 'First match' }], nextCursor: 'next' }))
+      .mockReturnValueOnce(of({ items: [{ id: 'next', title: 'Second match' }] }))
+      .mockReturnValueOnce(of({ items: [{ id: 'initial', title: 'Unfiltered survey' }] }));
+    const fixture = render(read);
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+    const filters = input.form!;
+    const state = filters.querySelector('select')!;
+    const button = (label: string) => [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === label)!;
+    input.value = '  replies  ';
+    input.dispatchEvent(new Event('input'));
+    state.value = 'published';
+    state.dispatchEvent(new Event('change'));
+    filters.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace/survey-forms', { search: 'replies', state: 'published' });
+    expect(root.textContent).not.toContain('Unfiltered survey');
+
+    button('Load more').click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace/survey-forms', { cursor: 'next', search: 'replies', state: 'published' });
+    expect(root.textContent).toContain('First match');
+    expect(root.textContent).toContain('Second match');
+
+    button('Clear filters').click();
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('workspaces/workspace/survey-forms', {});
+    expect(root.textContent).toContain('Unfiltered survey');
+  });
+
+  it('preserves typed input during a same-actor session metadata refresh', () => {
+    const read = vi.fn().mockReturnValue(of({ items: [] }));
+    const fixture = render(read);
+    const input = (fixture.nativeElement as HTMLElement).querySelector('input')!;
+    input.value = 'Unsaved survey title';
+    input.dispatchEvent(new Event('input'));
+
+    currentUser.set({ userId: 'person', displayName: 'Renamed Operator' });
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('input')).toBe(input);
+    expect(input.value).toBe('Unsaved survey title');
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards an old Workspace list response after same-route actor replacement', () => {
+    const stale = new Subject();
+    const read = vi.fn().mockReturnValueOnce(stale).mockReturnValue(of({ items: [] }));
+    const fixture = render(read);
+    currentUser.set({ userId: 'different-person', displayName: 'Replacement Operator' });
+    stale.next({ items: [{ id: 'hidden', title: 'Prior actor survey' }] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Prior actor survey');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears protected catalogue results and rechecks access on authorization invalidation', () => {
+    const current = new Subject();
+    const read = vi.fn().mockReturnValueOnce(of({ items: [{ id: 'survey', title: 'Protected survey' }] }))
+      .mockReturnValue(current);
+    const fixture = render(read);
+    expect(fixture.nativeElement.textContent).toContain('Protected survey');
+    authorizationRevision.update(value => value + 1);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Protected survey');
+    current.error(new HttpErrorResponse({ status: 403 }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('submits an optional survey description and shows the authoritative catalogue value', () => {
+    const description = 'Synthetic instructions for respondents';
+    const read = vi.fn().mockReturnValueOnce(of({ items: [] })).mockReturnValueOnce(of({
+      items: [{ id: 'survey', title: 'Synthetic survey', description }],
+    }));
+    const command = vi.fn().mockReturnValue(of({ id: 'survey', versionNo: 1 }));
+    const fixture = render(read, command);
+    const form = (fixture.nativeElement as HTMLElement).querySelector('form')!;
+    const title = form.querySelector('input')!;
+    const field = form.querySelector('textarea')!;
+    title.value = 'Synthetic survey';
+    title.dispatchEvent(new Event('input'));
+    field.value = description;
+    field.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(command).toHaveBeenCalledExactlyOnceWith('POST', 'forms', {
+      owner: { scopeType: 'workspace', scopeId: 'workspace' }, purpose: 'survey',
+      title: 'Synthetic survey', description,
+    });
+    expect(fixture.nativeElement.querySelector('li').textContent).toContain(description);
   });
 
   it('ignores a list response after the route loses its selected workspace', () => {

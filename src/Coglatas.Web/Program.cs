@@ -12,6 +12,7 @@ using Coglatas.Web.Extensions;
 using Coglatas.Web.Middleware;
 using Coglatas.Web.Security;
 using Coglatas.Web.Realtime;
+using Coglatas.Web.SurveyFeedback;
 using Coglatas.Web.Notifications;
 using Coglatas.Application.Notifications;
 using Coglatas.Web.Testing;
@@ -43,6 +44,10 @@ builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
     .AddWebServices(builder.Configuration);
+if (builder.Configuration.GetValue<bool>("AQ:EnableWorkspaceSurveyExports"))
+{
+    WorkspaceSurveyExportRuntime.AddConfigured(builder.Services, builder.Configuration);
+}
 if (browserSmokeResponseGateEnabled)
 {
     builder.Services.AddSingleton<BrowserSmokeResponseGateRegistry>();

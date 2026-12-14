@@ -45,7 +45,9 @@ public sealed record SurveyFeedbackExportExecution
 
     public Guid TenantId { get; private init; }
     public Guid ExportRequestId { get; private init; }
-    public Guid PresentationId { get; private init; }
+    public Guid? PresentationId { get; private init; }
+    public Guid? WorkspaceSurveyPublicationId { get; private init; }
+    public Guid? FormVersionId { get; private init; }
     public Guid RequesterId { get; private init; }
     public string Mode { get; private init; } = "";
     public string SourceDigest { get; private init; } = "";
@@ -72,6 +74,8 @@ public sealed record SurveyFeedbackExportExecution
             TenantId = request.TenantId,
             ExportRequestId = request.Id,
             PresentationId = request.PresentationId,
+            WorkspaceSurveyPublicationId = request.WorkspaceSurveyPublicationId,
+            FormVersionId = request.FormVersionId,
             RequesterId = request.RequesterId,
             Mode = request.Mode,
             SourceDigest = request.SourceDigest,
@@ -122,6 +126,8 @@ public sealed record SurveyFeedbackExportExecution
             TenantId = request.TenantId,
             ExportRequestId = request.Id,
             PresentationId = request.PresentationId,
+            WorkspaceSurveyPublicationId = request.WorkspaceSurveyPublicationId,
+            FormVersionId = request.FormVersionId,
             RequesterId = request.RequesterId,
             Mode = request.Mode,
             SourceDigest = request.SourceDigest,
@@ -169,6 +175,8 @@ public sealed record SurveyFeedbackExportExecution
             TenantId = request.TenantId,
             ExportRequestId = request.Id,
             PresentationId = request.PresentationId,
+            WorkspaceSurveyPublicationId = request.WorkspaceSurveyPublicationId,
+            FormVersionId = request.FormVersionId,
             RequesterId = request.RequesterId,
             Mode = request.Mode,
             SourceDigest = request.SourceDigest,
@@ -185,7 +193,7 @@ public sealed record SurveyFeedbackExportExecution
 
     private static bool HasValidIdentity(SurveyFeedbackExportRequest request) =>
         request.Id != Guid.Empty && request.TenantId != Guid.Empty &&
-        request.PresentationId != Guid.Empty && request.RequesterId != Guid.Empty &&
+        request.HasValidSource && request.RequesterId != Guid.Empty &&
         request.Mode is "aggregate" or "detail" && IsSha256(request.SourceDigest);
 
     public SurveyFeedbackExportExecution? TryClaim(DateTimeOffset now, TimeSpan lease)

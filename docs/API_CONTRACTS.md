@@ -1435,6 +1435,18 @@ Common branch graph versions are available at `/api/v1/core/forms/{formId}/versi
 
 Branch-bearing drafts use a version 1 storage envelope. Historical array and section/theme objects remain readable. Earlier servers cannot decode the branch-bearing envelope for draft editing or reviewed publishing. Before rolling back those writers, use the current server to archive affected active drafts or explicitly clear their rules. Archived envelopes remain available to versions that support the format.
 
+## Workspace Survey public lifecycle
+
+`/api/v1/core/forms/{formId}/workspace-publication` manages the public entry of a Survey directly owned by an active Workspace. `GET` returns `formVersionId`, `versionNo`, and `receptionOpen`. Before publication these values are `null`, `0`, and `false`. `PUT` accepts `formVersionId` and `expectedVersionNo`. The selected immutable question version must already belong to the same Survey. The initial publication opens reception. Selecting another version preserves the current reception state and the version bound to each existing response.
+
+`PATCH /reception` accepts `receptionOpen` and `expectedVersionNo`. `POST /public-code/rotate` accepts `expectedVersionNo`, replaces the previous entry code, and returns the current revision. Both paths are relative to `workspace-publication`. A stale revision returns `409 RowVersionConflict`. `GET /qr-share` returns the public URL and PNG data for the active code using the configured trusted public origin. Publication, reception changes, code rotation and QR generation require the current Workspace `survey.manage` grant and are audited.
+
+The shared public Survey page uses the opaque code to resolve the active publication and its question version. Anonymous responses use the existing public Survey submission endpoint and idempotency rules. Closing reception blocks new submissions. Each accepted response keeps its original immutable question version when the operator changes the published version.
+
+`GET /responses` and `GET /summary` require the current Workspace `feedback.read.managed` grant and an explicit `versionId` query parameter. Responses use the bounded cursor and page-size conventions. The summary uses the selected version's questions and the responses attached to that version.
+
+Where `AQ:EnableWorkspaceSurveyExports` is enabled, `POST /exports?versionId={versionId}` creates a durable request and returns `202`. The client supplies the existing `Idempotency-Key` and retains it if receipt delivery is uncertain. The selected `aggregate` or `detail` mode also requires the corresponding Workspace `feedback.export.aggregate` or `feedback.export.detail` grant. `GET /exports/{id}` reads the status. `POST /exports/{id}/retry` explicitly attempts generation. A ready export uses `POST /exports/{id}/download-grants` with an idempotency key, followed by `GET /exports/{id}/download-grants/{grantId}/content` for the CSV. The server rechecks the requesting actor, Workspace scope, and current permissions at grant creation and download.
+
 ## Protected survey form history
 
 `GET /api/v1/core/forms/{formId}/history` returns a bounded page of canonical
