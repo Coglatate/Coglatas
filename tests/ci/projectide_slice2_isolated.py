@@ -76,7 +76,9 @@ def verification_paths(target: Path, receipt: Path) -> tuple[Path, Path]:
 def changes(repository: Path, base: str, head: str, allowed: tuple[str, ...]) -> list[str]:
     base, head = sha(base), sha(head)
     git(repository, "merge-base", "--is-ancestor", base, head)
-    commits = git(repository, "rev-list", "--reverse", "--topo-order", f"{base}..{head}").splitlines()
+    # Validate the complete returned inventory before any ID is reused as a Git operand.
+    commits = [sha(commit) for commit in
+               git(repository, "rev-list", "--reverse", "--topo-order", f"{base}..{head}").splitlines()]
     for commit in commits:
         if len(git(repository, "rev-list", "--parents", "-n", "1", commit).split()) != 2:
             raise ValueError("Only independent single-parent change commits may be applied")

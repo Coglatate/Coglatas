@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from projectide_entry_isolated import owned_commits
+
 from projectide_slice2_isolated import (ISOLATED_ARCHITECTURE_EXPECTED, ISOLATED_PROJECTIDE_EXPECTED,
                                        changes, composition_paths, counters, git, scratch_path, sha)
 
@@ -72,6 +74,42 @@ class IsolatedEvidenceTests(unittest.TestCase):
         for invalid in (None, 42, "main", "HEAD", "a" * 39, "A" * 40, "a" * 40 + ";echo secret", "a" * 40 + "\n"):
             with self.subTest(value=invalid), self.assertRaises(ValueError):
                 sha(invalid)
+
+    def test_commit_inventory_refuses_malformed_ids_before_per_commit_queries(self):
+        base, head, valid = "a" * 40, "b" * 40, "c" * 40
+        for operation, module in ((changes, "projectide_slice2_isolated"),
+                                  (owned_commits, "projectide_entry_isolated")):
+            for invalid in ("HEAD", "d" * 39, "D" * 40, " " + "d" * 40,
+                            "d" * 40 + " extra"):
+                with self.subTest(operation=operation.__name__, invalid=invalid):
+                    with patch(module + ".git", side_effect=["", valid + "\n" + invalid]) as git_call:
+                        with self.assertRaisesRegex(ValueError, "exact lowercase commit SHA"):
+                            operation(Path.cwd(), base, head, ("tests/",))
+                        self.assertEqual(2, git_call.call_count)
+
+    def test_commit_inventory_rejects_unbound_range_endpoints_without_git(self):
+        for operation, module in ((changes, "projectide_slice2_isolated"),
+                                  (owned_commits, "projectide_entry_isolated")):
+            for base, head in (("HEAD", "b" * 40), ("a" * 40, "HEAD")):
+                with self.subTest(operation=operation.__name__, base=base, head=head):
+                    with patch(module + ".git") as git_call:
+                        with self.assertRaisesRegex(ValueError, "exact lowercase commit SHA"):
+                            operation(Path.cwd(), base, head, ("tests/",))
+                        git_call.assert_not_called()
+
+    def test_commit_inventory_retains_valid_exact_git_ids_and_ownership_checks(self):
+        base, head, valid = "a" * 40, "b" * 40, "c" * 40
+        for operation, module in ((changes, "projectide_slice2_isolated"),
+                                  (owned_commits, "projectide_entry_isolated")):
+            with self.subTest(operation=operation.__name__):
+                with patch(module + ".git", side_effect=["", valid, valid + " " + base,
+                                                          "tests/fixture.cs"]) as git_call:
+                    self.assertEqual([valid], operation(Path.cwd(), base, head, ("tests/",)))
+                    self.assertEqual(4, git_call.call_count)
+                with patch(module + ".git", side_effect=["", valid, valid + " " + base,
+                                                          "src/fixture.cs"]):
+                    with self.assertRaises(ValueError):
+                        operation(Path.cwd(), base, head, ("tests/",))
 
     def test_hosted_outputs_must_belong_to_runner_scratch(self):
         with tempfile.TemporaryDirectory() as directory:

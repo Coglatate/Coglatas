@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -69,10 +68,13 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def owned_commits(repo: Path, base: str, head: str, paths: tuple[str, ...]) -> list[str]:
-    if not re.fullmatch(r"[a-f0-9]{40}", head):
-        raise ValueError("Exact SHA required")
+    from projectide_slice2_isolated import sha
+
+    base, head = sha(base), sha(head)
     git(repo, "merge-base", "--is-ancestor", base, head)
-    commits = git(repo, "rev-list", "--reverse", base + ".." + head).splitlines()
+    # Validate the full inventory before issuing any per-commit Git command.
+    commits = [sha(commit) for commit in
+               git(repo, "rev-list", "--reverse", base + ".." + head).splitlines()]
     for commit in commits:
         if len(git(repo, "rev-list", "--parents", "-n", "1", commit).split()) != 2:
             raise ValueError("Only separate non-merge candidate commits may be composed")
