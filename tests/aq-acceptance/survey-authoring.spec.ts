@@ -313,9 +313,15 @@ test('authors and publishes a generic survey and Event common survey through the
   });
   expect(wrongParent.status()).toBe(400);
   await expect(page.getByTestId('aq-form-version').locator(`option[value="${commonVersionId}"]`)).toHaveCount(1);
-  const campaign = observe(page, 'POST', campaignsPath);
-  await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).press('Enter');
-  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(await campaign, 201);
+  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
+  const createCampaign = page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true });
+  await expect(createCampaign).toBeEnabled();
+  checkpoint('campaign-create-command');
+  const [campaign] = await Promise.all([
+    observe(page, 'POST', campaignsPath),
+    createCampaign.click(),
+  ]);
+  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(campaign, 201);
   expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
 
   const presentation = await csrfAwareRequest(page.request, 'POST', `${core}/events/${eventId}/presentations`, {
