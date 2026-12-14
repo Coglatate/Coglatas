@@ -98,6 +98,25 @@ describe('AqPublicSurvey', () => {
     expect(sessionStorage.getItem(choiceOrderStorageKey)).toBeNull();
   });
 
+  it('blocks a new response when another tab recorded acceptance after the form loaded', () => {
+    const fixture = TestBed.createComponent(AqPublicSurvey);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/public/surveys/survey-code').flush({ data: survey });
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    const answer = form.querySelector('textarea')!;
+    answer.value = 'Second tab answer';
+    answer.dispatchEvent(new Event('input'));
+
+    localStorage.setItem('coglatas.aq.submitted.fixture-marker', '1');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    http.expectNone('/api/v1/public/surveys/survey-code/submissions');
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent).toContain(AQ_PUBLIC_COPY.ja.alreadyAccepted);
+  });
+
   it('reuses a valid synthetic tab reference until expiry while preserving the accepted marker', async () => {
     const crypto = globalThis.crypto;
     vi.stubGlobal('crypto', {
