@@ -1794,6 +1794,51 @@ test('publishes an Event Survey, exports its results and closes reception throug
     expect((await denied).status()).toBe(404);
     await expect(page.getByText('フィードバックを表示できません。', { exact: true })).toBeVisible();
     await expect(page.locator('.aq-response-total')).toHaveCount(0);
+
+    checkpoint('event-first-use-archive');
+    await page.goto(managementUrl, { waitUntil: 'domcontentloaded' });
+    const lifecycle = page.locator('app-aq-event-lifecycle');
+    const archive = lifecycle.getByRole('button', { name: 'イベントをアーカイブ', exact: true });
+    await archive.focus();
+    await archive.press('Enter');
+    await expect(archive).toBeFocused();
+    await expect(lifecycle.getByText('公開リンクが無効になり、回答受付が停止します。', { exact: false })).toBeVisible();
+    await lifecycle.getByRole('button', { name: 'キャンセル', exact: true }).click();
+    await expect(lifecycle.getByRole('button')).toHaveCount(1);
+    await expect(archive).toBeFocused();
+    await archive.click();
+    const archiveResponse = observe(page, 'PATCH', eventPath + '/lifecycle');
+    await archive.press('Enter');
+    expect(await readData<boolean>(await archiveResponse, 200)).toBe(true);
+    await expect(lifecycle.getByText('イベントをアーカイブしました。', { exact: true })).toBeVisible();
+
+    const publicSurveyPath = `/api/v1/public/surveys/${code}`;
+    const archivedDenial = observe(audience, 'GET', publicSurveyPath);
+    await audience.reload({ waitUntil: 'domcontentloaded' });
+    expect((await archivedDenial).status()).toBe(404);
+
+    checkpoint('event-first-use-restore');
+    const activeCatalogue = observe(page, 'GET', '/api/events');
+    await page.goto('/app/aq/manage', { waitUntil: 'domcontentloaded' });
+    const activeEvents = await activeCatalogue;
+    expect(activeEvents.status()).toBe(200);
+    expect((await activeEvents.json() as { items: Array<{ id: string }> }).items.some(item => item.id === draft.id)).toBe(false);
+    const eventLink = page.getByRole('link', { name: eventTitle, exact: true });
+    await expect(eventLink).toHaveCount(0);
+    await page.getByRole('button', { name: 'アーカイブ済みイベント', exact: true }).click();
+    await eventLink.click();
+    await expect(page).toHaveURL(new URL(managementUrl, page.url()).href);
+    const restore = lifecycle.getByRole('button', { name: '下書きとして復元', exact: true });
+    await restore.click();
+    await expect(lifecycle.getByText('回答受付は停止したままです。', { exact: false })).toBeVisible();
+    const restoreResponse = observe(page, 'PATCH', eventPath + '/lifecycle');
+    await restore.click();
+    expect(await readData<boolean>(await restoreResponse, 200)).toBe(true);
+    await expect(lifecycle.getByText('イベントを下書きとして復元しました。', { exact: true })).toBeVisible();
+
+    const restoredDenial = observe(audience, 'GET', publicSurveyPath);
+    await audience.reload({ waitUntil: 'domcontentloaded' });
+    expect((await restoredDenial).status()).toBe(404);
   } finally {
     await audience.close();
     await admin.close();
