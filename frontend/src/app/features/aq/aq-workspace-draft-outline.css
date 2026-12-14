@@ -18,6 +18,11 @@ summary {
   font-weight: 650;
 }
 
+.keyboard-help {
+  margin: 0 .25rem .5rem;
+  color: var(--coglatas-color-text-secondary);
+}
+
 nav {
   max-block-size: 15rem;
   overflow: auto;

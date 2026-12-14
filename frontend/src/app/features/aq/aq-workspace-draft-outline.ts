@@ -3,8 +3,14 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import type { SurveyField, SurveySection } from './aq-api';
 
 const labels = {
-  en: { outline: 'Form outline', section: 'Section', unsectioned: 'No section', question: 'Question' },
-  ja: { outline: 'フォームの構成', section: 'セクション', unsectioned: 'セクションなし', question: '設問' },
+  en: {
+    outline: 'Form outline', section: 'Section', unsectioned: 'No section', question: 'Question',
+    keyboardHelp: 'Use the Up and Down arrows to move, or Home and End to jump to the first or last entry.',
+  },
+  ja: {
+    outline: 'フォームの構成', section: 'セクション', unsectioned: 'セクションなし', question: '設問',
+    keyboardHelp: '上下矢印キーで移動できます。Home キーで最初、End キーで最後の項目に移動します。',
+  },
 } as const;
 
 interface OutlineQuestion {
@@ -18,7 +24,9 @@ interface OutlineQuestion {
   template: `
     <details open>
       <summary>{{ copy().outline }}</summary>
-      <nav [attr.aria-label]="copy().outline">
+      <p id="aq-outline-keyboard-help" class="keyboard-help">{{ copy().keyboardHelp }}</p>
+      <nav #outline [attr.aria-label]="copy().outline" aria-describedby="aq-outline-keyboard-help"
+        (keydown)="moveFocus($event, outline)">
         @for (group of groups(); track group.key) {
           @if (group.key) {
             <button class="section" type="button" [attr.aria-current]="activeSection() === group.key ? true : null" (click)="sectionSelected.emit(group.key)">
@@ -78,4 +86,22 @@ export class AqWorkspaceDraftOutline {
     }
     return groups;
   });
+
+  protected moveFocus(event: KeyboardEvent, outline: HTMLElement): void {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !(event.target instanceof HTMLButtonElement) ||
+        !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+
+    const entries = Array.from(outline.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    const current = entries.indexOf(event.target);
+    if (current < 0) return;
+
+    event.preventDefault();
+    switch (event.key) {
+      case 'ArrowUp': entries[current - 1]?.focus(); break;
+      case 'ArrowDown': entries[current + 1]?.focus(); break;
+      case 'Home': entries[0]?.focus(); break;
+      case 'End': entries.at(-1)?.focus(); break;
+    }
+  }
 }
