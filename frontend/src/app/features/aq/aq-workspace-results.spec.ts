@@ -85,6 +85,45 @@ describe('Workspace Survey results workspaces', () => {
     expect(root.textContent).not.toContain('Original option');
   });
 
+  it('identifies an inverted date range and preserves the applied question and version once corrected', () => {
+    const read = vi.fn((path: string) => {
+      if (path.endsWith('/versions')) return of({ items: [{ id: 'old', versionNo: 1 }] });
+      if (path.endsWith('/versions/old')) return of({ fields: [{ fieldKey: 'comment', label: 'Comment', type: 'text' }] });
+      return of({ items: [entry], total: 1, matchingTotal: 1 });
+    });
+    const { fixture, root } = render('responses', read);
+    const version = root.querySelector('select')!;
+    version.value = 'old';
+    version.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const question = Array.from(root.querySelectorAll('select')).find(select => select.options[1]?.value === 'comment')!;
+    question.value = 'comment';
+    question.dispatchEvent(new Event('change'));
+
+    const form = root.querySelector('form')!;
+    const [from, through] = form.querySelectorAll<HTMLInputElement>('input[type=date]');
+    from.value = '2026-12-14';
+    through.value = '2026-12-12';
+    const previousCalls = read.mock.calls.length;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenCalledTimes(previousCalls);
+    expect(root.ownerDocument.activeElement).toBe(through);
+    expect(through.getAttribute('aria-invalid')).toBe('true');
+    expect(root.querySelector('#' + through.getAttribute('aria-describedby'))?.textContent)
+      .toContain('The end date must be on or after the start date.');
+
+    through.value = '2026-12-14';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith(rootPath + 'response-catalogue', {
+      versionId: 'old', questionKey: 'comment', submittedFrom: new Date(2026, 11, 14).toISOString(),
+      submittedBefore: new Date(2026, 11, 15).toISOString(), order: 'newest', pageSize: '25',
+    });
+    expect(through.hasAttribute('aria-invalid')).toBe(false);
+    expect(through.hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('retries an older version page without losing the selected version or keyboard focus', () => {
     const pending = new Subject();
     const initial = { id: 'old', versionNo: 1 };
