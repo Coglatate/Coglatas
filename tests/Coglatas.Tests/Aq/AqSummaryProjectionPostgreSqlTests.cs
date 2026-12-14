@@ -149,6 +149,32 @@ public sealed class AqSummaryProjectionPostgreSqlTests
             AssertEmpty(await repository.ReadSummaryAsync(host.Tenant.Id, presentation.Id, null, "absent-version", CancellationToken.None));
             AssertEmpty(await repository.ReadSummaryAsync(Guid.NewGuid(), presentation.Id, null, null, CancellationToken.None));
 
+            var comparison = new EfSurveyFeedbackComparisonRepository(reader);
+            var visible = await comparison.ReadAvailableCohortAsync(host.Tenant.Id, activity.Id, [presentation.Id],
+                ["number", "scale"], CancellationToken.None);
+            Assert.NotNull(visible);
+            Assert.Equal(["2", "4"], visible.Where(sample => sample.FieldKey == "number").Select(sample => sample.ValueJson).Order());
+            Assert.Equal(["2", "4"], visible.Where(sample => sample.FieldKey == "scale").Select(sample => sample.ValueJson).Order());
+
+            // Restore one moderated answer. The other field on its submission stays hidden.
+            await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
+            {
+                var hiddenNumber = await (from decision in writer.Set<AnswerVisibilityDecision>()
+                                          join value in writer.Set<FormSubmissionValue>()
+                                              on decision.FormSubmissionValueId equals value.Id
+                                          join field in writer.Set<FormFieldDefinition>()
+                                              on value.FormFieldDefinitionId equals field.Id
+                                          where decision.TenantId == host.Tenant.Id && field.FieldKey == "number"
+                                          select decision).SingleAsync();
+                hiddenNumber.Decide(false, host.Actor.Id, "Synthetic restoration", hiddenNumber.VersionNo);
+                await writer.SaveChangesAsync();
+            }
+            var restored = await comparison.ReadAvailableCohortAsync(host.Tenant.Id, activity.Id, [presentation.Id],
+                ["number", "scale"], CancellationToken.None);
+            Assert.NotNull(restored);
+            Assert.Equal(["2", "4", "5"], restored.Where(sample => sample.FieldKey == "number").Select(sample => sample.ValueJson).Order());
+            Assert.Equal(["2", "4"], restored.Where(sample => sample.FieldKey == "scale").Select(sample => sample.ValueJson).Order());
+
             await using (var writer = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database))
             {
                 var persistedSettings = await writer.Set<EventFeedbackSettings>().SingleAsync(row => row.Id == settings.Id);
