@@ -17,7 +17,9 @@ does not include it. The applicant submits only a token. Its hash resolves
 a link in the current Tenant, the store locks that exact link, rereads
 current facts, checks applicant eligibility and duplicates, and atomically
 reserves capacity with a Pending request. No client-supplied Workspace,
-applicant ID or link version is used in this submission command.
+applicant ID or link version is used in this submission command. Revocation
+uses the same scoped link lock and a fresh manager authority read, then
+checks the supplied expected version before committing terminal revocation.
 
 The current-facts adapter is deliberately an interface, not a production
 implementation. It must lock the required account/session, Tenant,
@@ -34,5 +36,11 @@ A null response is deliberately not a guarantee that no write occurred:
 the caller may change context after a durable commit. A lost issuance
 response must be handled through authorized recovery/revocation, not
 automatic retry or token retrieval. Provider exceptions propagate without
-returning credentials. The subsequent review/revoke and read-projection
+returning credentials. The subsequent review and read-projection
 commands must share the same current-facts and scoped transaction contract.
+
+Five real PostgreSQL test cases exercise hash-only issuance, token-resolved
+submission, duplicate and cross-Tenant denial, absent/invalid authority,
+last-slot concurrent submissions, issuance rollback, revocation and expiry.
+The synthetic facts adapter asserts that it is called inside the current
+transaction; it is not evidence for real authority locking.

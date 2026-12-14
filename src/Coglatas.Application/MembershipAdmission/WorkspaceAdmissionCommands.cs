@@ -15,6 +15,9 @@ public interface IWorkspaceAdmissionCommandStore
 
     Task<WorkspaceAdmissionRequest?> TrySubmitAsync(WorkspaceAdmissionActor actor,
         string credentialHash, CancellationToken cancellationToken);
+
+    Task<bool> TryRevokeAsync(WorkspaceAdmissionActor actor, Guid workspaceId, Guid linkId,
+        long expectedLinkVersionNo, CancellationToken cancellationToken);
 }
 
 /// <summary>Creation-only result. Explicit authorized transport must project the secret.</summary>
@@ -94,5 +97,16 @@ public sealed class WorkspaceAdmissionCommands(ICurrentUser currentUser, ICurren
             return null;
 
         return new WorkspaceAdmissionSubmissionReceipt(request.WorkspaceId, request.Id, request.Status);
+    }
+
+    public async Task<bool> RevokeAsync(Guid workspaceId, Guid linkId, long expectedLinkVersionNo,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = WorkspaceAdmissionActor.Capture(currentUser, currentTenant);
+        if (actor is null || workspaceId == Guid.Empty || linkId == Guid.Empty || expectedLinkVersionNo < 1)
+            return false;
+
+        var revoked = await store.TryRevokeAsync(actor, workspaceId, linkId, expectedLinkVersionNo, cancellationToken);
+        return revoked && WorkspaceAdmissionActor.Capture(currentUser, currentTenant) == actor;
     }
 }

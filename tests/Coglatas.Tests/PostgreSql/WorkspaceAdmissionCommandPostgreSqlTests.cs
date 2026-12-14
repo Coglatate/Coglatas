@@ -152,12 +152,12 @@ public sealed class WorkspaceAdmissionCommandPostgreSqlTests
             Assert.NotNull(revoked);
             Assert.NotNull(expired);
 
-            // The isolated provider qualification owner is used only to arrange
-            // revocation; the integrated management commands are not wired yet.
-            var provider = new PostgreSqlWorkspaceAdmissionStore<AdmissionContext>(fixture.Factory, fixture.Clock);
-            Assert.True(await provider.TryRevokeAsync(new WorkspaceAdmissionScope(fixture.TenantId, fixture.WorkspaceId),
-                revoked.LinkId, manager.UserId!.Value, revoked.VersionNo));
             var applicant = fixture.Commands(fixture.Applicant());
+            Assert.False(await applicant.RevokeAsync(fixture.WorkspaceId, revoked.LinkId, revoked.VersionNo));
+            Assert.False(await commands.RevokeAsync(Guid.NewGuid(), revoked.LinkId, revoked.VersionNo));
+            Assert.False(await commands.RevokeAsync(fixture.WorkspaceId, revoked.LinkId, revoked.VersionNo + 1));
+            Assert.True(await commands.RevokeAsync(fixture.WorkspaceId, revoked.LinkId, revoked.VersionNo));
+            Assert.False(await commands.RevokeAsync(fixture.WorkspaceId, revoked.LinkId, revoked.VersionNo + 1));
             Assert.Null(await applicant.SubmitAsync(revoked.Token));
             fixture.Clock.UtcNow = expired.ExpiresAtUtc;
             Assert.Null(await applicant.SubmitAsync(expired.Token));

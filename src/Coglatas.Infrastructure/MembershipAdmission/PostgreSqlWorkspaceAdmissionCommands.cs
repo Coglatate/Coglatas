@@ -32,8 +32,8 @@ public interface IWorkspaceAdmissionTransactionAuthority<in TContext> where TCon
 }
 
 /// <summary>
-/// Integrated isolated PostgreSQL command path for issuance and applicant
-/// submission. Not registered in runtime DI or AppDbContext. No membership
+/// Integrated isolated PostgreSQL command path for issuance, applicant
+/// submission and revocation. Not registered in runtime DI or AppDbContext. No membership
 /// writes or external transport. The adapter is not a client-trust boundary.
 /// </summary>
 public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
@@ -114,5 +114,37 @@ public sealed class PostgreSqlWorkspaceAdmissionCommands<TContext>(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return request;
+    }
+
+    public async Task<bool> TryRevokeAsync(WorkspaceAdmissionActor actor, Guid workspaceId, Guid linkId,
+        long expectedLinkVersionNo, CancellationToken cancellationToken)
+    {
+        if (workspaceId == Guid.Empty || linkId == Guid.Empty || actor.TenantId == Guid.Empty ||
+            actor.UserId == Guid.Empty || actor.SessionId == Guid.Empty || expectedLinkVersionNo < 1)
+            return false;
+
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var scope = new WorkspaceAdmissionScope(actor.TenantId, workspaceId);
+        var link = await PostgreSqlWorkspaceAdmissionStore<TContext>.LockLinkAsync(db, scope, linkId, cancellationToken);
+        if (link is null)
+            return false;
+
+        var facts = await authority.ReadLockedAsync(db, actor, workspaceId, cancellationToken);
+        if (!WorkspaceAdmissionAuthorityPolicy.Allows(actor, workspaceId, WorkspaceAdmissionOperation.Revoke, facts))
+            return false;
+
+        try
+        {
+            link.Revoke(scope, actor.UserId, expectedLinkVersionNo, clock.UtcNow);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 }
