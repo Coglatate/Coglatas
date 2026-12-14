@@ -32,10 +32,11 @@ def angular_counts(text: str) -> dict:
         if match is None or int(match[1]) != int(match[2]) or int(match[1]) < 1:
             raise ValueError("Missing or incomplete Angular test execution: " + label)
         counts[key] = int(match[1])
-    # Exact reconciled candidate 1d7712d8 (run 49120600036, job 151100799175)
-    # reported 201 files / 2686 tests. Earlier 2684-test observations are stale
-    # for this candidate. The instrumented run must match the frozen cohort.
-    if counts != {"passedFiles": 201, "passedTests": 2686}:
+    # Exact reconciled candidate 59fe5c0b (run 49170037871, job 151258459048)
+    # reported 201 files / 2698 tests. The subsequent Main dependency update
+    # changes no Angular unit-test files. The instrumented run must match
+    # this frozen reviewed cohort; any unexpected drift remains a failure.
+    if counts != {"passedFiles": 201, "passedTests": 2698}:
         raise ValueError("Angular cohort differs from audited unchanged suite")
     return counts
 

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEWED_CANDIDATE_COHORT_REBOUND_MAIN_DEPENDENCY_RECONCILED_HOSTED_VALIDATION_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "59fe5c0bfbf2e5f18e83da5b9683d01539df1326",
+  "treeSha": "7edad562b73ce6d49313ef3047a67e9ed25fa01a",
+  "previousMainSha": "19e0b2b53cdb94748020262de73fe655af4c2705",
+  "reconciledMainSha": "2e249d4021dc5bbf6c3d3a007ceb2492cb0bb554",
+  "mainReconciliation": {
+    "changedPaths": 4,
+    "exactMainBlobTransfers": 3,
+    "overlappingCompatibilityTest": {
+      "path": "frontend/scripts/angular22-third-party-compatibility.node-test.mjs",
+      "mergedBlob": "a54a108c0f7f7f4b07dca87fa33df2eb5ccaab43",
+      "priorEditExactlyReproduced": true
+    },
+    "agGrid": "36.3.0 -> 37.0.0",
+    "qodanaHistoricalPacketSdk": "11.0.101",
+    "newProductUnitTestFilesInMainDelta": 0
+  },
+  "qualification": {
+    "runId": 49170037871,
+    "passedJobs": 7,
+    "failedJobs": 1,
+    "failedLane": "Exact Main frontend lint control",
+    "ordinaryAngular": {
+      "jobId": 151258459048,
+      "sourceSha": "59fe5c0bfbf2e5f18e83da5b9683d01539df1326",
+      "files": 201,
+      "tests": 2698
+    },
+    "tooling": "SUCCESS",
+    "actionsStaticAnalysis": "SUCCESS",
+    "legacyNameGuard": "SUCCESS"
+  },
+  "cohort": {
+    "previouslyVerifiedTests": 2686,
+    "expectedFiles": 201,
+    "expectedTests": 2698,
+    "latestMainOrdinary": {
+      "runId": 49175909402,
+      "jobId": 151278526656,
+      "sourceSha": "2e249d4021dc5bbf6c3d3a007ceb2492cb0bb554",
+      "files": 201,
+      "tests": 2696
+    },
+    "mainCandidateCountDiscrepancy": "UNEXPLAINED; do not infer equivalence from Main log",
+    "basis": "Exact candidate ordinary suite observed; latest Main changes dependencies and compatibility test but not Angular unit test files. Both ordinary and instrumented new candidate must independently qualify; fail-closed exact count retained, including explicit rejection of 2696 and 2686.",
+    "canonicalReplayParityVerified": true,
+    "newCandidateResults": "PENDING"
+  },
+  "lint": {
+    "candidate": {
+      "runId": 49170037967,
+      "artifactId": 16699404082,
+      "archiveSha256": "62272f7ecb9c568e7baeebb6849fee0714e4392c311f44d1a07f8fcc8d52e964",
+      "eslint": 97637,
+      "stylelint": 3026,
+      "overCeilingRules": 133
+    },
+    "main": {
+      "runId": 49170037871,
+      "artifactId": 16700035634,
+      "archiveSha256": "0d04bf126374e4cee829d58a0ff054f926b7768457cc117423bfc508f3c802ff",
+      "eslint": 97744,
+      "stylelint": 3475,
+      "overCeilingRules": 171
+    },
+    "archiveDigestsAndNativeRuleCountsRecomputed": true,
+    "ruleUnion": 201,
+    "increases": 0,
+    "ceilingMismatches": 0,
+    "absoluteStatus": "FAIL"
+  },
+  "sdk": {
+    "artifactId": 16699317613,
+    "archiveSha256": "a805e6f17e77cc29d1012737b7519f5ce4133abdf36a9548b86570092539fbce",
+    "receiptSha256": "2d80f6d2afe5f6ccd40f58baba96630280df0d3dd1445b20214104c5f27f8cfc",
+    "sourceSha": "59fe5c0bfbf2e5f18e83da5b9683d01539df1326",
+    "runId": 49170037871,
+    "tracked": 949,
+    "compiled": 949,
+    "projects": 5,
+    "diagnostics": 701,
+    "securityDescriptors": 475,
+    "securityFindings": 8,
+    "reportedSecuritySuppressions": 0,
+    "individualWarningDisposition": "NOT_EVALUATED"
+  },
+  "validation": {
+    "localFullSuite": "NOT_EXECUTED",
+    "hosted": "PENDING"
+  },
+  "qualityStatus": "NOT_EVALUATED",
+  "releaseAdmission": "RELEASE_NO_GO",
+  "pythonProductCoverageTarget": false
+}

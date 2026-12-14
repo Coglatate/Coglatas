@@ -299,7 +299,7 @@ jobs:
 
       - name: Bind product coverage cohorts to this exact execution
         env:
-          QSEC_BASE_SHA: "ce373e03143a2d8c5fa372bb6aff8d2ac9e089da"
+          QSEC_BASE_SHA: "2e249d4021dc5bbf6c3d3a007ceb2492cb0bb554"
         run: >-
           python3 -B scripts/ci/verify_product_coverage_evidence.py
           --base "$QSEC_BASE_SHA" --angular-log "$RUNNER_TEMP/qsec-product-angular.log"
