@@ -278,6 +278,44 @@ describe('AqManagement workspace navigation', () => {
     expect(details.querySelectorAll('li')).toHaveLength(4);
   });
 
+  it.each([503, 403])('handles an Event history pagination error %s', async status => {
+    const recordedAtUtc = '2026-12-01T12:00:00Z';
+    const first = { id: 'first', kind: 'archived', recordedAtUtc };
+    const next = vi.fn().mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })))
+      .mockReturnValueOnce(of({ items: [first, { id: 'older', kind: 'qr-generated', recordedAtUtc }], nextCursor: 'next' }));
+    read.mockImplementation((path, params) => {
+      if (path === 'events/event/lifecycle') return of({ title: 'Archived event', state: 'archived', revision: 'a' });
+      if (path === 'events/event/management-history') {
+        return params?.['cursor'] ? next(params['cursor']) : of({ items: [first], nextCursor: 'next' });
+      }
+      return readDefault(path);
+    });
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const details = harness.routeNativeElement!.querySelector<HTMLDetailsElement>('app-aq-event-lifecycle details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    harness.detectChanges();
+
+    const more = details.querySelector('button')!;
+    more.focus();
+    more.click();
+    harness.detectChanges();
+    expect(details.querySelector('[role=alert]')).not.toBeNull();
+    if (status === 403) {
+      expect(details.querySelectorAll('li')).toHaveLength(0);
+      return;
+    }
+    expect(details.querySelectorAll('li')).toHaveLength(1);
+    expect(document.activeElement).toBe(more);
+    more.click();
+    harness.detectChanges();
+    expect(next.mock.calls).toEqual([['next'], ['next']]);
+    expect(details.querySelectorAll('li')).toHaveLength(2);
+    expect(details.querySelector('button')).toBeNull();
+    expect(details.querySelector('[role=alert]')).toBeNull();
+  });
+
   it.each([false, true])('rechecks a pending Event archive review after catch-up (new revision: %s)', async changedRevision => {
     const initial = { title: 'Event', state: 'published', revision: 'reviewed', workspaceId: '' };
     const refreshed = new Subject<typeof initial>();
