@@ -29,12 +29,28 @@
   margin: 0;
 }
 
-.aq-publication-review h4,
-.aq-publication-review ol {
+.aq-publication-comparison {
   flex: 1 0 100%;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--coglatas-space-3);
+}
+
+.aq-publication-comparison section {
+  min-inline-size: 0;
+  padding: var(--coglatas-space-3);
+  border: 1px solid var(--coglatas-color-border-default);
+  background: var(--coglatas-color-bg-surface-subtle);
+}
+
+.aq-publication-comparison h4,
+.aq-publication-comparison ol {
   margin-block: 0;
   overflow-wrap: anywhere;
 }
+
+.aq-publication-comparison h4 { margin-block-end: var(--coglatas-space-2); }
 
 .aq-publication-header-image {
   display: block;

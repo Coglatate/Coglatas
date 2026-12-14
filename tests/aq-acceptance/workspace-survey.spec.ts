@@ -322,7 +322,7 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
       }],
     }] },
   });
-  const version = await write<{ id: string }>('POST', formPath + '/versions', {
+  const version = await write<{ id: string; versionNo: number }>('POST', formPath + '/versions', {
     expectedVersionNo: form.versionNo, action: 'publish', expectedDraftRevision: draft.revision,
   }, 201);
   const publicationPath = formPath + '/workspace-publication';
@@ -398,6 +398,28 @@ test('follows published conditional Workspace Survey routes and drops abandoned 
     await next(changed);
     await final.fill('Completed short route');
     await submit(changed, ['path', 'final']);
+
+    checkpoint('compare-workspace-question-versions');
+    const currentDraft = await read<{ revision: number }>(await page.request.get(formPath + '/question-draft'), 200);
+    const refreshed = await write<{ revision: number }>('PUT', formPath + '/question-draft', {
+      expectedVersionNo: currentDraft.revision,
+      fields: fields.map(field => field.fieldKey === 'final' ? { ...field, label: 'Final reflection' } : field),
+    });
+    const replacement = await write<{ id: string }>('POST', formPath + '/versions', {
+      expectedVersionNo: version.versionNo + 1, expectedDraftRevision: refreshed.revision, action: 'publish',
+      changeReason: 'Revise the wording of the final question',
+    }, 201);
+    await page.goto(`/app/workspaces/${workspace.id}/survey-forms/${form.id}/edit?view=publication`);
+    const panel = page.getByRole('region', { name: '公開アンケート', exact: true });
+    await panel.getByRole('combobox', { name: '保存済みの設問の版' }).selectOption(replacement.id);
+    await panel.getByRole('button', { name: '選択した版を確認', exact: true }).click();
+    const activeVersion = panel.getByRole('region', { name: '第1版（公開中）', exact: true });
+    const selectedVersion = panel.getByRole('region', { name: '第2版（選択中）', exact: true });
+    await expect(activeVersion.getByText('Final note')).toBeVisible();
+    await expect(selectedVersion.getByText('Final reflection')).toBeVisible();
+    expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await panel.getByRole('button', { name: 'キャンセル', exact: true }).click();
+    await expect(selectedVersion).toHaveCount(0);
   } finally {
     await Promise.all([shared.close(), changed.close()]);
   }

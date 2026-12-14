@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, forkJoin, Observable, of, throwError, throwIfEmpty } from 'rxjs';
@@ -46,6 +47,7 @@ const copy = {
     closed: 'The response link is active and reception is closed.',
     version: 'Saved question versions', number: (n: number) => `Version ${n}`,
     activeNumber: (n: number) => `Version ${n} (active)`, activeVersion: 'Active question version', required: 'Required',
+    selectedNumber: (n: number) => `Version ${n} (selected)`,
     select: 'Select a version', more: 'Load more versions', publish: 'Review selected version',
     noVersions: 'Publish an immutable question version from the editor before activating a survey.',
     review: 'Activate this question version, then issue a response link to share the survey.',
@@ -82,6 +84,7 @@ const copy = {
     closed: '回答リンクは有効です。回答の受付を終了しました。',
     version: '保存済みの設問の版', number: (n: number) => `第${n}版`,
     activeNumber: (n: number) => `第${n}版（公開中）`, activeVersion: '公開中の設問の版', required: '必須',
+    selectedNumber: (n: number) => `第${n}版（選択中）`,
     select: '版を選択', more: 'さらに版を表示', publish: '選択した版を確認',
     noVersions: '公開する前に、編集画面で設問の版を確定してください。',
     review: 'この設問の版を公開し、共有するための回答リンクを発行してください。',
@@ -115,9 +118,21 @@ const copy = {
 
 @Component({
   selector: 'app-aq-workspace-publication',
-  imports: [AqQrShare, AqWorkspacePublicationHistory],
+  imports: [AqQrShare, AqWorkspacePublicationHistory, NgTemplateOutlet],
   styleUrls: ['./aq-page.css', './aq-workspace-publication.css'],
   template: `
+    <ng-template #reviewQuestions let-fields>
+      <ol>
+        @for (field of fields; track field.fieldKey) {
+          <li>
+            {{ field.label }} @if (field.required) { <small>({{ labels().required }})</small> }
+            @if (field.options?.length) {
+              <ul>@for (option of field.options; track option.optionKey) { <li>{{ option.label }}</li> }</ul>
+            }
+          </li>
+        }
+      </ol>
+    </ng-template>
     <section class="aq-page aq-panel aq-workspace-publication" [attr.aria-label]="labels().heading">
       <h3>{{ labels().heading }}</h3>
       @if (busy()) { <p role="status">{{ labels().loading }}</p> }
@@ -184,17 +199,19 @@ const copy = {
         @if (review(); as action) {
           <div class="aq-publication-review">
             @if (action === 'publish' && reviewedVersion(); as version) {
-              <h4>{{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().number(version.versionNo) }}</h4>
-              <ol>
-                @for (field of version.fields; track field.fieldKey) {
-                  <li>
-                    {{ field.label }} @if (field.required) { <small>({{ labels().required }})</small> }
-                    @if (field.options?.length) {
-                      <ul>@for (option of field.options; track option.optionKey) { <li>{{ option.label }}</li> }</ul>
-                    }
-                  </li>
+              <div class="aq-publication-comparison">
+                @if (reviewedBaseline(); as baseline) {
+                  <section [attr.aria-label]="labels().activeNumber(baseline.versionNo)">
+                    <h4>{{ labels().activeNumber(baseline.versionNo) }}</h4>
+                    <ng-container *ngTemplateOutlet="reviewQuestions; context: { $implicit: baseline.fields }" />
+                  </section>
                 }
-              </ol>
+                <section [attr.aria-label]="version.id === current.formVersionId
+                  ? labels().activeNumber(version.versionNo) : labels().selectedNumber(version.versionNo)">
+                  <h4>{{ version.id === current.formVersionId ? labels().activeNumber(version.versionNo) : labels().selectedNumber(version.versionNo) }}</h4>
+                  <ng-container *ngTemplateOutlet="reviewQuestions; context: { $implicit: version.fields }" />
+                </section>
+              </div>
               <button type="button" [disabled]="busy() || failed()" (click)="requestHeaderReview(version.id)">
                 {{ labels().reviewHeader }}
               </button>
@@ -292,6 +309,7 @@ export class AqWorkspacePublication {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly review = signal<'publish' | 'entry' | 'reception' | 'revokeHeader' | null>(null);
   protected readonly reviewedVersion = signal<QuestionVersionDetail | null>(null);
+  protected readonly reviewedBaseline = signal<QuestionVersionDetail | null>(null);
   protected readonly reviewedHeader = signal<HeaderReview | null>(null);
   protected readonly headerUnavailable = signal(false);
   protected readonly showShare = signal(false);
@@ -387,12 +405,23 @@ export class AqWorkspacePublication {
   }
 
   protected reviewVersion(): void {
+    const current = this.publication();
     const versionId = this.selected();
-    if (!versionId ||
-        (this.publication()?.formVersionId !== versionId && !this.versions().some(version => version.id === versionId))) return;
+    if (!current || !versionId ||
+        (current.formVersionId !== versionId && !this.versions().some(version => version.id === versionId))) return;
     this.beginReview(null);
-    this.run(this.api.read<QuestionVersionDetail>(this.formPath() + '/versions/' + aqSegment(versionId)), version => {
-      if (version.id !== versionId || this.selected() !== versionId) return;
+    const baselineId = current.formVersionId !== versionId ? current.formVersionId : null;
+    const readVersion = (id: string) => this.api.read<QuestionVersionDetail>(this.formPath() + '/versions/' + aqSegment(id));
+    this.run(forkJoin({
+      version: readVersion(versionId),
+      baseline: baselineId ? readVersion(baselineId) : of(null),
+    }), ({ version, baseline }) => {
+      if (this.publication() !== current || this.selected() !== versionId) return;
+      if (version.id !== versionId || (baselineId && baseline?.id !== baselineId)) {
+        this.failed.set(true);
+        return;
+      }
+      this.reviewedBaseline.set(baseline);
       this.reviewedVersion.set(version);
       this.review.set('publish');
     });
@@ -416,6 +445,7 @@ export class AqWorkspacePublication {
 
   protected beginReview(action: 'entry' | 'reception' | 'revokeHeader' | null): void {
     this.reviewedVersion.set(null);
+    this.reviewedBaseline.set(null);
     this.reviewedHeader.set(null);
     this.headerUnavailable.set(false);
     this.review.set(action);
@@ -461,6 +491,7 @@ export class AqWorkspacePublication {
   }
 
   private readonly setCurrent = (value: Publication) => {
+    if (this.review() === 'publish') this.beginReview(null);
     this.publication.set(value);
     const selected = value.formVersionId ?? '';
     this.selected.set(selected);
