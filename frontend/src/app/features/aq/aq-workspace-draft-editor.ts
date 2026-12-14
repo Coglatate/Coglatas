@@ -345,12 +345,12 @@ export class AqWorkspaceDraftEditor implements OnInit {
   private async reconcileDraft(path: string): Promise<void> {
     while (!this.destroy.destroyed && this.path() === path) {
       const invalidation = this.draftInvalidation;
-      if (await this.tryReconcileDraft(path) && invalidation === this.draftInvalidation) return;
+      if (await this.tryReconcileDraft(path, invalidation) && invalidation === this.draftInvalidation) return;
     }
   }
 
   // A local operation can invalidate a read that was already in flight.
-  private async tryReconcileDraft(path: string): Promise<boolean> {
+  private async tryReconcileDraft(path: string, invalidation: number): Promise<boolean> {
     while (this.refreshBlocked()) {
       await firstValueFrom(this.refreshBlocked$.pipe(
         filter(blocked => !blocked && !this.refreshBlocked()),
@@ -366,7 +366,7 @@ export class AqWorkspaceDraftEditor implements OnInit {
       const draft = await firstValueFrom(this.api.read<QuestionDraft>(path + '/question-draft')
         .pipe(takeUntilDestroyed(this.destroy)), { defaultValue: undefined });
       if (!draft || !sameEditor()) return true;
-      if (operation !== this.draftOperation) return false;
+      if (operation !== this.draftOperation || invalidation !== this.draftInvalidation) return false;
       if (draft.revision === this.revision()) return true;
 
       if (this.confirmingPublish()) this.reviewInvalidated.set(true);

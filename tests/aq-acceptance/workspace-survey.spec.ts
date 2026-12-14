@@ -289,6 +289,35 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await guest.reload({ waitUntil: 'domcontentloaded' });
     await expect(guest.getByText('このアンケートの受付は停止中です。', { exact: true })).toBeVisible();
     await expect(guest.getByRole('button', { name: '送信', exact: true })).toHaveCount(0);
+    checkpoint('archive-workspace-form');
+    await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
+    const lifecyclePath = `/api/v1/core/workspaces/${workspace.id}/survey-forms/${form.id}/lifecycle`;
+    await page.getByRole('button', { name: `フォームをアーカイブ · ${title}`, exact: true }).click();
+    const confirmation = page.getByRole('dialog');
+    const archiving = responseFor(page, 'PATCH', lifecyclePath);
+    await confirmation.getByRole('button', { name: 'フォームをアーカイブ', exact: true }).click();
+    expect(await read(await archiving, 200)).toBe(true);
+    await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
+    const publicForm = submissionPath.slice(0, -'/submissions'.length);
+    expect((await guest.request.get(publicForm)).status()).toBe(404);
+
+    checkpoint('restore-workspace-form');
+    await page.getByRole('combobox', { name: 'フォームの状態', exact: true }).selectOption('archived');
+    await page.getByRole('button', { name: '絞り込む', exact: true }).click();
+    await page.getByRole('button', { name: `フォームの履歴 · ${title}`, exact: true }).click();
+    const history = page.locator('app-aq-form-history');
+    await expect(history.getByText('フォームをアーカイブ', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: `フォームを復元 · ${title}`, exact: true }).click();
+    const restoring = responseFor(page, 'PATCH', lifecyclePath);
+    await confirmation.getByRole('button', { name: 'フォームを復元', exact: true }).click();
+    expect(await read(await restoring, 200)).toBe(true);
+    await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '絞り込みを解除', exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    expect(await read(await page.request.get(formPath + '/workspace-publication'), 200)).toMatchObject({
+      receptionOpen: false,
+    });
   } finally {
     await Promise.all([guest.close(), lateGuest.close()]);
   }

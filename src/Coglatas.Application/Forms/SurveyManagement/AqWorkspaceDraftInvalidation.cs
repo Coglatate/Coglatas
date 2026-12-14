@@ -12,7 +12,7 @@ public sealed partial class AqSurveyManagementService
     {
         if (currentTenant.TenantId != tenantId || !await store.AnyAsync<FormDefinition>(form =>
                 form.Id == formId && form.WorkspaceId == workspaceId && form.Purpose == FormPurpose.Survey &&
-                form.DeletedAt == null && form.Status != FormStatus.Archived, token))
+                form.DeletedAt == null, token))
             return false;
 
         return await forms.CanCreateForm(userId, workspaceId, null, null, token)

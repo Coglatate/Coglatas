@@ -101,7 +101,7 @@ public sealed partial class AqSurveyManagementService
                 return page;
             return Success(page.Value! with
             {
-                Items = page.Value!.Items.Select(row => row with { CanReadHistory = false }).ToArray()
+                Items = page.Value!.Items.Select(row => row with { CanReadHistory = false, LifecycleRevision = null }).ToArray()
             });
         }
         if (!canManage || page.Value!.Items.All(row => row.State == "draft"))
@@ -122,6 +122,7 @@ public sealed partial class AqSurveyManagementService
                     CanPublishFirstVersion = false,
                     CanReadHistory = false,
                     CanEditPublishedMetadata = false,
+                    LifecycleRevision = null,
                 }).ToArray()
             });
 
@@ -914,7 +915,8 @@ public sealed partial class AqSurveyManagementService
         form.Status == FormStatus.Archived
             ? new(form.Id, form.Title, "survey", "archived", form.VersionNo, Description: form.Description,
                 CanReadHistory: canManage, CreatedByCurrentActor: form.CreatedByUserId == actor,
-                CreatedAtUtc: form.CreatedAt.ToUniversalTime())
+                CreatedAtUtc: form.CreatedAt.ToUniversalTime(),
+                LifecycleRevision: canManage ? WorkspaceFormLifecycleRevision(form) : null)
             : ToFormSummary(form) with
             {
                 CanPublishFirstVersion = canManage && form.VersionNo == 1,
@@ -923,7 +925,8 @@ public sealed partial class AqSurveyManagementService
                 CanReadHistory = canManage,
                 CanEditPublishedMetadata = canManage && form.VersionNo > 1,
                 CreatedByCurrentActor = form.CreatedByUserId == actor,
-                CreatedAtUtc = form.CreatedAt.ToUniversalTime()
+                CreatedAtUtc = form.CreatedAt.ToUniversalTime(),
+                LifecycleRevision = canManage ? WorkspaceFormLifecycleRevision(form) : null
             };
 
     private static AqFormSummary ToFormSummary(FormDefinition item) =>

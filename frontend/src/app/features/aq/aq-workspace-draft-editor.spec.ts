@@ -222,9 +222,10 @@ describe('Workspace survey draft editor', () => {
 
   it('ignores hints for other forms and reconciles matching live hints during a draft read', async () => {
     const firstRead = new Subject<ReturnType<typeof draft>>();
+    const latestRead = new Subject<ReturnType<typeof draft>>();
     const remote = { ...field, label: 'Latest committed question' };
     const read = vi.fn().mockReturnValueOnce(of(draft(4, field)))
-      .mockReturnValueOnce(firstRead).mockReturnValueOnce(of(draft(6, remote)));
+      .mockReturnValueOnce(firstRead).mockReturnValueOnce(latestRead);
     const fixture = render(read, vi.fn());
     const hint = {
       eventType: 'Forms.WorkspaceDraftInvalidated.v1', aggregateType: 'Form', aggregateId: 'survey',
@@ -238,8 +239,14 @@ describe('Workspace survey draft editor', () => {
     invalidations.next(hint);
     expect(read).toHaveBeenCalledTimes(2);
     const settled = catchUp({ deniedOwners: new Set() });
-    firstRead.next(draft(4, field));
+    firstRead.next(draft(5, { ...field, label: 'Superseded committed question' }));
     firstRead.complete();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-aq-common-question-row input[type=text]')?.value)
+      .toBe(field.label);
+    latestRead.next(draft(6, remote));
+    latestRead.complete();
     await settled;
     fixture.detectChanges();
 
