@@ -1,3 +1,4 @@
+using Coglatas.Web.Realtime;
 using Coglatas.Application.Common.Interfaces;
 using Coglatas.Application.Common.Tenancy;
 using Coglatas.Application.Auth;
@@ -62,6 +63,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddSurveyFeedback();
         services.AddFeedbackCsv();
+        services.AddSingleton<HubSubscriptionRegistry>();
         services.AddAqSurveyManagement();
         services.AddScoped<ICurrentUser, CurrentUserService>();
         services.AddScoped<DbSessionCookieAuthenticationEvents>();
