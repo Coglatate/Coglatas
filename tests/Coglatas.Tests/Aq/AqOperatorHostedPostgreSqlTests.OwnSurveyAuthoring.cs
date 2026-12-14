@@ -85,7 +85,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 using (var denied = await SendAsync(host.Client, HttpMethod.Post, formsRoute, request))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 grant.RevokedAt = null;
-                membership.Status = MembershipStatus.Removed;
+                membership.Status = MembershipStatus.Suspended;
                 await db.SaveChangesAsync();
                 using (var denied = await host.Client.GetAsync(catalogue))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
