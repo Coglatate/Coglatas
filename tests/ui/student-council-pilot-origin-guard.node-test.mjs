@@ -12,7 +12,7 @@ void test('Chromium guard blocks credential bodies on actual 307 and 308 redirec
   let sourceOrigin;
   let sinkOrigin;
   let redirectStatus = 307;
-  let sourcePosts = 0;
+  const sourcePostSizes = [];
   let foreignBodies = 0;
   const sink = createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', sourceOrigin);
@@ -27,8 +27,10 @@ void test('Chromium guard blocks credential bodies on actual 307 and 308 redirec
   });
   const source = createServer(async (request, response) => {
     if (request.url === '/app/login') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Synthetic login transport</title>'); return; }
-    for await (const _ of request) { /* Consume the synthetic request without logging it. */ }
-    if (request.method === 'POST') sourcePosts++;
+    // Count bytes only; do not retain or log synthetic request content.
+    let bodyBytes = 0;
+    for await (const chunk of request) bodyBytes += chunk.length;
+    if (request.method === 'POST') sourcePostSizes.push(bodyBytes);
     if (request.url === '/api/auth/login') { response.writeHead(redirectStatus, { Location: `${sinkOrigin}/credential-sink` }).end(); return; }
     response.end('same-origin-ok');
   });
@@ -65,7 +67,8 @@ void test('Chromium guard blocks credential bodies on actual 307 and 308 redirec
       assert.equal(sameOrigin, 'same-origin-ok');
       await context.close();
     }
-    assert.equal(sourcePosts, 6, 'Both guarded and route-only login attempts plus same-origin controls must reach the real source.');
+    assert.equal(sourcePostSizes.length, 6, 'Both guarded and route-only login attempts plus same-origin controls must reach the real source.');
+    assert.ok(sourcePostSizes.every(size => size > 0), 'Each observed source POST must carry a non-empty synthetic body.');
   } finally {
     await browser.close();
     source.closeAllConnections(); sink.closeAllConnections();

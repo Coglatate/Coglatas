@@ -451,6 +451,17 @@ jobs:
       - name: Qualify existing browser diagnostic and native reporter controls
         run: node --test tests/ui/group-keyboard-observation.node-test.mjs tests/ui/search-drawer-observation.node-test.mjs tests/ui/frontend-execution-reporter.node-test.mjs
 
+      - name: Check syntax of edited actor and origin-guard regression drivers
+        run: |
+          node --check tests/ui/actor-replacement-real.mjs
+          node --check tests/ui/student-council-pilot-origin-guard.node-test.mjs
+
+      - name: Install Chromium from the existing locked Playwright test toolchain
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Execute existing isolated origin-guard browser regression
+        run: node --test tests/ui/student-council-pilot-origin-guard.node-test.mjs
+
   frontend-license-notice-review:
     name: Locked frontend license notice inventory (metadata only)
     if: github.repository_id == '1261244608' && github.repository_owner_id == '362703801'

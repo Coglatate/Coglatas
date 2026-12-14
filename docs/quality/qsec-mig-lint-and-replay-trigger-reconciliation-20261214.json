@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "status": "PREVIOUS_LINT_REPAIR_VERIFIED_NEW_REPAIR_AND_PRODUCT_REPLAY_PENDING",
+  "parentIssue": 2633,
+  "observedOn": "2026-12-14",
+  "sourceSha": "60ed262b453310825cc29c015eb37f32cb7fa4ff",
+  "treeSha": "45a5f3783aa8e2025c9944d4ef5a3721016ecf77",
+  "mainSha": "d7a6f4fe83de9d4585b1456d17a5ea93c365dd11",
+  "lint": {
+    "runId": 49236200237,
+    "jobId": 151471535510,
+    "artifactId": 16727860711,
+    "archiveSha256": "7a292c98f63ddafe9272339d38763bc6f4a0968aac1cee90bde7da3f03ae9380",
+    "archiveSha256Recomputed": true,
+    "eslintNativeCountRecomputed": 97623,
+    "stylelintFromSummary": 3026,
+    "overCeilingRules": 130,
+    "mainControlRunId": 49236200524,
+    "mainControlJobId": 151471537099,
+    "mainEslint": 97744,
+    "mainStylelint": 3475,
+    "mainOverCeilingRules": 171,
+    "increasedRulesComparedWithMainLogs": 0,
+    "previousRepairRules": {
+      "@typescript-eslint/prefer-string-starts-ends-with": 0,
+      "@typescript-eslint/no-unnecessary-template-expression": 0
+    },
+    "absoluteStatus": "FAIL"
+  },
+  "newRepairs": [
+    {
+      "path": "tests/ui/actor-replacement-real.mjs",
+      "rule": "default-param-last",
+      "previousFindings": 1,
+      "change": "Require explicit method in every call; six formerly implicit GET calls now specify GET, four explicit mutation calls unchanged.",
+      "validation": "Hosted syntax and lint pending; real-backend actor-replacement execution not qualified by this workflow."
+    },
+    {
+      "path": "tests/ui/student-council-pilot-origin-guard.node-test.mjs",
+      "rule": "no-unused-vars",
+      "previousFindings": 1,
+      "change": "Track byte counts instead of discarding stream chunks; retain exact POST count and all origin-boundary assertions and require all six POST bodies to be nonempty.",
+      "validation": "Hosted isolated Chromium regression and lint pending."
+    }
+  ],
+  "coverage": {
+    "previousSuccessfulRunId": 49203871263,
+    "previousSourceSha": "09f2a66ba930a0e2e176c74b5f0852c18a03eaa6",
+    "missingReplayReason": "Temporary workflow paths only covered the workflow and two verification scripts, excluding changed product source.",
+    "repair": "Add product source, test and key toolchain/control paths to temporary branch-only push filters. Existing jobs, test cohort, thresholds, identities and permissions unchanged.",
+    "newHeadReplay": "PENDING"
+  },
+  "constraints": {
+    "releaseAdmission": "RELEASE_NO_GO",
+    "mainWrite": false,
+    "requiredChecksChanged": false,
+    "thresholdsChanged": false,
+    "pythonProductCoverageTarget": false,
+    "retiredAnalyzerExecution": false,
+    "licenseApproval": "NOT_EVALUATED",
+    "newDependencyAdded": false
+  }
+}

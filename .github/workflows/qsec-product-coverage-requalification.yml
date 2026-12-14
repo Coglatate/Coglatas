@@ -10,6 +10,25 @@ on:
       - ".github/workflows/qsec-product-coverage-requalification.yml"
       - "scripts/ci/test-product-coverage-evidence.py"
       - "scripts/ci/verify_product_coverage_evidence.py"
+      # Product source/test and toolchain changes invalidate exact-head evidence.
+      - "src/**"
+      - "tests/Coglatas.Tests/**"
+      - "frontend/src/**"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "frontend/angular.json"
+      - "frontend/tsconfig*.json"
+      - "frontend/vitest.config.ts"
+      - "Coglatas.slnx"
+      - "global.json"
+      - ".config/dotnet-tools.json"
+      - "Directory.Build.*"
+      - "Directory.Packages.props"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/ci/verify-sonar-*-coverage.py"
+      - "scripts/ci/verify-os-portability-results.mjs"
+      - "scripts/ci/os-portability.contract.json"
 
 concurrency:
   group: qsec-product-coverage-${{ github.ref }}
