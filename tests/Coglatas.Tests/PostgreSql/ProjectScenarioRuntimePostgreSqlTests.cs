@@ -199,6 +199,81 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
 
     [PostgreSqlFact]
     [Trait("Category", "PostgreSQLIntegration")]
+    public Task SaveRefusesTransformedOverlayAndRollsBackClaimAndAudit() =>
+        WithScenarioDatabase(async fixture =>
+        {
+            var input = Basis(fixture.Tenant.Id);
+            fixture.Policy.ExactBasis = ProjectScenarioSource.Capture(input);
+            var model = ProjectSemanticBinder.Bind(input);
+            var change = Override(input, "20");
+            await using var db = fixture.OpenContext();
+            var runtime = fixture.Runtime(db);
+
+            // Model an unexpected write transformation in this disposable fixture.
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE FUNCTION projectide_development.test_rewrite_scenario_overlay()
+                RETURNS trigger LANGUAGE plpgsql AS $test$
+                BEGIN
+                    NEW."CanonicalOverlay" := '{}';
+                    RETURN NEW;
+                END;
+                $test$;
+                CREATE TRIGGER test_rewrite_scenario_overlay
+                    BEFORE INSERT ON projectide_development.projectide_scenarios
+                    FOR EACH ROW EXECUTE FUNCTION projectide_development.test_rewrite_scenario_overlay();
+                """);
+
+            Assert.Null(await runtime.SaveAsync(model, input.InputDigest, [change], "rewrite-overlay", default));
+            Assert.False(db.ChangeTracker.HasChanges());
+            Assert.Empty(await fixture.Writer.IdempotencyRecords.AsNoTracking().ToListAsync());
+            Assert.Empty(await fixture.Writer.AuditLogs.AsNoTracking().ToListAsync());
+            Assert.Equal(0, await fixture.Writer.Database.SqlQueryRaw<long>(
+                "SELECT COUNT(*) AS \"Value\" FROM projectide_development.projectide_scenarios").SingleAsync());
+
+            await db.Database.ExecuteSqlRawAsync("""
+                DROP TRIGGER test_rewrite_scenario_overlay ON projectide_development.projectide_scenarios;
+                DROP FUNCTION projectide_development.test_rewrite_scenario_overlay();
+                """);
+            var saved = Assert.IsType<ProjectScenarioSummary>(await runtime.SaveAsync(
+                model, input.InputDigest, [change], "rewrite-overlay", default));
+            Assert.Equal(saved, await runtime.SaveAsync(model, input.InputDigest, [change], "rewrite-overlay", default));
+            Assert.NotNull(await runtime.MaterializeAsync(model, saved.Id, default));
+            Assert.Single(await fixture.Writer.IdempotencyRecords.AsNoTracking().ToListAsync());
+            Assert.Single(await fixture.Writer.AuditLogs.AsNoTracking().ToListAsync());
+        });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
+    public Task ExactReplayRefusesMissingOrSubstitutedOverlayWithoutReplacingOriginal() =>
+        WithScenarioDatabase(async fixture =>
+        {
+            var input = Basis(fixture.Tenant.Id);
+            fixture.Policy.ExactBasis = ProjectScenarioSource.Capture(input);
+            var model = ProjectSemanticBinder.Bind(input);
+            var change = Override(input, "20");
+            await using var db = fixture.OpenContext();
+            var runtime = fixture.Runtime(db);
+            var saved = Assert.IsType<ProjectScenarioSummary>(await runtime.SaveAsync(
+                model, input.InputDigest, [change], "overlay-replay", default));
+            var original = Assert.IsType<SourceJson>(await runtime.ReadAssumptionsAsync(input, saved.Id, default));
+
+            foreach (var substitute in new string?[] { null, "{}", original.CanonicalText + " " })
+            {
+                var responseStore = new OverlayResponseStore(new ProjectScenarioStore(db), substitute);
+                var replay = fixture.Runtime(db, responseStore);
+                Assert.Null(await replay.SaveAsync(model, input.InputDigest, [change], "overlay-replay", default));
+                Assert.Equal(original, await runtime.ReadAssumptionsAsync(input, saved.Id, default));
+            }
+
+            Assert.Equal(saved, await runtime.SaveAsync(model, input.InputDigest, [change], "overlay-replay", default));
+            Assert.Single(await fixture.Writer.IdempotencyRecords.AsNoTracking().ToListAsync());
+            Assert.Single(await fixture.Writer.AuditLogs.AsNoTracking().ToListAsync());
+            Assert.Equal(1, await fixture.Writer.Database.SqlQueryRaw<long>(
+                "SELECT COUNT(*) AS \"Value\" FROM projectide_development.projectide_scenarios").SingleAsync());
+        });
+
+    [PostgreSqlFact]
+    [Trait("Category", "PostgreSQLIntegration")]
     public Task ConcurrentExactRetriesConvergeOnOneSavedVersion() => WithScenarioDatabase(async fixture =>
     {
         var input = Basis(fixture.Tenant.Id);
@@ -284,7 +359,7 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
             return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection)
                 .AddInterceptors(interceptor).Options, tenantScope);
         }
-        public ProjectScenarioRuntime Runtime(AppDbContext db)
+        public ProjectScenarioRuntime Runtime(AppDbContext db, IProjectScenarioStore? responseStore = null)
         {
             var currentTenant = new CurrentTenantService();
             currentTenant.SetTenant(Tenant.Id, Tenant.Slug);
@@ -292,9 +367,20 @@ public sealed class ProjectScenarioRuntimePostgreSqlTests
             var clock = new Clock();
             var access = new ProjectIdeOperationAccess(
                 new ProjectIdeViewerContextReader(viewer, currentTenant, new SessionRepository(db), new TenantRepository(db), clock), Policy);
-            return new(access, new ProjectScenarioStore(db), new EfCreateIdempotencyCoordinator(db),
+            return new(access, responseStore ?? new ProjectScenarioStore(db), new EfCreateIdempotencyCoordinator(db),
                 new DbAuditLogger(db, clock, viewer, currentTenant), clock);
         }
+    }
+
+    private sealed class OverlayResponseStore(IProjectScenarioStore inner, string? overlay) : IProjectScenarioStore
+    {
+        public bool CanStartSave() => inner.CanStartSave();
+        public Task StageAsync(SavedProjectScenario scenario, string canonicalOverlay, CancellationToken cancellationToken) =>
+            inner.StageAsync(scenario, canonicalOverlay, cancellationToken);
+        public Task<SavedProjectScenario?> FindAsync(Guid tenantId, Guid projectId, ScenarioId scenarioId,
+            CancellationToken cancellationToken) => inner.FindAsync(tenantId, projectId, scenarioId, cancellationToken);
+        public Task<string?> FindOverlayAsync(Guid tenantId, Guid projectId, ScenarioId scenarioId,
+            ScenarioRevisionId revision, CancellationToken cancellationToken) => Task.FromResult(overlay);
     }
 
     private sealed class AfterScenarioFlush(Func<Task> afterFlush) : SaveChangesInterceptor
