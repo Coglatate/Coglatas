@@ -81,7 +81,7 @@ const copy = {
     search: 'Search surveys', state: 'Publication status', allStates: 'All statuses', draft: 'Draft', publishedState: 'Published',
     apply: 'Apply filters', clear: 'Clear filters', noMatches: 'No survey forms match the filters.',
     editDetails: 'Edit draft details', saveDetails: 'Save draft details', savePublishedDetails: 'Save published details', editPublishedDetails: 'Edit published details', cancelDetails: 'Cancel',
-    generalSettings: 'General', historySettings: 'Version history', formRevision: 'Form revision',
+    generalSettings: 'General', respondentContent: 'Respondent content', historySettings: 'Version history', formRevision: 'Form revision',
     respondentInstructionsHelp: 'Used on response pages that show live instructions. Published versions with a content language use their saved copy.',
     defaultContentLanguage: 'Default content language', noDefaultContentLanguage: 'Use live instructions',
     contentLanguages: { ja: 'Japanese', en: 'English' },
@@ -113,7 +113,7 @@ const copy = {
     search: 'アンケートを検索', state: '公開状態', allStates: 'すべての状態', draft: '下書き', publishedState: '公開済み',
     apply: '絞り込む', clear: '絞り込みを解除', noMatches: '条件に一致するアンケートがありません。',
     editDetails: '下書きの詳細を編集', saveDetails: '下書きの詳細を保存', savePublishedDetails: '公開済みアンケートの詳細を保存', editPublishedDetails: '公開済みアンケートの詳細を編集', cancelDetails: 'キャンセル',
-    generalSettings: '全般', historySettings: '版の履歴', formRevision: 'フォームのリビジョン',
+    generalSettings: '全般', respondentContent: '回答者向けの内容', historySettings: '版の履歴', formRevision: 'フォームのリビジョン',
     respondentInstructionsHelp: '最新の説明を使用する回答ページに表示されます。コンテンツの言語を設定して公開した版では、公開時の説明が表示されます。',
     defaultContentLanguage: 'コンテンツの既定言語', noDefaultContentLanguage: '最新の説明を使用',
     contentLanguages: { ja: '日本語', en: '英語' },
@@ -133,7 +133,24 @@ const copy = {
     .aq-page.aq-editor-page { max-inline-size: 84rem; }
     .aq-form-settings { display: grid; gap: var(--coglatas-space-4); max-inline-size: 52rem; }
     .aq-form-settings h3, .aq-form-settings h4 { margin-block-start: 0; }
+    .aq-form-settings dt { font-weight: 650; }
     .aq-form-settings dd { margin-inline: 0; margin-block-end: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .aq-metadata-form label, .aq-metadata-content { display: grid; gap: var(--coglatas-space-2); }
+    .aq-metadata-content p { margin: 0; color: var(--coglatas-color-text-secondary); }
+    .aq-locale-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+      gap: var(--coglatas-space-3);
+    }
+    .aq-metadata-actions { display: flex; flex-wrap: wrap; gap: var(--coglatas-space-2); }
+    .aq-page .aq-metadata-actions button:not(.aq-primary) {
+      border: 1px solid var(--coglatas-color-border-strong);
+      background: var(--coglatas-color-bg-control);
+      color: var(--coglatas-color-text-primary);
+    }
+    .aq-page .aq-metadata-actions button:not(.aq-primary, :disabled):hover {
+      background: var(--coglatas-color-bg-hover);
+    }
   `],
   host: { '(window:beforeunload)': 'warnBeforeMetadataUnload($event)' },
   template: `
@@ -373,43 +390,50 @@ const copy = {
     </section>
     <ng-template #metadataEditor let-form>
     @if (editingMetadata() === form) {
-      <form (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value, draftConfirmation.value)">
+      <form class="aq-metadata-form" (submit)="saveMetadata($event, form, draftTitle.value, draftDescription.value, draftConfirmation.value)">
         <label>{{ labels().title }}
           <input #draftTitle required maxlength="200" [value]="metadataTitle()" [disabled]="busy()" (input)="metadataTitle.set(draftTitle.value)">
         </label>
-        <label>{{ labels().description }}
-          <textarea #draftDescription [maxLength]="descriptionLimit"
-                    [value]="metadataDescription()" [disabled]="busy()" aria-describedby="aq-survey-instructions-help"
-                    (input)="metadataDescription.set(draftDescription.value)"></textarea>
-        </label>
-        <p id="aq-survey-instructions-help">{{ labels().respondentInstructionsHelp }}</p>
-        <label>{{ labels().defaultContentLanguage }}
-          <select [value]="metadataContentLanguage()" [disabled]="busy()" aria-describedby="aq-survey-localization-help"
-                  (change)="metadataContentLanguage.set($any($event.target).value)">
-            <option value="">{{ labels().noDefaultContentLanguage }}</option>
-            <option value="ja" lang="ja">{{ labels().contentLanguages.ja }}</option>
-            <option value="en" lang="en">{{ labels().contentLanguages.en }}</option>
-          </select>
-        </label>
-        <p id="aq-survey-localization-help">{{ labels().publishedInstructionsHelp }}</p>
-        @if (metadataContentLanguage()) {
-          <label>{{ labels().instructionsJa }}
-            <textarea [maxLength]="descriptionLimit" lang="ja" [value]="metadataInstructionsJa()" [disabled]="busy()"
-                      (input)="metadataInstructionsJa.set($any($event.target).value)"></textarea>
+        <fieldset class="aq-metadata-content">
+          <legend>{{ labels().respondentContent }}</legend>
+          <label>{{ labels().description }}
+            <textarea #draftDescription [maxLength]="descriptionLimit"
+                      [value]="metadataDescription()" [disabled]="busy()" aria-describedby="aq-survey-instructions-help"
+                      (input)="metadataDescription.set(draftDescription.value)"></textarea>
           </label>
-          <label>{{ labels().instructionsEn }}
-            <textarea [maxLength]="descriptionLimit" lang="en" [value]="metadataInstructionsEn()" [disabled]="busy()"
-                      (input)="metadataInstructionsEn.set($any($event.target).value)"></textarea>
+          <p id="aq-survey-instructions-help">{{ labels().respondentInstructionsHelp }}</p>
+          <label>{{ labels().defaultContentLanguage }}
+            <select [value]="metadataContentLanguage()" [disabled]="busy()" aria-describedby="aq-survey-localization-help"
+                    (change)="metadataContentLanguage.set($any($event.target).value)">
+              <option value="">{{ labels().noDefaultContentLanguage }}</option>
+              <option value="ja" lang="ja">{{ labels().contentLanguages.ja }}</option>
+              <option value="en" lang="en">{{ labels().contentLanguages.en }}</option>
+            </select>
           </label>
-        }
-        <label>{{ labels().confirmationMessage }}
-          <textarea #draftConfirmation [maxLength]="confirmationLimit" [value]="metadataConfirmation()"
-                    [disabled]="busy()" aria-describedby="aq-survey-confirmation-help"
-                    (input)="metadataConfirmation.set(draftConfirmation.value)"></textarea>
-        </label>
-        <p id="aq-survey-confirmation-help">{{ labels().confirmationHelp }}</p>
-        <button type="submit" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
-        <button type="button" [disabled]="busy()" (click)="cancelMetadata()">{{ labels().cancelDetails }}</button>
+          <p id="aq-survey-localization-help">{{ labels().publishedInstructionsHelp }}</p>
+          @if (metadataContentLanguage()) {
+            <div class="aq-locale-fields">
+              <label>{{ labels().instructionsJa }}
+                <textarea [maxLength]="descriptionLimit" lang="ja" [value]="metadataInstructionsJa()" [disabled]="busy()"
+                          (input)="metadataInstructionsJa.set($any($event.target).value)"></textarea>
+              </label>
+              <label>{{ labels().instructionsEn }}
+                <textarea [maxLength]="descriptionLimit" lang="en" [value]="metadataInstructionsEn()" [disabled]="busy()"
+                          (input)="metadataInstructionsEn.set($any($event.target).value)"></textarea>
+              </label>
+            </div>
+          }
+          <label>{{ labels().confirmationMessage }}
+            <textarea #draftConfirmation [maxLength]="confirmationLimit" [value]="metadataConfirmation()"
+                      [disabled]="busy()" aria-describedby="aq-survey-confirmation-help"
+                      (input)="metadataConfirmation.set(draftConfirmation.value)"></textarea>
+          </label>
+          <p id="aq-survey-confirmation-help">{{ labels().confirmationHelp }}</p>
+        </fieldset>
+        <div class="aq-metadata-actions">
+          <button type="submit" class="aq-primary" [disabled]="busy()">{{ form.versionNo === 1 ? labels().saveDetails : labels().savePublishedDetails }}</button>
+          <button type="button" [disabled]="busy()" (click)="cancelMetadata()">{{ labels().cancelDetails }}</button>
+        </div>
       </form>
     } @else if (form.versionNo === 1 || form.canEditPublishedMetadata === true) {
       @let label = form.versionNo === 1 ? labels().editDetails : labels().editPublishedDetails;
