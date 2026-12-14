@@ -77,9 +77,14 @@ public sealed record FeedbackQuestionSummary(string FieldKey, long Denominator,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Labels = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackNumericStatistics? Statistics = null);
 
-public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions);
+public sealed record FeedbackSummary(long Responses, IReadOnlyList<FeedbackQuestionSummary> Questions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FeedbackSummaryVersions? PublicationVersions = null);
 
-public sealed record FeedbackSummaryInput(long Count, IReadOnlyList<FeedbackValueSnapshot> Values);
+public sealed record FeedbackSummaryVersion(string VersionRef, DateTimeOffset PublishedAtUtc);
+public sealed record FeedbackSummaryVersions(IReadOnlyList<FeedbackSummaryVersion> Items, bool HasMore);
+
+public sealed record FeedbackSummaryInput(long Count, IReadOnlyList<FeedbackValueSnapshot> Values,
+    FeedbackSummaryVersions? PublicationVersions = null);
 
 public sealed record WorkspaceSurveyDay(DateOnly DateUtc, long Responses);
 public sealed record WorkspaceSurveySummaryInput(FeedbackSummaryInput Summary, IReadOnlyList<WorkspaceSurveyDay> Trend);
@@ -123,5 +128,5 @@ public interface ISurveyFeedbackRepository
     Task<IReadOnlyList<SurveyFeedbackSnapshot>> ReadAsync(Guid tenantId, Guid presentationId, string? fieldKey,
         string visibility, FeedbackPagePosition? after, int take, string? versionRef, CancellationToken cancellationToken);
     Task<FeedbackSummaryInput> ReadSummaryAsync(Guid tenantId, Guid presentationId, string? fieldKey,
-        string? versionRef, CancellationToken cancellationToken);
+        string? versionRef, CancellationToken cancellationToken, bool includeVersions = false);
 }

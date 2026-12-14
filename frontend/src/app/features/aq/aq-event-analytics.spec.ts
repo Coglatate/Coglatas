@@ -54,11 +54,35 @@ it('uses the authorized presentation summary and shows only presentation options
   expect(read).toHaveBeenCalledTimes(1);
 
   select('first');
-  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary');
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary', { includeVersions: 'true' });
   expect(root.querySelector('[role=status]')?.textContent).toContain('Responses 17');
   expect(root.querySelector('app-aq-question-summary-card h3')?.textContent).toBe('Rating');
   expect(root.querySelector('[href="/aq/feedback/first"]')).not.toBeNull();
   expect(root.querySelector('[href="/aq/manage/event/exports"]')).not.toBeNull();
+});
+
+it('requests an exact publication summary and clears the version filter when the presentation changes', async () => {
+  const versions = { items: [
+    { versionRef: 'new-publication', publishedAtUtc: '2026-12-14T01:00:00Z' },
+    { versionRef: 'older-publication', publishedAtUtc: '2026-12-13T01:00:00Z' },
+  ], hasMore: false };
+  const read = vi.fn().mockReturnValueOnce(of({ items: [row('first', 'Design'), row('second', 'Research')] }))
+    .mockReturnValueOnce(of({ responses: 17, questions: [], publicationVersions: versions }))
+    .mockReturnValueOnce(of({ responses: 3, questions: [], publicationVersions: versions }))
+    .mockReturnValueOnce(of({ responses: 0, questions: [], publicationVersions: { items: [], hasMore: false } }));
+  const { root, harness, select } = await open(read);
+  select('first');
+  const version = root.querySelector<HTMLSelectElement>('#aq-analytics-version')!;
+  version.value = 'older-publication';
+  version.dispatchEvent(new Event('change'));
+  harness.detectChanges();
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary', {
+    includeVersions: 'true', versionRef: 'older-publication',
+  });
+  expect(root.querySelector('.aq-analytics-count')?.textContent).toContain('Responses 3');
+  select('second');
+  expect(read).toHaveBeenLastCalledWith('presentations/second/feedback-summary', { includeVersions: 'true' });
+  expect(root.querySelector('#aq-analytics-version')).toBeNull();
 });
 
 it('preserves catalogue cursors and clears a late summary when protected state is reset', async () => {
@@ -99,7 +123,7 @@ it('retries the same authorized presentation after a summary error and restores 
   retry.focus();
   retry.click();
   harness.detectChanges();
-  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary');
+  expect(read).toHaveBeenLastCalledWith('presentations/first/feedback-summary', { includeVersions: 'true' });
   expect(root.querySelector('[role=status]')?.textContent).toContain('Responses 12');
   expect(document.activeElement).toBe(root.querySelector('select'));
 });
