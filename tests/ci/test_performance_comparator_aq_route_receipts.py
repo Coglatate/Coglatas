@@ -9,6 +9,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "scripts" / "performance" / "aq-loopback" / "verify-phase-receipt.py"
@@ -215,6 +216,132 @@ class AqRouteCaptureCollectionTests(unittest.TestCase):
             with self.subTest(raw=raw[:20]):
                 with self.assertRaises(ValueError):
                     collector.collect(self.plan, self.raw, encode(self.runtime), raw, True)
+
+
+class AqRetainedEvidenceComparisonTests(unittest.TestCase):
+    def setUp(self):
+        original = fixtures.plan()
+        self.plan = {
+            "schemaVersion": 1, "treatment": "2435", "binary": original["control"],
+            "driverSha256": original["driverSha256"], "fixtureArtifactSha256": original["fixtureArtifactSha256"],
+            "normalizedConfigSha256": "3" * 64,
+        }
+        self.receipts, self.observations, self.runtimes, self.routes = [], [], [], []
+        for i, enabled in enumerate(collector.queue.ORDER):
+            rows = fixtures.receipt(original, i, "control", 930 if enabled else 1000)
+            raw = fixtures.ndjson(rows)
+            phases = rows[0]["phases"]
+            setup = collector.utc(phases["setupStartedUtc"])
+            offered = collector.utc(phases["offersStartedUtc"])
+            drained = collector.utc(phases["drainCompletedUtc"])
+            completed = collector.utc(rows[-1]["completedUtc"])
+            empty = {"count": 0, "firstUtc": None, "lastUtc": None}
+            active = {"count": 10000, "firstUtc": (offered + timedelta(seconds=1)).isoformat(),
+                      "lastUtc": (drained - timedelta(seconds=1)).isoformat()}
+            runtime = encode({
+                "schemaVersion": 1, "measurementSha256": sha256(raw).hexdigest(),
+                "binary": self.plan["binary"], "normalizedConfigSha256": self.plan["normalizedConfigSha256"],
+                "environmentName": "Test", "browserSmokeSeedEnabled": True,
+                "queueFlagEnabled": enabled, "queueRegistered": enabled, "routeObservationEnabled": True,
+            })
+            route = encode({
+                "schemaVersion": 2, "captureStartedUtc": (setup - timedelta(seconds=1)).isoformat(),
+                "captureCompletedUtc": (completed + timedelta(seconds=1)).isoformat(),
+                "clockOrderValid": True, "invalidMeasurements": 0,
+                "runtimeRegistration": {
+                    "observedAtUtc": (setup - timedelta(milliseconds=500)).isoformat(),
+                    "queueRegistered": enabled,
+                },
+                "direct": empty if enabled else active,
+                "queueAcquisition": active if enabled else empty,
+            })
+            observation = encode(collector.collect(self.plan, raw, runtime, route, enabled))
+            self.receipts.append(raw)
+            self.observations.append(observation)
+            self.runtimes.append(runtime)
+            self.routes.append(route)
+
+    def evaluate(self, size=8):
+        return collector.queue.evaluate_retained(
+            self.plan, self.receipts[:size], self.observations[:size],
+            self.runtimes[:size], self.routes[:size])
+
+    def test_complete_evidence_in_both_comparison_stages(self):
+        aa = self.evaluate(4)
+        self.assertEqual(aa["retainedEvidenceConsistency"], "PASS")
+        self.assertTrue(aa["repeatabilityEstablished"])
+        self.assertIsNone(aa["numericalImprovement"])
+        result = self.evaluate()
+        self.assertTrue(result["numericalImprovement"])
+        self.assertEqual(result["retainedEvidenceConsistency"], "PASS")
+        self.assertEqual(result["performanceQualification"], "NOT_EVALUATED")
+        self.assertEqual(result["releaseDisposition"], "RELEASE_NO_GO")
+
+    def test_raw_byte_changes_and_missing_evidence_are_rejected(self):
+        for records in (self.runtimes, self.routes):
+            with self.subTest(records=records is self.runtimes):
+                original = records[0]
+                records[0] += b" "
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    self.evaluate()
+                records[0] = original
+        with self.assertRaises(ValueError):
+            collector.queue.evaluate_retained(
+                self.plan, self.receipts, self.observations, self.runtimes[:-1], self.routes)
+
+    def test_rehashed_invalid_route_still_fails_reconstruction(self):
+        route = json.loads(self.routes[0])
+        route["direct"]["firstUtc"] = json.loads(self.receipts[0].splitlines()[0])["phases"]["offersStartedUtc"]
+        self.routes[0] = encode(route)
+        observation = json.loads(self.observations[0])
+        observation["routeEvidenceSha256"] = sha256(self.routes[0]).hexdigest()
+        self.observations[0] = encode(observation)
+        with self.assertRaisesRegex(ValueError, "boundary"):
+            self.evaluate()
+
+    def test_swapped_runtime_and_route_evidence_are_rejected(self):
+        for records in (self.runtimes, self.routes):
+            records[0], records[1] = records[1], records[0]
+            with self.assertRaises(ValueError):
+                self.evaluate()
+            records[0], records[1] = records[1], records[0]
+
+    def test_cli_requires_raw_evidence_and_emits_no_report_on_mismatch(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plan_path = root / "plan.json"
+            plan_raw = encode(self.plan)
+            plan_path.write_bytes(plan_raw)
+            groups = {}
+            for flag, records in (("--receipts", self.receipts), ("--observations", self.observations),
+                                  ("--runtime-records", self.runtimes), ("--route-sidecars", self.routes)):
+                paths = []
+                for index, raw in enumerate(records[:4]):
+                    path = root / f"{flag[2:]}-{index}"
+                    path.write_bytes(raw)
+                    paths.append(str(path))
+                groups[flag] = paths
+
+            def run(omitted=None):
+                args = [sys.executable, "-B", str(LOOPBACK / "compare-queue-receipts.py"),
+                        "--plan", str(plan_path), "--plan-sha256", sha256(plan_raw).hexdigest()]
+                for flag, paths in groups.items():
+                    if flag != omitted:
+                        args.extend([flag, *paths])
+                return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False, timeout=30)
+
+            good = run()
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(json.loads(good.stdout)["retainedEvidenceConsistency"], "PASS")
+            for flag in ("--runtime-records", "--route-sidecars"):
+                missing = run(flag)
+                self.assertEqual(missing.returncode, 2)
+                self.assertEqual(missing.stdout, "")
+            Path(groups["--route-sidecars"][0]).write_bytes(self.routes[0] + b" ")
+            mismatch = run()
+            self.assertEqual(mismatch.returncode, 2)
+            self.assertEqual(mismatch.stdout, "")
+            self.assertNotIn(str(root), mismatch.stderr)
 
 
 if __name__ == "__main__":

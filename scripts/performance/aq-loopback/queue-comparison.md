@@ -77,9 +77,12 @@ arm, one exclusive active route with positive observed count, at least the
 successful submissions and no more than started offers (the driver does
 not retry). Missing evidence, contradictory counts, reused observation
 digests, mismatched binary/configuration and invalid original workload or
-reconciliation receipts are rejected. This checks consistency of supplied
-evidence, not the truth of declarations or the contents of the separately
-retained runtime and route evidence.
+reconciliation receipts are rejected. The comparison CLI also requires all
+original runtime and route files, reconstructs every observation from their
+exact bytes, and checks equality with the retained observation, including
+both evidence digests. A missing, changed, swapped or malformed underlying
+record cannot produce a comparison report. This checks consistency of
+supplied evidence, not the truth of declarations or external provenance.
 
 ## Offline evaluation
 
@@ -87,11 +90,14 @@ retained runtime and route evidence.
 python verify-comparison.py
 python compare-queue-receipts.py --plan "$plan" --plan-sha256 "$reviewed_plan_sha256" \
   --observations "$obs1" "$obs2" "$obs3" "$obs4" \
+  --runtime-records "$runtime1" "$runtime2" "$runtime3" "$runtime4" \
+  --route-sidecars "$route1" "$route2" "$route3" "$route4" \
   --receipts "$aa1" "$aa2" "$aa3" "$aa4"
 ```
 
-For an authorized full comparison, supply all eight observation and receipt
-paths in frozen order. The existing repeatability, strict improvement,
+For an authorized full comparison, supply all eight paths in each of the
+four evidence groups in frozen order. A successful report includes
+retainedEvidenceConsistency: PASS; this does not attest external provenance. The existing repeatability, strict improvement,
 secondary stream and completion-loss calculations are unchanged. Original
 2,000/3,000 ms p95 limits and all 10,000/2,000 successful outcomes are
 evaluated independently. Exit zero means consistency and arithmetic only.

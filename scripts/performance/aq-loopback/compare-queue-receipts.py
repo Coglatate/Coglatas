@@ -132,6 +132,35 @@ def evaluate(plan, raw_receipts, raw_observations):
     }
 
 
+def evaluate_retained(plan, raw_receipts, raw_observations, raw_runtime_records, raw_route_sidecars):
+    """Reconstruct every observation from the separately retained raw bytes.
+
+    This verifies the closed evidence chain, not external provenance. The
+    pure evaluate() function remains available for synthetic arithmetic tests.
+    """
+    size = len(raw_receipts)
+    aq.require(size in (4, 8) and all(len(records) == size for records in
+               (raw_observations, raw_runtime_records, raw_route_sidecars)),
+               "Expected four or eight complete retained evidence sets")
+    # Import lazily: the collector itself reuses this module's receipt parser.
+    spec = importlib.util.spec_from_file_location(
+        "aq_retained_route_collector", Path(__file__).with_name("collect-queue-observation.py"))
+    collector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(collector)
+    for measurement, observation, runtime, route, enabled in zip(
+            raw_receipts, raw_observations, raw_runtime_records, raw_route_sidecars,
+            ORDER[:size], strict=True):
+        reconstructed = collector.collect(plan, measurement, runtime, route, enabled)
+        # Also enforce the observation's strict field types, including integer
+        # counts and exact booleans; Python equality alone equates bool and int.
+        read_arm(measurement, observation, plan, enabled)
+        aq.require(aq.decode(observation) == reconstructed,
+                   "Retained runtime or route evidence differs from the observation")
+    result = evaluate(plan, raw_receipts, raw_observations)
+    result["retainedEvidenceConsistency"] = "PASS"
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", required=True, type=Path)
@@ -140,13 +169,21 @@ def main():
                         help="One independently captured evidence record per arm")
     parser.add_argument("--receipts", required=True, nargs="+", type=Path,
                         help="Four A/A receipts or eight original-rate receipts")
+    parser.add_argument("--runtime-records", required=True, nargs="+", type=Path,
+                        help="Retained independent runtime JSON for each arm")
+    parser.add_argument("--route-sidecars", required=True, nargs="+", type=Path,
+                        help="Retained completed host route sidecar for each arm")
     args = parser.parse_args()
     try:
-        aq.require(len(args.receipts) in (4, 8) and len(args.observations) == len(args.receipts),
-                   "Expected four or eight receipt/observation pairs")
+        size = len(args.receipts)
+        aq.require(size in (4, 8) and all(len(paths) == size for paths in
+                   (args.observations, args.runtime_records, args.route_sidecars)),
+                   "Expected four or eight complete retained evidence sets")
         plan = load_plan(aq.read_bounded(args.plan), args.plan_sha256)
-        result = evaluate(plan, [aq.read_bounded(path) for path in args.receipts],
-                          [aq.read_bounded(path) for path in args.observations])
+        result = evaluate_retained(plan, [aq.read_bounded(path) for path in args.receipts],
+                                   [aq.read_bounded(path) for path in args.observations],
+                                   [aq.read_bounded(path) for path in args.runtime_records],
+                                   [aq.read_bounded(path) for path in args.route_sidecars])
         result["planSha256"] = args.plan_sha256
         print(json.dumps(result, default=str, indent=2, sort_keys=True, allow_nan=False))
     except (ValueError, TypeError, KeyError, OSError, ArithmeticError) as error:
