@@ -136,6 +136,127 @@ describe('InviteAdminPageComponent', () => {
     expect(text).not.toContain('Resend');
   });
 
+  it('creates a bulk batch without an individual email and shows each returned link only in creation results', () => {
+    component.openCreateDialog('bulk');
+    component.bulkEmails.set('first@example.invalid\nSECOND@example.invalid; first@EXAMPLE.invalid, ');
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-testid="invite-admin-email"]')).toBeNull();
+    expect(root.querySelector('[data-testid="invite-admin-bulk-count"]')?.textContent).toContain('2 unique addresses');
+    expect(component.canSubmit()).toBe(false);
+    expect(component.canSubmitBulk()).toBe(true);
+
+    component.confirmCreateInvite();
+    httpMock.expectOne('/api/security/csrf-token').flush({
+      token: 'csrf-bulk',
+      headerName: 'X-CSRF-Token'
+    });
+
+    const request = httpMock.expectOne('/api/admin/invites/bulk');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+    expect(request.request.headers.get('X-CSRF-Token')).toBe('csrf-bulk');
+    expect(request.request.body).toEqual({
+      workspaceId: 'workspace-a',
+      emails: ['first@example.invalid', 'SECOND@example.invalid'],
+      role: 3,
+      expiresAt: null
+    });
+    const firstUrl = 'https://portal.example.test/app/register/invite?token=first-synthetic';
+    const secondUrl = 'https://portal.example.test/app/register/invite?token=second-synthetic';
+    request.flush([
+      { id: 'invite-b', email: 'SECOND@example.invalid', role: 3, inviteUrl: secondUrl },
+      { id: 'invite-a', email: 'first@example.invalid', role: 3, inviteUrl: firstUrl }
+    ]);
+    httpMock.expectOne('/api/admin/invites').flush({
+      items: [
+        { id: 'invite-a', email: 'first@example.invalid', role: 3 },
+        { id: 'invite-b', email: 'SECOND@example.invalid', role: 3 }
+      ]
+    });
+    fixture.detectChanges();
+
+    const results = root.querySelector('[data-testid="invite-admin-bulk-results"]');
+    expect(results?.querySelectorAll('li').length).toBe(2);
+    const firstRecipient = results?.querySelector('[aria-label="Copy invite URL for first@example.invalid"]')?.closest('li');
+    const secondRecipient = results?.querySelector('[aria-label="Copy invite URL for SECOND@example.invalid"]')?.closest('li');
+    expect(firstRecipient?.textContent).toContain(firstUrl);
+    expect(firstRecipient?.textContent).not.toContain(secondUrl);
+    expect(secondRecipient?.textContent).toContain(secondUrl);
+    expect(secondRecipient?.textContent).not.toContain(firstUrl);
+    expect(component.bulkEmails()).toBe('');
+    expect(component.createdInvite()).toBeNull();
+    expect(component.createDialogOpen()).toBe(false);
+
+    component.clearCreatedInvites();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="invite-admin-bulk-results"]')).toBeNull();
+    expect(root.textContent).not.toContain(firstUrl);
+    expect(root.textContent).not.toContain(secondUrl);
+    expect(component.invites().length).toBe(2);
+  });
+
+  it('does not send empty or over-limit batches even when the individual email is populated', () => {
+    component.email.set('unrelated@example.invalid');
+    component.openCreateDialog('bulk');
+    component.bulkEmails.set('  ; , ');
+    expect(component.canSubmitBulk()).toBe(false);
+    component.confirmCreateInvite();
+
+    component.bulkEmails.set(Array.from({ length: 501 }, (_, index) => `user${index}@example.invalid`).join('\n'));
+    expect(component.canSubmitBulk()).toBe(false);
+    component.confirmCreateInvite();
+
+    httpMock.expectNone('/api/admin/invites/bulk');
+    httpMock.expectNone('/api/security/csrf-token');
+  });
+
+  it('preserves the batch input on validation failure without creating visible links', () => {
+    component.openCreateDialog('bulk');
+    component.bulkEmails.set('invalid-address');
+    component.confirmCreateInvite();
+    httpMock.expectOne('/api/security/csrf-token').flush({
+      token: 'csrf-bulk',
+      headerName: 'X-CSRF-Token'
+    });
+    httpMock.expectOne('/api/admin/invites/bulk').flush(
+      { error: 'Invalid email address.' },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    fixture.detectChanges();
+
+    expect(component.bulkEmails()).toBe('invalid-address');
+    expect(component.createDialogOpen()).toBe(true);
+    expect(component.submitting()).toBe(false);
+    expect(component.createdBulkInvites()).toEqual([]);
+    expect(component.message()).toContain('Invalid email address.');
+  });
+
+  it('clears bulk results when authorization is denied during the list refresh', () => {
+    component.openCreateDialog('bulk');
+    component.bulkEmails.set('first@example.invalid');
+    component.confirmCreateInvite();
+    httpMock.expectOne('/api/security/csrf-token').flush({
+      token: 'csrf-bulk',
+      headerName: 'X-CSRF-Token'
+    });
+    const link = 'https://portal.example.test/app/register/invite?token=denial-synthetic';
+    httpMock.expectOne('/api/admin/invites/bulk').flush([
+      { id: 'invite-a', email: 'first@example.invalid', role: 3, inviteUrl: link }
+    ]);
+    httpMock.expectOne('/api/admin/invites').flush(
+      { error: 'Forbidden' },
+      { status: 403, statusText: 'Forbidden' }
+    );
+    fixture.detectChanges();
+
+    expect(component.status()).toBe('permissionDenied');
+    expect(component.createdBulkInvites()).toEqual([]);
+    expect(component.createdNotice()).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(link);
+  });
+
   function flushInitialLoad(): void {
     const workspacesRequest = httpMock.expectOne('/api/workspaces');
     expect(workspacesRequest.request.withCredentials).toBe(true);
