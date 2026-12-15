@@ -322,11 +322,19 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await page.getByTestId('aq-forms-workspace').selectOption(workspace.id);
     const cataloguePath = `/api/v1/core/workspaces/${workspace.id}/survey-forms`;
     const lifecyclePath = `${cataloguePath}/${form.id}/lifecycle`;
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    checkpoint('workspace-archive-review');
     await page.getByRole('button', { name: `フォームをアーカイブ · ${title}`, exact: true }).click();
-    const confirmation = page.getByRole('dialog');
-    const archiving = responseFor(page, 'PATCH', lifecyclePath);
-    await confirmation.getByRole('button', { name: 'フォームをアーカイブ', exact: true }).click();
-    expect(await read(await archiving, 200)).toBe(true);
+    const confirmation = page.getByRole('dialog', { name: `フォームをアーカイブ · ${title}`, exact: true });
+    await expect(confirmation).toBeVisible();
+    checkpoint('workspace-archive-command');
+    const [archiving] = await Promise.all([
+      responseFor(page, 'PATCH', lifecyclePath),
+      confirmation.getByRole('button', { name: 'フォームをアーカイブ', exact: true }).click(),
+    ]);
+    expect(archiving.request().postDataJSON()).toMatchObject({ state: 'archived', expectedRevision: expect.any(String) });
+    expect(await read(archiving, 200)).toBe(true);
+    checkpoint('workspace-archive-confirm');
     await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
     const publicForm = submissionPath.slice(0, -'/submissions'.length);
     expect((await guest.request.get(publicForm)).status()).toBe(404);
@@ -357,9 +365,10 @@ test('publishes and runs a Workspace Survey through the public response and CSV 
     await expect(history.getByRole('status').filter({ hasText: '送信済みの回答 1 件' })).toBeVisible();
     checkpoint('workspace-restore-command');
     await page.getByRole('button', { name: `フォームを復元 · ${title}`, exact: true }).click();
+    const restoration = page.getByRole('dialog', { name: `フォームを復元 · ${title}`, exact: true });
     const [restoring] = await Promise.all([
       responseFor(page, 'PATCH', lifecyclePath),
-      confirmation.getByRole('button', { name: 'フォームを復元', exact: true }).click(),
+      restoration.getByRole('button', { name: 'フォームを復元', exact: true }).click(),
     ]);
     expect(await read(restoring, 200)).toBe(true);
     checkpoint('workspace-restore-confirm');

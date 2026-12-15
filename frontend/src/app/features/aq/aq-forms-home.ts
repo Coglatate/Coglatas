@@ -198,8 +198,7 @@ export class AqFormsHome {
     });
     effect(onCleanup => {
       const scope = this.scope();
-      this.lifecycleDialog?.close();
-      this.lifecycleForm.set(null);
+      this.clearLifecycleReview();
       this.changingLifecycle.set(false);
       this.lifecycleStatus.set(null);
       this.search.set('');
@@ -225,12 +224,14 @@ export class AqFormsHome {
   private refreshCatalogue(): void {
     const scope = this.scope();
     if (!scope) return;
-    if (!this.changingLifecycle()) {
-      this.lifecycleDialog?.close();
-      this.lifecycleForm.set(null);
-    }
     this.loadRecent(scope);
     this.load(undefined, true);
+  }
+
+  private clearLifecycleReview(): void {
+    this.lifecycleDialog?.close();
+    this.lifecycleDialog = undefined;
+    this.lifecycleForm.set(null);
   }
 
   protected reviewLifecycle(form: FormSummary, dialog: HTMLDialogElement): void {
@@ -395,6 +396,10 @@ export class AqFormsHome {
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: page => {
         if (this.scope() !== scope) return;
+        const reviewed = this.lifecycleForm();
+        if (this.lifecycleDialog?.open && reviewed && !this.changingLifecycle() &&
+            !page.items.some(form => form.id === reviewed.id && form.lifecycleRevision === reviewed.lifecycleRevision &&
+              form.state === reviewed.state && form.title === reviewed.title)) this.clearLifecycleReview();
         if (page.items.length) this.canFilterReception.set(page.items.some(form => form.canReadHistory === true));
         const combined = cursor && previous ? { ...page, items: [...previous.items, ...page.items.filter(item => !previous.items.some(row => row.id === item.id))] } : page;
         this.state.set({ scope, status: 'ready', page: combined });
@@ -403,11 +408,13 @@ export class AqFormsHome {
         if (this.scope() !== scope) return;
         const { httpStatus } = normalizeApiError(error);
         if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          this.clearLifecycleReview();
           this.recentRequest?.unsubscribe();
           this.recent.set(null);
           this.state.set({ scope, status: 'denied' });
           return;
         }
+        if (!this.changingLifecycle()) this.clearLifecycleReview();
         this.failedCursor = cursor;
         this.state.set({ scope, status: 'error', page: cursor ? previous : undefined });
       },

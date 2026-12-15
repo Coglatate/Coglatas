@@ -105,6 +105,45 @@ describe('AQ Forms home', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps an open lifecycle review through a same-scope refresh of the same revision', () => {
+    const row = { ...form, lifecycleRevision: 'reviewed' };
+    const refresh = new Subject<{ items: typeof row[] }>();
+    const read = vi.fn().mockReturnValueOnce(of({ items: [row] })).mockReturnValueOnce(refresh)
+      .mockReturnValueOnce(of({ items: [{ ...row, lifecycleRevision: 'changed' }] }))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const { root, fixture, durableEvents$ } = render(read);
+    const dialog = root.querySelector<HTMLDialogElement>('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const reviewArchive = () => {
+      root.querySelector<HTMLButtonElement>('button[aria-label="Archive form · One study"]')!.click();
+      fixture.detectChanges();
+    };
+    reviewArchive();
+    expect(dialog.open).toBe(true);
+
+    const invalidate = () => durableEvents$.next({ eventType: 'Forms.SurveyCatalogueInvalidated.v1',
+      aggregateType: 'Workspace', aggregateId: 'workspace-a' });
+    invalidate();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(true);
+    refresh.next({ items: [row] });
+    fixture.detectChanges();
+    expect(dialog.open).toBe(true);
+
+    invalidate();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(dialog.textContent).not.toContain(row.title);
+
+    reviewArchive();
+    expect(dialog.open).toBe(true);
+    invalidate();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(root.textContent).not.toContain(row.title);
+  });
+
   it('links to recently edited forms using the bounded Workspace projection', () => {
     const lastEditedAtUtc = '2026-12-10T10:00:00Z';
     const recentRead = vi.fn().mockReturnValue(of({ items: [
