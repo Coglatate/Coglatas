@@ -14,7 +14,6 @@ using Npgsql;
 namespace Coglatas.Tests.PostgreSql;
 
 [Trait("Category", "PostgreSQLIntegration")]
-[Trait("Scope", "Issue527")]
 public sealed class InviteAcceptancePostgreSqlTests
 {
     private const string Token = "issue-527-invite-token";
@@ -24,6 +23,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     private static readonly DateTimeOffset Now = new(2026, 9, 2, 3, 0, 0, TimeSpan.Zero);
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task NewUserRegistrationCommitsUserMembershipsInviteSessionAndMetadataOnlyAuditTogether()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -74,6 +74,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task ConcurrentWorkspaceAdminAcceptanceForExistingEligibleUserSerializesWithoutTenantRoleEscalation()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -114,6 +115,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task AdministrativeTenantLifecycleStatesCannotBeReactivatedByInvite()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -165,6 +167,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task SuspendedWorkspaceMembershipCannotBeReactivatedByInvite()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -207,6 +210,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task InvitedTenantAndPendingWorkspaceMembershipCanActivateFromInvite()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -244,6 +248,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task CrossTenantInviteFailsClosedWithoutCreatingIdentityOrMembershipState()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -284,6 +289,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task PersistenceFailureRollsBackInviteUserMembershipAndSessionTogether()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -311,6 +317,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task LoginAndExistingAccountInviteCannotIssueFromAnOutdatedAccountSnapshot()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
@@ -350,6 +357,7 @@ public sealed class InviteAcceptancePostgreSqlTests
     }
 
     [PostgreSqlFact]
+    [Trait("Scope", "Issue527")]
     public async Task SessionOutsideTheBulkRevocationQueryCannotAuthenticate()
     {
         var connectionString = PostgreSqlTestEnvironment.RequireConnectionString();
