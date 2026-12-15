@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 
 export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
 export const phases = Object.freeze(['manager', 'separate-browser-registrations',
-  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings', 'workspace-default-template']);
+  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings',
+  'workspace-template-manager-grants', 'workspace-template-source-csrf', 'workspace-template-source-draft',
+  'workspace-template-source-publish', 'workspace-template-library-publish', 'workspace-default-template-open',
+  'workspace-default-template-read', 'workspace-default-template-mode', 'workspace-default-template-select',
+  'workspace-default-template-version', 'workspace-default-template-save']);
 const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
   'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied', 'defaultTemplateProvisioned']);
 const exactKeys = (value, keys) => {
