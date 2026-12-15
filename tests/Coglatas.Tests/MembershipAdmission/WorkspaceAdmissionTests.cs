@@ -169,15 +169,23 @@ public sealed class WorkspaceAdmissionTests
         var link = Link(2);
         var request = link.Submit(link.Scope, Guid.NewGuid(), Guid.NewGuid(), 1, Now);
         var actor = Guid.NewGuid();
-        Assert.Throws<InvalidOperationException>(() => link.Revoke(Scope(), actor, 2, Now));
-        Assert.Throws<InvalidOperationException>(() => link.Revoke(link.Scope, actor, 1, Now));
-        Assert.Throws<InvalidOperationException>(() => link.Revoke(link.Scope, Guid.Empty, 2, Now));
+        Assert.Throws<InvalidOperationException>(() => link.Revoke(
+            new WorkspaceAdmissionRevocation(Scope(), actor, 2, Now)));
+        Assert.Throws<InvalidOperationException>(() => link.Revoke(
+            new WorkspaceAdmissionRevocation(link.Scope, actor, 1, Now)));
+        Assert.Throws<InvalidOperationException>(() => link.Revoke(
+            new WorkspaceAdmissionRevocation(link.Scope, Guid.Empty, 2, Now)));
+        Assert.Throws<InvalidOperationException>(() => link.Revoke(
+            new WorkspaceAdmissionRevocation(link.Scope, actor, 2, Now.AddTicks(-1))));
         Assert.Null(link.RevokedAtUtc);
-        link.Revoke(link.Scope, actor, 2, Now.AddMinutes(1));
+        Assert.Null(link.RevokedByUserId);
+        Assert.Equal(2, link.VersionNo);
+        link.Revoke(new WorkspaceAdmissionRevocation(link.Scope, actor, 2, Now.AddMinutes(1)));
         Assert.Equal(actor, link.RevokedByUserId);
         Assert.Equal(Now.AddMinutes(1), link.RevokedAtUtc);
         Assert.Equal(3L, link.VersionNo);
-        Assert.Throws<InvalidOperationException>(() => link.Revoke(link.Scope, actor, 3, Now.AddMinutes(2)));
+        Assert.Throws<InvalidOperationException>(() => link.Revoke(
+            new WorkspaceAdmissionRevocation(link.Scope, actor, 3, Now.AddMinutes(2))));
         Assert.Throws<InvalidOperationException>(() => link.Submit(link.Scope, Guid.NewGuid(), Guid.NewGuid(), 3, Now.AddMinutes(2)));
         Assert.Throws<InvalidOperationException>(() => request.Review(link, link.Scope, actor, true, 1, 3, Now.AddMinutes(2)));
         Assert.Equal(1, link.SubmittedRequestCount);
