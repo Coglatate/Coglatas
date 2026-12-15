@@ -54,7 +54,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.Contains((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray(),
                 row => row.GetProperty("id").GetGuid() == campaignId);
 
-            form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 1, true, false);
+            form.ChangeWorkspaceSurveySharing(new(host.Recipient.Id, 1, true, false));
             await db.SaveChangesAsync();
 
             using (var denied = await host.Client.GetAsync(detail))
@@ -62,7 +62,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             Assert.DoesNotContain((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray(),
                 row => row.GetProperty("id").GetGuid() == campaignId);
 
-            form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 2, false, true);
+            form.ChangeWorkspaceSurveySharing(new(host.Recipient.Id, 2, false, true));
             await db.SaveChangesAsync();
             Assert.Equal(campaignId, (await GetAsync(host.Client, detail)).GetProperty("id").GetGuid());
         });
@@ -155,7 +155,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
                 // Simulate the persisted choice of the other creator, not an administrator mutation.
-                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 1, !teacher, teacher);
+                form.ChangeWorkspaceSurveySharing(new(host.Recipient.Id, 1, !teacher, teacher));
                 await db.SaveChangesAsync();
 
                 Assert.DoesNotContain((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray(),
@@ -168,14 +168,14 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 }
 
                 // The opposite audience selection admits this role, subject to its existing grants.
-                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 2, teacher, !teacher);
+                form.ChangeWorkspaceSurveySharing(new(host.Recipient.Id, 2, teacher, !teacher));
                 await db.SaveChangesAsync();
                 Assert.Equal(1L, (await GetAsync(host.Client, summary)).GetProperty("responses").GetInt64());
-                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 3, false, false);
+                form.ChangeWorkspaceSurveySharing(new(host.Recipient.Id, 3, false, false));
                 await db.SaveChangesAsync();
                 using (var denied = await host.Client.GetAsync(summary))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 4, true, true);
+                form.ChangeWorkspaceSurveySharing(new(host.Recipient.Id, 4, true, true));
                 await db.SaveChangesAsync();
                 Assert.Equal(1L, (await GetAsync(host.Client, summary)).GetProperty("responses").GetInt64());
             });

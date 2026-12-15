@@ -36,8 +36,8 @@ public sealed partial class AqSurveyManagementService
             {
                 var presentations = await store.ReadLinkedPresentationIdsAsync(formId, token);
                 var readers = await CaptureFeedbackAccessAsync(presentations, token);
-                form.ChangeWorkspaceSurveySharing(currentUser.UserId!.Value, request.ExpectedRevision,
-                    request.ShareWithTeachers, request.ShareWithAdministrators);
+                form.ChangeWorkspaceSurveySharing(new(currentUser.UserId!.Value, request.ExpectedRevision,
+                    request.ShareWithTeachers, request.ShareWithAdministrators));
                 await AuditAsync(currentUser.UserId.Value, "aq.form.sharing.change", formId, token);
                 await StageSurveyCatalogueInvalidationAsync(form.WorkspaceId!.Value, token);
                 await StageWorkspaceDraftInvalidationAsync(formId, form.WorkspaceId.Value, token);
