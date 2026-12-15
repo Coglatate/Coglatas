@@ -5,27 +5,29 @@ import { AqApi, aqSegment } from './aq-api';
 
 interface SharingReceipt {
   readonly formId: string;
-  readonly ownerOnly: boolean;
+  readonly shareWithTeachers: boolean;
+  readonly shareWithAdministrators: boolean;
   readonly revision: number;
 }
 
 const copy = {
   en: {
-    heading: 'Privacy and sharing', private: 'Do not share with teachers or administrators',
-    description: 'Applies to routine access to this survey in the application. Published response links remain accessible to their intended respondents. Infrastructure and database operators are outside this protection.',
+    heading: 'Privacy and sharing', teachers: 'Share with teachers or advisers', administrators: 'Share with administrators',
+    description: 'Applies to routine access to this survey in the application, subject to existing permissions. An administrator who is also a teacher is treated as an administrator. Published response links remain accessible to their intended respondents. Infrastructure and database operators are outside this protection.',
     loading: 'Loading privacy settings…', save: 'Save privacy settings', saved: 'Privacy settings saved.',
     failed: 'Privacy settings could not be confirmed. Reload before trying again.', reload: 'Reload',
   },
   ja: {
-    heading: 'プライバシーと共有', private: '教師・管理者に共有しない',
-    description: 'このアンケートへのアプリ内の通常のアクセスに適用されます。公開済みの回答用リンクは引き続き対象の回答者が利用できます。インフラやデータベースの管理者への保護は対象外です。',
+    heading: 'プライバシーと共有', teachers: '教師・アドバイザーに共有する', administrators: '管理者に共有する',
+    description: 'このアンケートへのアプリ内の通常のアクセスに適用されます。既存の閲覧権限が必要です。教師と管理者を兼ねるアカウントは管理者として扱います。公開済みの回答用リンクは引き続き対象の回答者が利用できます。インフラやデータベースの管理者への保護は対象外です。',
     loading: 'プライバシー設定を読み込み中…', save: 'プライバシー設定を保存', saved: 'プライバシー設定を保存しました。',
     failed: 'プライバシー設定を確認できませんでした。再読み込みしてから操作してください。', reload: '再読み込み',
   },
 } as const;
 
 function isReceipt(value: SharingReceipt | null | undefined, formId: string): value is SharingReceipt {
-  return value?.formId === formId && typeof value.ownerOnly === 'boolean' &&
+  return value?.formId === formId && typeof value.shareWithTeachers === 'boolean' &&
+    typeof value.shareWithAdministrators === 'boolean' &&
     Number.isSafeInteger(value.revision) && value.revision >= 1;
 }
 
@@ -40,12 +42,17 @@ function isReceipt(value: SharingReceipt | null | undefined, formId: string): va
       } @else if (receipt(); as current) {
         <fieldset [disabled]="saving()">
           <label>
-            <input type="checkbox" [checked]="ownerOnly()"
-              (change)="ownerOnly.set($any($event.target).checked)" />
-            {{ labels().private }}
+            <input type="checkbox" [checked]="shareWithTeachers()"
+              (change)="shareWithTeachers.set($any($event.target).checked)" />
+            {{ labels().teachers }}
+          </label>
+          <label>
+            <input type="checkbox" [checked]="shareWithAdministrators()"
+              (change)="shareWithAdministrators.set($any($event.target).checked)" />
+            {{ labels().administrators }}
           </label>
           <p>{{ labels().description }}</p>
-          <button type="button" [disabled]="ownerOnly() === current.ownerOnly" (click)="save()">
+          <button type="button" [disabled]="shareWithTeachers() === current.shareWithTeachers && shareWithAdministrators() === current.shareWithAdministrators" (click)="save()">
             {{ labels().save }}
           </button>
         </fieldset>
@@ -63,7 +70,8 @@ export class AqWorkspaceSurveySharingSettings {
   private readonly i18n = inject(I18nService);
   protected readonly labels = computed(() => copy[this.i18n.locale()]);
   protected readonly receipt = signal<SharingReceipt | null>(null);
-  protected readonly ownerOnly = signal(false);
+  protected readonly shareWithTeachers = signal(false);
+  protected readonly shareWithAdministrators = signal(false);
   protected readonly failed = signal(false);
   protected readonly saving = signal(false);
   protected readonly saved = signal(false);
@@ -78,7 +86,8 @@ export class AqWorkspaceSurveySharingSettings {
       this.reloadRevision();
       const generation = ++this.generation;
       this.receipt.set(null);
-      this.ownerOnly.set(false);
+      this.shareWithTeachers.set(false);
+      this.shareWithAdministrators.set(false);
       this.failed.set(false);
       this.saved.set(false);
       this.saving.set(false);
@@ -88,7 +97,8 @@ export class AqWorkspaceSurveySharingSettings {
           if (generation !== this.generation || this.formId() !== id || this.authorityScope() !== authority) return;
           if (!isReceipt(value, id)) { this.failed.set(true); return; }
           this.receipt.set(value);
-          this.ownerOnly.set(value.ownerOnly);
+          this.shareWithTeachers.set(value.shareWithTeachers);
+          this.shareWithAdministrators.set(value.shareWithAdministrators);
         },
         error: () => {
           if (generation === this.generation && this.formId() === id && this.authorityScope() === authority)
@@ -112,18 +122,21 @@ export class AqWorkspaceSurveySharingSettings {
     const current = this.receipt();
     const id = this.formId();
     const authority = this.authorityScope();
-    const choice = this.ownerOnly();
-    if (!authority || !isReceipt(current, id) || this.saving() || this.failed() || current.ownerOnly === choice) return;
+    const teachers = this.shareWithTeachers();
+    const administrators = this.shareWithAdministrators();
+    if (!authority || !isReceipt(current, id) || this.saving() || this.failed() ||
+        (current.shareWithTeachers === teachers && current.shareWithAdministrators === administrators)) return;
     const generation = this.generation;
     const isCurrent = () => generation === this.generation && this.formId() === id && this.authorityScope() === authority;
     this.saved.set(false);
     this.saving.set(true);
     this.write = this.api.command<SharingReceipt>('PUT', this.path(id),
-      { ownerOnly: choice, expectedRevision: current.revision }).subscribe({
+      { shareWithTeachers: teachers, shareWithAdministrators: administrators, expectedRevision: current.revision }).subscribe({
       next: value => {
         if (!isCurrent()) return;
         this.saving.set(false);
-        if (!isReceipt(value, id) || value.ownerOnly !== choice || value.revision !== current.revision + 1) {
+        if (!isReceipt(value, id) || value.shareWithTeachers !== teachers ||
+            value.shareWithAdministrators !== administrators || value.revision !== current.revision + 1) {
           this.receipt.set(null);
           this.failed.set(true);
           return;

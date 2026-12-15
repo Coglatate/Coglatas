@@ -62,15 +62,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 var foreign = formsRoute + "/" + other.Id.ToString("D");
                 var sharing = await GetAsync(host.Client, own + "/workspace-sharing");
                 Assert.Equal(id, sharing.GetProperty("formId").GetGuid());
-                Assert.False(sharing.GetProperty("ownerOnly").GetBoolean());
+                Assert.True(sharing.GetProperty("shareWithTeachers").GetBoolean());
+                Assert.True(sharing.GetProperty("shareWithAdministrators").GetBoolean());
                 var privateReceipt = await WriteAsync(host.Client, HttpMethod.Put, own + "/workspace-sharing",
-                    new AqChangeWorkspaceSurveySharingRequest(true, sharing.GetProperty("revision").GetInt64()));
-                Assert.True(privateReceipt.GetProperty("ownerOnly").GetBoolean());
+                    new AqChangeWorkspaceSurveySharingRequest(false, false, sharing.GetProperty("revision").GetInt64()));
+                Assert.False(privateReceipt.GetProperty("shareWithTeachers").GetBoolean());
+                Assert.False(privateReceipt.GetProperty("shareWithAdministrators").GetBoolean());
                 using (var staleSharing = await SendAsync(host.Client, HttpMethod.Put, own + "/workspace-sharing",
-                    new AqChangeWorkspaceSurveySharingRequest(false, sharing.GetProperty("revision").GetInt64())))
+                    new AqChangeWorkspaceSurveySharingRequest(true, true, sharing.GetProperty("revision").GetInt64())))
                     Assert.Equal(HttpStatusCode.Conflict, staleSharing.StatusCode);
                 using (var denied = await SendAsync(host.Client, HttpMethod.Put, foreign + "/workspace-sharing",
-                    new AqChangeWorkspaceSurveySharingRequest(false, 1)))
+                    new AqChangeWorkspaceSurveySharingRequest(true, true, 1)))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 var listed = Assert.Single((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray());
                 Assert.Equal(id, listed.GetProperty("id").GetGuid());
@@ -205,7 +207,8 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(host.Actor.Id, persisted.CreatedByUserId);
                 Assert.Equal(host.Workspace.Id, persisted.WorkspaceId);
                 Assert.Equal("Edited own survey", persisted.Title);
-                Assert.True(persisted.WorkspaceOwnerOnlySharing);
+                Assert.True(persisted.WorkspaceTeachersExcluded);
+                Assert.True(persisted.WorkspaceAdministratorsExcluded);
                 Assert.Equal(2L, persisted.WorkspaceSharingRevision);
                 Assert.Equal("Other private survey", (await db.Set<FormDefinition>().AsNoTracking()
                     .SingleAsync(row => row.Id == other.Id)).Title);

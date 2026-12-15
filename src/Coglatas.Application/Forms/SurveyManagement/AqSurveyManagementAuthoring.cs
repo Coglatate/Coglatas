@@ -69,10 +69,12 @@ public sealed partial class AqSurveyManagementService
         var cursorContext = createdByMe
             ? $"workspace-surveys-created-by-me:{actor:D}:{state}:{query}"
             : query.Length == 0 && state is null ? "workspace-surveys" : $"workspace-surveys:{state}:{query}";
+        var (teacher, administrator) = await ReadWorkspaceSharingAudienceAsync(actor, workspaceId, token);
         Expression<Func<FormDefinition, bool>> filter =
             form => form.Purpose == FormPurpose.Survey && form.WorkspaceId == workspaceId && form.DeletedAt == null
                 && (state == "archived" ? form.Status == FormStatus.Archived : form.Status != FormStatus.Archived)
-                && (!form.WorkspaceOwnerOnlySharing || form.CreatedByUserId == actor)
+                && (form.CreatedByUserId == actor || (!form.WorkspaceTeachersExcluded && !form.WorkspaceAdministratorsExcluded) ||
+                    (teacher && !form.WorkspaceTeachersExcluded) || (administrator && !form.WorkspaceAdministratorsExcluded))
                 && (!createdByMe || form.CreatedByUserId == actor)
                 && (state != "published" || form.VersionNo > 1)
                 && (state != "draft" || form.VersionNo == 1)
@@ -175,7 +177,8 @@ public sealed partial class AqSurveyManagementService
             item.WorkspaceId == workspaceId && item.Purpose == FormPurpose.Survey && item.DeletedAt == null &&
             item.Status != FormStatus.Archived, token);
         if (form is null || form.TenantId != currentTenant.TenantId ||
-            !await AllowsWorkspaceSurveyManagedAccessAsync(actor, workspaceId, formId, token))
+            (form is { GroupId: null, ProjectId: null } &&
+                !await AllowsWorkspaceSurveyManagedAccessAsync(actor, workspaceId, formId, token)))
             return NotFound<AqFormSummary>();
 
         if (!fullCatalogue)
@@ -206,9 +209,11 @@ public sealed partial class AqSurveyManagementService
             await forms.CanCreateForm(actor, null, groupId, null, cancellationToken);
         if (archived && !canManageProjectForms && !canManageGroupForms)
             return NotFound<AqEventFormCatalogue>();
+        var (teacher, administrator) = await ReadWorkspaceSharingAudienceAsync(actor, project.WorkspaceId, cancellationToken);
         Expression<Func<FormDefinition, bool>> VisibleForms(Guid? selectedId = null) =>
             form => (selectedId == null || form.Id == selectedId) && form.Purpose == FormPurpose.Survey && form.DeletedAt == null &&
-                (!form.WorkspaceOwnerOnlySharing || form.CreatedByUserId == actor) &&
+                (form.CreatedByUserId == actor || (!form.WorkspaceTeachersExcluded && !form.WorkspaceAdministratorsExcluded) ||
+                    (teacher && !form.WorkspaceTeachersExcluded) || (administrator && !form.WorkspaceAdministratorsExcluded)) &&
                 (archived ? form.Status == FormStatus.Archived &&
                     ((canManageProjectForms && form.ProjectId == project.Id) ||
                      (canManageGroupForms && form.GroupId == project.GroupId)) :

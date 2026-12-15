@@ -3316,7 +3316,12 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("WorkspaceOwnerOnlySharing")
+                    b.Property<bool>("WorkspaceAdministratorsExcluded")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("WorkspaceTeachersExcluded")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);

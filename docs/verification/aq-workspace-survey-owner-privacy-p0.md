@@ -3,10 +3,12 @@
 **Draft implementation slice; NOT QUALIFIED; DO NOT MERGE; RELEASE_NO_GO.**
 
 A student using the dedicated own-author capability needs a form-level option to
-deny routine content access by both teachers and administrators. This candidate
-introduces a single owner-only setting covering both classes of non-owner,
-rather than a role-specific bypass. Existing records retain their legacy
-sharing behavior until the creator explicitly opts out. No staff capability
+deny routine content access by teachers and administrators independently. This
+candidate introduces independent teacher and administrator choices, defaulting
+to the existing shared behavior. Current persisted system and scoped roles
+classify the actor, including the existing Workspace Adviser teacher designation.
+A dual-role user is classified as an administrator. Neither choice grants
+access without the existing scope and capability checks. No staff capability
 is added and no existing grant is broadened. The public respondent surface is
 not a private authoring surface and is unchanged.
 
@@ -20,10 +22,11 @@ upgrade/downgrade testing.
 
 ## Required follow-up before any merge or exposure
 
-- Qualify the newly added localized student-facing setting, current server
-  revision, and combined teacher/admin choice in real browsers. Independent
-  teacher/admin levels and any required classroom sharing policy need a
-  separately reviewed policy design; do not imply either exists in this slice.
+- Qualify the localized student-facing settings, current server revision and
+  all four teacher/admin combinations in real browsers. Administrator-specific
+  teacher designation uses the existing scoped Adviser role and system role
+  administration; an individual per-form teacher recipient list and mandatory
+  classroom sharing are not implemented.
 - Enumerate all alternate Form/Survey routes, search/metadata projections,
   event-linked forms, history, export worker and download grant paths, media,
   realtime subscriptions and in-flight reads. Apply and qualify the same
@@ -35,8 +38,9 @@ upgrade/downgrade testing.
   revocation, existing export grants, stale revision and concurrent updates.
 - Update canonical route and OpenAPI inventories, security classification,
   migration controls, UI/browser coverage and user-facing transparency.
-- Decide the school-required sharing and independent administrative access
-  policy with the authorized owner; no emergency bypass is introduced here.
+- Decide any school-required sharing policy with the authorized owner; no
+  emergency bypass is introduced here. Verify persisted role reclassification,
+  all dual-role cases, and no cross-scope or stale authority disclosure.
 - Run builds, native migration and tests, real Chromium/WebKit and all required
   PR checks. No verification credit is claimed merely from this patch.
 

@@ -9,7 +9,13 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<bool>(
-                name: "WorkspaceOwnerOnlySharing",
+                name: "WorkspaceAdministratorsExcluded",
+                table: "form_definitions",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+            migrationBuilder.AddColumn<bool>(
+                name: "WorkspaceTeachersExcluded",
                 table: "form_definitions",
                 type: "boolean",
                 nullable: false,
@@ -27,13 +33,14 @@ namespace Coglatas.Infrastructure.Persistence.Migrations
             migrationBuilder.Sql("""
                 DO $$
                 BEGIN
-                    IF EXISTS (SELECT 1 FROM form_definitions WHERE "WorkspaceOwnerOnlySharing") THEN
+                    IF EXISTS (SELECT 1 FROM form_definitions WHERE "WorkspaceTeachersExcluded" OR "WorkspaceAdministratorsExcluded") THEN
                         RAISE EXCEPTION 'Cannot downgrade an active Workspace Survey privacy policy.';
                     END IF;
                 END $$;
                 """);
             migrationBuilder.DropColumn(name: "WorkspaceSharingRevision", table: "form_definitions");
-            migrationBuilder.DropColumn(name: "WorkspaceOwnerOnlySharing", table: "form_definitions");
+            migrationBuilder.DropColumn(name: "WorkspaceTeachersExcluded", table: "form_definitions");
+            migrationBuilder.DropColumn(name: "WorkspaceAdministratorsExcluded", table: "form_definitions");
         }
     }
 }

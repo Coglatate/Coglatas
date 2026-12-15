@@ -16,7 +16,8 @@ public sealed class FormDefinitionConfiguration : IEntityTypeConfiguration<FormD
         builder.Property(form => form.Description).HasMaxLength(4000);
         builder.Property(form => form.WorkspaceConfirmationMessage).HasMaxLength(FormDefinition.MaximumConfirmationMessageLength);
         builder.Property(form => form.WorkspaceContentSettingsJson).HasColumnType("jsonb");
-        builder.Property(form => form.WorkspaceOwnerOnlySharing).HasDefaultValue(false);
+        builder.Property(form => form.WorkspaceTeachersExcluded).HasDefaultValue(false);
+        builder.Property(form => form.WorkspaceAdministratorsExcluded).HasDefaultValue(false);
         builder.Property(form => form.WorkspaceSharingRevision).HasDefaultValue(1L).IsConcurrencyToken();
         builder.Property(form => form.Purpose).HasEnumStringConversion().HasDefaultValue(FormPurpose.Ordinary).IsRequired();
         // The authenticated Forms contract continues to use the existing metadata.

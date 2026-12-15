@@ -49,12 +49,14 @@ public sealed class AqManagementOpenApiTests
         var sharing = paths.GetProperty("/api/v1/core/forms/{formId}/workspace-sharing");
         var sharingGet = EnvelopeData(root, sharing.GetProperty("get").GetProperty("responses"), "200");
         Assert.True(sharingGet.TryGetProperty("formId", out _));
-        Assert.True(sharingGet.TryGetProperty("ownerOnly", out _));
+        Assert.True(sharingGet.TryGetProperty("shareWithTeachers", out _));
+        Assert.True(sharingGet.TryGetProperty("shareWithAdministrators", out _));
         Assert.True(sharingGet.TryGetProperty("revision", out _));
         var sharingPut = sharing.GetProperty("put");
         Assert.True(sharingPut.GetProperty("responses").TryGetProperty("409", out _));
         var sharingRequest = JsonSchema(root, sharingPut.GetProperty("requestBody"));
-        Assert.True(sharingRequest.TryGetProperty("ownerOnly", out _));
+        Assert.True(sharingRequest.TryGetProperty("shareWithTeachers", out _));
+        Assert.True(sharingRequest.TryGetProperty("shareWithAdministrators", out _));
         Assert.True(sharingRequest.TryGetProperty("expectedRevision", out _));
         var publishEvent = paths.GetProperty("/api/v1/core/events/{eventId}/publish")
             .GetProperty("post").GetProperty("responses");

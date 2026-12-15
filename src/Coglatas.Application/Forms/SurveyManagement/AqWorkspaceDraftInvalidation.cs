@@ -10,10 +10,14 @@ public sealed partial class AqSurveyManagementService
     public async Task<bool> CanReceiveDraftInvalidationAsync(Guid tenantId, Guid userId, Guid workspaceId,
         Guid formId, CancellationToken token)
     {
-        if (currentTenant.TenantId != tenantId || !await store.AnyAsync<FormDefinition>(form =>
+        if (currentTenant.TenantId != tenantId)
+            return false;
+        var (teacher, administrator) = await ReadWorkspaceSharingAudienceAsync(userId, workspaceId, token);
+        if (!await store.AnyAsync<FormDefinition>(form =>
                 form.Id == formId && form.WorkspaceId == workspaceId && form.Purpose == FormPurpose.Survey &&
                 form.DeletedAt == null &&
-                (!form.WorkspaceOwnerOnlySharing || form.CreatedByUserId == userId), token))
+                (form.CreatedByUserId == userId || (!form.WorkspaceTeachersExcluded && !form.WorkspaceAdministratorsExcluded) ||
+                    (teacher && !form.WorkspaceTeachersExcluded) || (administrator && !form.WorkspaceAdministratorsExcluded)), token))
             return false;
 
         return await forms.CanCreateForm(userId, workspaceId, null, null, token)

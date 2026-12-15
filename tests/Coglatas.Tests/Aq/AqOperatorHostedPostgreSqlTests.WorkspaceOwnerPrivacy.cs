@@ -13,6 +13,17 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
 {
     [PostgreSqlFact]
     public Task OwnerPrivacyDeniesCurrentWorkspaceAdminWithManagedCapabilities() =>
+        AssertWorkspaceRoleSharingAsync(WorkspaceRole.Admin, SystemRole.User, teacher: false);
+
+    [PostgreSqlFact]
+    public Task OwnerPrivacyDistinguishesDesignatedTeacherFromAdministrator() =>
+        AssertWorkspaceRoleSharingAsync(WorkspaceRole.Adviser, SystemRole.Teacher, teacher: true);
+
+    [PostgreSqlFact]
+    public Task OwnerPrivacyTreatsTeacherWithWorkspaceAdminRoleAsAdministrator() =>
+        AssertWorkspaceRoleSharingAsync(WorkspaceRole.Admin, SystemRole.Teacher, teacher: false);
+
+    private static Task AssertWorkspaceRoleSharingAsync(WorkspaceRole workspaceRole, SystemRole systemRole, bool teacher) =>
         PostgreSqlMigrationTestDatabase.WithMigratedTemporaryDatabaseAsync(
             PostgreSqlTestEnvironment.RequireConnectionString(), async database =>
             {
@@ -20,7 +31,9 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 await using var db = PostgreSqlMigrationTestDatabase.CreatePlatformContext(database);
                 var membership = await db.WorkspaceMembers.SingleAsync(row =>
                     row.WorkspaceId == host.Workspace.Id && row.UserId == host.Actor.Id);
-                membership.Role = WorkspaceRole.Admin;
+                membership.Role = workspaceRole;
+                var account = await db.Users.SingleAsync(row => row.Id == host.Actor.Id);
+                account.SystemRole = systemRole;
                 foreach (var capability in new[] { "survey.questions.edit", "survey.manage", "feedback.read.managed", "feedback.export.aggregate" })
                     db.Add(new CapabilityGrant
                     {
@@ -49,11 +62,11 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 Assert.Equal(form.Id, (await GetAsync(host.Client, detail)).GetProperty("id").GetGuid());
                 Assert.Equal(1L, (await GetAsync(host.Client, summary)).GetProperty("responses").GetInt64());
                 using (var denied = await SendAsync(host.Client, HttpMethod.Put, ownRoute + "/workspace-sharing",
-                    new AqChangeWorkspaceSurveySharingRequest(true, 1)))
+                    new AqChangeWorkspaceSurveySharingRequest(false, false, 1)))
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
                 // Simulate the persisted choice of the other creator, not an administrator mutation.
-                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 1, true);
+                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 1, !teacher, teacher);
                 await db.SaveChangesAsync();
 
                 Assert.DoesNotContain((await GetAsync(host.Client, catalogue)).GetProperty("items").EnumerateArray(),
@@ -65,7 +78,15 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
                 }
 
-                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 2, false);
+                // The opposite audience selection admits this role, subject to its existing grants.
+                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 2, teacher, !teacher);
+                await db.SaveChangesAsync();
+                Assert.Equal(1L, (await GetAsync(host.Client, summary)).GetProperty("responses").GetInt64());
+                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 3, false, false);
+                await db.SaveChangesAsync();
+                using (var denied = await host.Client.GetAsync(summary))
+                    Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                form.ChangeWorkspaceSurveySharing(host.Recipient.Id, 4, true, true);
                 await db.SaveChangesAsync();
                 Assert.Equal(1L, (await GetAsync(host.Client, summary)).GetProperty("responses").GetInt64());
             });

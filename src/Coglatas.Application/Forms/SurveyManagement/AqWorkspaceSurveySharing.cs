@@ -5,9 +5,10 @@ using Coglatas.Domain.Enums;
 
 namespace Coglatas.Application.Forms.SurveyManagement;
 
-public sealed record AqWorkspaceSurveySharing(Guid FormId, bool OwnerOnly, long Revision);
+public sealed record AqWorkspaceSurveySharing(Guid FormId, bool ShareWithTeachers, bool ShareWithAdministrators, long Revision);
 public sealed record AqChangeWorkspaceSurveySharingRequest(
-    [property: JsonRequired] bool OwnerOnly,
+    [property: JsonRequired] bool ShareWithTeachers,
+    [property: JsonRequired] bool ShareWithAdministrators,
     [property: JsonRequired] long ExpectedRevision);
 
 public sealed partial class AqSurveyManagementService
@@ -16,7 +17,7 @@ public sealed partial class AqSurveyManagementService
     {
         var owned = await RequireWorkspaceSharingOwnerAsync(formId, token);
         return owned.IsSuccess
-            ? Success(new AqWorkspaceSurveySharing(owned.Value!.Id, owned.Value.WorkspaceOwnerOnlySharing, owned.Value.WorkspaceSharingRevision))
+            ? Success(ToWorkspaceSurveySharing(owned.Value!))
             : Failure<AqWorkspaceSurveySharing>(owned.ErrorDetail!);
     }
 
@@ -30,14 +31,16 @@ public sealed partial class AqSurveyManagementService
             var form = owned.Value!;
             if (form.WorkspaceSharingRevision != request.ExpectedRevision)
                 return Conflict<AqWorkspaceSurveySharing>("Reload the current sharing settings.");
-            if (form.WorkspaceOwnerOnlySharing != request.OwnerOnly)
+            if (form.WorkspaceTeachersExcluded == request.ShareWithTeachers ||
+                form.WorkspaceAdministratorsExcluded == request.ShareWithAdministrators)
             {
-                form.ChangeWorkspaceSurveySharing(currentUser.UserId!.Value, request.ExpectedRevision, request.OwnerOnly);
+                form.ChangeWorkspaceSurveySharing(currentUser.UserId!.Value, request.ExpectedRevision,
+                    request.ShareWithTeachers, request.ShareWithAdministrators);
                 await AuditAsync(currentUser.UserId.Value, "aq.form.sharing.change", formId, token);
                 await StageSurveyCatalogueInvalidationAsync(form.WorkspaceId!.Value, token);
                 await StageWorkspaceDraftInvalidationAsync(formId, form.WorkspaceId.Value, token);
             }
-            return Success(new AqWorkspaceSurveySharing(form.Id, form.WorkspaceOwnerOnlySharing, form.WorkspaceSharingRevision));
+            return Success(ToWorkspaceSurveySharing(form));
         }, cancellationToken);
 
     private async Task<Result<FormDefinition>> RequireWorkspaceSharingOwnerAsync(Guid formId, CancellationToken token)
@@ -52,12 +55,49 @@ public sealed partial class AqSurveyManagementService
             ? Success(form) : NotFound<FormDefinition>();
     }
 
-    // This predicate is an additional restriction, never an authority grant.
-    // A privileged role does not bypass the creator's private sharing choice.
-    internal Task<bool> AllowsWorkspaceSurveyManagedAccessAsync(Guid actor, Guid workspaceId, Guid formId,
-        CancellationToken token) =>
-        store.AnyAsync<FormDefinition>(row => row.Id == formId && row.TenantId == currentTenant.TenantId &&
+    private static AqWorkspaceSurveySharing ToWorkspaceSurveySharing(FormDefinition form) =>
+        new(form.Id, !form.WorkspaceTeachersExcluded, !form.WorkspaceAdministratorsExcluded, form.WorkspaceSharingRevision);
+
+    // Resolve current persisted authority, never client-supplied role labels or cookie claims.
+    // A dual-role user is classified as an administrator, not a teacher.
+    private async Task<(bool Teacher, bool Administrator)> ReadWorkspaceSharingAudienceAsync(
+        Guid actor, Guid workspaceId, CancellationToken token)
+    {
+        if (currentTenant is not { IsAvailable: true, IsPlatformScope: false })
+            return (false, false);
+        var tenantId = currentTenant.TenantId;
+        var user = (await users.GetActiveByIdsAsync([actor], token)).SingleOrDefault(candidate => candidate.Id == actor);
+        if (user is not { Status: UserStatus.Active, DeletedAt: null } ||
+            !await store.AnyAsync<TenantUser>(row => row.TenantId == tenantId && row.UserId == actor &&
+                row.Status == TenantUserStatus.Active, token))
+            return (false, false);
+        var administrator = user.SystemRole is SystemRole.Admin or SystemRole.PlatformAdmin or SystemRole.PlatformOperator ||
+            await store.AnyAsync<TenantUser>(row => row.TenantId == tenantId && row.UserId == actor &&
+                row.Status == TenantUserStatus.Active && (row.Role == TenantUserRole.Owner || row.Role == TenantUserRole.Admin), token) ||
+            await store.AnyAsync<WorkspaceMember>(row => row.TenantId == tenantId && row.WorkspaceId == workspaceId &&
+                row.UserId == actor && row.Status == MembershipStatus.Active &&
+                (row.Role == WorkspaceRole.Owner || row.Role == WorkspaceRole.Admin), token);
+        if (administrator)
+            return (false, true);
+
+        var teacher = user.SystemRole == SystemRole.Teacher ||
+            await store.AnyAsync<WorkspaceMember>(row => row.TenantId == tenantId && row.WorkspaceId == workspaceId &&
+                row.UserId == actor && row.Status == MembershipStatus.Active && row.Role == WorkspaceRole.Adviser, token);
+        return (teacher, false);
+    }
+
+    // This is an additional restriction, never an authority grant.
+    // The legacy fully shared state retains the original capability checks.
+    internal async Task<bool> AllowsWorkspaceSurveyManagedAccessAsync(Guid actor, Guid workspaceId, Guid formId,
+        CancellationToken token)
+    {
+        var (teacher, administrator) = await ReadWorkspaceSharingAudienceAsync(actor, workspaceId, token);
+        return await store.AnyAsync<FormDefinition>(row => row.Id == formId && row.TenantId == currentTenant.TenantId &&
             row.WorkspaceId == workspaceId && row.GroupId == null && row.ProjectId == null &&
             row.Purpose == FormPurpose.Survey && row.DeletedAt == null &&
-            (!row.WorkspaceOwnerOnlySharing || row.CreatedByUserId == actor), token);
+            (row.CreatedByUserId == actor ||
+                (!row.WorkspaceTeachersExcluded && !row.WorkspaceAdministratorsExcluded) ||
+                (teacher && !row.WorkspaceTeachersExcluded) ||
+                (administrator && !row.WorkspaceAdministratorsExcluded)), token);
+    }
 }
