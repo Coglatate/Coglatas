@@ -27,10 +27,16 @@ jobs:
       run_id: ${{ steps.select.outputs.run_id }}
       attempt: ${{ steps.select.outputs.attempt }}
     steps:
-      - name: Wait for successful Main CI for this exact push
+      - name: Checkout exact Main admission policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Wait for eligible Main CI for this exact push
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          AQ_AZURE_CD_TEST_ONLY: ${{ vars.AQ_AZURE_CD_TEST_ONLY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -51,22 +57,23 @@ jobs:
                 '.head_sha == $sha and .head_branch == "main" and .event == "push" and .head_repository.full_name == $repo' \
                 <<<"$run" >/dev/null
               if [[ "$(jq -r .status <<<"$run")" == completed ]]; then
-                if [[ "$(jq -r .conclusion <<<"$run")" != success ]]; then
-                  echo "Main CI did not succeed; no deployment."
+                run_id="$(jq -r .id <<<"$run")"
+                attempt="$(jq -r .run_attempt <<<"$run")"
+                [[ "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+                if ! CANDIDATE_SHA="$sha" SOURCE_RUN="$run_id" SOURCE_ATTEMPT="$attempt" \
+                  bash deploy/azure/check-candidate.sh; then
+                  echo "Main CI is not eligible; no deployment."
                   if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
                     exit 1
                   fi
                   exit 0
                 fi
-                run_id="$(jq -r .id <<<"$run")"
-                attempt="$(jq -r .run_attempt <<<"$run")"
-                [[ "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
                 printf 'admitted=true\nsha=%s\nrun_id=%s\nattempt=%s\n' "$sha" "$run_id" "$attempt" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-              echo "Main CI has not yet succeeded; dispatch again after it passes."
+              echo "Main CI has not yet completed; dispatch again after it completes."
               exit 1
             fi
             sleep 60
@@ -93,14 +100,15 @@ jobs:
       AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
       AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
       AZURE_CORE_OUTPUT: none
+      AQ_AZURE_CD_TEST_ONLY: ${{ vars.AQ_AZURE_CD_TEST_ONLY }}
     steps:
-      - name: Checkout qualified Main commit
+      - name: Checkout admitted Main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Download qualified runtime from exact Main CI run
+      - name: Download admitted runtime from exact Main CI run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: main-build-artifacts
@@ -168,5 +176,5 @@ jobs:
             --only-show-errors --output json)"
           # Require the exact receipt from stdout, not an ARM success alone.
           printf '%s\n' "$response" | python3 deploy/azure/verify-run-command.py "$CANDIDATE_SHA" "$digest"
-          printf 'Deployed qualified Main %s (CI run %s, attempt %s).\n' \
+          printf 'Deployed admitted Main %s (CI run %s, attempt %s).\n' \
             "$CANDIDATE_SHA" "$SOURCE_RUN" "$SOURCE_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
