@@ -32,6 +32,12 @@ public static class WorkspaceAdmissionPersistenceModel
                  "RevokedAtUtc" = "ChangedAtUtc")
                 """);
         });
+        // Map immutable scalars for constructor binding.
+        link.Property(item => item.TenantId);
+        link.Property(item => item.WorkspaceId);
+        link.Property(item => item.RequestLimit);
+        link.Property(item => item.IssuedAtUtc);
+        link.Property(item => item.ExpiresAtUtc);
         link.HasKey(item => new { item.TenantId, item.WorkspaceId, item.Id });
         link.Property(item => item.Id).ValueGeneratedNever();
         link.Property(item => item.VersionNo).IsConcurrencyToken();
@@ -52,6 +58,11 @@ public static class WorkspaceAdmissionPersistenceModel
                  "ReviewedByUserId" <> "ApplicantUserId")
                 """);
         });
+        request.Property(item => item.TenantId);
+        request.Property(item => item.WorkspaceId);
+        request.Property(item => item.LinkId);
+        request.Property(item => item.ApplicantUserId);
+        request.Property(item => item.RequestedAtUtc);
         request.HasKey(item => new { item.TenantId, item.WorkspaceId, item.LinkId, item.Id });
         request.Property(item => item.Id).ValueGeneratedNever();
         request.Property(item => item.VersionNo).IsConcurrencyToken();

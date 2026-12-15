@@ -50,16 +50,16 @@ public sealed class WorkspaceAdmissionLink
         ChangedAtUtc = IssuedAtUtc;
     }
 
-    public Guid Id { get; private init; }
-    public Guid TenantId { get; private init; }
-    public Guid WorkspaceId { get; private init; }
+    public Guid Id { get; }
+    public Guid TenantId { get; }
+    public Guid WorkspaceId { get; }
     public WorkspaceAdmissionScope Scope => new(TenantId, WorkspaceId);
     public Guid IssuerUserId { get; private init; }
-    public int RequestLimit { get; private init; }
+    public int RequestLimit { get; }
     public int SubmittedRequestCount { get; private set; }
     public long VersionNo { get; private set; } = 1;
-    public DateTimeOffset IssuedAtUtc { get; private init; }
-    public DateTimeOffset ExpiresAtUtc { get; private init; }
+    public DateTimeOffset IssuedAtUtc { get; }
+    public DateTimeOffset ExpiresAtUtc { get; }
     public DateTimeOffset ChangedAtUtc { get; private set; }
     public DateTimeOffset? RevokedAtUtc { get; private set; }
     public Guid? RevokedByUserId { get; private set; }
@@ -151,12 +151,12 @@ public sealed class WorkspaceAdmissionRequest
     }
 
     public Guid Id { get; private init; }
-    public Guid TenantId { get; private init; }
-    public Guid WorkspaceId { get; private init; }
+    public Guid TenantId { get; }
+    public Guid WorkspaceId { get; }
     public WorkspaceAdmissionScope Scope => new(TenantId, WorkspaceId);
-    public Guid LinkId { get; private init; }
-    public Guid ApplicantUserId { get; private init; }
-    public DateTimeOffset RequestedAtUtc { get; private init; }
+    public Guid LinkId { get; }
+    public Guid ApplicantUserId { get; }
+    public DateTimeOffset RequestedAtUtc { get; }
     public WorkspaceAdmissionRequestStatus Status { get; private set; } = WorkspaceAdmissionRequestStatus.Pending;
     public long VersionNo { get; private set; } = 1;
     public Guid? ReviewedByUserId { get; private set; }

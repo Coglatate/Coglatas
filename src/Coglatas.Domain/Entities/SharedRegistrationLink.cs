@@ -26,7 +26,7 @@ public sealed class SharedRegistrationLink : AuditableEntity, ITenantEntity
     public Guid IssuedByUserId { get; private set; }
     [JsonIgnore]
     public string TokenHash { get; private set; }
-    public DateTimeOffset IssuedAtUtc { get; private set; }
+    public DateTimeOffset IssuedAtUtc { get; }
     public DateTimeOffset ExpiresAtUtc { get; private set; }
     public DateTimeOffset? RevokedAtUtc { get; private set; }
     public int RegistrationLimit { get; private set; }
