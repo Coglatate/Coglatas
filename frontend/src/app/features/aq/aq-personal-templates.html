@@ -29,6 +29,18 @@
     </div>
   }
 
+  @if (showTemplateSearch()) {
+    <form class="actions source-search template-search" (submit)="applyTemplateSearch($event, templateQuery.value)">
+      <label>
+        {{ copy.templateSearch }}
+        <input #templateQuery type="search" maxlength="100" [value]="templateSearch()"
+               [readOnly]="phase !== 'ready' || saving() || morePending()" />
+      </label>
+      <button class="coglatas-button coglatas-button--secondary" type="submit"
+              [disabled]="phase !== 'ready' || saving() || morePending()">{{ copy.templateSearchAction }}</button>
+    </form>
+  }
+
   @if (phase !== 'denied' && notice(); as result) {
     <p class="notice" [class.notice--error]="result !== 'published' && result !== 'retired'" [attr.role]="result === 'published' || result === 'retired' ? 'status' : 'alert'">{{ copy[result] }}</p>
   }
@@ -156,7 +168,7 @@
             }
           </ul>
         } @else {
-          <p class="notice">{{ scope === 'personal' ? copy.empty : copy.sharedEmpty }}</p>
+          <p class="notice">{{ templateSearch() ? copy.noMatchingTemplates : (scope === 'personal' ? copy.empty : copy.sharedEmpty) }}</p>
         }
         @if (morePending()) { <p role="status">{{ copy.loading }}</p> }
         @if (moreFailed()) { <p role="alert">{{ copy.loadError }}</p> }

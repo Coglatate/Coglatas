@@ -78,6 +78,38 @@ function render(command = vi.fn(), read = vi.fn(backend)) {
 }
 
 describe('AQ personal template management', () => {
+  it('uses the current library title search for every page and clears it on authorization change', () => {
+    const workshop = { ...existing, title: 'Workshop' };
+    const read = vi.fn((path: string, query?: Record<string, string>) => {
+      if (path === 'survey-templates' && query?.['search'] === 'work') {
+        return query['cursor']
+          ? of({ items: [{ ...workshop, id: 'later-template', title: 'Workshop follow-up' }] })
+          : of({ items: [workshop], nextCursor: 'filtered-later' });
+      }
+      return backend(path, query);
+    });
+    const { authorizationRevision, fixture, root, click } = render(vi.fn(), read);
+    const form = root.querySelector<HTMLFormElement>('.template-search')!;
+    const input = form.querySelector('input')!;
+    input.value = '  work  ';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: actorId, search: 'work' });
+    expect(root.textContent).toContain('Workshop');
+    click('Load more');
+    expect(read).toHaveBeenLastCalledWith('survey-templates', {
+      scopeType: 'personal', scopeId: actorId, search: 'work', cursor: 'filtered-later',
+    });
+    expect(root.textContent).toContain('Workshop follow-up');
+
+    authorizationRevision.update(revision => revision + 1);
+    fixture.detectChanges();
+    expect(read).toHaveBeenLastCalledWith('survey-templates', { scopeType: 'personal', scopeId: actorId });
+    expect(root.querySelector<HTMLInputElement>('.template-search input')?.value).toBe('');
+    expect(root.textContent).not.toContain('Workshop follow-up');
+  });
+
   it('publishes a personal template from a reviewed immutable version', () => {
     const command = vi.fn().mockReturnValue(of(existing));
     const read = vi.fn(backend);
