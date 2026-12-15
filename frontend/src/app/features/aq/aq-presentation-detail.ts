@@ -103,6 +103,7 @@ export class AqPresentationDetail {
             this.unavailable.set(true);
             return;
           }
+          if (retainCurrent && this.editorOpen()) return;
           const current = this.detail()?.current;
           if (!current || detail.current.versionNo >= current.versionNo) this.detail.set(detail);
           if (restoreParticipantFocus) this.focusParticipants();

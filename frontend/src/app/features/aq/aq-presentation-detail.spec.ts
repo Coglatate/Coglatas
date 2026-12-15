@@ -128,6 +128,26 @@ it('keeps the scoped participant action available during a presentation catch-up
   expect(root.textContent).not.toContain(detail.presentation.title);
 });
 
+it('keeps an open title edit bound to its original version during catch-up', async () => {
+  const pending = new Subject<typeof detail>();
+  const read = vi.fn().mockReturnValueOnce(of(detail)).mockReturnValueOnce(pending);
+  const command = vi.fn().mockReturnValue(of({ ...detail, versionNo: 8,
+    presentation: { ...detail.presentation, title: 'My edit' } }));
+  const { root, harness, click, catchUp, changeTitle } = await setup({ read, command });
+
+  catchUp();
+  click('Edit presentation title');
+  const input = root.querySelector<HTMLInputElement>('form input')!;
+  input.value = 'My edit';
+  pending.next({ ...detail, versionNo: 8, presentation: { ...detail.presentation, title: 'Concurrent edit' } });
+  pending.complete();
+  harness.detectChanges();
+  expect(input.value).toBe('My edit');
+
+  changeTitle('My edit');
+  expect(command).toHaveBeenCalledWith('PATCH', path, expect.objectContaining({ expectedVersionNo: detail.versionNo }));
+});
+
 it('rejects a presentation response bound to a different Event', async () => {
   const { root } = await setup({ read: vi.fn().mockReturnValue(of({
     ...detail, presentation: { ...detail.presentation, eventId: 'another-event' },
