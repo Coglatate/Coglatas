@@ -17,6 +17,47 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
 {
     private bool _writing;
 
+    public Task<bool> HasVisibleFormAsync(Guid formId, Expression<Func<FormDefinition, bool>> visibility,
+        CancellationToken cancellationToken) =>
+        Rows<FormDefinition>().Where(visibility).AnyAsync(row => row.Id == formId, cancellationToken);
+
+    public Task<bool> HasRestrictedSurveyLinkAsync(Guid tenantId, Guid actor, Guid eventId, Guid? presentationId,
+        bool teacher, bool administrator, CancellationToken cancellationToken) =>
+        RestrictedSurveyLinks(tenantId, actor, eventId, presentationId, teacher, administrator).AnyAsync(cancellationToken);
+
+    private IQueryable<SurveyTarget> RestrictedSurveyLinks(Guid tenantId, Guid actor, Guid eventId,
+        Guid? presentationId, bool teacher, bool administrator) =>
+        from target in Rows<SurveyTarget>()
+        join form in Rows<FormDefinition>() on target.FormDefinitionId equals form.Id
+        where target.TenantId == tenantId && form.TenantId == tenantId && target.EventId == eventId &&
+            (presentationId == null || target.PresentationId == presentationId) &&
+            form.WorkspaceId != null && form.GroupId == null && form.ProjectId == null &&
+            form.Purpose == FormPurpose.Survey && form.CreatedByUserId != actor &&
+            (form.WorkspaceTeachersExcluded || form.WorkspaceAdministratorsExcluded) &&
+            (!teacher || form.WorkspaceTeachersExcluded) &&
+            (!administrator || form.WorkspaceAdministratorsExcluded)
+        select target;
+
+    public async Task<IReadOnlyList<Guid>> ReadLinkedPresentationIdsAsync(Guid formId, CancellationToken cancellationToken) =>
+        await Rows<SurveyTarget>().Where(row => row.FormDefinitionId == formId)
+            .Select(row => row.PresentationId).Distinct().ToArrayAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> ReadVisibleTargetIdsAsync(Guid eventId, Guid[] targetIds,
+        Expression<Func<FormDefinition, bool>> visibility, CancellationToken cancellationToken)
+    {
+        var forms = Rows<FormDefinition>().Where(visibility);
+        return await Rows<SurveyTarget>().Where(row => row.EventId == eventId && targetIds.Contains(row.Id) &&
+            forms.Any(form => form.Id == row.FormDefinitionId)).Select(row => row.Id).ToArrayAsync(cancellationToken);
+    }
+
+    public Task<IReadOnlyList<SurveyCampaign>> PageVisibleCampaignsAsync(Guid eventId,
+        Expression<Func<FormDefinition, bool>> visibility, Guid? after, int take, CancellationToken cancellationToken)
+    {
+        var forms = Rows<FormDefinition>().Where(visibility);
+        return PageRowsAsync(Rows<SurveyCampaign>().Where(row => row.EventId == eventId &&
+            forms.Any(form => form.Id == row.FormDefinitionId)), after, take, cancellationToken);
+    }
+
     public Task<T?> FindAsync<T>(Expression<Func<T, bool>> predicate, CancellationToken cancellationToken)
         where T : Entity, ITenantEntity =>
         Rows<T>().SingleOrDefaultAsync(predicate, cancellationToken);
@@ -181,13 +222,19 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
     }
 
     public async Task<IReadOnlyList<AqEventHistoryAudit>> PageEventManagementHistoryAsync(Guid eventId, AqEventHistoryActions actions,
-        Guid? after, int take, CancellationToken cancellationToken)
+        Expression<Func<FormDefinition, bool>> formVisibility, Guid? after, int take, CancellationToken cancellationToken)
     {
+        var forms = Rows<FormDefinition>().Where(formVisibility);
         var presentations = Rows<Presentation>().Where(row => row.EventId == eventId);
-        var campaigns = Rows<SurveyCampaign>().Where(row => row.EventId == eventId);
-        var targets = Rows<SurveyTarget>().Where(row => row.EventId == eventId);
-        var invitations = Rows<FeedbackViewerGrant>().Where(row => presentations.Any(presentation => presentation.Id == row.PresentationId));
-        var reports = Rows<FeedbackReportCase>().Where(row => presentations.Any(presentation => presentation.Id == row.PresentationId));
+        var campaigns = Rows<SurveyCampaign>().Where(row => row.EventId == eventId &&
+            forms.Any(form => form.Id == row.FormDefinitionId));
+        var targets = Rows<SurveyTarget>().Where(row => row.EventId == eventId &&
+            forms.Any(form => form.Id == row.FormDefinitionId));
+        var feedbackPresentations = presentations.Where(presentation => !Rows<SurveyTarget>().Any(target =>
+            target.EventId == eventId && target.PresentationId == presentation.Id &&
+            !forms.Any(form => form.Id == target.FormDefinitionId)));
+        var invitations = Rows<FeedbackViewerGrant>().Where(row => feedbackPresentations.Any(presentation => presentation.Id == row.PresentationId));
+        var reports = Rows<FeedbackReportCase>().Where(row => feedbackPresentations.Any(presentation => presentation.Id == row.PresentationId));
         var submissions = from submission in Rows<FormSubmission>()
                           join target in targets on submission.SurveyTargetId equals target.Id
                           select new { submission.Id, target.PresentationId };
@@ -197,7 +244,7 @@ public sealed class AqSurveyManagementRepository(AppDbContext db, ICurrentTenant
                          select new { decision.Id, submission.PresentationId };
         var requests = Rows<SurveyFeedbackExportRequest>().Where(request =>
             ((actions.AggregateExport && request.Mode == "aggregate") || (actions.DetailExport && request.Mode == "detail")) &&
-            presentations.Any(presentation => presentation.Id == request.PresentationId));
+            feedbackPresentations.Any(presentation => presentation.Id == request.PresentationId));
         var audits = Rows<AuditLog>();
         var delivery = audits.Where(row => row.EntityType == "SurveyFeedbackCsv" &&
             (row.Action == "SurveyFeedbackCsvDeliveryAuthorized" || row.Action == "SurveyFeedbackJsonDeliveryAuthorized" ||
