@@ -45,34 +45,36 @@
               </button>
               <p id="survey-source-blank-description">{{ copy.blankInfo }}</p>
             </div>
-            <div class="source-card" [class.source-card--selected]="source() === 'standard'">
-              <button type="button" [attr.aria-pressed]="source() === 'standard'" aria-describedby="survey-source-standard-description"
-                      [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
-                <svg lucideFileText aria-hidden="true"></svg>
-                <strong>{{ copy.standard }}</strong>
-                @if (source() === 'standard') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
-              </button>
-              <p id="survey-source-standard-description">{{ copy.standardInfo }}</p>
-            </div>
-            <div class="source-card" [class.source-card--selected]="source() === 'library'">
-              <button type="button" [attr.aria-pressed]="source() === 'library'" aria-describedby="survey-source-library-description"
-                      [disabled]="phase === 'saving'" (click)="chooseSource('library')">
-                <svg lucideLibraryBig aria-hidden="true"></svg>
-                <strong>{{ copy.library }}</strong>
-                @if (source() === 'library') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
-              </button>
-              <p id="survey-source-library-description">{{ copy.libraryInfo }}</p>
-            </div>
-            @if (duplicateId()) {
-              <div class="source-card" [class.source-card--selected]="source() === 'copy'">
-                <button type="button" [attr.aria-pressed]="source() === 'copy'" aria-describedby="survey-source-copy-description"
-                        [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
-                  <svg lucideCopy aria-hidden="true"></svg>
-                  <strong>{{ copy.duplicate }}</strong>
-                  @if (source() === 'copy') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+            @if (!onlyOwnAuthoring()) {
+              <div class="source-card" [class.source-card--selected]="source() === 'standard'">
+                <button type="button" [attr.aria-pressed]="source() === 'standard'" aria-describedby="survey-source-standard-description"
+                        [disabled]="phase === 'saving'" (click)="chooseSource('standard')">
+                  <svg lucideFileText aria-hidden="true"></svg>
+                  <strong>{{ copy.standard }}</strong>
+                  @if (source() === 'standard') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
                 </button>
-                <p id="survey-source-copy-description">{{ copy.duplicateInfo }}</p>
+                <p id="survey-source-standard-description">{{ copy.standardInfo }}</p>
               </div>
+              <div class="source-card" [class.source-card--selected]="source() === 'library'">
+                <button type="button" [attr.aria-pressed]="source() === 'library'" aria-describedby="survey-source-library-description"
+                        [disabled]="phase === 'saving'" (click)="chooseSource('library')">
+                  <svg lucideLibraryBig aria-hidden="true"></svg>
+                  <strong>{{ copy.library }}</strong>
+                  @if (source() === 'library') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+                </button>
+                <p id="survey-source-library-description">{{ copy.libraryInfo }}</p>
+              </div>
+              @if (duplicateId()) {
+                <div class="source-card" [class.source-card--selected]="source() === 'copy'">
+                  <button type="button" [attr.aria-pressed]="source() === 'copy'" aria-describedby="survey-source-copy-description"
+                          [disabled]="phase === 'saving'" (click)="chooseSource('copy')">
+                    <svg lucideCopy aria-hidden="true"></svg>
+                    <strong>{{ copy.duplicate }}</strong>
+                    @if (source() === 'copy') { <svg class="source-marker" lucideCheck aria-hidden="true"></svg> }
+                  </button>
+                  <p id="survey-source-copy-description">{{ copy.duplicateInfo }}</p>
+                </div>
+              }
             }
           </div>
 

@@ -1,0 +1,16 @@
+:host { display: block; min-width: 0; }
+.admission-management { display: grid; gap: 1rem; color: var(--coglatas-color-text-primary); }
+.admission-management__heading, .admission-management__links li { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
+.admission-management__heading h2, .admission-management__links h3 { margin: 0; }
+.admission-management__links, .admission-management__confirmation { border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; padding: 1rem; background: var(--coglatas-color-bg-surface); }
+.admission-management__links ul { display: grid; gap: .5rem; list-style: none; padding: 0; }
+.admission-management__links li { border-top: 1px solid var(--coglatas-color-border-default); padding-top: .75rem; min-width: 0; }
+.admission-management__links li div { min-width: 0; overflow-wrap: anywhere; }
+p { margin: .25rem 0; overflow-wrap: anywhere; }
+button { min-height: 2.75rem; padding: .4rem .75rem; border: 1px solid var(--coglatas-color-border-strong); border-radius: .375rem; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); font: inherit; }
+button:disabled { opacity: .55; }
+button:focus-visible { outline: var(--coglatas-focus-outline); outline-offset: var(--coglatas-focus-offset); }
+.admission-management__confirmation button + button { margin-inline-start: .5rem; }
+@media (max-width: 42rem) {
+  .admission-management__heading, .admission-management__links li { flex-direction: column; align-items: stretch; }
+}

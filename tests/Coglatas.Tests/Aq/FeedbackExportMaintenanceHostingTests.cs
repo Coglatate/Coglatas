@@ -245,7 +245,7 @@ public sealed partial class FeedbackExportExecutionStorePostgreSqlTests
             await worker.StartAsync(token);
             try
             {
-                await probe.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                await probe.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
             }
             finally
             {

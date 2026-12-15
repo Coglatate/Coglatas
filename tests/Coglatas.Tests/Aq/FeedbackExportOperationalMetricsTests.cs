@@ -110,7 +110,8 @@ public sealed class FeedbackExportOperationalMetricsTests
             await cycle.RunAsync(CancellationToken.None));
         Assert.Equal(new FeedbackExportMaintenanceCycleResult(1, 0, 0, true, false),
             await cycle.RunAsync(CancellationToken.None));
-        Assert.Equal(new FeedbackExportMaintenanceDispatchPosition?[] { null, firstEnd, firstEnd, firstEnd, secondEnd },
+        FeedbackExportMaintenanceDispatchPosition?[] expectedMaintenanceDispatchCursors = [null, firstEnd, firstEnd, firstEnd, secondEnd];
+        Assert.Equal(expectedMaintenanceDispatchCursors,
             pages.Cursors.ToArray());
 
         AssertMeasurements(observed, "coglatas.aq.export.reconciliation.observed", "outcome",

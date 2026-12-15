@@ -4,6 +4,10 @@ import { AppComponent } from './app/app';
 import { CoglatasThemeService } from './app/core/theme/coglatas-theme.service';
 import { FrontendFeatureFlagsService } from './app/core/feature-flags/frontend-feature-flags.service';
 
+import { captureSharedRegistrationEntry } from './app/features/auth/shared-registration/shared-registration-entry';
+
+captureSharedRegistrationEntry(globalThis.location, globalThis.history);
+
 bootstrapApplication(AppComponent, appConfig)
   .then((application) => {
     application.injector.get(CoglatasThemeService);

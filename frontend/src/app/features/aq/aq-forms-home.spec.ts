@@ -16,10 +16,16 @@ import { AqFormsHome } from './aq-forms-home';
 const form = { id: 'survey-a', title: 'One study', state: 'draft', description: 'Planning interview questions.' };
 
 describe('AQ Forms home', () => {
-  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards', recentRead = vi.fn().mockReturnValue(of({ items: [] })), command = vi.fn()) {
+  function render(read = vi.fn().mockReturnValue(of({ items: [form] })), storedLayout = 'cards',
+    recentRead = vi.fn().mockReturnValue(of({ items: [] })), command = vi.fn(),
+    accessRead = vi.fn().mockReturnValue(of({ canOpenCatalogue: true }))) {
     const storage = { getItem: () => storedLayout, setItem: vi.fn(), removeItem: vi.fn() };
     const selection = signal({ status: 'selected', workspaceId: 'workspace-a' });
     const authorizationRevision = signal(0);
+    const dashboard = signal({ status: 'ready', workspaces: [
+      { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
+      { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
+    ] });
     const durableEvents$ = new Subject<{ eventType: string; aggregateType: string; aggregateId: string }>();
     TestBed.configureTestingModule({
       providers: [
@@ -34,17 +40,16 @@ describe('AQ Forms home', () => {
           authorizationRevision, durableEvents$, registerSubscription: () => () => {}, registerCatchUp: () => () => {},
         } },
         { provide: WorkspaceSelectionFacade, useValue: { selection, transitionRevision: signal(0) } },
-        { provide: WorkspacesFacade, useValue: { dashboard: signal({ status: 'ready', workspaces: [
-          { id: 'workspace-a', displayName: 'Workspace A', capabilities: ['openWorkspace'] },
-          { id: 'workspace-b', displayName: 'Workspace B', capabilities: ['openWorkspace'] },
-        ] }) } },
-        { provide: AqApi, useValue: { command, read: (path: string, query: Record<string, string>) =>
-          query['pageSize'] === '3' ? recentRead(path, query) : read(path, query) } },
+        { provide: WorkspacesFacade, useValue: { dashboard } },
+        { provide: AqApi, useValue: { command, read: (path: string, query: Record<string, string>) => {
+          if (path === 'forms/workspace-access') return accessRead(path, query);
+          return query['pageSize'] === '3' ? recentRead(path, query) : read(path, query);
+        } } },
       ],
     });
     const fixture = TestBed.createComponent(AqFormsHome);
     fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, storage, durableEvents$ };
+    return { fixture, root: fixture.nativeElement as HTMLElement, read, selection, authorizationRevision, dashboard, storage, durableEvents$ };
   }
 
   it('refetches only the current Workspace catalogue when the lifecycle hint arrives', () => {
@@ -78,31 +83,138 @@ describe('AQ Forms home', () => {
     expect(root.querySelector('[data-testid^="aq-grant-"]')).toBeNull();
   });
 
+  it('keeps blank creation available while removing unsupported authoring links for own-only actors', () => {
+    const read = vi.fn().mockReturnValue(of({ items: [{ ...form, state: 'published' }] }));
+    const access = vi.fn().mockReturnValue(of({ canOpenCatalogue: true, onlyOwnAuthoring: true }));
+    const { root } = render(read, undefined, undefined, undefined, access);
+
+    expect(access).toHaveBeenCalledExactlyOnceWith('forms/workspace-access', { workspaceId: 'workspace-a' });
+    expect(root.querySelector('[data-testid="aq-create-form"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="aq-open-catalogue"]')).not.toBeNull();
+    expect(root.querySelector('a[href$="#templates"]')).toBeNull();
+    expect(root.querySelector('a[href$="/survey-templates"]')).toBeNull();
+    expect(root.querySelector('a[aria-label="Duplicate · One study"]')).toBeNull();
+  });
+
+  it('keeps the authoring access and catalogue when the selected Workspace metadata refreshes', () => {
+    const access = vi.fn().mockReturnValue(of({ canOpenCatalogue: true }));
+    const { root, fixture, read, dashboard } = render(undefined, undefined, undefined, undefined, access);
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Pending search';
+    search.dispatchEvent(new Event('input'));
+
+    dashboard.update(value => ({ ...value, workspaces: value.workspaces.map(workspace =>
+      ({ ...workspace, displayName: workspace.displayName + ' updated' })) }));
+    fixture.detectChanges();
+
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(search.value).toBe('Pending search');
+    expect(root.querySelector('a[href$="/survey-templates"]')).not.toBeNull();
+  });
+
+  it('clears authoring links on a Workspace change and ignores a stale full-access reply', () => {
+    const stale = new Subject<{ canOpenCatalogue: boolean }>();
+    const access = vi.fn()
+      .mockReturnValueOnce(of({ canOpenCatalogue: true }))
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(of({ canOpenCatalogue: true, onlyOwnAuthoring: true }));
+    const { root, fixture, selection, authorizationRevision } =
+      render(undefined, undefined, undefined, undefined, access);
+
+    expect(root.querySelector('a[href$="#templates"]')).not.toBeNull();
+    expect(root.querySelector('a[href$="/survey-templates"]')).not.toBeNull();
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('a[href$="#templates"]')).toBeNull();
+
+    selection.set({ status: 'selected', workspaceId: 'workspace-b' });
+    fixture.detectChanges();
+    stale.next({ canOpenCatalogue: true });
+    fixture.detectChanges();
+    expect(root.querySelector('a[href$="#templates"]')).toBeNull();
+    expect(root.querySelector('a[href$="/survey-templates"]')).toBeNull();
+    expect(root.querySelector('[data-testid="aq-create-form"]')?.getAttribute('href'))
+      .toBe('/workspaces/workspace-b/survey-forms/new');
+  });
+
   it('requires confirmation and refreshes the catalogue using the reviewed lifecycle revision', () => {
     const row = { ...form, lifecycleRevision: 'reviewed' };
     const read = vi.fn().mockReturnValueOnce(of({ items: [row] })).mockReturnValue(of({ items: [] }));
-    const command = vi.fn().mockReturnValue(of(true));
+    const applyingLifecycle = new Subject<boolean>();
+    const command = vi.fn().mockReturnValue(applyingLifecycle);
     const { root, fixture } = render(read, 'cards', undefined, command);
 
     const dialog = root.querySelector<HTMLDialogElement>('dialog')!;
     // jsdom does not implement the native modal methods.
-    dialog.showModal = () => { dialog.open = true; };
+    dialog.showModal = () => {
+      dialog.open = true;
+      dialog.querySelector<HTMLElement>('[autofocus]')?.focus();
+    };
     dialog.close = () => { dialog.open = false; };
     root.querySelector<HTMLButtonElement>('button[aria-label="Archive form · One study"]')!.click();
     fixture.detectChanges();
     expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(dialog.querySelector('[autofocus]'));
     expect(dialog.textContent).toContain('closes response reception');
     expect(command).not.toHaveBeenCalled();
+    const idleCancel = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(idleCancel);
+    expect(idleCancel.defaultPrevented).toBe(false);
 
     dialog.querySelectorAll<HTMLButtonElement>('button')[1].click();
     fixture.detectChanges();
     expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'workspaces/workspace-a/survey-forms/survey-a/lifecycle', {
       state: 'archived', expectedRevision: 'reviewed',
     });
+    const busyCancel = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(busyCancel);
+    expect(busyCancel.defaultPrevented).toBe(true);
+    applyingLifecycle.next(true);
+    fixture.detectChanges();
     expect(dialog.open).toBe(false);
     expect(root.querySelector('[role="status"]')?.textContent).toContain('Form archived.');
     expect(root.querySelector('.forms-item')).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an open lifecycle review through a same-scope refresh of the same revision', () => {
+    const row = { ...form, lifecycleRevision: 'reviewed' };
+    const refresh = new Subject<{ items: typeof row[] }>();
+    const read = vi.fn().mockReturnValueOnce(of({ items: [row] })).mockReturnValueOnce(refresh)
+      .mockReturnValueOnce(of({ items: [{ ...row, lifecycleRevision: 'changed' }] }))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const { root, fixture, durableEvents$ } = render(read);
+    const dialog = root.querySelector<HTMLDialogElement>('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const reviewArchive = () => {
+      root.querySelector<HTMLButtonElement>('button[aria-label="Archive form · One study"]')!.click();
+      fixture.detectChanges();
+    };
+    reviewArchive();
+    expect(dialog.open).toBe(true);
+
+    const invalidate = () => durableEvents$.next({ eventType: 'Forms.SurveyCatalogueInvalidated.v1',
+      aggregateType: 'Workspace', aggregateId: 'workspace-a' });
+    invalidate();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(true);
+    refresh.next({ items: [row] });
+    fixture.detectChanges();
+    expect(dialog.open).toBe(true);
+
+    invalidate();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(dialog.textContent).not.toContain(row.title);
+
+    reviewArchive();
+    expect(dialog.open).toBe(true);
+    invalidate();
+    fixture.detectChanges();
+    expect(dialog.open).toBe(false);
+    expect(root.textContent).not.toContain(row.title);
   });
 
   it('links to recently edited forms using the bounded Workspace projection', () => {
@@ -328,6 +440,40 @@ describe('AQ Forms home', () => {
     fixture.detectChanges();
     expect(read).toHaveBeenLastCalledWith('forms/archived-form/history', {});
     expect(root.textContent).toContain('No entries in this history.');
+  });
+
+  it('keeps history open during a same-scope refresh and clears it on authorization change', () => {
+    const archived = { ...form, state: 'archived', canReadHistory: true };
+    const refresh = new Subject<{ items: typeof archived[] }>();
+    const api = vi.fn()
+      .mockReturnValueOnce(of({ items: [form] }))
+      .mockReturnValueOnce(of({ items: [archived] }))
+      .mockReturnValueOnce(of({ items: [] }))
+      .mockReturnValueOnce(refresh)
+      .mockReturnValueOnce(of({ items: [] }));
+    const { fixture, root, durableEvents$, authorizationRevision } = render(api);
+    const filter = root.querySelector<HTMLSelectElement>('select:has(option[value=archived])')!;
+    filter.value = 'archived';
+    filter.dispatchEvent(new Event('change'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Form history · One study"]')!.click();
+    fixture.detectChanges();
+    const history = root.querySelector('app-aq-form-history');
+    expect(history?.textContent).toContain('No entries in this history.');
+
+    durableEvents$.next({ eventType: 'Forms.SurveyCatalogueInvalidated.v1', aggregateType: 'Workspace', aggregateId: 'workspace-a' });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-form-history')).toBe(history);
+    expect(history?.textContent).toContain('No entries in this history.');
+    refresh.next({ items: [archived] });
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-form-history')).toBe(history);
+
+    authorizationRevision.set(1);
+    fixture.detectChanges();
+    expect(root.querySelector('app-aq-form-history')).toBeNull();
+    expect(root.textContent).not.toContain(form.title);
   });
 
   it('requests the recently edited order and renders recorded edit and creation times separately', () => {

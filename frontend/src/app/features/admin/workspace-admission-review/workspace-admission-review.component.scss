@@ -1,0 +1,16 @@
+:host { display: block; min-width: 0; }
+.admission-review, .admission-confirm, .admission-row { display: grid; gap: .75rem; min-width: 0; }
+.admission-review { padding: 1rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; background: var(--coglatas-color-bg-surface); color: var(--coglatas-color-text-primary); }
+h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+.admission-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+button { min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--coglatas-color-border-strong); border-radius: .375rem; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); font: inherit; cursor: pointer; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: var(--coglatas-focus-outline); outline-offset: var(--coglatas-focus-offset); }
+.admission-rows { display: grid; gap: .5rem; list-style: none; padding: 0; margin: 0; }
+.admission-row { grid-template-columns: minmax(0, 1.5fr) minmax(0, .6fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; padding: .75rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .375rem; overflow-wrap: anywhere; }
+.admission-row label { display: flex; align-items: center; min-width: 0; gap: .5rem; }
+.admission-row input { flex: 0 0 auto; width: 1.125rem; height: 1.125rem; }
+.admission-status { font-weight: 600; }
+.admission-confirm { border: 1px solid var(--coglatas-color-border-strong); border-radius: .5rem; padding: .85rem; }
+.admission-confirm-list { max-height: 12rem; overflow: auto; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .admission-row { grid-template-columns: minmax(0, 1fr); gap: .35rem; } }

@@ -75,10 +75,10 @@ const labels = {
     </label>
     <div class="search">
       <label>{{ text().search }}
-        <input #query type="search" maxlength="100" [disabled]="disabled()"
-          (keydown.enter)="$event.preventDefault(); search(query.value)">
+        <input #queryInput type="search" maxlength="100" [disabled]="disabled()" [value]="query()"
+          (keydown.enter)="$event.preventDefault(); search(queryInput.value)">
       </label>
-      <button type="button" [disabled]="disabled()" (click)="search(query.value)">{{ text().searchAction }}</button>
+      <button type="button" [disabled]="disabled()" (click)="search(queryInput.value)">{{ text().searchAction }}</button>
     </div>
     @if (templates(); as page) {
       <label>{{ text().template }}
@@ -151,20 +151,28 @@ export class AqEventTemplatePicker {
   protected readonly preview = signal<Preview | null>(null);
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
+  protected readonly query = signal('');
   private generation = 0;
-  private query = '';
   private retryRead: () => void = () => this.loadTemplates();
 
   constructor() {
     const realtime = inject(RealtimeFacade);
-    this.destroy.onDestroy(realtime.registerProtectedStateClearer(createLocalOpaqueId('aq-event-template-picker'), () => {
+    const owner = createLocalOpaqueId('aq-event-template-picker');
+    let reloadAfterReauthorization = false;
+    this.destroy.onDestroy(realtime.registerProtectedStateClearer(owner, reason => {
+      reloadAfterReauthorization = reason === 'authorization';
       this.generation++;
-      this.query = '';
+      this.query.set('');
       this.loading.set(false);
       this.failed.set(false);
       this.templates.set(null);
       this.resetVersions();
       this.retryRead = () => this.loadTemplates();
+    }));
+    this.destroy.onDestroy(realtime.registerCatchUp(owner, () => {
+      if (!reloadAfterReauthorization) return;
+      reloadAfterReauthorization = false;
+      if (!this.templates() && !this.loading() && !this.failed()) this.loadTemplates();
     }));
     effect(() => {
       this.scopeIds();
@@ -179,7 +187,7 @@ export class AqEventTemplatePicker {
   }
 
   protected search(query: string): void {
-    this.query = query.trim();
+    this.query.set(query.trim());
     this.loadTemplates();
   }
 
@@ -192,9 +200,10 @@ export class AqEventTemplatePicker {
     const scopeType = this.library();
     const scopeId = this.scopeIds()[scopeType];
     if (!scopeId) return;
+    const query = this.query();
     this.read(this.api.read<Page<Template>>('survey-templates', {
       scopeType, scopeId,
-      ...(this.query ? { search: this.query } : {}), ...(cursor ? { cursor } : {}),
+      ...(query ? { search: query } : {}), ...(cursor ? { cursor } : {}),
     }), page => this.templates.set(append(page, cursor, this.templates())));
   }
 

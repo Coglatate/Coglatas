@@ -108,7 +108,8 @@ public sealed partial class FeedbackCsvHostedPostgreSqlTests
             var history = await ReadExportHistoryDataAsync(host.Client, $"/api/v1/core/events/{activity.Id:D}/management-history");
             var exports = history.GetProperty("items").EnumerateArray().Where(item =>
                 item.GetProperty("kind").GetString()!.StartsWith("feedback-export-", StringComparison.Ordinal)).ToArray();
-            Assert.Equal(new[] { "feedback-export-delivery-authorized", "feedback-export-grant-issued", "feedback-export-requested" },
+            string[] expectedExportHistoryKinds = ["feedback-export-delivery-authorized", "feedback-export-grant-issued", "feedback-export-requested"];
+            Assert.Equal(expectedExportHistoryKinds,
                 exports.Select(item => item.GetProperty("kind").GetString()).Order(StringComparer.Ordinal));
             Assert.All(exports, item =>
             {

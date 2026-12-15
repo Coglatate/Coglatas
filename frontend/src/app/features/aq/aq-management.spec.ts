@@ -391,6 +391,39 @@ describe('AqManagement workspace navigation', () => {
     expect(document.activeElement).toBe(restore);
   });
 
+  it('opens the Event archive review during catch-up and waits for the current revision before confirming', async () => {
+    const event = { title: 'Event', state: 'published', revision: 'reviewed', workspaceId: '' };
+    const refreshed = new Subject<typeof event>();
+    read.mockImplementation(path => path === 'events/event/lifecycle' ? of(event) : readDefault(path));
+    TestBed.inject(I18nService).setLocale('en');
+    const harness = await RouterTestingHarness.create('/manage/event');
+    const control = harness.routeNativeElement!.querySelector('app-aq-event-lifecycle')!;
+    const archive = control.querySelector('button')!;
+    archive.focus();
+
+    read.mockImplementation(path => path === 'events/event/lifecycle' ? refreshed : readDefault(path));
+    await catchUpEventLifecycle({ deniedOwners: new Set() });
+    harness.detectChanges();
+    archive.click();
+    harness.detectChanges();
+
+    expect(document.activeElement).toBe(archive);
+    expect(control.textContent).toContain('Public links will be revoked and reception will close.');
+    expect(archive.getAttribute('aria-disabled')).toBe('true');
+    archive.click();
+    expect(command).not.toHaveBeenCalled();
+
+    refreshed.next({ ...event });
+    harness.detectChanges();
+    expect(archive.hasAttribute('aria-disabled')).toBe(false);
+    expect(archive.getAttribute('aria-describedby')).toBe('aq-event-lifecycle-confirmation');
+    command.mockReturnValue(new Subject<boolean>());
+    archive.click();
+    expect(command).toHaveBeenCalledExactlyOnceWith('PATCH', 'events/event/lifecycle', {
+      state: 'archived', expectedRevision: 'reviewed',
+    });
+  });
+
   it.each([false, true])('rechecks a pending Event archive review after catch-up (new revision: %s)', async changedRevision => {
     const initial = { title: 'Event', state: 'published', revision: 'reviewed', workspaceId: '' };
     const refreshed = new Subject<typeof initial>();

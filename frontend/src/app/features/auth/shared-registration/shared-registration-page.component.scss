@@ -1,0 +1,35 @@
+.shared-registration-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: var(--coglatas-color-bg-canvas);
+  color: var(--coglatas-color-text-primary);
+}
+.registration-panel {
+  box-sizing: border-box;
+  width: min(100%, 30rem);
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 8px;
+  background: var(--coglatas-color-bg-surface);
+}
+h1, p { margin: 0; overflow-wrap: anywhere; }
+form, label { display: grid; gap: 0.5rem; }
+form { gap: 1rem; }
+input, button {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.65rem;
+  border: 1px solid var(--coglatas-color-border-default);
+  border-radius: 6px;
+  background: var(--coglatas-color-bg-surface);
+  color: inherit;
+  font: inherit;
+}
+button { cursor: pointer; font-weight: 700; }
+button:disabled { cursor: not-allowed; opacity: 0.6; }

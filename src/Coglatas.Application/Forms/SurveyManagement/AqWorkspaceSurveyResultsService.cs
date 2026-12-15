@@ -28,7 +28,8 @@ public sealed class AqWorkspaceSurveyResultsService(
     IWorkspaceAuthorizationService workspaces,
     ICapabilityGrantEvaluator capabilities,
     IWorkspaceSurveyResultsRepository results,
-    ISurveyFeedbackCursor cursors)
+    ISurveyFeedbackCursor cursors,
+    AqSurveyManagementService surveyManagement)
 {
     public async Task<Result<AqWorkspaceResponseCatalogue>> ReadCatalogueAsync(
         Guid formId, WorkspaceResponseCatalogueQuery query, string? cursor, int pageSize, CancellationToken token)
@@ -59,7 +60,7 @@ public sealed class AqWorkspaceSurveyResultsService(
 
         var result = await results.ReadWorkspaceResponseCatalogueAsync(
             actor.TenantId, publication.Id, query, after, pageSize + 1, token);
-        if (!await CanReadCurrentAsync(actor, workspaceId, token))
+        if (!await CanReadCurrentAsync(actor, workspaceId, formId, token, allowOwn: true))
             return SurveyFeedbackService.NotFound<AqWorkspaceResponseCatalogue>();
 
         var next = result.Items.Count > pageSize
@@ -81,7 +82,7 @@ public sealed class AqWorkspaceSurveyResultsService(
         var (actor, workspaceId, publication) = scope.Value;
 
         var detail = await results.ReadWorkspaceResponseDetailAsync(actor.TenantId, publication.Id, responseId, token);
-        if (detail is null || !await CanReadCurrentAsync(actor, workspaceId, token))
+        if (detail is null || !await CanReadCurrentAsync(actor, workspaceId, formId, token, allowOwn: true))
             return SurveyFeedbackService.NotFound<AqWorkspaceResponseDetail>();
 
         var row = detail.Response;
@@ -92,8 +93,10 @@ public sealed class AqWorkspaceSurveyResultsService(
 
     private static string? NormalizeFilter(string? input) => string.IsNullOrWhiteSpace(input) ? null : input.Trim();
 
-    private async Task<bool> CanReadCurrentAsync(FeedbackActor actor, Guid workspaceId, CancellationToken token) =>
-        await authorization.ReadActorAsync(token) == actor && await CanReadAsync(actor, workspaceId, token);
+    private async Task<bool> CanReadCurrentAsync(FeedbackActor actor, Guid workspaceId, Guid formId,
+        CancellationToken token, bool allowOwn) =>
+        await authorization.ReadActorAsync(token) == actor &&
+        await CanReadAsync(actor, workspaceId, formId, token, allowOwn);
 
     public async Task<Result<FeedbackPage<AqWorkspaceSurveyResponse>>> ReadResponsesAsync(
         Guid formId, Guid versionId, string? cursor, int pageSize, CancellationToken token)
@@ -109,7 +112,7 @@ public sealed class AqWorkspaceSurveyResultsService(
             return SurveyFeedbackService.Invalid<FeedbackPage<AqWorkspaceSurveyResponse>>();
 
         var rows = await results.ReadWorkspaceResponsesAsync(actor.TenantId, publication.Id, versionId, after, pageSize + 1, token);
-        if (!await CanReadAsync(actor, workspaceId, token))
+        if (!await CanReadCurrentAsync(actor, workspaceId, formId, token, allowOwn: true))
             return SurveyFeedbackService.NotFound<FeedbackPage<AqWorkspaceSurveyResponse>>();
 
         var next = rows.Count > pageSize
@@ -133,7 +136,7 @@ public sealed class AqWorkspaceSurveyResultsService(
             return SurveyFeedbackService.Invalid<AqWorkspaceSurveySummary>();
         var input = await results.ReadWorkspaceSummaryAsync(actor.TenantId, publication.Id, versionId,
             submittedFrom?.ToUniversalTime(), submittedBefore?.ToUniversalTime(), token);
-        if (!await CanReadCurrentAsync(actor, workspaceId, token))
+        if (!await CanReadCurrentAsync(actor, workspaceId, formId, token, allowOwn: !archivedHistory))
             return SurveyFeedbackService.NotFound<AqWorkspaceSurveySummary>();
         if (archivedHistory)
         {
@@ -142,7 +145,7 @@ public sealed class AqWorkspaceSurveyResultsService(
                 current.Value.Publication.Id != publication.Id)
                 return SurveyFeedbackService.NotFound<AqWorkspaceSurveySummary>();
         }
-        var canExport = !archivedHistory && exportAvailable && await HasExportGrantAsync(actor, workspaceId, "aggregate", token);
+        var canExport = !archivedHistory && exportAvailable && await CanExportAsync(actor, workspaceId, formId, "aggregate", token);
         var summary = SurveyFeedbackAggregation.Summarize(input.Summary);
         return Result<AqWorkspaceSurveySummary>.Success(new(summary.Responses, summary.Questions, canExport, input.Trend));
     }
@@ -159,7 +162,7 @@ public sealed class AqWorkspaceSurveyResultsService(
 
         if (mode is not ("aggregate" or "detail"))
             return SurveyFeedbackService.Invalid<AqWorkspaceSurveyExportSource>();
-        if (!await HasExportGrantAsync(actor, workspaceId, mode, token))
+        if (!await CanExportAsync(actor, workspaceId, formId, mode, token))
             return Result<AqWorkspaceSurveyExportSource>.Failure(new ApplicationErrorDetail(
                 "CapabilityDenied", "The current scope does not permit this export."));
 
@@ -198,7 +201,7 @@ public sealed class AqWorkspaceSurveyResultsService(
         var form = await forms.FindAsync<FormDefinition>(item => item.Id == formId &&
             item.Purpose == FormPurpose.Survey && item.DeletedAt == null &&
             (archivedHistory ? item.Status == FormStatus.Archived : item.Status != FormStatus.Archived), token);
-        if (form?.WorkspaceId is not { } workspaceId || !await CanReadAsync(actor, workspaceId, token) ||
+        if (form?.WorkspaceId is not { } workspaceId || !await CanReadAsync(actor, workspaceId, formId, token, allowOwn: !archivedHistory) ||
             (archivedHistory && !await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "survey.manage",
                 CapabilityScopeType.Workspace, workspaceId, token)))
             return SurveyFeedbackService.NotFound<(FeedbackActor, Guid, WorkspaceSurveyPublication)>();
@@ -209,12 +212,16 @@ public sealed class AqWorkspaceSurveyResultsService(
             : Result<(FeedbackActor, Guid, WorkspaceSurveyPublication)>.Success((actor, workspaceId, publication));
     }
 
-    private async Task<bool> CanReadAsync(FeedbackActor actor, Guid workspaceId, CancellationToken token) =>
-        await workspaces.CanViewWorkspace(actor.UserId, workspaceId, token) &&
-        await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.read.managed",
-            CapabilityScopeType.Workspace, workspaceId, token);
+    private async Task<bool> CanReadAsync(FeedbackActor actor, Guid workspaceId, Guid formId,
+        CancellationToken token, bool allowOwn) =>
+        (await workspaces.CanViewWorkspace(actor.UserId, workspaceId, token) &&
+            await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.read.managed",
+                CapabilityScopeType.Workspace, workspaceId, token)) ||
+        (allowOwn && await surveyManagement.HasOwnFormAuthoringAsync(actor.UserId, workspaceId, formId, token));
 
-    private Task<bool> HasExportGrantAsync(FeedbackActor actor, Guid workspaceId, string mode, CancellationToken token) =>
-        capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.export." + mode,
-            CapabilityScopeType.Workspace, workspaceId, token);
+    private async Task<bool> CanExportAsync(FeedbackActor actor, Guid workspaceId, Guid formId,
+        string mode, CancellationToken token) =>
+        await capabilities.HasActiveGrantAsync(actor.UserId, actor.TenantId, "feedback.export." + mode,
+            CapabilityScopeType.Workspace, workspaceId, token) ||
+        await surveyManagement.HasOwnFormAuthoringAsync(actor.UserId, workspaceId, formId, token);
 }

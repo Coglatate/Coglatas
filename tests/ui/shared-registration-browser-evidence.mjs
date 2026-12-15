@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+
+export const profiles = Object.freeze(['chromium-desktop', 'webkit-narrow']);
+export const phases = Object.freeze(['manager', 'separate-browser-registrations',
+  'workspace-survey-authoring', 'workspace-survey-response', 'manager-settings']);
+const flags = Object.freeze(['fullLinkDenied', 'settingsChanged', 'revokedLinkDenied',
+  'metadataPrivacyVerified', 'qrVerified', 'actionDisablementVerified', 'ownSurveysPublishedAndAnswered', 'otherAuthorDenied']);
+const exactKeys = (value, keys) => {
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+  assert.deepEqual(Object.keys(value).sort(), [...keys].sort());
+};
+
+export function verifySharedRegistrationReceipt(report, source) {
+  assert.match(source, /^[a-f0-9]{40}$/u);
+  exactKeys(report, ['schemaVersion', 'sourceSha', 'scope', 'qualification', 'release', 'cases']);
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.sourceSha, source);
+  assert.equal(report.scope, 'ISOLATED_SHARED_REGISTRATION_REAL_BROWSER');
+  assert.equal(report.qualification, 'BOUNDED_PASS');
+  assert.equal(report.release, 'RELEASE_NO_GO');
+  assert.ok(Array.isArray(report.cases));
+  assert.equal(report.cases.length, profiles.length);
+  const names = new Set();
+  for (const row of report.cases) {
+    exactKeys(row, ['name', 'distinctRegisteredUsers', ...flags]);
+    assert.ok(profiles.some(profile => row.name === 'shared-' + profile + '-journey'));
+    assert.ok(!names.has(row.name));
+    names.add(row.name);
+    assert.equal(row.distinctRegisteredUsers, 2);
+    for (const flag of flags) assert.equal(row[flag], true);
+  }
+  return report.cases.length;
+}

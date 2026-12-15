@@ -76,7 +76,11 @@ async function editWithKeyboard(row: Locator, label: string, openSettings?: () =
 }
 
 async function openQuestionProperties(editor: Locator, position: number): Promise<Locator> {
-  await editor.getByRole('button', { name: '設問のプロパティ ' + position, exact: true }).press('Enter');
+  const trigger = editor.getByRole('button', { name: '設問のプロパティ ' + position, exact: true });
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
   const properties = editor.locator('app-aq-draft-inspector');
   await expect(properties).toBeVisible();
   return properties;
@@ -339,21 +343,33 @@ test('authors and publishes a generic survey and Event common survey through the
 
   checkpoint('campaign-target');
   const campaignsPath = `${core}/events/${eventId}/survey-campaigns`;
+  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
+  const version = page.getByTestId('aq-form-version');
+  await version.selectOption(commonVersionId);
+  await expect(version).toHaveValue(commonVersionId);
+  const createCampaign = page.getByTestId('aq-event-editor')
+    .getByRole('button', { name: 'このフォームでアンケートを作る', exact: true });
+  await expect(createCampaign).toBeEnabled();
+  await createCampaign.focus();
+  await expect(createCampaign).toBeFocused();
+  checkpoint('campaign-create-command');
+  const campaignDispatch = page.waitForRequest(request => request.method() === 'POST' &&
+    new URL(request.url()).pathname === campaignsPath, { timeout: 25_000 })
+    .then(() => checkpoint('campaign-create-receipt'));
+  const [campaign] = await Promise.all([
+    observe(page, 'POST', campaignsPath),
+    createCampaign.press('Enter'),
+    campaignDispatch,
+  ]);
+  expect(campaign.request().postDataJSON()).toMatchObject({ formDefinitionId: eventForm.id, policyRef: eventId });
+  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(campaign, 201);
+  expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
+
+  checkpoint('campaign-wrong-parent');
   const wrongParent = await csrfAwareRequest(page.request, 'POST', campaignsPath, {
     data: { formDefinitionId: eventForm.id, policyRef: randomUUID() },
   });
   expect(wrongParent.status()).toBe(400);
-  await expect(page.getByTestId('aq-form-version').locator(`option[value="${commonVersionId}"]`)).toHaveCount(1);
-  await expect(page.getByTestId('aq-common-form')).toHaveValue(eventForm.id);
-  const createCampaign = page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true });
-  await expect(createCampaign).toBeEnabled();
-  checkpoint('campaign-create-command');
-  const [campaign] = await Promise.all([
-    observe(page, 'POST', campaignsPath),
-    createCampaign.click(),
-  ]);
-  const linked = await readData<{ id: string; eventId: string; formDefinitionId: string }>(campaign, 201);
-  expect(linked).toMatchObject({ eventId, formDefinitionId: eventForm.id });
 
   const presentation = await csrfAwareRequest(page.request, 'POST', `${core}/events/${eventId}/presentations`, {
     data: { schedule: { title: `Synthetic presentation ${suffix}`,
@@ -370,31 +386,61 @@ test('authors and publishes a generic survey and Event common survey through the
   const { data: target } = await targetResponse.json();
 
   const eventManagementUrl = page.url();
-  await page.goto('/app/aq/manage/' + eventId + '/presentations/' + createdPresentation.presentation.id, { waitUntil: 'domcontentloaded' });
+  const detailUrl = '/app/aq/manage/' + eventId + '/presentations/' + createdPresentation.presentation.id;
   const participantPath = `${core}/presentations/${createdPresentation.presentation.id}/participants`;
-  const participantRead = observe(page, 'GET', participantPath);
-  await page.getByRole('button', { name: '参加者を割り当てる', exact: true }).click();
-  const initialParticipants = await readData<{ versionNo: number; assignments: unknown[] }>(await participantRead, 200);
-  expect(initialParticipants.assignments).toHaveLength(0);
   const participantEditor = page.getByRole('region', { name: `参加者を割り当てる · ${createdPresentation.presentation.title}`, exact: true });
+  async function openParticipantRoster() {
+    const realtime = page.getByTestId('realtime-connection-state');
+    await expect(realtime).toHaveText('Realtime updates connected.');
+    await expect(page.getByRole('heading', { level: 1, name: createdPresentation.presentation.title, exact: true })).toBeVisible();
+    const openRoster = page.getByRole('button', { name: '参加者を割り当てる', exact: true });
+    await expect(openRoster).toBeEnabled();
+    const [roster] = await Promise.all([observe(page, 'GET', participantPath), openRoster.press('Enter')]);
+    await expect(participantEditor).toBeVisible();
+    return readData<{ versionNo: number; assignments: { personRef: string; role: string }[] }>(roster, 200);
+  }
+  async function reopenParticipantRosterAfterAuthorization() {
+    await expect.poll(async () => {
+      const response = await page.request.get('/internal/browser-smoke/authorization-outbox');
+      expect(response.status()).toBe(200);
+      return (await response.json() as { isSettled: boolean }).isSettled;
+    }, { timeout: 25_000 }).toBe(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    return openParticipantRoster();
+  }
+
+  checkpoint('presentation-participants-open');
+  await page.goto(detailUrl, { waitUntil: 'domcontentloaded' });
+  const initialParticipants = await openParticipantRoster();
+  expect(initialParticipants.assignments).toHaveLength(0);
   const participant = participantEditor.getByRole('combobox', { name: '参加者', exact: true });
   await expect(participant.locator(`option[value="${operator.userId}"]`)).toHaveCount(1);
   await participant.selectOption(String(operator.userId));
   await participantEditor.getByRole('button', { name: '割り当てを追加', exact: true }).click();
-  const participantSave = observe(page, 'PUT', participantPath);
-  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
-  expect(await readData(await participantSave, 200)).toMatchObject({
+  const saveParticipants = participantEditor.getByRole('button', { name: '割り当てを保存', exact: true });
+  await expect(saveParticipants).toBeEnabled();
+  checkpoint('presentation-participants-save');
+  const [participantSave] = await Promise.all([observe(page, 'PUT', participantPath), saveParticipants.press('Enter')]);
+  const assignedRoster = {
     versionNo: initialParticipants.versionNo + 1,
     assignments: [{ personRef: operator.userId, role: 'presenter' }],
-  });
-  await expect(participantEditor.getByText('参加者の割り当てを保存しました。')).toBeVisible();
+  };
+  expect(await readData(participantSave, 200)).toMatchObject(assignedRoster);
+  // Self-assignment changes feedback access, which can clear this document's
+  // roster. Reopen it under current authorization and confirm durable state.
+  checkpoint('presentation-participants-reopen');
+  expect(await reopenParticipantRosterAfterAuthorization()).toMatchObject(assignedRoster);
   await participantEditor.getByRole('button', { name: '割り当てを外す', exact: true }).click();
-  const participantRemoval = observe(page, 'PUT', participantPath);
-  await participantEditor.getByRole('button', { name: '割り当てを保存', exact: true }).click();
-  expect(await readData(await participantRemoval, 200)).toMatchObject({
+  await expect(saveParticipants).toBeEnabled();
+  checkpoint('presentation-participants-remove');
+  const [participantRemoval] = await Promise.all([observe(page, 'PUT', participantPath), saveParticipants.press('Enter')]);
+  const emptyRoster = {
     versionNo: initialParticipants.versionNo + 2,
     assignments: [],
-  });
+  };
+  expect(await readData(participantRemoval, 200)).toMatchObject(emptyRoster);
+  checkpoint('presentation-participants-verify-removal');
+  expect(await reopenParticipantRosterAfterAuthorization()).toMatchObject(emptyRoster);
   await participantEditor.getByRole('button', { name: '編集を閉じる', exact: true }).click();
   await page.goto(eventManagementUrl, { waitUntil: 'domcontentloaded' });
 
@@ -523,11 +569,29 @@ test('authors and publishes a generic survey and Event common survey through the
   await expect(groupOption).toHaveCount(0);
 
   checkpoint('group-survey-restore');
-  await summary.press('Enter');
+  await expect(selectedForm).toBeEnabled();
+  if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) {
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    const [archivedCatalogue] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' && url.pathname === formPath &&
+          url.searchParams.get('eventId') === groupEventId && url.searchParams.get('state') === 'archived';
+      }, { timeout: 25_000 }),
+      page.keyboard.press('Enter'),
+    ]);
+    const archived = await readData<{ items: { id: string }[] }>(archivedCatalogue, 200);
+    expect(archived.items).toContainEqual(expect.objectContaining({ id: groupSurvey.id }));
+  }
   const groupRestore = lifecycle.getByRole('listitem').filter({ hasText: groupTitle })
     .getByRole('button', { name: restoreName, exact: true });
-  await groupRestore.press('Enter');
+  await expect(groupRestore).toBeEnabled();
+  await groupRestore.focus();
+  await expect(groupRestore).toBeFocused();
+  await page.keyboard.press('Enter');
   const groupRestoreReview = lifecycle.getByRole('dialog', { name: restoreName + ' · ' + groupTitle, exact: true });
+  await expect(groupRestoreReview).toBeVisible();
   await expect(groupRestoreReview.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(groupRestoreReview.getByRole('button', { name: restoreName, exact: true })).toBeFocused();
@@ -777,10 +841,16 @@ test('reschedules an Event and reorders its presentation agenda', async ({ page 
   await expect.poll(() => adding.locator('form').evaluate(form => (form as HTMLFormElement).checkValidity())).toBe(true);
   checkpoint('agenda-catalogue-create-command');
   const [creating] = await Promise.all([observe(page, 'POST', presentations), create.click()]);
-  const cataloguePresentation = await readData<{ presentation: { id: string } }>(creating, 201);
-  await expect(page.getByRole('status').filter({ hasText: '発表を追加しました。' })).toBeVisible();
-  await page.getByRole('link', { name: '発表の詳細 · Catalogue session', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp('/presentations/' + cataloguePresentation.presentation.id + '$'));
+  const { presentation: cataloguePresentation } = await readData<{
+    presentation: { id: string; title: string; venue: string; startAt: string; endAt: string };
+  }>(creating, 201);
+  expect(cataloguePresentation).toMatchObject({ title: 'Catalogue session', venue: 'Catalogue Hall' });
+  expect(Date.parse(cataloguePresentation.startAt)).toBe(Math.floor((now + 150 * 60_000) / 60_000) * 60_000);
+  expect(Date.parse(cataloguePresentation.endAt)).toBe(Math.floor((now + 170 * 60_000) / 60_000) * 60_000);
+  const catalogueLink = page.getByRole('link', { name: '発表の詳細 · Catalogue session', exact: true });
+  await expect(catalogueLink).toBeVisible();
+  await catalogueLink.click();
+  await expect(page).toHaveURL(new RegExp('/presentations/' + cataloguePresentation.id + '$'));
   await expect(page.getByRole('heading', { level: 1, name: 'Catalogue session', exact: true })).toBeVisible();
 });
 
@@ -904,7 +974,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
       const audience = await guest.newPage();
       const loading = observe(audience, 'GET', publicPath);
       const delivery = observe(audience, 'GET', headerPath);
-      await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
+      await audience.goto('/app/aq/surveys/' + target.surveyEntryRef, { waitUntil: 'domcontentloaded' });
       const loaded = await readData<{ schemaDigest: string; branchSnapshot: { version: number } }>(await loading, 200);
       expect(loaded.schemaDigest).toBe(published.schemaDigest);
       expect(loaded.branchSnapshot.version).toBe(1);
@@ -993,10 +1063,16 @@ test('publishes reviewed Event branching and submits both pinned respondent path
     expect((await priorForm.json()).data.schemaDigest).toBe(published.schemaDigest);
     expect((await replacementGuest.request.get(headerPath)).status()).toBe(200);
 
+    await page.getByTestId('aq-event-editor').getByRole('button', { name: '分岐', exact: true }).click();
     if (!await review.locator('details').evaluate(element => (element as HTMLDetailsElement).open)) {
       await review.locator('summary').click();
     }
-    await review.getByRole('button', { name: '設問の版を読み込む · 共通設問の版を選択', exact: true }).click();
+    const [commonVersionsResponse] = await Promise.all([
+      observe(page, 'GET', route + '/versions'),
+      review.getByRole('button', { name: '設問の版を読み込む · 共通設問の版を選択', exact: true }).click(),
+    ]);
+    const commonVersions = await readData<{ items: { id: string }[] }>(commonVersionsResponse, 200);
+    expect(commonVersions.items).toContainEqual(expect.objectContaining({ id: nextCommon.id }));
     const commonVersion = review.getByRole('combobox', { name: '共通設問の版を選択', exact: true });
     await expect(commonVersion).toBeEnabled();
     const loadSupplemental = observe(page, 'GET', targetPath + '/question-set-versions');
@@ -1026,7 +1102,7 @@ test('publishes reviewed Event branching and submits both pinned respondent path
 
     const audience = await replacementGuest.newPage();
     const loading = observe(audience, 'GET', publicPath);
-    await audience.goto('/app/aq/surveys/' + target.surveyEntryRef);
+    await audience.goto('/app/aq/surveys/' + target.surveyEntryRef, { waitUntil: 'domcontentloaded' });
     const replacementForm = await readData<{ schemaDigest: string; headerImage?: unknown }>(await loading, 200);
     expect(replacementForm.schemaDigest).toBe(repinned.schemaDigest);
     expect(replacementForm.headerImage).toBeUndefined();
@@ -1421,7 +1497,9 @@ test('authors and publishes all seven Workspace survey question types', async ({
   })));
 });
 
-test('selects a published Workspace template and opens an independent draft', async ({ page }) => {
+test('selects a published Workspace template and opens an independent draft', async ({ page }, testInfo) => {
+  const checkpoint = (description: string) => testInfo.annotations.push({ type: 'aq-journey-checkpoint', description });
+  checkpoint('template-seed');
   const workspaceId = fixture('WORKSPACE_ID');
   const owner = { scopeType: 'workspace', scopeId: workspaceId };
   const suffix = randomUUID();
@@ -1447,7 +1525,8 @@ test('selects a published Workspace template and opens an independent draft', as
   expect(template.status()).toBe(201);
   const { data: templateVersion } = await template.json();
 
-  await page.goto(`/app/workspaces/${workspaceId}/survey-forms/new`);
+  checkpoint('template-workspace-apply');
+  await page.goto(`/app/workspaces/${workspaceId}/survey-forms/new`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'テンプレートライブラリを開く', exact: true }).click();
   await page.getByRole('button', { name: `テンプレートを選択 · ${name}`, exact: true }).click();
   await page.getByRole('textbox', { name: 'アンケート名', exact: true }).fill(title);
@@ -1464,7 +1543,8 @@ test('selects a published Workspace template and opens an independent draft', as
   const { data } = await saved.json();
   expect(data.questions[0].field.fieldKey).not.toBe('original');
 
-  await page.goto('/app/aq/forms');
+  checkpoint('template-workspace-duplicate');
+  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
   await page.getByRole('searchbox', { name: '名前または説明で検索', exact: true }).fill(sourceTitle);
   await page.getByRole('button', { name: '絞り込む', exact: true }).click();
   await page.locator('summary').and(page.getByLabel('フォームの操作 · ' + sourceTitle, { exact: true })).click();
@@ -1494,13 +1574,25 @@ test('selects a published Workspace template and opens an independent draft', as
   const eventId = fixture('EVENT_ID');
   const projectId = fixture('EVENT_PROJECT_ID');
   const eventTitle = `Event template copy ${suffix}`;
+  checkpoint('template-event-apply');
   const eventFormTitle = await openEventReception(page, eventId);
+  await expect(page.getByTestId('realtime-connection-state')).toHaveText('Realtime updates connected.');
   await eventFormTitle.fill(eventTitle);
   await page.getByTestId('aq-standard-template').selectOption('library');
   const picker = page.locator('app-aq-event-template-picker');
   await picker.getByRole('combobox', { name: 'ライブラリの範囲', exact: true }).selectOption('workspace');
   await picker.getByRole('searchbox', { name: 'テンプレート名を検索', exact: true }).fill(name);
-  await picker.getByRole('button', { name: 'テンプレートを検索', exact: true }).click();
+  const [searchedTemplates] = await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === core + '/survey-templates' &&
+        url.searchParams.get('scopeType') === 'workspace' && url.searchParams.get('scopeId') === workspaceId &&
+        url.searchParams.get('search') === name;
+    }, { timeout: 25_000 }),
+    picker.getByRole('button', { name: 'テンプレートを検索', exact: true }).click(),
+  ]);
+  const templates = await readData<{ items: { id: string }[] }>(searchedTemplates, 200);
+  expect(templates.items).toContainEqual(expect.objectContaining({ id: templateVersion.id }));
   await picker.getByRole('combobox', { name: 'ライブラリのテンプレート', exact: true }).selectOption(templateVersion.id);
   const addEventForm = page.getByRole('button', { name: '共通フォームを追加', exact: true });
   await expect(addEventForm).toBeDisabled();
@@ -1524,7 +1616,8 @@ test('selects a published Workspace template and opens an independent draft', as
   const personalTemplates = core + '/survey-templates';
   const personalTitle = `Personal template ${suffix}`;
   const revisionTitle = `Revised personal template ${suffix}`;
-  await page.goto('/app/aq/forms');
+  checkpoint('template-personal-management');
+  await page.goto('/app/aq/forms', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'テンプレートを管理', exact: true }).click();
   const choosePersonalSource = async () => {
     await page.getByRole('searchbox', { name: '元のアンケートを探す', exact: true }).fill(sourceTitle);
@@ -1890,6 +1983,7 @@ test('publishes an Event Survey, exports its results and closes reception throug
     await expect(page.getByRole('heading', { name: '評価フォーム', exact: true })).toBeVisible();
     await page.getByTestId('aq-common-form').selectOption(survey.id);
     await page.getByTestId('aq-form-version').selectOption(publishedVersion.id);
+    await page.getByTestId('aq-event-editor').getByRole('button', { name: '公開管理', exact: true }).click();
     const campaignCreation = observe(page, 'POST', eventPath + '/survey-campaigns');
     await page.getByRole('button', { name: 'このフォームでアンケートを作る', exact: true }).click();
     const campaign = await readData<{ id: string; eventId: string; formDefinitionId: string; published: boolean }>(
@@ -2169,6 +2263,11 @@ test('issues and revokes Workspace survey access through Tenant grant administra
   const workspace = await readData<{ id: string; name: string }>(await workspaceCreation, 201);
   expect(workspace.name).toBe(workspaceName);
   await expect(page.getByTestId('workspace-selection-status')).toHaveText(workspaceName);
+  await expect.poll(async () => {
+    const status = await page.request.get('/internal/browser-smoke/authorization-outbox');
+    expect(status.status()).toBe(200);
+    return (await status.json() as { isSettled: boolean }).isSettled;
+  }, { timeout: 25_000 }).toBe(true);
 
   const catalogueUrl = `/app/workspaces/${workspace.id}/survey-forms`;
   const cataloguePath = `${core}/workspaces/${workspace.id}/survey-forms`;
@@ -2180,6 +2279,7 @@ test('issues and revokes Workspace survey access through Tenant grant administra
   }
   checkpoint('workspace-grant-initial-denial');
   await expectCatalogue(404);
+  await page.bringToFront();
 
   async function openGrantAdministration() {
     await page.goto('/app/account');

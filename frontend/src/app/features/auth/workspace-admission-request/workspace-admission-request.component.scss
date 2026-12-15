@@ -1,0 +1,9 @@
+:host { display: block; min-width: 0; }
+.admission-request { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--coglatas-color-border-default); border-radius: .5rem; background: var(--coglatas-color-bg-surface); color: var(--coglatas-color-text-primary); overflow-wrap: anywhere; }
+h2, p { margin: 0; }
+.admission-workspace { font-weight: 600; }
+label { display: flex; gap: .5rem; align-items: start; }
+input { width: 1.125rem; height: 1.125rem; flex: 0 0 auto; }
+button { min-height: 2.75rem; padding: .45rem .75rem; border: 1px solid var(--coglatas-color-border-strong); border-radius: .375rem; background: var(--coglatas-color-bg-control); color: var(--coglatas-color-text-primary); font: inherit; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+button:focus-visible, input:focus-visible { outline: var(--coglatas-focus-outline); outline-offset: var(--coglatas-focus-offset); }

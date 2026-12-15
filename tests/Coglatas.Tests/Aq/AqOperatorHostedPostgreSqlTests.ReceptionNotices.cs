@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Tests.PostgreSql;
@@ -23,9 +24,13 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
             await GrantOperatorAsync(database, host, project);
 
             var defaults = await GetAsync(host.Client, route);
-            Assert.False(defaults.GetProperty("enabled").GetBoolean());
-            Assert.False(defaults.GetProperty("available").GetBoolean());
-            Assert.Equal(0, defaults.GetProperty("versionNo").GetInt64());
+            var preference = Assert.IsType<AqReceptionNoticeSubscription>(
+                defaults.Deserialize<AqReceptionNoticeSubscription>(JsonSerializerOptions.Web));
+            Assert.Equal(["available", "enabled", "versionNo"],
+                defaults.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
+            Assert.False(preference.Enabled);
+            Assert.False(preference.Available);
+            Assert.Equal(0, preference.VersionNo);
             using (var forbiddenSubject = await SendAsync(host.Client, HttpMethod.Put, route,
                 new { expectedVersionNo = 0, enabled = true, userId = Guid.NewGuid() }))
                 Assert.Equal(HttpStatusCode.BadRequest, forbiddenSubject.StatusCode);

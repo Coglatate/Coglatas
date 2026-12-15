@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text.Json;
+using Coglatas.Application.Forms.PublicSurveys;
 using Coglatas.Application.Forms.SurveyManagement;
 using Coglatas.Domain.Entities;
 using Coglatas.Domain.Enums;
@@ -81,16 +83,29 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                                staleReview.GetProperty("reviewDigest").GetString())))
                     Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 
-                var review = await GetAsync(host.Client, reviewRoute);
-                Assert.Equal(SurveyPublishedHeader.ContentType, review.GetProperty("contentType").GetString());
+                var reviewJson = await GetAsync(host.Client, reviewRoute);
+                Assert.Equal(["alternativeText", "contentType", "draftRevision", "imageBase64", "isDecorative", "placement", "reviewDigest"],
+                    reviewJson.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
+                var review = Assert.IsType<AqSurveyHeaderReview>(
+                    reviewJson.Deserialize<AqSurveyHeaderReview>(JsonSerializerOptions.Web));
+                Assert.Equal(SurveyPublishedHeader.ContentType, review.ContentType);
+                Assert.Equal("Reviewed crest", review.AlternativeText);
+                Assert.Equal("end", review.Placement);
+                Assert.False(review.IsDecorative);
+                Assert.True(review.DraftRevision > staleReview.GetProperty("draftRevision").GetInt64());
                 var approved = await WriteAsync(host.Client, HttpMethod.Put, publicationRoute,
-                    new AqWorkspaceSurveyPublishRequest(versionId, initialRevision, review.GetProperty("reviewDigest").GetString()));
+                    new AqWorkspaceSurveyPublishRequest(versionId, initialRevision, review.ReviewDigest));
                 var headerId = approved.GetProperty("headerImageRef").GetGuid();
                 var headerRoute = $"/header/{headerId:D}";
                 var published = (await GetAsync(guest, publicRoute)).GetProperty("headerImage");
-                Assert.Equal(headerId, published.GetProperty("id").GetGuid());
-                Assert.Equal("Reviewed crest", published.GetProperty("alternativeText").GetString());
-                Assert.Equal("end", published.GetProperty("placement").GetString());
+                Assert.Equal(["alternativeText", "id", "isDecorative", "placement"],
+                    published.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
+                var publishedHeader = Assert.IsType<AqPublicHeaderImage>(
+                    published.Deserialize<AqPublicHeaderImage>(JsonSerializerOptions.Web));
+                Assert.Equal(headerId, publishedHeader.Id);
+                Assert.Equal(review.AlternativeText, publishedHeader.AlternativeText);
+                Assert.Equal(review.Placement, publishedHeader.Placement);
+                Assert.Equal(review.IsDecorative, publishedHeader.IsDecorative);
                 Assert.False(published.TryGetProperty("sourceFileObjectId", out _));
                 using (var delivered = await guest.GetAsync(publicRoute + headerRoute))
                 {
@@ -98,7 +113,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                     Assert.True(delivered.Headers.CacheControl?.NoStore);
                     Assert.Equal(SurveyPublishedHeader.ContentType, delivered.Content.Headers.ContentType?.MediaType);
                     var bytes = await delivered.Content.ReadAsByteArrayAsync();
-                    Assert.Equal(review.GetProperty("imageBase64").GetBytesFromBase64(), bytes);
+                    Assert.Equal(Convert.FromBase64String(review.ImageBase64), bytes);
                     using var bitmap = SKBitmap.Decode(bytes);
                     Assert.Equal((8, 4), (bitmap.Width, bitmap.Height));
                 }
@@ -119,7 +134,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
                 await db.SaveChangesAsync();
 
                 var revisedDraft = await WriteAsync(host.Client, HttpMethod.Put, draftRoute,
-                    new AqReplaceQuestionDraftRequest(review.GetProperty("draftRevision").GetInt64(),
+                    new AqReplaceQuestionDraftRequest(review.DraftRevision,
                     [
                         new("comment", "Comment", "text", true, null, null),
                         new("follow-up", "Replacement follow-up", "text", false, null, null)
@@ -207,7 +222,7 @@ public sealed partial class AqOperatorHostedPostgreSqlTests
         using var response = await client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
-        using var receipt = System.Text.Json.JsonDocument.Parse(body);
+        using var receipt = JsonDocument.Parse(body);
         return (receipt.RootElement.GetProperty("fileObjectId").GetGuid(), Convert.ToHexStringLower(SHA256.HashData(bytes)));
     }
 }
@@ -233,6 +248,6 @@ public sealed class AqPublishedHeaderNormalizerTests
         using var output = SKBitmap.Decode(normalized);
         Assert.Equal((8, 8), (output.Width, output.Height));
         var pixel = output.GetPixel(0, 0);
-        Assert.True(pixel.Blue > 220 && pixel.Red < 20);
+        Assert.True(pixel is { Blue: > 220, Red: < 20 });
     }
 }
